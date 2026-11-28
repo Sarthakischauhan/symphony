@@ -1,0 +1,55 @@
+name: Publish core-server to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.12.10"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Check release tag
+        # core-server releases on its own core-server-v<version> tag, which must name
+        # this package's version. Any other tag leaves the package unchanged and skips.
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' core_server/pyproject.toml)
+          if [ "$RELEASE_TAG" = "core-server-v$version" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "${RELEASE_TAG#core-server-v}" != "$RELEASE_TAG" ]; then
+            echo "::error::$RELEASE_TAG does not match core-server $version (core_server/pyproject.toml)."
+            exit 1
+          else
+            echo "core-server is $version; $RELEASE_TAG does not release it."
+          fi
+
+      - name: Build core-server
+        if: steps.tag.outputs.publish == 'true'
+        run: uv build --package core-server -o dist
+
+      - name: Publish core-server
+        if: steps.tag.outputs.publish == 'true'
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: dist/
+          skip-existing: true

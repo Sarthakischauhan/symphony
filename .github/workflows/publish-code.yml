@@ -12,7 +12,7 @@ env:
 
 jobs:
   publish:
-    if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') }}
+    if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') && !startsWith(github.event.release.tag_name, 'core-server-v') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
