@@ -1390,6 +1390,7 @@ version = "0.0.12"
 source = { editable = "coding_agent" }
 dependencies = [
     { name = "certifi" },
+    { name = "core-server" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -1416,6 +1417,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "certifi", specifier = ">=2024.2.2" },
+    { name = "core-server", editable = "core_server" },
     { name = "langfuse", marker = "extra == 'langfuse'", specifier = ">=3.0.0" },
     { name = "pillow", specifier = ">=12.3.0" },
     { name = "pydantic", specifier = ">=2.12.0" },

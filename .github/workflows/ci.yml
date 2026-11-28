@@ -119,7 +119,7 @@ jobs:
           npm test
           npm run build
       - name: No built frontend is tracked
-        run: test -z "$(git ls-files -- coding_agent/src/coding_agent/web/static)"
+        run: test -z "$(git ls-files -- coding_agent/src/coding_agent/web/static coding_agent/src/coding_agent/web/dist coding_agent/web-ui/dist)"
 
   build:
     runs-on: ubuntu-latest
@@ -132,38 +132,29 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
 
-      - name: Build the published packages
-        # Same package build commands as the release workflows, so a release cannot
-        # be the first time a build is attempted.
-        run: |
-          uv build --package symphony-core -o dist
-          uv build --package symphony-harness -o dist
-          uv build --package symphony-code -o dist
-          uv build --package core-server -o dist
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: coding_agent/web-ui/package-lock.json
 
-      - name: Build the web release asset
-        # Same commands as publish-web.yml.
-        working-directory: coding_agent/web-ui
+      - name: Build the published packages
+        # Same package build commands as the release workflows, so a release cannot
+        # be the first time a build is attempted. The symphony-code wheel build
+        # runs npm ci and npm run build to package the web frontend.
         run: |
-          npm ci
-          npm run build
-          tar -C dist -czf "$RUNNER_TEMP/web-0.0.1.tar.gz" .
+          uv build --package symphony-core -o dist
+          uv build --package symphony-harness -o dist
+          uv build --package symphony-code -o dist
+          uv build --package core-server -o dist
 
       - name: Smoke test the installed wheel
-        env:
-          SYMPHONY_SMOKE_WEB_TARBALL: ${{ runner.temp }}/web-0.0.1.tar.gz
         run: |
           uv venv /tmp/symphony-wheel-smoke
           uv pip install --python /tmp/symphony-wheel-smoke/bin/python dist/*.whl
           /tmp/symphony-wheel-smoke/bin/python coding_agent/tests/web_wheel_smoke.py
           test "$(/tmp/symphony-wheel-smoke/bin/core-server --version)" = "core-server $(sed -n 's/^version = "\(.*\)"$/\1/p' core_server/pyproject.toml)"
-          /tmp/symphony-wheel-smoke/bin/python -c 'from importlib.metadata import version, requires; from core_harness.loop.tools import _require_activity; from core_ai.models.pricing import turn_cost; assert tuple(int(part) for part in version("symphony-harness").split(".")) >= (0, 0, 5); assert any("symphony-harness>=" in r.replace(" ", "") for r in requires("symphony-code"))'
+          /tmp/symphony-wheel-smoke/bin/python -c 'from importlib.metadata import version, requires; from core_harness.loop.tools import _require_activity; from core_ai.models.pricing import turn_cost; assert tuple(int(part) for part in version("symphony-harness").split(".")) >= (0, 0, 5); assert any("symphony-harness>=" in r.replace(" ", "") for r in requires("symphony-code")); assert any("core-server>=" in r.replace(" ", "") for r in requires("symphony-code"))'
 
       - name: Catalog snapshot is untouched by build
         run: git diff --exit-code -- core_ai/src/core_ai/models/generated.py
