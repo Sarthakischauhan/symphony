@@ -7,6 +7,7 @@ import json
 import socket
 import threading
 import time
+from importlib.metadata import version
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from core_harness.models import ControlPlaneEvent
 from fastapi.testclient import TestClient
 
 from core_server import (
+    PACKAGE_VERSION,
     RunContext,
     RunCapacityError,
     RunManager,
@@ -160,7 +162,8 @@ def test_health_reports_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.4.0"
+    assert body["version"] == version("core-server") == PACKAGE_VERSION
+    assert app.version == PACKAGE_VERSION
 
 
 def test_router_embeds_under_host_prefix_and_installs_matching_body_limit() -> None:

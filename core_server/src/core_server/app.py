@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from typing import AsyncIterator
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, status
@@ -31,7 +32,11 @@ from core_server.runs import (
 )
 from core_server.sse import encode_sse
 
-PACKAGE_VERSION = "0.4.0"
+try:
+    PACKAGE_VERSION = version("core-server")
+except PackageNotFoundError:
+    # Imported from a source tree that was never installed.
+    PACKAGE_VERSION = "unknown"
 
 
 def _validate_request(run: RunRequest, config: ServerConfig) -> None:
