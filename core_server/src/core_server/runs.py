@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, runtime_checkable
 
@@ -137,20 +138,31 @@ class RunNotFoundError(KeyError):
 
 
 class RunManager:
-    """Own run tasks, serialize sessions, and replay their emitted events."""
+    """Own run tasks, serialize sessions, and replay their emitted events.
+
+    Finished runs stay readable (status and event replay) until
+    ``max_finished_runs`` newer runs have finished; then the oldest is
+    forgotten. A session's lock is dropped once it has no queued or running
+    run. ``None`` keeps every finished run.
+    """
 
     def __init__(
         self,
         *,
         max_concurrent_runs: int | None = 64,
         max_outstanding_runs: int | None = 1024,
+        max_finished_runs: int | None = 1024,
     ) -> None:
         if max_concurrent_runs is not None and max_concurrent_runs <= 0:
             raise ValueError("max_concurrent_runs must be positive or None")
         if max_outstanding_runs is not None and max_outstanding_runs <= 0:
             raise ValueError("max_outstanding_runs must be positive or None")
+        if max_finished_runs is not None and max_finished_runs <= 0:
+            raise ValueError("max_finished_runs must be positive or None")
         self._runs: dict[str, RunRecord] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
+        self._finished: deque[str] = deque()
+        self._max_finished_runs = max_finished_runs
         self._lock = asyncio.Lock()
         self._max_outstanding_runs = max_outstanding_runs
         self._run_slots = (
@@ -257,8 +269,24 @@ class RunManager:
             record.error = str(exc) or type(exc).__name__
             record.finished_at = time.time()
         finally:
+            self._retire(record)
             async with record.condition:
                 record.condition.notify_all()
+
+    def _retire(self, record: RunRecord) -> None:
+        """Release a finished run's session lock and bound the finished runs kept.
+
+        It does not await, so it cannot interleave with ``start``.
+        """
+        session_id = record.context.session_id
+        if not any(
+            item.context.session_id == session_id and item.status in {"queued", "running"}
+            for item in self._runs.values()
+        ):
+            self._session_locks.pop(session_id, None)
+        self._finished.append(record.run_id)
+        while self._max_finished_runs is not None and len(self._finished) > self._max_finished_runs:
+            self._runs.pop(self._finished.popleft(), None)
 
     async def _execute_in_slot(
         self,
