@@ -95,6 +95,8 @@ class RegistryModel(BaseModel):
     id: str
     label: str
     thinking_levels: List[ThinkingLevel] = Field(alias="thinkingLevels")
+    # The model's context window in tokens; omitted when the catalog has none.
+    context_window: Optional[int] = Field(default=None, alias="contextWindow")
 
 
 class RegistryProvider(BaseModel):

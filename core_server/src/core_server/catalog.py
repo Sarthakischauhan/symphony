@@ -86,9 +86,16 @@ def _registry_models(config: ServerConfig, provider_id: str) -> list[RegistryMod
             id=slug,
             label=label,
             thinking_levels=_thinking_levels(catalog.get(slug)),
+            context_window=_context_window(catalog.get(slug)),
         )
         for slug, label in choices
     ]
+
+
+def _context_window(model: ModelInfo | None) -> int | None:
+    if model is None or not model.context_limit:
+        return None
+    return model.context_limit
 
 
 def _thinking_levels(model: ModelInfo | None) -> list[ThinkingLevel]:

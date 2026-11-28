@@ -246,10 +246,13 @@ def test_models_lists_registry_providers_and_catalog() -> None:
 
     openai_ids = [model["id"] for model in openai["models"]]
     assert openai_ids == [model.full_id for model in list_models("openai")]
+    luna = next(model for model in list_models("openai") if model.full_id == "openai:gpt-5.6-luna")
+    assert luna.context_limit
     assert {
         "id": "openai:gpt-5.6-luna",
         "label": "GPT 5.6 Luna",
         "thinkingLevels": ["none", "low", "medium", "high", "xhigh", "max"],
+        "contextWindow": luna.context_limit,
     } in openai["models"]
     assert "anthropic" in [provider["id"] for provider in body["providers"]]
     assert "gemini" not in [provider["id"] for provider in body["providers"]]

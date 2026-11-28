@@ -466,6 +466,17 @@
             },
             "type": "array",
             "title": "Thinkinglevels"
+          },
+          "contextWindow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextwindow"
           }
         },
         "type": "object",

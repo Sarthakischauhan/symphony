@@ -87,7 +87,8 @@ def create_router(
     def health() -> dict[str, object]:
         return {"ok": True, "version": PACKAGE_VERSION}
 
-    @router.get("/models", response_model=ModelRegistryResponse)
+    # A model without a known context window omits ``contextWindow``.
+    @router.get("/models", response_model=ModelRegistryResponse, response_model_exclude_none=True)
     def models() -> ModelRegistryResponse:
         return model_registry_response(config)
 
