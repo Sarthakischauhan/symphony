@@ -3,8 +3,9 @@
 core_server serves ``/api/models``, ``/api/runs`` (start a text prompt), and
 each run's status, events, answer, interrupt and cancel. These routes add what
 a coding session needs on top: the session list and history, opening a
-session, workspace info, artifacts, and starting a run with images (a run
-request has no attachment field, and images need a larger body limit).
+session, the session's event stream (every event its agent emits, between runs
+too), workspace info, artifacts, and starting a run with images (a run request
+has no attachment field, and images need a larger body limit).
 """
 
 from __future__ import annotations
@@ -17,15 +18,19 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from core_server import RunAccepted, RunRequest, RunSubmission, ServerConfig, ThinkingLevel
+from collections.abc import AsyncIterator
+
+from core_server import RunAccepted, RunCapacityError, RunRequest, RunSubmission, ServerConfig, ThinkingLevel
 from core_server.catalog import is_accepted_model
-from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse, Response
+from core_server.runs import parse_last_event_id
+from core_server.sse import encode_sse
+from fastapi import APIRouter, Header, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from coding_agent.addons.artifacts import ArtifactStore
 from coding_agent.protocols.stdio.requests import git_branch, session_records, session_summaries
-from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, run_context
+from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, StreamGone, run_context
 from coding_agent.web.guard import ARTIFACT_ROUTE, MAX_ATTACHMENTS, MAX_IMAGE_BYTES
 
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
@@ -54,6 +59,8 @@ class OpenSession(BaseModel):
 
 
 class OpenedSession(BaseModel):
+    """The session a create or resume opened, and the model its agent runs."""
+
     session_id: str
     model: str
 
@@ -159,12 +166,42 @@ def create_web_router(
 
     @router.get("/api/sessions/{session_id}")
     async def session(session_id: uuid.UUID) -> dict[str, object]:
-        """Saved history, or for a held session its baseline and every run since, to replay in order."""
+        """The saved history; for a held session also the stream cursor to follow and the run in progress."""
         sid = str(session_id)
         live = backend.sessions.get(sid)
         if live is None:
-            return {**await session_records(backend.store, sid), "owned": False, "model": "", "runs": []}
-        return {**live.baseline, "owned": True, "model": live.agent.harness.model_id, "runs": list(live.runs)}
+            return {**await session_records(backend.store, sid), "owned": False, "model": "", "cursor": 0, "running": ""}
+        return {**await live.view(), "owned": True, "model": live.agent.harness.model_id}
+
+    @router.get("/api/sessions/{session_id}/events")
+    async def session_events(
+        session_id: uuid.UUID,
+        after: int = Query(default=0, ge=0),
+        last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    ) -> StreamingResponse:
+        """A held session's events after ``after`` (or ``Last-Event-ID``), as SSE ``<session>:<n>`` ids.
+
+        410 when the stream no longer holds that cursor: reopen the session.
+        """
+        sid = str(session_id)
+        live = backend.sessions.get(sid)
+        if live is None:
+            raise HTTPException(status_code=409, detail="Resume session first")
+        cursor = max(after, parse_last_event_id(last_event_id, sid))
+        try:
+            events = live.sink.stream.read(cursor)
+        except StreamGone:
+            raise HTTPException(status_code=410, detail="Session stream moved on; reopen the session") from None
+
+        async def stream() -> AsyncIterator[str]:
+            async for number, event in events:
+                yield encode_sse(event, event_id=f"{sid}:{number}")
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @router.get("/api/sessions/{session_id}/artifacts")
     def session_artifacts(session_id: uuid.UUID) -> dict[str, object]:
@@ -193,7 +230,17 @@ def create_web_router(
         run = RunRequest(
             message=body.message, session_id=sid, model_id=body.model_id, reasoning_effort=body.reasoning_effort
         )
-        record = await backend.submit(RunSubmission(context=run_context(sid, paths), request=run))
+        try:
+            record = await backend.submit(RunSubmission(context=run_context(sid, paths), request=run))
+        except RunCapacityError:
+            for path in paths:
+                Path(path).unlink(missing_ok=True)
+            # As core_server answers a full POST /api/runs.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Run capacity is full",
+                headers={"Retry-After": "1"},
+            ) from None
         return RunAccepted(
             run_id=record.run_id,
             session_id=sid,

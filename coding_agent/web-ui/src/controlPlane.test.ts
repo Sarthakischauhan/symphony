@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
 import {
   finished,
+  followSession,
   fromControlPlane,
   ordinal,
   RENDERED_EVENTS,
@@ -60,4 +62,61 @@ it("reads the ordinal only from the run's own event ids", () => {
   expect(ordinal("run-2:7", "run-1")).toBe(0);
   expect(ordinal("run-1:x", "run-1")).toBe(0);
   expect(ordinal("", "run-1")).toBe(0);
+});
+
+class Source {
+  static CLOSED = 2;
+  static last: Source;
+  readyState = 1;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  listeners: Record<string, (message: { lastEventId: string; data: string }) => void> = {};
+  closed = false;
+  constructor(public url: string) {
+    Source.last = this;
+  }
+  addEventListener(name: string, listener: (message: { lastEventId: string; data: string }) => void) {
+    this.listeners[name] = listener;
+  }
+  emit(n: number, event_type: string, payload: object) {
+    this.listeners[event_type]?.({ lastEventId: `s:${n}`, data: JSON.stringify({ event_type, payload }) });
+  }
+  close() {
+    this.closed = true;
+  }
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it("follows a session's stream past its cursor, with each run's end and late events", () => {
+  vi.stubGlobal("EventSource", Source);
+  const frames: unknown[] = [];
+  const ends: [string, unknown][] = [];
+  let lost = 0;
+  const close = followSession("s", 2, "/api/sessions/s/events?after=2", {
+    live: () => true,
+    frame: (frame) => frames.push(frame),
+    ended: (run, end) => ends.push([run, end]),
+    connected: () => {},
+    lost: () => lost++,
+  });
+  const source = Source.last;
+  source.emit(2, "text_delta", { delta: "old" });
+  source.emit(3, "text_delta", { delta: "new" });
+  source.emit(4, "done", { run_id: "r", status: "failed", error: "ValueError: boom" });
+  source.emit(5, "agent_completed", { agent_id: "c", child_id: "c" });
+  expect(frames).toEqual([
+    { type: "event", event: "text_delta", payload: { delta: "new" } },
+    { type: "event", event: "agent_completed", payload: { agent_id: "c", child_id: "c" } },
+  ]);
+  expect(ends).toEqual([
+    ["r", [{ type: "error", message: "ValueError: boom" }, { type: "done", status: "errored" }]],
+  ]);
+  // A dropped connection is retried by EventSource; a refused one is lost.
+  source.onerror?.();
+  expect(lost).toBe(0);
+  source.readyState = Source.CLOSED;
+  source.onerror?.();
+  expect(lost).toBe(1);
+  close();
+  expect(source.closed).toBe(true);
 });

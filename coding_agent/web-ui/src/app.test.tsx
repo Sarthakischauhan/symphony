@@ -9,7 +9,8 @@ import {
   act,
 } from "@testing-library/react";
 import { App } from "./main";
-// core_server's run event stream: named events, `id: <run>:<ordinal>`.
+// The held session's event stream: named events, `id: <session>:<n>`, open
+// between runs, with each run's end as `done`.
 let source: any;
 class Stream {
   static CLOSED = 2;
@@ -28,7 +29,7 @@ class Stream {
   }
   emit(ordinal: number, event_type: string, payload: object) {
     this.listeners[event_type]?.({
-      lastEventId: `run-1:${ordinal}`,
+      lastEventId: `session-1:${ordinal}`,
       data: JSON.stringify({ event_type, payload }),
     });
   }
@@ -36,7 +37,6 @@ class Stream {
     this.readyState = 2;
   }
 }
-let runStatus = "running";
 const server = (calls: any[]) =>
   vi.fn(async (url, options) => {
     calls.push([url, options]);
@@ -50,11 +50,9 @@ const server = (calls: any[]) =>
             ? { defaultProviderId: "", providers: [] }
             : path === "/api/runs"
               ? { run_id: "run-1", session_id: "session-1", status: "queued", events_url: "/api/runs/run-1/events" }
-              : path === "/api/runs/run-1"
-                ? { run_id: "run-1", status: runStatus }
-                : path.endsWith("/answer") || path.endsWith("/interrupt")
-                  ? null
-                  : { owned: true, messages: [], events: [], children: [], model: "", runs: [] };
+              : path.endsWith("/answer") || path.endsWith("/interrupt")
+                ? null
+                : { owned: true, messages: [], events: [], children: [], model: "", cursor: 0, running: "" };
     return {
       ok: true,
       status: body === null ? 204 : 200,
@@ -71,7 +69,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   sessionStorage.clear();
-  runStatus = "running";
 });
 it("loads history, streams a run, renders SDK tool/approval/subagent widgets", async () => {
   vi.stubGlobal("EventSource", Stream);
@@ -82,8 +79,10 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   const input = await screen.findByLabelText("Coding task");
   fireEvent.change(input, { target: { value: "Build a report" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  // The run's event stream opens once core_server accepts the run.
-  await waitFor(() => expect(source?.url).toContain("/api/runs/run-1/events?token="));
+  // The new session's event stream opens from the history's cursor.
+  await waitFor(() =>
+    expect(source?.url).toContain("/api/sessions/session-1/events?after=0&token="),
+  );
   await waitFor(() => expect(screen.queryByText("reconnecting…")).toBeNull());
   const run = calls.find(([url]) => url === "/api/runs");
   expect(JSON.parse(run[1].body)).toEqual({ message: "Build a report", session_id: "session-1" });
@@ -165,14 +164,38 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   await act(async () => source.emit(3, "text_delta", { delta: "Working on it" }));
   await paint();
   expect(screen.getAllByText("Working on it")).toHaveLength(1);
-  // The stream ends with the run; its status is the run's end.
-  runStatus = "completed";
-  await act(async () => {
-    source.readyState = Stream.CLOSED;
-    source.onerror();
-  });
+  // The run's end arrives as `done`; the stream stays open for what follows.
+  await act(async () =>
+    source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
+  );
   await screen.findByRole("button", { name: "Send message" });
-  expect(calls.some(([url]) => url === "/api/runs/run-1")).toBe(true);
+  expect(source.readyState).toBe(1);
+  // A background subagent's output after the run still reaches the page.
+  await act(async () =>
+    source.emit(31, "agent_completed", { agent_id: "c", child_id: "c", label: "Research", result: "Found it" }),
+  );
+  await paint();
+  expect(screen.getByText("Research")).toBeTruthy();
+});
+
+it("reopens the session when the server drops the stream for good", async () => {
+  vi.stubGlobal("EventSource", Stream);
+  const calls: any[] = [];
+  vi.stubGlobal("fetch", server(calls));
+  render(<App />);
+  const input = await screen.findByLabelText("Coding task");
+  fireEvent.change(input, { target: { value: "Build a report" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(source?.url).toContain("/api/sessions/session-1/events"));
+  const reads = () => calls.filter(([url]) => url === "/api/sessions/session-1").length;
+  const before = reads();
+  const dropped = source;
+  await act(async () => {
+    dropped.readyState = Stream.CLOSED;
+    dropped.onerror();
+  });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  await waitFor(() => expect(source).not.toBe(dropped));
 });
 
 it("answers an approval card with the chosen choice through the run's answer route", async () => {
@@ -232,11 +255,9 @@ it("stops the run through its interrupt route and shows a failed run's error", a
   await waitFor(() =>
     expect(calls.some(([url]) => url === "/api/runs/run-1/interrupt")).toBe(true),
   );
-  runStatus = "failed";
-  await act(async () => {
-    source.readyState = Stream.CLOSED;
-    source.onerror();
-  });
+  await act(async () =>
+    source.emit(2, "done", { run_id: "run-1", status: "failed", error: null }),
+  );
   await paint();
   expect(await screen.findByText("Run failed")).toBeTruthy();
 });

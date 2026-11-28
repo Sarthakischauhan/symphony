@@ -149,25 +149,29 @@ const models = {
   ],
 };
 const sessionModels: Record<string, string> = {};
-// core_server runs: each run's events, in order, and who is reading them.
+// core_server runs, and each held session's stream: every event of its runs
+// in order, and each run's end as `done`; it stays open between runs.
 type Listener = (event: string, payload: object, ordinal: number) => void;
 type Run = {
   session: string;
-  events: [string, object][];
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
-  listeners: Set<Listener>;
-  ended: Set<() => void>;
 };
+type Stream = { events: [string, object][]; listeners: Set<Listener> };
 const runs: Record<string, Run> = {};
-const sessionRuns: Record<string, string[]> = {};
+const streams: Record<string, Stream> = {};
+const streamOf = (session: string) => (streams[session] ??= { events: [], listeners: new Set() });
+const publish = (session: string, event: string, payload: object) => {
+  const s = streamOf(session);
+  s.events.push([event, payload]);
+  s.listeners.forEach((l) => l(event, payload, s.events.length));
+};
 const emit = (run: string, event: string, payload: object) => {
-  const r = runs[run];
-  r.events.push([event, payload]);
-  r.listeners.forEach((l) => l(event, payload, r.events.length));
+  if (runs[run].status === "running") publish(runs[run].session, event, payload);
 };
 const end = (run: string, status: Run["status"]) => {
+  if (runs[run].status !== "running" && runs[run].status !== "queued") return;
   runs[run].status = status;
-  runs[run].ended.forEach((close) => close());
+  publish(runs[run].session, "done", { run_id: run, status, error: null });
 };
 // started_at is epoch seconds, as the harness sends it.
 const startedAt = () => Date.now() / 1000;
@@ -213,8 +217,7 @@ async function play(id: string, prompt: string) {
 }
 const start = (session: string, prompt: string) => {
   const id = `run-${Date.now()}`;
-  runs[id] = { session, events: [], status: "queued", listeners: new Set(), ended: new Set() };
-  (sessionRuns[session] ??= []).push(id);
+  runs[id] = { session, status: "queued" };
   const s = sessions.find((x) => x.session_id === session);
   if (s && !s.first_message) s.first_message = prompt;
   void play(id, prompt);
@@ -268,12 +271,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       ...(id === "hist" ? history : { messages: [], events: [], children: [] }),
       owned: owned.has(id),
       model: owned.has(id) ? sessionModels[id] || models.providers[0].defaultModel : "",
-      runs: sessionRuns[id] ?? [],
+      // The mock keeps no transcript: its stream replays from the start.
+      cursor: 0,
+      running: Object.keys(runs).find((run) => runs[run].session === id && runs[run].status === "running") ?? "",
     });
   return json({ detail: "Not found" }, 404);
 };
 
-// core_server's run stream: named events with `id: <run>:<ordinal>`; it closes when the run ends.
+// The session stream: named events with `id: <session>:<n>`, from `after`.
 class MockEventSource {
   static CLOSED = 2;
   readyState = 1;
@@ -281,32 +286,25 @@ class MockEventSource {
   onerror: (() => void) | null = null;
   private handlers: Record<string, (e: { lastEventId: string; data: string }) => void> = {};
   private listener: Listener;
-  private closed: () => void;
-  private id: string;
+  private stream: Stream;
   constructor(url: string) {
-    this.id = new URL(url, location.href).pathname.split("/")[3];
-    const run = runs[this.id];
-    this.listener = (event, payload, ordinal) =>
-      this.handlers[event]?.({ lastEventId: `${this.id}:${ordinal}`, data: JSON.stringify({ event_type: event, payload }) });
-    this.closed = () => {
-      this.readyState = MockEventSource.CLOSED;
-      this.onerror?.();
-    };
+    const at = new URL(url, location.href);
+    const session = at.pathname.split("/")[3];
+    const after = Number(at.searchParams.get("after") ?? 0);
+    this.stream = streamOf(session);
+    this.listener = (event, payload, n) =>
+      this.handlers[event]?.({ lastEventId: `${session}:${n}`, data: JSON.stringify({ event_type: event, payload }) });
     setTimeout(() => {
       this.onopen?.();
-      run.events.forEach(([event, payload], i) => this.listener(event, payload, i + 1));
-      if (run.status === "running" || run.status === "queued") {
-        run.listeners.add(this.listener);
-        run.ended.add(this.closed);
-      } else this.closed();
+      this.stream.events.slice(after).forEach(([event, payload], i) => this.listener(event, payload, after + i + 1));
+      this.stream.listeners.add(this.listener);
     });
   }
   addEventListener(event: string, handler: (e: { lastEventId: string; data: string }) => void) {
     this.handlers[event] = handler;
   }
   close() {
-    runs[this.id].listeners.delete(this.listener);
-    runs[this.id].ended.delete(this.closed);
+    this.stream.listeners.delete(this.listener);
   }
 }
 Object.defineProperty(window, "EventSource", { configurable: true, value: MockEventSource });

@@ -23,13 +23,8 @@ import "@sarchauhan/chat/styles.css";
 import "./style.css";
 import { api, withToken } from "./api";
 import {
-  finished,
-  fromControlPlane,
-  isFinished,
-  ordinal,
-  RENDERED_EVENTS,
+  followSession,
   type RunAccepted,
-  type RunState,
 } from "./controlPlane";
 import { ApprovalCard } from "./Approval";
 import { historical, initial, reduce, type Row, type State } from "./events";
@@ -56,11 +51,13 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-// A held session's baseline lists the runs since it was opened, to replay.
+// A held session's history comes with the stream cursor to follow from and
+// the run in progress, if any.
 type SessionView = SessionHistory & {
   owned: boolean;
   model: string;
-  runs: string[];
+  cursor: number;
+  running: string;
 };
 type CatalogModel = {
   id: string;
@@ -166,15 +163,16 @@ export function App() {
     showUsage: true,
     ...stored("symphony-preferences", {}),
   }));
-  // The run event stream being read, and how to let its follower go.
-  const stream = useRef<{ source: EventSource; release: () => void } | null>(
-      null,
-    ),
+  // The session event stream being read, and its close.
+  const stream = useRef<(() => void) | null>(null),
     generation = useRef(0),
-    // A session's runs are read one after another, oldest first.
-    chain = useRef<Promise<void>>(Promise.resolve()),
-    // The run being read: the one a stop, a cancel or an answer goes to.
-    current = useRef(""),
+    // Runs started and not yet ended, oldest first: the first is the one a
+    // stop or an answer goes to.
+    active = useRef<string[]>([]),
+    // Each started run's settle, called when its `done` arrives.
+    waiters = useRef(new Map<string, () => void>()),
+    // Runs whose `done` arrived before their start returned.
+    ended = useRef(new Set<string>()),
     // Frames applied since the session opened; the reducer's row ids.
     applied = useRef(0),
     scroller = useRef<HTMLDivElement>(null),
@@ -214,67 +212,35 @@ export function App() {
     }
     if (frame.type === "event" && frame.event === "run_started") refresh();
   };
-  // Read one run's events until it ends, then apply its end state.
-  function read(run: string, opened: number) {
-    return new Promise<void>((resolve) => {
-      if (opened !== generation.current) return resolve();
-      let cursor = 0;
-      const source = new EventSource(withToken(`/api/runs/${run}/events`));
-      const release = () => {
-        source.close();
-        if (stream.current?.source === source) stream.current = null;
-        if (current.current === run) current.current = "";
-        resolve();
-      };
-      stream.current = { source, release };
-      current.current = run;
-      source.onopen = () => setConnected(true);
-      // The stream also closes when the run ends; its status says which.
-      source.onerror = () => {
-        if (opened !== generation.current) return release();
-        setConnected(false);
-        api<RunState>(`runs/${run}`)
-          .then((state) => {
-            if (opened !== generation.current) return release();
-            if (isFinished(state.status)) {
-              setConnected(true);
-              finished(state).forEach(apply);
-              refresh();
-              release();
-            } else if (source.readyState === EventSource.CLOSED) {
-              error(new Error("Run stream closed; reopen session to recover"));
-              release();
-            }
-          })
-          .catch((e) => {
-            error(e);
-            release();
-          });
-      };
-      for (const name of RENDERED_EVENTS)
-        source.addEventListener(name, (message) => {
-          if (opened !== generation.current) return;
-          // Ordinals count every run event, including the ones not listened
-          // for; a reconnect resumes after the last id, so skip only repeats.
-          const seq = ordinal(message.lastEventId, run);
-          if (seq <= cursor) return;
-          cursor = seq;
-          fromControlPlane(JSON.parse(message.data)).forEach(apply);
-        });
-    });
-  }
-  // Queue a run behind the session's earlier runs; settles when it has ended.
-  const follow = (run: string) => {
-    const opened = generation.current;
-    const next = chain.current.then(() => read(run, opened));
-    chain.current = next;
-    return next;
+  // Let every started run's caller go, as when the page leaves the session.
+  const settleAll = () => {
+    waiters.current.forEach((settle) => settle());
+    waiters.current.clear();
+    ended.current.clear();
+    active.current = [];
   };
+  // A run ended: apply its end, and settle whoever started it.
+  const runEnded = (run: string, frames: Frame[]) => {
+    frames.forEach(apply);
+    refresh();
+    active.current = active.current.filter((id) => id !== run);
+    const settle = waiters.current.get(run);
+    if (settle) {
+      waiters.current.delete(run);
+      settle();
+    } else ended.current.add(run);
+  };
+  // Settles when the run's `done` arrives on the session stream.
+  const untilEnded = (run: string) =>
+    new Promise<void>((resolve) => {
+      if (ended.current.delete(run)) resolve();
+      else waiters.current.set(run, resolve);
+    });
   async function open(id: string) {
     const opened = ++generation.current;
-    stream.current?.release();
-    chain.current = Promise.resolve();
-    current.current = "";
+    stream.current?.();
+    stream.current = null;
+    settleAll();
     backlog.current = [];
     applied.current = 0;
     following.current = true;
@@ -289,8 +255,18 @@ export function App() {
       setState({ ...historical(data), model: data.model || "" });
       setOwned(data.owned);
       setConnected(data.owned);
-      // A held session replays every run since it was opened, then follows.
-      data.runs.forEach((run) => void follow(run));
+      if (!data.owned) return;
+      active.current = data.running ? [data.running] : [];
+      // A held session's stream carries everything since the history was read.
+      const url = withToken(`/api/sessions/${id}/events?after=${data.cursor}`);
+      stream.current = followSession(id, data.cursor, url, {
+        live: () => opened === generation.current,
+        frame: apply,
+        ended: runEnded,
+        connected: setConnected,
+        // The server no longer holds this cursor: read the session afresh.
+        lost: () => void open(id),
+      });
     } catch (e) {
       error(e);
     }
@@ -328,7 +304,9 @@ export function App() {
       : await api<RunAccepted>("runs", { ...request, session_id: id });
     if (model) setState((s) => ({ ...s, model }));
     refresh();
-    return { run: run.run_id, ended: follow(run.run_id) };
+    // Its `done` may already have arrived on the session stream.
+    if (!ended.current.has(run.run_id)) active.current.push(run.run_id);
+    return { run: run.run_id, ended: untilEnded(run.run_id) };
   }
   const stop = async (run: string) => {
     if (run) await api(`runs/${run}/interrupt`, {}).catch(error);
@@ -397,7 +375,8 @@ export function App() {
     if (selected) void open(selected);
     return () => {
       ++generation.current;
-      stream.current?.release();
+      stream.current?.();
+      settleAll();
     };
   }, []);
   useEffect(() => {
@@ -500,7 +479,7 @@ export function App() {
                     variant="outline"
                     size="sm"
                     className="pill"
-                    onClick={() => void stop(current.current)}
+                    onClick={() => void stop(active.current[0] ?? "")}
                   >
                     Stop run
                   </Button>
@@ -555,7 +534,7 @@ export function App() {
                   {pending.map((q) => {
                     // Both widgets answer the run that asked.
                     const answer = async (value: string) => {
-                      await api(`runs/${current.current}/answer`, {
+                      await api(`runs/${active.current[0] ?? ""}/answer`, {
                         request_id: q.request_id,
                         value,
                       });

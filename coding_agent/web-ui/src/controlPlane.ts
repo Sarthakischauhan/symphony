@@ -1,9 +1,10 @@
-// core_server run events as the stdio frames the reducer renders.
+// core_server run events as the protocol frames the reducer renders.
 //
-// Symphony Web streams each run from core_server's
-// `GET /api/runs/{id}/events`: named SSE events with `id: <run>:<ordinal>` and
-// `data: {event_type, payload}`. The stream ends when the run does, so its
-// end state comes from `GET /api/runs/{id}` as a `done` frame.
+// Symphony Web follows each held session's `GET /api/sessions/{id}/events`:
+// named SSE events with `id: <session>:<n>` and `data: {event_type, payload}`,
+// the same events core_server's run streams carry. It stays open between runs,
+// so a background subagent's late output still arrives, and each run's end
+// comes as a `done` event with the run's status.
 import { parseFrame, type DoneFrame, type Frame } from "./frames";
 
 export type ControlPlaneEvent = {
@@ -85,8 +86,9 @@ export function fromControlPlane(event: ControlPlaneEvent): Frame[] {
   return input ? [frame, input] : [frame];
 }
 
-export const isFinished = (status: RunStatus) =>
-  status === "completed" || status === "failed" || status === "cancelled";
+const FINISHED: RunStatus[] = ["completed", "failed", "cancelled"];
+const isFinished = (status: unknown): status is RunStatus =>
+  FINISHED.some((item) => item === status);
 
 /** A finished run's end: an error for a failure, then `done`. */
 export function finished(run: RunState): Frame[] {
@@ -102,10 +104,63 @@ export function finished(run: RunState): Frame[] {
     : [done];
 }
 
-/** The transport ordinal of an event id `<run_id>:<ordinal>`; 0 when it is not for `runId`. */
-export function ordinal(eventId: string, runId: string): number {
+/** The ordinal of an event id `<stream>:<ordinal>`; 0 when it is not for `streamId`. */
+export function ordinal(eventId: string, streamId: string): number {
   const at = eventId.lastIndexOf(":");
-  if (at < 0 || eventId.slice(0, at) !== runId) return 0;
+  if (at < 0 || eventId.slice(0, at) !== streamId) return 0;
   const value = Number(eventId.slice(at + 1));
   return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+export type SessionStreamHandlers = {
+  // False once the page has moved to another session.
+  live: () => boolean;
+  frame: (frame: Frame) => void;
+  // A run's end, as the frames to apply.
+  ended: (run: string, frames: Frame[]) => void;
+  connected: (on: boolean) => void;
+  // The server ended the stream for good (it no longer holds the cursor or
+  // the session): read the session afresh.
+  lost: () => void;
+};
+
+/** Follow a held session's event stream at `url` from event `cursor`; returns its close. */
+export function followSession(
+  sessionId: string,
+  cursor: number,
+  url: string,
+  on: SessionStreamHandlers,
+): () => void {
+  const source = new EventSource(url);
+  let seen = cursor;
+  source.onopen = () => on.connected(true);
+  // EventSource reconnects a dropped stream with Last-Event-ID by itself; it
+  // closes for good only when the server refuses it.
+  source.onerror = () => {
+    if (!on.live()) return source.close();
+    on.connected(false);
+    if (source.readyState === EventSource.CLOSED) on.lost();
+  };
+  const read = (message: MessageEvent<string>) => {
+    if (!on.live()) return;
+    const seq = ordinal(message.lastEventId, sessionId);
+    if (seq <= seen) return;
+    seen = seq;
+    const event: ControlPlaneEvent = JSON.parse(message.data);
+    if (event.event_type !== "done")
+      return fromControlPlane(event).forEach(on.frame);
+    const { run_id, status, error } = event.payload;
+    if (typeof run_id === "string" && isFinished(status))
+      on.ended(
+        run_id,
+        finished({
+          run_id,
+          status,
+          error: typeof error === "string" ? error : null,
+        }),
+      );
+  };
+  for (const name of [...RENDERED_EVENTS, "done"])
+    source.addEventListener(name, read);
+  return () => source.close();
 }

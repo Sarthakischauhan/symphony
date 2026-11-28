@@ -1,10 +1,17 @@
 """core_server's run contract over one in-process ``CodingAgent`` per session.
 
 Symphony Web opens a session (new or saved) as a :class:`LiveSession`: the
-session's lease, its agent, and the sink that hands the agent's events to the
-run in progress. :class:`CodingAgentBackend` is core_server's ``RunBackend``
-and ``RunControl`` for those sessions. core_server's ``RunManager`` queues each
-session's runs behind one another, and its routes stream, answer and stop them.
+session's lease, its agent, the sink that receives the agent's events, and the
+session's :class:`SessionStream`. :class:`CodingAgentBackend` is core_server's
+``RunBackend`` and ``RunControl`` for those sessions. core_server's
+``RunManager`` queues each session's runs behind one another, and its routes
+start, answer and stop them.
+
+Every event the agent emits reaches the session stream, including what a
+background subagent emits after its parent's run has ended; the run in
+progress also records it. The page renders the session stream. When a run
+ends, the stream carries a ``done`` event with its status, as the stdio ``done``
+frame did.
 """
 
 from __future__ import annotations
@@ -30,18 +37,84 @@ from coding_agent.widget_fields import EventFields
 logger = logging.getLogger(__name__)
 
 CLIENT = "web"
-# A run's terminal events, as core_server's RunManager reads them.
-TERMINAL_EVENTS = frozenset({"run_completed", "run_failed", "run_cancelled", "run_limit_exceeded"})
 # RunContext.metadata key for the image files a run sends with its prompt.
 ATTACHMENTS = "attachments"
+FINISHED = frozenset({"completed", "failed", "cancelled"})
 
 
 class AgentStartError(RuntimeError):
     """A session's agent could not be built, usually for want of a configured provider."""
 
 
+class RunError(RuntimeError):
+    """A run's failure, named ``Type: message`` by the exception that ended it, as stdio named it."""
+
+
+class StreamGone(LookupError):
+    """A session stream no longer holds the events after the cursor asked for."""
+
+
+class SessionStream:
+    """A session's events, numbered from 1, kept from the start of its latest run.
+
+    The page reads it from a cursor and gets every later event as it arrives.
+    Events before the latest run's start are dropped when that run starts:
+    the session's saved history holds them by then.
+    """
+
+    def __init__(self) -> None:
+        self.events: list[ControlPlaneEvent] = []
+        # The number of the first event in ``events``.
+        self.first = 1
+        self.closed = False
+        self._wake = asyncio.Event()
+
+    @property
+    def last(self) -> int:
+        """The number of the newest event; 0 before the first."""
+        return self.first + len(self.events) - 1
+
+    def publish(self, event_type: str, payload: dict[str, Any]) -> None:
+        self.events.append(ControlPlaneEvent.typed(event_type, payload))
+        self._wake.set()
+        self._wake = asyncio.Event()
+
+    def trim(self, through: int) -> None:
+        """Drop the events numbered up to ``through``."""
+        drop = min(max(through - self.first + 1, 0), len(self.events))
+        del self.events[:drop]
+        self.first += drop
+
+    def close(self) -> None:
+        """End every reader once it has what was published."""
+        self.closed = True
+        self._wake.set()
+
+    def read(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+        """Every event after number ``after``, then each new one, until the stream closes.
+
+        ``StreamGone`` at once when ``after`` is not a cursor this stream can
+        continue from; a reader that later falls behind a trim simply ends.
+        """
+        if not self.first - 1 <= after <= self.last:
+            raise StreamGone(after)
+        return self._follow(after)
+
+    async def _follow(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+        while True:
+            wake = self._wake
+            while after < self.last:
+                if after < self.first - 1:
+                    return
+                after += 1
+                yield after, self.events[after - self.first]
+            if after < self.first - 1 or self.closed:
+                return
+            await wake.wait()
+
+
 class SessionSink(EventSink):
-    """One agent's sink: the widget fields on every event, delivered to the run in progress.
+    """One agent's sink: the widget fields on every event, to the session stream and the run in progress.
 
     Questions wait for a person (``HumanInteraction``), who answers through
     ``CodingAgentBackend.answer``.
@@ -51,36 +124,49 @@ class SessionSink(EventSink):
         super().__init__()
         self.interaction = HumanInteraction(self)
         self.fields = EventFields()
+        self.stream = SessionStream()
         self.run: EventSink | None = None
-        # The last terminal event the harness reported in the current run.
-        self.finished = ""
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         target = self.run
-        if target is None:
-            return
-        if event_type in TERMINAL_EVENTS:
-            self.finished = event_type
         for name, body in self.fields.apply(event_type, payload):
-            await target.deliver(name, body)
+            self.stream.publish(name, body)
+            if target is not None:
+                await target.deliver(name, body)
 
 
 class LiveSession:
-    """A session this server holds: its lease, agent and sink, and the runs it started."""
+    """A session this server holds: its lease, agent and sink, and the history the page starts from."""
 
-    def __init__(self, lease: SessionLease, agent: CodingAgent, sink: SessionSink, baseline: dict[str, object]) -> None:
+    def __init__(self, lease: SessionLease, agent: CodingAgent, sink: SessionSink, store: JsonlPersistence) -> None:
         self.lease = lease
         self.agent = agent
         self.sink = sink
-        # The saved history when the session was opened; ``runs`` replays everything since.
-        self.baseline = baseline
-        self.runs: list[str] = []
+        self.store = store
+        # The run in progress, and the saved history and stream cursor when it started.
         self.running = ""
+        self.history: dict[str, object] = {}
+        self.since = 0
+
+    async def view(self) -> dict[str, object]:
+        """The history to render and the stream cursor to follow from.
+
+        During a run that is the history when it started and its events since;
+        otherwise the saved history now. The cursor is read first: an event is
+        saved before the stream has it, so none falls between the two.
+        """
+        if self.running:
+            return {**self.history, "cursor": self.since, "running": self.running}
+        cursor = self.sink.stream.last
+        return {**await session_records(self.store, self.lease.session_id), "cursor": cursor, "running": ""}
 
     async def run(self, run_id: str, request: RunRequest, attachments: Sequence[str], target: EventSink) -> None:
         """One prompt: a slash command without the model, or an agent turn."""
         agent, sink = self.agent, self.sink
-        sink.run, sink.finished, self.running = target, "", run_id
+        self.since = sink.stream.last
+        self.history = await session_records(self.store, self.lease.session_id)
+        sink.stream.trim(self.since)
+        sink.run, self.running = target, run_id
         try:
             if request.model_id and request.model_id != agent.harness.model_id:
                 switch_model(agent, request.model_id)
@@ -92,13 +178,9 @@ class LiveSession:
                     raise ValueError("Slash commands do not accept image attachments")
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
-            try:
-                await agent.run(user_content(request.message, attachments))
-            except Exception:
-                # The harness reports its own failures as terminal events first.
-                if not sink.finished:
-                    raise
-                logger.info("Run %s ended with %s", run_id, sink.finished, exc_info=True)
+            await agent.run(user_content(request.message, attachments))
+        except Exception as exc:
+            raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:
             sink.run, self.running = None, ""
 
@@ -111,11 +193,13 @@ class CodingAgentBackend:
         self.model = model
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
-        # The web client's sessions, read for those this server does not hold.
+        # The web client's sessions, read for history.
         self.store = JsonlPersistence(sessions_dir(workspace, client=CLIENT))
         self.store.client = CLIENT
         self._opening = asyncio.Lock()
         self._closed = False
+        # Tasks that put each run's end on its session stream.
+        self._watchers: set[asyncio.Task[None]] = set()
 
     async def open(self, session_id: str | None = None, model: str | None = None) -> LiveSession:
         """Hold ``session_id`` (a new session when None) with its own agent.
@@ -133,17 +217,12 @@ class CodingAgentBackend:
             sid = session_id or str(uuid.uuid4())
             lease = claim_session(sid, workspace=self.workspace, kind=CLIENT, model_id=model or self.model or "")
             try:
-                baseline = (
-                    await session_records(self.store, sid)
-                    if session_id is not None
-                    else {"messages": [], "events": [], "children": []}
-                )
                 sink = SessionSink()
                 agent = await asyncio.to_thread(self._build, sid, model or self.model, sink)
             except BaseException:
                 lease.release()
                 raise
-            live = LiveSession(lease, agent, sink, baseline)
+            live = LiveSession(lease, agent, sink, self.store)
             self.sessions[sid] = live
             return live
 
@@ -168,8 +247,18 @@ class CodingAgentBackend:
             await live.run(run_id, submission.request, attachments, sink)
 
         record = await self.manager.start(submission.context, execute)
-        live.runs.append(record.run_id)
+        watcher = asyncio.create_task(self._announce_end(live, record))
+        self._watchers.add(watcher)
+        watcher.add_done_callback(self._watchers.discard)
         return record
+
+    async def _announce_end(self, live: LiveSession, record: RunRecord) -> None:
+        """Put the run's end on its session stream once its status is final."""
+        async with record.condition:
+            await record.condition.wait_for(lambda: record.status in FINISHED)
+        live.sink.stream.publish(
+            "done", {"run_id": record.run_id, "status": record.status, "error": record.error}
+        )
 
     async def get(self, run_id: str) -> RunRecord:
         return await self.manager.get(run_id)
@@ -201,15 +290,25 @@ class CodingAgentBackend:
         return (await self.manager.cancel(run_id)).status == "cancelled"
 
     async def shutdown(self) -> None:
+        """Stop every run, then shut each session's agent down and release its lease.
+
+        One agent failing to shut down is logged and does not keep the others
+        running or their sessions held.
+        """
         async with self._opening:
             self._closed = True
         await self.manager.shutdown()
-        for live in list(self.sessions.values()):
+        if self._watchers:
+            await asyncio.gather(*tuple(self._watchers), return_exceptions=True)
+        for sid, live in list(self.sessions.items()):
             try:
                 await live.agent.harness.shutdown_children()
                 await live.agent.shutdown()
+            except Exception:
+                logger.exception("Session %s did not shut down cleanly", sid)
             finally:
                 live.lease.release()
+                live.sink.stream.close()
         self.sessions.clear()
 
 
@@ -218,4 +317,14 @@ def run_context(session_id: str, attachments: Sequence[str] = ()) -> RunContext:
     return RunContext(session_id=session_id, metadata={ATTACHMENTS: tuple(attachments)} if attachments else {})
 
 
-__all__ = ["AgentStartError", "CLIENT", "CodingAgentBackend", "LiveSession", "SessionSink", "run_context"]
+__all__ = [
+    "AgentStartError",
+    "CLIENT",
+    "CodingAgentBackend",
+    "LiveSession",
+    "RunError",
+    "SessionSink",
+    "SessionStream",
+    "StreamGone",
+    "run_context",
+]

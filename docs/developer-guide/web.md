@@ -50,9 +50,13 @@ catalog for the composer's picker. A run only reaches a session this server
 holds; otherwise it is refused with 409 "Resume session first". Web's own routes
 open and read sessions: `POST /api/sessions` (new) and
 `/api/sessions/{id}/resume` take an optional `model`; `GET /api/sessions` lists
-them; `GET /api/sessions/{id}` returns the transcript, its events and children,
-and for a held session the ids of its runs since it was opened. A prompt with
-images goes to `POST /api/sessions/{id}/runs`, which stages them for the agent.
+them; `GET /api/sessions/{id}` returns the saved transcript, its events and
+children, and for a held session the session stream's `cursor` and the run in
+progress (`running`, or empty). `GET /api/sessions/{id}/events` is a held
+session's stream (409 when this server does not hold it). A prompt with images
+goes to `POST /api/sessions/{id}/runs`, which stages them for the agent; when
+the run queue is full it answers 503 with `Retry-After: 1`, as `POST /api/runs`
+does, and removes the staged images.
 `/api/info` names the workspace path and git branch.
 
 The model and reasoning effort picked in the composer apply to each run: the
@@ -60,16 +64,26 @@ agent switches models through `select_model`, and an unknown model or an
 effort the model does not support fails that run with its reason, leaving the
 session usable. `core_server` caps a message at 32,000 characters (413).
 
-Each run event arrives as a named SSE event with `id: <run_id>:<ordinal>` and
-`data: {event_type, payload}`. `src/controlPlane.ts` maps the events the page
-renders to the frames its reducer has always read (a `question_asked` also
-raises the `input_requested` frame), and ignores repeated ids. The stream closes
-when the run ends; the page then reads the run's status for its end (`done`,
-or an error first for a failed run). `Last-Event-ID` resumes a dropped stream.
-After a refresh the page replays each of the held session's runs in order.
-Events are retained in server memory for the server's lifetime (the 1,024 most
-recent finished runs); restarting the server restores durable transcripts, not
-token deltas.
+The page follows the held session's stream, not each run's: every event the
+session's agents emit, the background subagents' too, so a subagent that
+outlives its parent run still reaches the page. Each event is a named SSE
+event with `id: <session_id>:<n>` and `data: {event_type, payload}`, the same
+events `core_server`'s run streams carry, and each run's end is a `done` event
+with `{run_id, status, error}`. A failed run's error reads `Type: message`.
+`src/controlPlane.ts` maps the events the page renders to the frames its
+reducer has always read (a `question_asked` also raises the `input_requested`
+frame), and ignores repeated ids. `Last-Event-ID` (or `?after=<n>`) resumes a
+dropped stream. A run's status comes only from its root agent's terminal
+event, so a subagent's failure does not fail the run.
+
+History comes from the session's own saved transcript, never from replaying
+runs (`core_server` forgets finished runs past its 1,024 most recent). The
+stream keeps events from the start of the session's latest run: a page opened
+during a run gets the history saved before it and the stream's cursor at its
+start, and a page opened between runs gets the transcript and the current
+cursor. A cursor the stream no longer holds answers 410, and the page reads the
+session afresh. Restarting the server restores durable transcripts, not token
+deltas.
 
 The service has no remote-bind option. `coding_agent.web.guard` checks exact
 Host, same-origin Origin and Fetch Metadata, and a random capability on every
@@ -117,7 +131,7 @@ npm ci
 npm test
 npm run build
 cd ../..
-uv run --no-sync pytest coding_agent/tests/test_web.py
+uv run --no-sync pytest coding_agent/tests/web
 uv run --no-sync ruff check .
 uv build --package symphony-code -o dist
 # After installing the workspace wheels in an isolated virtual environment:
@@ -149,9 +163,10 @@ wheel; existing installs do not change merely because a new SDK package is publi
 
 HTTP tests run a local OpenAI-compatible model stub through the real agent,
 so no provider keys or live model requests are required. They cover history,
-file-writing tasks, approvals, streaming replay, cancellation, queued runs,
-ownership conflicts, two sessions running at once, shutdown and request
-security. The browser test covers the compiled UI,
+file-writing tasks, approvals, the session stream and its replay, a background
+subagent finishing after its run, history past forgotten runs, cancellation,
+queued runs, a full run queue, ownership conflicts, two sessions running at
+once, shutdown and request security. The browser test covers the compiled UI,
 questions, multiple turns and refresh. Live provider behavior depends on the
 user's configured provider and is not exercised by these tests.
 

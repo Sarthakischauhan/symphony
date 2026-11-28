@@ -80,6 +80,7 @@ def create_app(
 
     app = FastAPI(title="Symphony Web", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.backend = backend
+    app.state.uploads = uploads
     install_middlewares(app, config, prefix="/api")
     # Added last, so it runs first.
     app.add_middleware(WebGuard, origin=origin, token=token)
@@ -110,6 +111,7 @@ def stopped(signum: int, frame: FrameType | None) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """``symphony web``: serve the workspace on a free loopback port until Ctrl-C; the exit status."""
     parser = argparse.ArgumentParser(prog="symphony web", description="Run Symphony in your local browser")
     parser.add_argument("--workspace", default=".")
     parser.add_argument("--model")
