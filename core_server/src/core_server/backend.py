@@ -76,8 +76,8 @@ class InProcessRunBackend:
         record = await self.manager.get(run_id)
         if record.status != "queued":
             return False
-        await self.manager.cancel(run_id)
-        return record.status == "cancelled"
+        cancelled = await self.manager.cancel(run_id)
+        return cancelled.status == "cancelled"
 
     async def shutdown(self) -> None:
         await self.manager.shutdown()
