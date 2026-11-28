@@ -8,6 +8,8 @@ Release preparation for `core-server` 0.0.1, its first PyPI release (not uploade
 - An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
 - `RunManager` keeps at most `max_finished_runs` (default 1024) finished runs and drops idle session locks.
 - `core-server --version` and repeatable `--cors ORIGIN`.
+- `GET /models` reports each model's `contextWindow` when the core_ai catalog knows it.
+- A run's status comes from its root agent's terminal event only; a subagent that shares the run's sink and finishes or fails does not change it.
 - `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code and web publishers skip.
 
 ## 0.0.12
