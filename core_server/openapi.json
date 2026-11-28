@@ -252,6 +252,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "409": {
+            "description": "No open question has that request_id: it is stale or already answered"
+          },
           "422": {
             "description": "Validation Error",
             "content": {

@@ -102,7 +102,7 @@ class RunControl(Protocol):
         ...
 
     async def interrupt(self, run_id: str) -> bool:
-        """Stop the run's active turn. False when the run is not running."""
+        """Stop the run's active turn, or cancel it while queued. False once it has finished."""
         ...
 
 

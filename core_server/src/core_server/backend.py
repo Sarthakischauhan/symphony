@@ -57,12 +57,27 @@ class InProcessRunBackend:
         return await self.manager.cancel(run_id)
 
     async def answer(self, run_id: str, request_id: str, value: str) -> bool:
+        """Resolve the running harness's open question ``request_id`` with ``value``.
+
+        False when the run is not running or no open question has that id,
+        including one that was already answered.
+        """
         harness = self._harnesses.get(run_id)
         return harness is not None and harness.submit(Answer(request_id=request_id, value=value))
 
     async def interrupt(self, run_id: str) -> bool:
+        """Stop the run: the harness ``Interrupt`` op while it runs, a cancel while it is queued.
+
+        False when the run has already finished.
+        """
         harness = self._harnesses.get(run_id)
-        return harness is not None and harness.submit(Interrupt())
+        if harness is not None:
+            return harness.submit(Interrupt())
+        record = await self.manager.get(run_id)
+        if record.status != "queued":
+            return False
+        await self.manager.cancel(run_id)
+        return record.status == "cancelled"
 
     async def shutdown(self) -> None:
         await self.manager.shutdown()

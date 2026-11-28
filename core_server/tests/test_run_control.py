@@ -12,6 +12,7 @@ from typing import Any, Iterator
 import httpx
 import uvicorn
 from core_harness import Addon, Tool
+from fastapi.testclient import TestClient
 
 from core_server import InProcessRunBackend, RunControl, RunExecutor, ServerConfig, create_app
 from test_server import BlockingRegistry, FakeRegistry, echo
@@ -87,7 +88,7 @@ def test_answer_route_resolves_the_runs_open_question() -> None:
                 f"/runs/{run['run_id']}/answer",
                 json={"request_id": "not-open", "value": "yes"},
             )
-            assert wrong.status_code == 404
+            assert wrong.status_code == 409
             answered = client.post(
                 f"/runs/{run['run_id']}/answer",
                 json={"request_id": question["request_id"], "value": "yes"},
@@ -102,7 +103,12 @@ def test_answer_route_resolves_the_runs_open_question() -> None:
             f"/runs/{run['run_id']}/answer",
             json={"request_id": question["request_id"], "value": "yes"},
         )
-        assert again.status_code == 404
+        assert again.status_code == 409
+        unknown_run = client.post(
+            "/runs/missing/answer",
+            json={"request_id": question["request_id"], "value": "yes"},
+        )
+        assert unknown_run.status_code == 404
 
 
 def test_interrupt_route_stops_the_active_turn() -> None:
@@ -161,3 +167,18 @@ def test_answer_and_interrupt_routes_exist_only_for_a_run_control_backend() -> N
     full = create_app(config).openapi()["paths"]
     assert "/runs/{run_id}/answer" in full
     assert "/runs/{run_id}/interrupt" in full
+
+
+def test_interrupting_a_queued_run_cancels_it() -> None:
+    registry = BlockingRegistry()
+    app = create_app(ServerConfig(registry=registry, model_id="openai:test"))
+    with TestClient(app) as client:
+        first = client.post("/runs", json={"message": "wait", "session_id": "shared"}).json()
+        assert registry.started.wait(timeout=2)
+        queued = client.post("/runs", json={"message": "next", "session_id": "shared"}).json()
+        assert client.get(f"/runs/{queued['run_id']}").json()["status"] == "queued"
+        interrupted = client.post(f"/runs/{queued['run_id']}/interrupt")
+        assert interrupted.json() == {"interrupted": True}
+        assert client.get(f"/runs/{queued['run_id']}").json()["status"] == "cancelled"
+        assert client.get(f"/runs/{first['run_id']}").json()["status"] == "running"
+        assert client.post(f"/runs/{first['run_id']}/interrupt").json() == {"interrupted": True}

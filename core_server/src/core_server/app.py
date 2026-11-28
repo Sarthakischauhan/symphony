@@ -162,11 +162,19 @@ def create_router(
             "/runs/{run_id}/answer",
             status_code=status.HTTP_204_NO_CONTENT,
             response_class=Response,
+            responses={
+                status.HTTP_409_CONFLICT: {
+                    "description": "No open question has that request_id: it is stale or already answered",
+                },
+            },
         )
         async def answer_run(run_id: str, answer: AnswerRequest, request: Request) -> Response:
             await _authorized_record(request, config, run_backend, run_id)
             if not await control.answer(run_id, answer.request_id, answer.value):
-                raise HTTPException(status_code=404, detail="No open question with that request_id")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="No open question with that request_id",
+                )
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
         @router.post("/runs/{run_id}/interrupt", response_model=RunInterrupted)
