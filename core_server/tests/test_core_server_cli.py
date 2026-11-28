@@ -52,3 +52,17 @@ def preflight_on(app: Any, origin: str) -> httpx.Response:
         "/runs",
         headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
     )
+
+
+def test_cli_rejects_a_wildcard_cors_origin(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def never_serve(app: Any, *, host: str, port: int) -> None:
+        raise AssertionError("core-server must not start with --cors '*'")
+
+    monkeypatch.setattr("core_server.__main__.uvicorn.run", never_serve)
+    monkeypatch.setattr("core_server.__main__.build_config", _cli_config)
+    with pytest.raises(SystemExit) as exited:
+        cli_main(["--cors", "http://localhost:3000", "--cors", "*"])
+    assert exited.value.code == 2
+    assert "--cors '*'" in capsys.readouterr().err

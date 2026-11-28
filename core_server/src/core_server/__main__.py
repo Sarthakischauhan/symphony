@@ -31,6 +31,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Allowed CORS origin (repeat for multiple origins; default: none)",
     )
     args = parser.parse_args(argv)
+    if "*" in args.cors:
+        parser.error(
+            "--cors '*' would let any website start runs, and core-server has no authentication; "
+            "pass each allowed origin instead"
+        )
     load_dotenv(override=True)
     kwargs = {}
     if args.system_prompt is not None:
