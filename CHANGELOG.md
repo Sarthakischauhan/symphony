@@ -8,7 +8,14 @@ Release preparation for `core-server` 0.0.1, its first PyPI release (not uploade
 - An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
 - `RunManager` keeps at most `max_finished_runs` (default 1024) finished runs and drops idle session locks.
 - `core-server --version` and repeatable `--cors ORIGIN`.
-- `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code and web publishers skip.
+- `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
+
+Symphony Web on `core-server` (`symphony-code`, unreleased):
+
+- `symphony web` serves `core-server`'s run routes. Each open session runs as an in-process agent instead of a stdio worker process, and several sessions run side by side in one server. A prompt sent during a run now waits for it instead of returning HTTP 409. API errors are `{"detail": ...}`.
+- Each session holds its own lease (`claim_session`) instead of one module-global lock per process.
+- `symphony-code` depends on `core-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed.
+- `GET /models` in `core-server` reports each model's `contextWindow` when known.
 
 ## 0.0.12
 
