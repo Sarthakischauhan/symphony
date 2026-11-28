@@ -8,15 +8,17 @@ from typing import AsyncIterator
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from core_server.catalog import is_accepted_model, model_registry_response
 from core_server.backend import InProcessRunBackend
 from core_server.config import ServerConfig
 from core_server.execution import RunExecutor
 from core_server.models import (
+    AnswerRequest,
     ModelRegistryResponse,
     RunAccepted,
+    RunInterrupted,
     RunRequest,
     RunSubmission,
     RunStatusResponse,
@@ -25,6 +27,7 @@ from core_server.request_limits import RequestSizeLimitMiddleware
 from core_server.runs import (
     RunBackend,
     RunCapacityError,
+    RunControl,
     RunManager,
     RunNotFoundError,
     RunState,
@@ -151,6 +154,25 @@ def create_router(
         await _authorized_record(request, config, run_backend, run_id)
         record = await run_backend.cancel(run_id)
         return record.response()
+
+    if isinstance(run_backend, RunControl):
+        control = run_backend
+
+        @router.post(
+            "/runs/{run_id}/answer",
+            status_code=status.HTTP_204_NO_CONTENT,
+            response_class=Response,
+        )
+        async def answer_run(run_id: str, answer: AnswerRequest, request: Request) -> Response:
+            await _authorized_record(request, config, run_backend, run_id)
+            if not await control.answer(run_id, answer.request_id, answer.value):
+                raise HTTPException(status_code=404, detail="No open question with that request_id")
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+        @router.post("/runs/{run_id}/interrupt", response_model=RunInterrupted)
+        async def interrupt_run(run_id: str, request: Request) -> RunInterrupted:
+            await _authorized_record(request, config, run_backend, run_id)
+            return RunInterrupted(interrupted=await control.interrupt(run_id))
 
     return router
 

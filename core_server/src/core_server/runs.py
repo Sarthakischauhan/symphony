@@ -6,7 +6,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, runtime_checkable
 
 from core_harness import ControlPlaneEvent, EventSink
 
@@ -84,6 +84,24 @@ class RunBackend(Protocol):
 
     async def shutdown(self) -> None:
         """Release backend resources and stop process-owned work."""
+        ...
+
+
+@runtime_checkable
+class RunControl(Protocol):
+    """Optional ops on a live run, on top of ``RunBackend``.
+
+    ``create_router`` adds ``POST /runs/{id}/answer`` and ``/interrupt`` only
+    for a backend that implements this, so a ``RunBackend`` without it keeps
+    exactly the routes it had.
+    """
+
+    async def answer(self, run_id: str, request_id: str, value: str) -> bool:
+        """Answer the run's open question. False when none has ``request_id``."""
+        ...
+
+    async def interrupt(self, run_id: str) -> bool:
+        """Stop the run's active turn. False when the run is not running."""
         ...
 
 
@@ -275,6 +293,7 @@ __all__ = [
     "RunManager",
     "RunBackend",
     "RunCapacityError",
+    "RunControl",
     "RunNotFoundError",
     "RunRecord",
     "parse_last_event_id",
