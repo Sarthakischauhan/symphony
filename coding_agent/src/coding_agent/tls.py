@@ -1,8 +1,7 @@
-"""TLS for the standard-library HTTPS calls: the PyPI update check and the
-Symphony Web bundle download.
+"""TLS for the standard-library HTTPS calls, such as the PyPI update check.
 
 uv-managed Pythons on macOS ship an OpenSSL whose default CA path does not
-exist, so ``urllib`` cannot verify PyPI or GitHub there. The context keeps the
+exist, so ``urllib`` cannot verify PyPI there. The context keeps the
 default trust (including ``SSL_CERT_FILE`` / ``SSL_CERT_DIR``) and adds
 certifi's bundle, which httpx already uses for provider requests.
 """

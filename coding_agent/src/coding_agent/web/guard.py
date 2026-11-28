@@ -40,6 +40,8 @@ IMAGE_RUN = re.compile(r"/api/sessions/[^/]+/runs")
 
 
 class Denied(Exception):
+    """A request the policy refuses, with the HTTP status to answer it with."""
+
     def __init__(self, status: int, detail: str) -> None:
         super().__init__(detail)
         self.status = status
@@ -72,6 +74,7 @@ class WebGuard:
         await self.app(scope, receive, secured)
 
     def check(self, scope: Scope) -> None:
+        """Raise ``Denied`` unless the request passes the Host, Origin, Fetch Metadata, body and capability checks."""
         headers = {name.decode("latin-1").lower(): value.decode("latin-1") for name, value in scope["headers"]}
         path: str = scope["path"]
         if headers.get("host") != self.host:

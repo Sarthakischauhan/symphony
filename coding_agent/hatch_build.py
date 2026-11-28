@@ -34,6 +34,7 @@ class CustomBuildHook(BuildHookInterface):
     """Build the frontend into a standard wheel."""
 
     def initialize(self, version: str, build_data: dict) -> None:
+        """For a standard wheel, build the frontend and include it as ``coding_agent/web/dist``."""
         if self.target_name != "wheel" or version != "standard":
             return
         dist = build_frontend(Path(self.root) / "web-ui")

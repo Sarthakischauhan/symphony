@@ -27,7 +27,7 @@ export type InputRequestedFrame = {
 };
 export type DoneFrame = {
   type: "done";
-  status: "completed" | "interrupted" | "errored" | "worker_exited";
+  status: "completed" | "interrupted" | "errored";
 };
 export type ErrorFrame = {
   type: "error";
@@ -224,7 +224,7 @@ export type SlashCommand = {
   inputHint: string | null;
   options: { value: string; label: string; description: string }[];
 };
-// /api/info: the workspace and branch from the worker's ready frame.
+// /api/info: the workspace and its git branch.
 export type Workspace = {
   path: string;
   display: string;
