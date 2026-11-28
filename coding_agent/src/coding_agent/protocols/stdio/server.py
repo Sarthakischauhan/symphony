@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from core_harness import Answer, Interrupt, UserInput
 
-from coding_agent.commands.catalog import EFFORTS
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.protocols.stdio import commands as command_module
 from coding_agent.protocols.stdio.commands import load_state
@@ -50,18 +49,13 @@ def _request_id(command: Mapping[str, Any], kind: str) -> str | None:
 async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort: str | None) -> None:
     try:
         if effort is not None:
-            if effort not in EFFORTS:
-                raise ValueError(f"Unsupported reasoning effort: {effort}")
-            agent.harness.reasoning_effort = None if effort == "default" else effort
-        stripped = prompt.lstrip()
-        parts = stripped[1:].split(None, 1) if stripped.startswith("/") else []
-        name = parts[0].lower() if parts else ""
+            command_module.apply_effort(agent, effort)
         stdio = _package()
-        names = {item["name"] for item in command_module.catalog(extra=agent.user_addons.surface.slash_commands)}
-        if name in names:
+        command = command_module.slash_command(agent, prompt)
+        if command is not None:
             if attachments:
                 raise ValueError("Slash commands do not accept image attachments")
-            result = await command_module.execute(agent, stripped)
+            result = await command_module.execute(agent, command)
             stdio.write_frame({"type": "event", "event": "text_delta", "payload": {"delta": result}})
         else:
             await agent.run(stdio.user_content(prompt, attachments))
