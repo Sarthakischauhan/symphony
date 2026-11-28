@@ -1,0 +1,83 @@
+/* @fontsource/geist-mono/latin.css with the woff2 sources only: every browser
+   Symphony Web supports loads woff2, so the woff copies never ship. vite.config.ts
+   aliases the SDK's import of latin.css here. */
+/* geist-mono-latin-100-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-100-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-200-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-200-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-300-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-300-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-400-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-500-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-600-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-600-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-700-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-700-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-800-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 800;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-800-normal.woff2) format('woff2');
+}
+
+/* geist-mono-latin-900-normal */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url(@fontsource/geist-mono/files/geist-mono-latin-900-normal.woff2) format('woff2');
+}
