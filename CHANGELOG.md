@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Release preparation for `core-server` 0.0.1, its first PyPI release (not uploaded yet).
+
+- `GET /health` and the OpenAPI `info.version` report the installed package version instead of a hard-coded 0.4.0.
+- An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
+- `RunManager` keeps at most `max_finished_runs` (default 1024) finished runs and drops idle session locks.
+- `core-server --version` and repeatable `--cors ORIGIN`.
+- `core_server/openapi.json` is committed and checked for drift in CI. `publish-server.yml` publishes `core-server` on `core-server-v<version>` tags, which the code and web publishers skip.
+
 ## 0.0.12
 
 Release notes for `symphony-code` 0.0.12, `symphony-harness` 0.0.11, and `symphony-core` 0.0.9.
