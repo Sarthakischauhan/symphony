@@ -210,6 +210,7 @@ class RunManager:
                 await task
             except asyncio.CancelledError:
                 pass
+            await self._finish_unstarted(record)
         return record
 
     async def events(
@@ -236,15 +237,17 @@ class RunManager:
 
     async def shutdown(self) -> None:
         async with self._lock:
-            tasks = [
-                record.task
+            active = [
+                (record, record.task)
                 for record in self._runs.values()
                 if record.task is not None and not record.task.done()
             ]
-        for task in tasks:
+        for _, task in active:
             task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if active:
+            await asyncio.gather(*(task for _, task in active), return_exceptions=True)
+        for record, _ in active:
+            await self._finish_unstarted(record)
 
     async def _execute(
         self,
@@ -272,6 +275,20 @@ class RunManager:
             self._retire(record)
             async with record.condition:
                 record.condition.notify_all()
+
+    async def _finish_unstarted(self, record: RunRecord) -> None:
+        """Finish a run whose task was cancelled before its first step.
+
+        Such a task never enters ``_execute``, so nothing there marks it
+        cancelled, retires it, or wakes its event streams.
+        """
+        if record.status != "queued":
+            return
+        record.status = "cancelled"
+        record.finished_at = time.time()
+        self._retire(record)
+        async with record.condition:
+            record.condition.notify_all()
 
     def _retire(self, record: RunRecord) -> None:
         """Release a finished run's session lock and bound the finished runs kept.

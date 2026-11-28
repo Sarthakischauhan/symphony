@@ -6,10 +6,11 @@ import asyncio
 from typing import Any
 
 import pytest
+from core_harness.models import ControlPlaneEvent
 from fastapi.testclient import TestClient
 
 from core_server import RunContext, RunManager, ServerConfig, create_app
-from core_server.runs import RunNotFoundError
+from core_server.runs import RunNotFoundError, RunRecord
 from test_server import FakeRegistry
 
 
@@ -80,3 +81,64 @@ def run_and_read_with(client: TestClient, payload: dict[str, Any]) -> tuple[dict
     run = accepted.json()
     with client.stream("GET", run["events_url"]) as response:
         return run, response.read().decode()
+
+
+class AdoptingRunManager(RunManager):
+    """Osmo's ``_AdoptingRunManager``: schedules a record it did not create, as ``recover()`` does."""
+
+    async def adopt(self, record: RunRecord, run: Any) -> RunRecord:
+        async with self._lock:
+            self._runs[record.run_id] = record
+            session_lock = self._session_locks.setdefault(record.context.session_id, asyncio.Lock())
+            record.task = asyncio.create_task(self._execute(record, session_lock, run))
+        return record
+
+
+async def _never_called(_: str, __: Any) -> None:
+    raise AssertionError("a run cancelled before its first step must not execute")
+
+
+async def _replay(manager: RunManager, run_id: str) -> list[str]:
+    async def collect() -> list[str]:
+        return [event.event_type async for _, event in manager.events(run_id)]
+
+    return await asyncio.wait_for(collect(), timeout=1)
+
+
+def test_cancel_before_the_first_step_finishes_the_run_and_frees_its_slot() -> None:
+    async def scenario() -> None:
+        manager = RunManager(max_outstanding_runs=1)
+        record = await manager.start(RunContext(session_id="s"), _never_called)
+        await manager.cancel(record.run_id)
+        assert record.status == "cancelled"
+        assert record.finished_at is not None
+        assert manager._session_locks == {}
+        assert await _replay(manager, record.run_id) == []
+        after = await manager.start(RunContext(session_id="s"), lambda _, __: asyncio.sleep(0))
+        assert after.task is not None
+        await after.task
+        assert after.status == "completed"
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_right_after_recover_finishes_adopted_runs() -> None:
+    async def scenario() -> None:
+        manager = AdoptingRunManager()
+        resumed = [
+            RunRecord(
+                run_id=f"run-{index}",
+                context=RunContext(session_id=f"session-{index % 2}"),
+                events=[ControlPlaneEvent.typed("run_started", {})],
+            )
+            for index in range(3)
+        ]
+        for record in resumed:
+            await manager.adopt(record, _never_called)
+        await manager.shutdown()  # same step as recover(): no task has started
+        assert [record.status for record in resumed] == ["cancelled"] * 3
+        assert manager._session_locks == {}
+        for record in resumed:
+            assert await _replay(manager, record.run_id) == ["run_started"]
+
+    asyncio.run(scenario())
