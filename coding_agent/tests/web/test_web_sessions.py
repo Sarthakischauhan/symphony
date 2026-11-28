@@ -112,23 +112,33 @@ def test_the_session_stream_drops_retained_events_on_the_next_publish():
         stream.read(1)
 
 
-def test_a_saved_event_is_not_shown_again_from_the_stream():
-    stream = SessionStream()
-    stream.publish("run_started", {"prompt": "hi"})
-    stream.publish("text_delta", {"delta": "x"})
-    stream.publish("agent_spawned", {"child_id": "c", "label": "Helper"})
-    history = [
-        ["run_started", {"prompt": "hi"}],
-        ["agent_spawned", {"child_id": "c", "label": "Helper"}],
-        # Saved after the cursor was read, not yet published.
-        ["agent_completed", {"child_id": "c", "label": "Helper"}],
-    ]
-    cursor, shown = stream.follow_from(2, history)
-    # text_delta after the cursor is not in history, so the cursor stays put.
-    assert cursor == 2
-    # agent_spawned is already on the stream after the cursor; the unpublished
-    # completion will arrive with its stream id.
-    assert shown == [["run_started", {"prompt": "hi"}]]
+def test_identical_events_each_arrive_once_across_the_history_stream_boundary(tmp_path, model):
+    """Two identical saved events: the first is in the history through cursor n,
+    the second arrives only on the live stream as n+1."""
+
+    async def scenario():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        sid = live.lease.session_id
+        body = {"tool_call_id": "t", "delta": "same output", "session_id": sid}
+        await live.store.append_event(event_type="tool_execution_output", payload=dict(body))
+        await live.sink.deliver("tool_execution_output", dict(body))
+        await live.store.append_event(event_type="tool_execution_output", payload=dict(body))
+        view = await live.view()
+        shown = [payload["delta"] for kind, payload in view["events"] if kind == "tool_execution_output"]
+        # The second event is saved but not yet published: history stops at the
+        # recorded cursor, so it is not shown twice when it arrives on the stream.
+        await live.sink.deliver("tool_execution_output", dict(body))
+        number, event = await anext(live.sink.stream.read(view["cursor"]))
+        after = await live.view()
+        later = [payload["delta"] for kind, payload in after["events"] if kind == "tool_execution_output"]
+        await backend.shutdown()
+        return shown, view["cursor"], number, event.event_type, event.payload["delta"], later, after["cursor"]
+
+    shown, cursor, number, kind, delta, later, end = asyncio.run(scenario())
+    assert shown == ["same output"] and cursor == 1
+    assert (number, kind, delta) == (2, "tool_execution_output", "same output")
+    assert later == ["same output", "same output"] and end == 2
 
 
 @pytest.mark.slow
