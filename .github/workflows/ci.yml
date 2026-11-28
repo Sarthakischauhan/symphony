@@ -54,6 +54,10 @@ jobs:
         # That hook must ship the checked-in catalog, not rewrite it.
         run: git diff --exit-code -- core_ai/src/core_ai/models/generated.py
 
+      - name: core-server OpenAPI document is current
+        # Regenerate with `uv run python core_server/scripts/generate_openapi.py`.
+        run: uv run --no-sync python core_server/scripts/generate_openapi.py --check
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -135,6 +139,7 @@ jobs:
           uv build --package symphony-core -o dist
           uv build --package symphony-harness -o dist
           uv build --package symphony-code -o dist
+          uv build --package core-server -o dist
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -157,6 +162,7 @@ jobs:
           uv venv /tmp/symphony-wheel-smoke
           uv pip install --python /tmp/symphony-wheel-smoke/bin/python dist/*.whl
           /tmp/symphony-wheel-smoke/bin/python coding_agent/tests/web_wheel_smoke.py
+          test "$(/tmp/symphony-wheel-smoke/bin/core-server --version)" = "core-server $(sed -n 's/^version = "\(.*\)"$/\1/p' core_server/pyproject.toml)"
           /tmp/symphony-wheel-smoke/bin/python -c 'from importlib.metadata import version, requires; from core_harness.loop.tools import _require_activity; from core_ai.models.pricing import turn_cost; assert tuple(int(part) for part in version("symphony-harness").split(".")) >= (0, 0, 5); assert any("symphony-harness>=" in r.replace(" ", "") for r in requires("symphony-code"))'
 
       - name: Catalog snapshot is untouched by build
