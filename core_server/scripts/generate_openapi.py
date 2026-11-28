@@ -24,11 +24,13 @@ OUTPUT = Path(__file__).resolve().parents[1] / "openapi.json"
 
 
 def render() -> str:
+    """The OpenAPI document of a default ``create_app``, as committed: 2-space JSON plus a newline."""
     app = create_app(build_config(registry=ModelRegistry()))
     return json.dumps(app.openapi(), indent=2, ensure_ascii=False) + "\n"
 
 
 def main(argv: list[str]) -> int:
+    """Rewrite ``openapi.json``, or with ``--check`` return 1 when it differs from ``render()``."""
     document = render()
     if "--check" in argv:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != document:
