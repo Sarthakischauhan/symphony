@@ -32,7 +32,6 @@ model running locally.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh
-symphony --workspace /path/to/your/project
 ```
 
 ## Why Symphony
@@ -75,9 +74,7 @@ again upgrades. To read the script before running it:
 curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh -o install.sh
 less install.sh && sh install.sh
 ```
-
-Pin a version with `SYMPHONY_VERSION=<version> sh install.sh`, and uninstall with
-`sh install.sh --uninstall`. If you'd rather use pip, run `pip install symphony-code`.
+If you'd rather use pip, run `pip install symphony-code`.
 The [installation guide](docs/getting-started/installation.md) covers every option.
 
 ### 2. Launch it in a project
@@ -97,21 +94,6 @@ Create hello.py with a greet() function and a test, then run the test.
 
 Watch the tool calls, answer any approval prompts, and look at the diff. The
 [quickstart](docs/getting-started/quickstart.md) walks through a first session.
-
-### Everyday controls
-
-| Do this | How |
-| --- | --- |
-| Browse commands | Type `/` |
-| Mention a file | Type `@` |
-| Switch model | `/model` |
-| Add or change credentials | `/login` |
-| Cancel a run | `Esc` or `Ctrl+X` |
-| Open the agent dashboard | `Ctrl+B` |
-| Open subagent sessions | `Ctrl+G` |
-| Resume a past session | `symphony --resume` |
-
-More: [TUI guide](docs/user-guide/tui.md) · [slash commands](docs/reference/slash-commands.md) · [CLI reference](docs/reference/cli.md) · [configuration](docs/user-guide/configuration.md)
 
 ## A note on safety
 
