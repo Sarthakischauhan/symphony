@@ -33,6 +33,18 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: test "$RELEASE_TAG" = "v$(sed -n 's/^version = "\(.*\)"$/\1/p' coding_agent/pyproject.toml)"
 
+      - name: Require core-server on PyPI
+        # symphony-code installs core-server from PyPI, so the minimum it names
+        # must already be published there (its own core-server-v* release).
+        run: |
+          version="$(sed -n 's/^ *"core-server>=\([^",]*\)".*/\1/p' coding_agent/pyproject.toml)"
+          test -n "$version" || { echo "::error::coding_agent/pyproject.toml names no core-server>= minimum"; exit 1; }
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/core-server/$version/json")"
+          if [ "$status" != 200 ]; then
+            echo "::error::core-server $version is not on PyPI (HTTP $status); publish the core-server-v$version release first"
+            exit 1
+          fi
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.4'
