@@ -111,20 +111,37 @@ class RunCapacityError(Exception):
 
 
 class ManagedEventSink(EventSink):
-    """Append harness events to a run record without coupling to a client."""
+    """Append harness events to a run record without coupling to a client.
+
+    The run's status comes from its root agent's terminal event only. The
+    root agent is the ``agent_id`` of the first event with no ``parent_id``;
+    a subagent's events (``parent_id`` set, or another ``agent_id``) share the
+    sink but never finish the run.
+    """
 
     def __init__(self, record: RunRecord) -> None:
         super().__init__()
         self.record = record
+        self.root_agent_id: Any = None
+        self._root_known = False
         self.terminal_status: Optional[RunStatus] = None
         self.terminal_error: Optional[str] = None
+
+    def from_root(self, payload: dict[str, Any]) -> bool:
+        """Whether an event comes from the run's root agent, learning that agent from its first event."""
+        if payload.get("parent_id"):
+            return False
+        agent_id = payload.get("agent_id")
+        if not self._root_known:
+            self.root_agent_id, self._root_known = agent_id, True
+        return agent_id == self.root_agent_id
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         event = ControlPlaneEvent.typed(event_type, payload)
         async with self.record.condition:
             self.record.events.append(event)
             terminal_status = _TERMINAL_EVENTS.get(event.event_type)
-            if terminal_status is not None:
+            if self.from_root(event.payload) and terminal_status is not None:
                 self.terminal_status = terminal_status
                 if terminal_status == "failed":
                     self.terminal_error = str(
