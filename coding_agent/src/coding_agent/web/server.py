@@ -106,6 +106,18 @@ def default_model(registry: ModelRegistry, preferred: str | None) -> str:
         return ""
 
 
+class Server(uvicorn.Server):
+    """uvicorn's server; closes session streams before the graceful wait."""
+
+    def __init__(self, config: uvicorn.Config, backend: CodingAgentBackend) -> None:
+        super().__init__(config)
+        self.backend = backend
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self.backend.close_streams()
+        await super().shutdown(sockets)
+
+
 def stopped(signum: int, frame: FrameType | None) -> None:
     """The stop signal uvicorn re-raises once it has shut down: the server already stopped."""
 
@@ -133,13 +145,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     token = secrets.token_urlsafe(32)
     app = create_app(workspace, args.model, static=static, origin=origin, token=token)
     # No access log: the event stream URL carries the capability token.
-    server = uvicorn.Server(
+    server = Server(
         uvicorn.Config(
             app,
             log_level="warning",
             access_log=False,
             timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
-        )
+        ),
+        backend=app.state.backend,
     )
     print(f"Symphony Web listening on {origin}", flush=True)
     browser_timer = None
@@ -164,4 +177,4 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["create_app", "default_model", "main"]
+__all__ = ["SHUTDOWN_GRACE_SECONDS", "Server", "create_app", "default_model", "main"]

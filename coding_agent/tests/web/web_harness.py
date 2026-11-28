@@ -10,7 +10,7 @@ from pathlib import Path
 
 import uvicorn
 
-from coding_agent.web.server import create_app
+from coding_agent.web.server import SHUTDOWN_GRACE_SECONDS, Server, create_app
 
 
 # A 1x1 PNG.
@@ -30,7 +30,15 @@ class Web:
         self.token = "test-token-" + uuid.uuid4().hex
         self.app = create_app(workspace, model, static=static, origin=self.origin, token=self.token)
         self.backend = self.app.state.backend
-        self.server = uvicorn.Server(uvicorn.Config(self.app, log_level="warning", access_log=False))
+        self.server = Server(
+            uvicorn.Config(
+                self.app,
+                log_level="warning",
+                access_log=False,
+                timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
+            ),
+            backend=self.backend,
+        )
         self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": [self.listener]}, daemon=True)
         self.thread.start()
         deadline = time.monotonic() + 15

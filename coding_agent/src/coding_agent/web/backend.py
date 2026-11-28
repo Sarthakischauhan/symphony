@@ -58,14 +58,16 @@ class SessionStream:
     """A session's events, numbered from 1, kept from the start of its latest run.
 
     The page reads it from a cursor and gets every later event as it arrives.
-    Events before the latest run's start are dropped when that run starts:
-    the session's saved history holds them by then.
+    Events before the retained start are dropped on the next publish, or at
+    once when a new run starts: the session's saved history holds them.
     """
 
     def __init__(self) -> None:
         self.events: list[ControlPlaneEvent] = []
         # The number of the first event in ``events``.
         self.first = 1
+        # The first event number to keep; publish drops everything before it.
+        self._keep = 1
         self.closed = False
         self._wake = asyncio.Event()
 
@@ -76,14 +78,53 @@ class SessionStream:
 
     def publish(self, event_type: str, payload: dict[str, Any]) -> None:
         self.events.append(ControlPlaneEvent.typed(event_type, payload))
+        self.trim(self._keep - 1)
         self._wake.set()
         self._wake = asyncio.Event()
 
+    def keep_after(self, through: int) -> None:
+        """Drop events through ``through`` on the next publish, not before."""
+        self._keep = max(self._keep, through + 1)
+
     def trim(self, through: int) -> None:
-        """Drop the events numbered up to ``through``."""
+        """Drop the events numbered up to ``through``, and keep doing so on later publishes."""
+        self.keep_after(through)
         drop = min(max(through - self.first + 1, 0), len(self.events))
         del self.events[:drop]
         self.first += drop
+
+    def follow_from(self, cursor: int, history: list) -> tuple[int, list]:
+        """The cursor to follow and the history to show, without repeating an event.
+
+        A saved event that is already on this stream after ``cursor``, or that
+        has been saved but not yet published, is omitted from the history: it
+        arrives later with its stream id.
+        """
+        shown = list(history)
+        if not self.events:
+            return cursor, shown
+
+        def item(event: ControlPlaneEvent) -> tuple[str, object]:
+            return event.event_type, event.payload
+
+        last_hist = -1
+        for event in reversed(self.events):
+            key = item(event)
+            for i in range(len(shown) - 1, -1, -1):
+                if (shown[i][0], shown[i][1]) == key:
+                    last_hist = i
+                    break
+            if last_hist >= 0:
+                break
+        if last_hist >= 0:
+            shown = shown[: last_hist + 1]
+        upcoming = [item(event) for i, event in enumerate(self.events) if self.first + i > cursor]
+        for key in reversed(upcoming):
+            for i in range(len(shown) - 1, -1, -1):
+                if (shown[i][0], shown[i][1]) == key:
+                    del shown[i]
+                    break
+        return cursor, shown
 
     def close(self) -> None:
         """End every reader once it has what was published."""
@@ -152,13 +193,16 @@ class LiveSession:
         """The history to render and the stream cursor to follow from.
 
         During a run that is the history when it started and its events since;
-        otherwise the saved history now. The cursor is read first: an event is
-        saved before the stream has it, so none falls between the two.
+        otherwise the saved history now. The cursor is read first so no event
+        falls between the two; ``follow_from`` then omits a saved event that
+        would also arrive on the stream, so it is not rendered twice.
         """
         if self.running:
             return {**self.history, "cursor": self.since, "running": self.running}
         cursor = self.sink.stream.last
-        return {**await session_records(self.store, self.lease.session_id), "cursor": cursor, "running": ""}
+        records = await session_records(self.store, self.lease.session_id)
+        cursor, events = self.sink.stream.follow_from(cursor, records["events"])
+        return {**records, "events": events, "cursor": cursor, "running": ""}
 
     async def run(self, run_id: str, request: RunRequest, attachments: Sequence[str], target: EventSink) -> None:
         """One prompt: a slash command without the model, or an agent turn."""
@@ -259,6 +303,9 @@ class CodingAgentBackend:
         live.sink.stream.publish(
             "done", {"run_id": record.run_id, "status": record.status, "error": record.error}
         )
+        # The saved history has this run; drop it on the next publish, not now,
+        # so a view can still tell an unpublished tail from a trimmed run.
+        live.sink.stream.keep_after(live.sink.stream.last)
 
     async def get(self, run_id: str) -> RunRecord:
         return await self.manager.get(run_id)
@@ -289,12 +336,18 @@ class CodingAgentBackend:
         # A slash command runs outside the harness, so its task is cancelled instead.
         return (await self.manager.cancel(run_id)).status == "cancelled"
 
+    def close_streams(self) -> None:
+        """End every session stream so uvicorn can stop without waiting on open readers."""
+        for live in self.sessions.values():
+            live.sink.stream.close()
+
     async def shutdown(self) -> None:
         """Stop every run, then shut each session's agent down and release its lease.
 
         One agent failing to shut down is logged and does not keep the others
         running or their sessions held.
         """
+        self.close_streams()
         async with self._opening:
             self._closed = True
         await self.manager.shutdown()

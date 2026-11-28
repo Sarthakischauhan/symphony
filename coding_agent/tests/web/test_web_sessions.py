@@ -1,6 +1,9 @@
 """Symphony Web's session stream: every event of a held session, between runs too, and history from its transcript."""
 
 import asyncio
+import time
+import threading
+import http.client
 
 import pytest
 from core_server import RunContext, RunManager
@@ -97,6 +100,37 @@ def test_session_stream_numbers_events_trims_and_ends_readers():
     assert asyncio.run(scenario()) == ([2, 3], 3, 4, [])
 
 
+def test_the_session_stream_drops_retained_events_on_the_next_publish():
+    stream = SessionStream()
+    for n in range(3):
+        stream.publish("text_delta", {"delta": str(n)})
+    stream.keep_after(stream.last)
+    assert stream.first == 1 and stream.last == 3
+    stream.publish("agent_completed", {"label": "Helper"})
+    assert stream.first == 4 and stream.last == 4
+    with pytest.raises(StreamGone):
+        stream.read(1)
+
+
+def test_a_saved_event_is_not_shown_again_from_the_stream():
+    stream = SessionStream()
+    stream.publish("run_started", {"prompt": "hi"})
+    stream.publish("text_delta", {"delta": "x"})
+    stream.publish("agent_spawned", {"child_id": "c", "label": "Helper"})
+    history = [
+        ["run_started", {"prompt": "hi"}],
+        ["agent_spawned", {"child_id": "c", "label": "Helper"}],
+        # Saved after the cursor was read, not yet published.
+        ["agent_completed", {"child_id": "c", "label": "Helper"}],
+    ]
+    cursor, shown = stream.follow_from(2, history)
+    # text_delta after the cursor is not in history, so the cursor stays put.
+    assert cursor == 2
+    # agent_spawned is already on the stream after the cursor; the unpublished
+    # completion will arrive with its stream id.
+    assert shown == [["run_started", {"prompt": "hi"}]]
+
+
 @pytest.mark.slow
 def test_a_full_run_queue_answers_503_and_keeps_no_images(web):
     web.backend.manager = RunManager(max_outstanding_runs=1)
@@ -156,3 +190,30 @@ def test_an_agent_that_cannot_start_leaves_the_session_free(web, monkeypatch):
     status, body = request(web, "/api/sessions", {})
     assert status == 503 and "no provider" in body["detail"]
     assert active_session_ids() == set()
+
+
+@pytest.mark.slow
+def test_an_open_session_stream_does_not_delay_shutdown(web):
+    from coding_agent.web.server import SHUTDOWN_GRACE_SECONDS
+
+    sid = open_session(web)
+    started = threading.Event()
+
+    def hold():
+        conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=15)
+        conn.request("GET", f"/api/sessions/{sid}/events?after=0", headers={"X-Symphony-Token": web.token})
+        response = conn.getresponse()
+        started.set()
+        response.read()
+        conn.close()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    assert started.wait(5), "session stream did not open"
+    t0 = time.monotonic()
+    web.close()
+    elapsed = time.monotonic() - t0
+    assert elapsed < SHUTDOWN_GRACE_SECONDS, f"shutdown waited {elapsed:.2f}s"
+    holder.join(timeout=2)
+    assert not holder.is_alive()
+

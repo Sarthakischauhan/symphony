@@ -82,8 +82,11 @@ stream keeps events from the start of the session's latest run: a page opened
 during a run gets the history saved before it and the stream's cursor at its
 start, and a page opened between runs gets the transcript and the current
 cursor. A cursor the stream no longer holds answers 410, and the page reads the
-session afresh. Restarting the server restores durable transcripts, not token
-deltas.
+session afresh. A saved event that would also arrive on the stream is omitted
+from the history so it is not rendered twice. Closing the server (Ctrl-C)
+closes every session stream before uvicorn waits for open connections, then
+stops runs and releases leases. Restarting the server restores durable
+transcripts, not token deltas.
 
 The service has no remote-bind option. `coding_agent.web.guard` checks exact
 Host, same-origin Origin and Fetch Metadata, and a random capability on every
