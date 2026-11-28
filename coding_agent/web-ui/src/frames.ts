@@ -1,6 +1,6 @@
-// Symphony stdio protocol frames as the web host relays them over SSE.
-// Request replies (sessions, session_history, models, commands,
-// model_selected) are answered over HTTP and never reach this stream.
+// The Symphony protocol frames the reducer renders. controlPlane.ts maps
+// core_server's run events to them; sessions, history and models are
+// answered over HTTP.
 
 export type ReadyFrame = {
   type: "ready";

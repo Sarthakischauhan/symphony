@@ -137,7 +137,6 @@ const history = {
 const info = { path: "/Users/you/code/symphony", display: "~/code/symphony", name: "symphony", branch: "feat/symphony-web" };
 const models = {
   defaultProviderId: "openai",
-  default: "openai:gpt-6.1",
   providers: [
     { id: "openai", label: "openai", defaultModel: "openai:gpt-6.1", models: [
       { id: "openai:gpt-6.1", label: "gpt-6.1", thinkingLevels: ["low", "medium", "high", "xhigh"] },
@@ -150,60 +149,77 @@ const models = {
   ],
 };
 const sessionModels: Record<string, string> = {};
-type Listener = (frame: object, id: number) => void;
-const streams: Record<string, { frames: object[]; listeners: Set<Listener> }> = {};
-const stream = (id: string) =>
-  (streams[id] ??= { frames: [{ type: "ready", model: sessionModels[id] || models.default }], listeners: new Set() });
-const emit = (id: string, frame: object) => {
-  const s = stream(id);
-  s.frames.push(frame);
-  s.listeners.forEach((l) => l(frame, s.frames.length));
+// core_server runs: each run's events, in order, and who is reading them.
+type Listener = (event: string, payload: object, ordinal: number) => void;
+type Run = {
+  session: string;
+  events: [string, object][];
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  listeners: Set<Listener>;
+  ended: Set<() => void>;
 };
-const ev = (event: string, payload: object) => ({ type: "event", event, payload });
+const runs: Record<string, Run> = {};
+const sessionRuns: Record<string, string[]> = {};
+const emit = (run: string, event: string, payload: object) => {
+  const r = runs[run];
+  r.events.push([event, payload]);
+  r.listeners.forEach((l) => l(event, payload, r.events.length));
+};
+const end = (run: string, status: Run["status"]) => {
+  runs[run].status = status;
+  runs[run].ended.forEach((close) => close());
+};
 // started_at is epoch seconds, as the harness sends it.
 const startedAt = () => Date.now() / 1000;
 let waiting: (() => void) | null = null;
 async function play(id: string, prompt: string) {
   const step = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  emit(id, { type: "user", text: prompt });
-  emit(id, ev("run_started", {}));
+  runs[id].status = "running";
+  emit(id, "run_started", { prompt });
   for (const delta of ["Looking at how ", "the retry policy is wired ", "before changing it."]) {
     await step(250);
-    emit(id, ev("reasoning_delta", { delta }));
+    emit(id, "reasoning_delta", { delta });
   }
   await step(300);
-  emit(id, ev("tool_execution_started", { tool_call_id: "t1", tool_name: "read_file", arguments: { path: "src/client.ts" }, started_at: startedAt() }));
+  emit(id, "tool_execution_started", { tool_call_id: "t1", tool_name: "read_file", arguments: { path: "src/client.ts" }, started_at: startedAt() });
   await step(500);
-  emit(id, ev("tool_execution_completed", { tool_call_id: "t1", tool_name: "read_file", status: "success", result: "   1|export async function request(url: string) {\n   2|  return fetch(url);\n   3|}\n", duration_ms: 22, summary: { lines: 3, matches: null, added: null, removed: null, start_line: 1 } }));
-  emit(id, ev("tool_execution_started", { tool_call_id: "sh", tool_name: "bash", arguments: { command: "npm test -- client" }, started_at: startedAt() }));
+  emit(id, "tool_execution_completed", { tool_call_id: "t1", tool_name: "read_file", status: "success", result: "   1|export async function request(url: string) {\n   2|  return fetch(url);\n   3|}\n", duration_ms: 22, summary: { lines: 3, matches: null, added: null, removed: null, start_line: 1 } });
+  emit(id, "tool_execution_started", { tool_call_id: "sh", tool_name: "bash", arguments: { command: "npm test -- client" }, started_at: startedAt() });
   await step(200);
-  emit(id, ev("tool_execution_output", { tool_call_id: "sh", delta: "FAIL src/client.test.ts\n", stream: "stdout" }));
-  emit(id, ev("tool_execution_output", { tool_call_id: "sh", delta: "Error: fetch is not defined\n", stream: "stderr" }));
+  emit(id, "tool_execution_output", { tool_call_id: "sh", delta: "FAIL src/client.test.ts\n", stream: "stdout" });
+  emit(id, "tool_execution_output", { tool_call_id: "sh", delta: "Error: fetch is not defined\n", stream: "stderr" });
   await step(300);
-  emit(id, ev("tool_execution_completed", { tool_call_id: "sh", tool_name: "bash", status: "error", result: "exit=1\nError: fetch is not defined", duration_ms: 860, exit_code: 1, summary: { lines: 2, matches: null, added: null, removed: null, start_line: null } }));
-  emit(id, ev("tool_execution_started", { tool_call_id: "t2", tool_name: "patch", arguments: { path: "src/client.ts", old_str: "  return fetch(url);\n", new_str: "  return withRetry(() => fetch(url), { attempts: 3 });\n" }, started_at: startedAt() }));
+  emit(id, "tool_execution_completed", { tool_call_id: "sh", tool_name: "bash", status: "error", result: "exit=1\nError: fetch is not defined", duration_ms: 860, exit_code: 1, summary: { lines: 2, matches: null, added: null, removed: null, start_line: null } });
+  emit(id, "tool_execution_started", { tool_call_id: "t2", tool_name: "patch", arguments: { path: "src/client.ts", old_str: "  return fetch(url);\n", new_str: "  return withRetry(() => fetch(url), { attempts: 3 });\n" }, started_at: startedAt() });
   await step(400);
-  emit(id, ev("tool_execution_completed", { tool_call_id: "t2", tool_name: "patch", status: "success", result: "Patched src/client.ts at line 2 (1 replacement)", duration_ms: 14, summary: { lines: null, matches: null, added: 1, removed: 1, start_line: 2 } }));
-  emit(id, ev("usage", { prompt_tokens: 4200, completion_tokens: 310, cumulative_tokens: 4510 }));
-  emit(id, ev("context", { tokens_used: 4200, context_limit: 200000 }));
-  emit(id, ev("question_asked", {}));
-  emit(id, { type: "input_requested", request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Deny", "Always allow", "Allow once"], default: "Allow once" });
+  emit(id, "tool_execution_completed", { tool_call_id: "t2", tool_name: "patch", status: "success", result: "Patched src/client.ts at line 2 (1 replacement)", duration_ms: 14, summary: { lines: null, matches: null, added: 1, removed: 1, start_line: 2 } });
+  emit(id, "usage", { prompt_tokens: 4200, completion_tokens: 310, cumulative_tokens: 4510 });
+  emit(id, "context", { tokens_used: 4200, context_limit: 200000 });
+  emit(id, "question_asked", { request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Deny", "Always allow", "Allow once"], default: "Allow once" });
   await new Promise<void>((resolve) => (waiting = resolve));
-  emit(id, { type: "answered", request_id: "q1" });
-  emit(id, ev("tool_execution_started", { tool_call_id: "w1", tool_name: "write_file", arguments: { path: "src/retry.ts", content: "export async function withRetry<T>(fn: () => Promise<T>, { attempts = 3 } = {}) {\n  for (let i = 1; ; i++) {\n    try { return await fn(); } catch (e) { if (i >= attempts) throw e; }\n  }\n}\n" }, started_at: startedAt() }));
+  emit(id, "tool_execution_started", { tool_call_id: "w1", tool_name: "write_file", arguments: { path: "src/retry.ts", content: "export async function withRetry<T>(fn: () => Promise<T>, { attempts = 3 } = {}) {\n  for (let i = 1; ; i++) {\n    try { return await fn(); } catch (e) { if (i >= attempts) throw e; }\n  }\n}\n" }, started_at: startedAt() });
   await step(300);
-  emit(id, ev("tool_execution_completed", { tool_call_id: "w1", tool_name: "write_file", status: "success", result: "Wrote src/retry.ts" }));
-  emit(id, ev("agent_spawned", { child_id: "c1", label: "Test writer", prompt: "Cover withRetry with unit tests" }));
+  emit(id, "tool_execution_completed", { tool_call_id: "w1", tool_name: "write_file", status: "success", result: "Wrote src/retry.ts" });
+  emit(id, "agent_spawned", { child_id: "c1", label: "Test writer", prompt: "Cover withRetry with unit tests" });
   await step(900);
-  emit(id, ev("agent_completed", { child_id: "c1", label: "Test writer", output_text: "Added 3 tests for withRetry; all pass." }));
+  emit(id, "agent_completed", { child_id: "c1", label: "Test writer", output_text: "Added 3 tests for withRetry; all pass." });
   for (const delta of ["Requests now retry up to **three times** ", "through `withRetry`, and a subagent added tests for it."]) {
     await step(200);
-    emit(id, ev("text_delta", { delta }));
+    emit(id, "text_delta", { delta });
   }
-  emit(id, ev("usage", { prompt_tokens: 6100, completion_tokens: 420, cumulative_tokens: 11030 }));
-  emit(id, ev("run_completed", { duration_ms: 18400 }));
-  emit(id, { type: "done", status: "completed" });
+  emit(id, "usage", { prompt_tokens: 6100, completion_tokens: 420, cumulative_tokens: 11030 });
+  emit(id, "run_completed", { duration_ms: 18400 });
+  end(id, "completed");
 }
+const start = (session: string, prompt: string) => {
+  const id = `run-${Date.now()}`;
+  runs[id] = { session, events: [], status: "queued", listeners: new Set(), ended: new Set() };
+  (sessionRuns[session] ??= []).push(id);
+  const s = sessions.find((x) => x.session_id === session);
+  if (s && !s.first_message) s.first_message = prompt;
+  void play(id, prompt);
+  return { run_id: id, session_id: session, status: "queued", events_url: `/api/runs/${id}/events` };
+};
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -225,53 +241,72 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (url.pathname === "/api/sessions")
     return json(sessions.map((s) => ({ ...s, owned: owned.has(s.session_id), active: s.active || owned.has(s.session_id) })));
-  const [, , id, action] = parts;
-  if (action === "resume") {
-    if (body.model && body.model !== (sessionModels[id] || models.default)) {
-      sessionModels[id] = body.model;
-      delete streams[id];
+  const [, kind, id, action] = parts;
+  if (kind === "runs") {
+    if (!id && init?.method === "POST") return json(start(body.session_id, body.message), 202);
+    const run = runs[id];
+    if (!run) return json({ detail: "Run not found" }, 404);
+    if (action === "answer") {
+      waiting?.();
+      return new Response(null, { status: 204 });
     }
+    if (action === "interrupt") {
+      if (run.status !== "running" && run.status !== "queued") return json({ interrupted: false });
+      end(id, "cancelled");
+      return json({ interrupted: true });
+    }
+    return json({ run_id: id, session_id: run.session, status: run.status });
+  }
+  if (action === "resume") {
+    if (body.model) sessionModels[id] = body.model;
     owned.add(id);
     return json({ session_id: id });
   }
-  if (action === "prompt") {
-    const s = sessions.find((x) => x.session_id === id);
-    if (s && !s.first_message) s.first_message = body.prompt;
-    void play(id, body.prompt);
-    return json({ ok: true });
-  }
-  if (action === "answer") {
-    waiting?.();
-    return json({ ok: true });
-  }
-  if (action === "cancel") return json({ ok: true });
+  if (action === "runs") return json(start(id, body.message), 202);
   if (!action)
     return json({
       ...(id === "hist" ? history : { messages: [], events: [], children: [] }),
       owned: owned.has(id),
-      model: owned.has(id) ? sessionModels[id] || models.default : "",
+      model: owned.has(id) ? sessionModels[id] || models.providers[0].defaultModel : "",
+      runs: sessionRuns[id] ?? [],
     });
-  return json({ error: "Not found" }, 404);
+  return json({ detail: "Not found" }, 404);
 };
 
+// core_server's run stream: named events with `id: <run>:<ordinal>`; it closes when the run ends.
 class MockEventSource {
+  static CLOSED = 2;
+  readyState = 1;
   onopen: (() => void) | null = null;
-  onmessage: ((e: { lastEventId: string; data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
+  private handlers: Record<string, (e: { lastEventId: string; data: string }) => void> = {};
   private listener: Listener;
+  private closed: () => void;
   private id: string;
   constructor(url: string) {
     this.id = new URL(url, location.href).pathname.split("/")[3];
-    const s = stream(this.id);
-    this.listener = (frame, seq) => this.onmessage?.({ lastEventId: String(seq), data: JSON.stringify(frame) });
+    const run = runs[this.id];
+    this.listener = (event, payload, ordinal) =>
+      this.handlers[event]?.({ lastEventId: `${this.id}:${ordinal}`, data: JSON.stringify({ event_type: event, payload }) });
+    this.closed = () => {
+      this.readyState = MockEventSource.CLOSED;
+      this.onerror?.();
+    };
     setTimeout(() => {
       this.onopen?.();
-      s.frames.forEach((frame, i) => this.listener(frame, i + 1));
-      s.listeners.add(this.listener);
+      run.events.forEach(([event, payload], i) => this.listener(event, payload, i + 1));
+      if (run.status === "running" || run.status === "queued") {
+        run.listeners.add(this.listener);
+        run.ended.add(this.closed);
+      } else this.closed();
     });
   }
+  addEventListener(event: string, handler: (e: { lastEventId: string; data: string }) => void) {
+    this.handlers[event] = handler;
+  }
   close() {
-    stream(this.id).listeners.delete(this.listener);
+    runs[this.id].listeners.delete(this.listener);
+    runs[this.id].ended.delete(this.closed);
   }
 }
 Object.defineProperty(window, "EventSource", { configurable: true, value: MockEventSource });

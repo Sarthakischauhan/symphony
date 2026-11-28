@@ -247,11 +247,11 @@ def test_ready_carries_workspace_branch_and_client(monkeypatch, tmp_path):
 
     subprocess.run(["git", "init", "-q", "-b", "feature/web", str(tmp_path)], check=True)
     agent = SimpleNamespace(session_id="s-1", harness=SimpleNamespace(model_id="openai:gpt-test"))
-    frames, seen = _serve(monkeypatch, agent, [], workspace=tmp_path, client="web")
+    frames, seen = _serve(monkeypatch, agent, [], workspace=tmp_path, client="zeron")
     ready = frames[0]
     assert ready["type"] == "ready" and ready["model"] == "openai:gpt-test"
     assert ready["workspace"] == str(tmp_path) and ready["branch"] == "feature/web"
-    assert ready["client"] == "web" and seen["client"] == "web"
+    assert ready["client"] == "zeron" and seen["client"] == "zeron"
 
 
 def test_cli_client_flag_reaches_serve(monkeypatch):
@@ -265,10 +265,12 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
 
     monkeypatch.setattr(server, "serve", fake_serve)
     monkeypatch.setattr(server.sys, "stdout", server.sys.stdout)
-    assert server.main(["--session-id", "abc", "--client", "web"]) == 0
-    assert calls == [("abc", "web")]
-    with pytest.raises(SystemExit):
-        server.main(["--client", "tui"])
+    assert server.main(["--session-id", "abc", "--client", "zeron"]) == 0
+    assert calls == [("abc", "zeron")]
+    # Symphony Web no longer runs stdio workers; its sessions run in process.
+    for client in ("tui", "web"):
+        with pytest.raises(SystemExit):
+            server.main(["--client", client])
 
 
 def _web_store(tmp_path):

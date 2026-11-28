@@ -18,7 +18,7 @@ HEADLESS_MODULES = (
     "coding_agent.protocols.stdio.server",
     "coding_agent.protocols.stdio.commands",
     "coding_agent.web.server",
-    "coding_agent.web.worker",
+    "coding_agent.web.backend",
     "coding_agent.cli",
     "coding_agent.commands.themes_cli",
     "coding_agent.doctor",

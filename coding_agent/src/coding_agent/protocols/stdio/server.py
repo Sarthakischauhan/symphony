@@ -28,7 +28,8 @@ from coding_agent.protocols.stdio.transport import PROTOCOL_VERSION, StdioSink
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
 
-CLIENTS = ("zeron", "web")
+# Symphony Web runs its agents in process (coding_agent.web); stdio serves Zeron.
+CLIENTS = ("zeron",)
 
 # Look these up on the package so tests can patch ``stdio.write_frame`` and
 # ``stdio.build_agent`` without reaching into the implementation modules.
