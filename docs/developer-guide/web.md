@@ -7,8 +7,8 @@ symphony web --workspace /path/to/project
 symphony web --workspace /path/to/project --model local:my-model --port 8765
 ```
 
-The command starts a Python standard-library HTTP server on `127.0.0.1`, chooses
-an available port by default, and opens the system browser. `--no-browser` prints
+The command starts a FastAPI app under uvicorn on `127.0.0.1`, chooses an
+available port by default, and opens the system browser. `--no-browser` prints
 the launch URL instead. Keep that URL private: its fragment is a per-launch
 capability. The frontend saves it in tab-scoped session storage and removes it
 from the address bar. End users need Python and their existing provider setup;
@@ -20,46 +20,62 @@ Type a task into the composer to start a session; the first prompt creates it.
 **New session** returns to that empty composer. Select a historical TUI session
 in the sidebar to read it, then choose **Resume session** or simply send a prompt,
 which resumes the session first. Web uses the same `JsonlPersistence` transcript,
-context, and checkpoint APIs and the same TUI session directory. Prompts execute
-through the existing stdio protocol, `CodingAgent`, and `CoreHarness`. Existing
+context, and checkpoint APIs as the TUI. Prompts execute as `core_server` runs
+on an in-process `CodingAgent` and `CoreHarness` per session. Existing
 provider configuration, tools, approval policy, and deny rules apply. Questions
 and approvals block until answered; cancellation uses the harness interrupt API.
 The existing TUI UI and run loop are unchanged.
 
-Each Web session has one worker process. Its lifetime session lock is shared
-with TUI/headless registration, and the live registry also detects older running
-TUI processes. A session owned elsewhere is readable but cannot be resumed.
-Two browser tabs connect to the same worker; overlapping prompts return HTTP 409.
-A browser refresh does not stop execution. Closing the server stops its workers;
-restart Web and resume the persisted session to continue with a new prompt.
-An interrupted turn is never silently rerun. Do not run older Symphony versions
-that lack lifetime locks against the same session storage concurrently.
+Each Web session the server opens holds one in-process `CodingAgent`, built
+with `client="web"`, and one session lease (`claim_session`): an exclusive lock
+per session, so several sessions run side by side in one process while the TUI,
+headless runs, or another Web server cannot open the same one. The live registry
+also detects older running TUI processes. A session held elsewhere is readable
+but cannot be resumed (HTTP 409). Two browser tabs share the server's agent; a
+prompt sent while a run is going waits behind it, on `core_server`'s per-session
+run lock. A browser refresh does not stop execution. Closing the server stops
+its runs, shuts its agents down and releases their leases; restart Web and
+resume the persisted session to continue with a new prompt. An interrupted turn
+is never silently rerun. Do not run older Symphony versions that lack lifetime
+locks against the same session storage concurrently.
 
 ## Transport and security
 
-Commands are JSON POST requests to `/api/sessions` (new) or
-`/api/sessions/{id}/{resume,prompt,cancel,answer}`. Reads expose the session list,
-historical messages/events/children, `/api/sessions/{id}/events` SSE, the
-workspace path and git branch (`/api/info`), and the model catalog
-(`/api/models`).
+Runs are `core_server`'s routes, mounted at `/api`: `POST /api/runs` starts a
+run (`{message, session_id, model_id?, reasoning_effort?}`, 202 with its
+`run_id`), `GET /api/runs/{id}` reads its status, `GET /api/runs/{id}/events`
+streams its events as SSE, and `POST /api/runs/{id}/answer` and
+`/interrupt` answer a question or stop it. `GET /api/models` is the model
+catalog for the composer's picker. A run only reaches a session this server
+holds; otherwise it is refused with 409 "Resume session first". Web's own routes
+open and read sessions: `POST /api/sessions` (new) and
+`/api/sessions/{id}/resume` take an optional `model`; `GET /api/sessions` lists
+them; `GET /api/sessions/{id}` returns the transcript, its events and children,
+and for a held session the ids of its runs since it was opened. A prompt with
+images goes to `POST /api/sessions/{id}/runs`, which stages them for the agent.
+`/api/info` names the workspace path and git branch.
 
-The composer's model picker lists the providers you have configured. A short-lived
-worker process builds the catalog once per server, so provider credentials stay out
-of the server process. Creating or resuming a session accepts an optional `model`;
-picking a different model for an idle live session restarts its worker on that
-model, and the persisted transcript carries over. Switching while a task runs
-returns HTTP 409. A prompt may carry a `reasoning_effort` from the picker's
-reasoning levels.
-The SSE envelope has an increasing integer `id` and the existing stdio JSON frame
-as `data`. `Last-Event-ID` replays missed frames. The frontend rejects gaps and
-ignores duplicates. Its initial snapshot plus replay reconstructs pending
-approvals and in-flight text after refresh. Replay is retained in server memory
-for each worker's lifetime; restarting the server restores durable transcripts,
-not token deltas. Reopen a session after worker recovery to start a fresh cursor.
+The model and reasoning effort picked in the composer apply to each run: the
+agent switches models through `select_model`, and an unknown model or an
+effort the model does not support fails that run with its reason, leaving the
+session usable. `core_server` caps a message at 32,000 characters (413).
 
-The service has no remote-bind option. It checks exact Host, same-origin Origin
-and Fetch Metadata, and a random capability on every API read/write. Mutations
-require JSON. No CORS access is granted. Responses set CSP, no-referrer and
+Each run event arrives as a named SSE event with `id: <run_id>:<ordinal>` and
+`data: {event_type, payload}`. `src/controlPlane.ts` maps the events the page
+renders to the frames its reducer has always read (a `question_asked` also
+raises the `input_requested` frame), and ignores repeated ids. The stream closes
+when the run ends; the page then reads the run's status for its end (`done`,
+or an error first for a failed run). `Last-Event-ID` resumes a dropped stream.
+After a refresh the page replays each of the held session's runs in order.
+Events are retained in server memory for the server's lifetime (the 1,024 most
+recent finished runs); restarting the server restores durable transcripts, not
+token deltas.
+
+The service has no remote-bind option. `coding_agent.web.guard` checks exact
+Host, same-origin Origin and Fetch Metadata, and a random capability on every
+API read/write, `core_server`'s routes included. Mutations require JSON and are
+capped at 1 MiB (a prompt with images at the image limit). No CORS access is
+granted. Responses set CSP, no-referrer and
 nosniff headers; URLs are not logged. Artifact downloads are restricted to files
 observed in successful `write_file` events inside the selected workspace and
 served as attachments. HTML and SVG are not embedded as active documents.
@@ -80,17 +96,18 @@ browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
 tokens onto one dark theme.
 
 Symphony-specific glue stays in this app, not the SDK. `src/events.ts`
-translates stdio frames and journals into SDK message parts: write results use
+translates protocol frames and journals into SDK message parts: write results use
 the SDK `{ artifact }` tool-output envelope, search hits become search results,
 and usage/context events become `data` parts. A small `ChatAdapter` in
 `src/main.tsx` sends the composer's prompt (creating or resuming the session
-first) and settles when that run's `done` frame arrives. The composer's stop
-button interrupts the run. Prompts are text only, so the composer is mounted
-with `showAttachments={false}`, `inputLabel="Coding task"` and a placeholder.
+first) and settles when that run ends. The composer's stop button interrupts
+the run.
 
-The Python host lives in `coding_agent/src/coding_agent/web`; the frontend
-source is `coding_agent/web-ui` and its build output is never committed. To review the UI without a worker or
-provider, run `npx vite` in `coding_agent/web-ui` and open `/demo/`; it mocks the
+The Python server lives in `coding_agent/src/coding_agent/web` (`server.py`
+builds the app, `backend.py` runs the sessions' agents as a `core_server`
+`RunBackend`, `routes.py` adds Web's own routes, `guard.py` the HTTP policy);
+the frontend source is `coding_agent/web-ui` and its build output is never
+committed. To review the UI without an agent or provider, run `npx vite` in `coding_agent/web-ui` and open `/demo/`; it mocks the
 local API and plays a scripted run. The demo page is not part of the build.
 
 ```sh
@@ -107,29 +124,17 @@ uv build --package symphony-code -o dist
 /path/to/venv/bin/python coding_agent/tests/web_wheel_smoke.py
 ```
 
-Built assets are not committed or shipped in the wheel. Each release's
-`publish-web.yml` uploads `web-<version>.tar.gz` and `web-<version>.tar.gz.sha256`.
-`install.sh`, the startup self-update, and `symphony web --update [--bundle-version X]`
-download the asset for the installed `symphony-code`, verify the SHA-256, extract
-it in a temp dir under `~/.symphony/web/`, rename it to `~/.symphony/web/<version>/`,
-and swap the `current` symlink by rename (the old target becomes `previous`). Only
-`current` and `previous` are kept.
+The built frontend is never committed. The `symphony-code` wheel carries it as
+package data: the package builds with hatchling, and its build hook
+(`coding_agent/hatch_build.py`) runs `npm ci` and `npm run build` in `web-ui`
+and ships `web-ui/dist` as `coding_agent/web/dist`. Building the wheel (or the
+sdist's wheel, which carries the `web-ui` source) therefore needs Node.js and
+npm; installing it does not. The installed `symphony web` serves the packaged
+frontend, so it upgrades with the package (`uv tool upgrade`, `symphony update`
+or `install.sh`) and there is nothing separate to download or roll back. A
+source checkout or editable install serves `coding_agent/web-ui/dist`, running
+`npm ci`/`npm run build` first if needed.
 
-`symphony web` serves the bundle for the installed `symphony-code` release. If
-`~/.symphony/web/current` is missing or points at another release (a first run,
-or a package upgraded with `uv tool upgrade`), it installs the matching bundle
-the same way before starting, and the old one becomes `previous`. If that
-download fails, an existing `current` is still served with a warning; with
-nothing installed it exits and names `symphony web --update`. A source checkout
-or a local (`file://`) install has no release to match: it serves `current` if
-present, else `coding_agent/web-ui/dist`, running `npm ci`/`npm run build` first
-if needed.
-
-`symphony web --rollback` swaps `current` and `previous` and writes
-`~/.symphony/web/pinned`, as does `--update --bundle-version X` for a release
-other than the installed one. While pinned, startup does not switch bundles; the
-next `--update` for the installed release (or `install.sh`, or a self-update)
-removes the pin.
 The browser integration test uses Playwright Chromium (system `chromium` when
 available, otherwise `uv run playwright install chromium`); Chromium's sandbox
 must be supported on the test host.
@@ -139,13 +144,14 @@ from npm, pinned in `package.json` and `package-lock.json`. Protocol `0.0.3`
 supplies the artifact/subagent and usage/context helpers that were missing in
 protocol `0.0.1` and `0.0.2`. Chat `0.0.2` depends on adapter `0.0.1`. No Git
 checkout/build install hook or Vite compatibility alias is needed. SDK upgrades
-take effect when this frontend is rebuilt and its web release asset is published;
-existing installed bundles do not change merely because a new SDK package is published.
+take effect when this frontend is rebuilt into a published `symphony-code`
+wheel; existing installs do not change merely because a new SDK package is published.
 
-HTTP/worker tests run a local OpenAI-compatible model stub through the real agent,
+HTTP tests run a local OpenAI-compatible model stub through the real agent,
 so no provider keys or live model requests are required. They cover history,
-file-writing tasks, approvals, streaming replay, cancellation, ownership conflicts,
-worker recovery and request security. The browser test covers the compiled UI,
+file-writing tasks, approvals, streaming replay, cancellation, queued runs,
+ownership conflicts, two sessions running at once, shutdown and request
+security. The browser test covers the compiled UI,
 questions, multiple turns and refresh. Live provider behavior depends on the
 user's configured provider and is not exercised by these tests.
 
@@ -170,8 +176,8 @@ shortcuts. Like pins, these preferences live in browser storage.
 An `input_requested` frame with `kind: "approval"` renders as an approval
 card: the `detail` (or `question`), the `target`, the write size in `bytes`,
 and one button per entry in `choices`, with `default` highlighted. A click
-posts `{request_id, value}` to `/api/sessions/<id>/answer`, which the host
-relays as the stdio `answer` frame. Approvals are never sent as chat
+posts `{request_id, value}` to `/api/runs/<run>/answer`, which submits the
+answer to the session's harness. Approvals are never sent as chat
 messages.
 
 Finished tool cards carry the protocol 3 facts on the tool output the SDK
@@ -180,6 +186,6 @@ card is the terminal widget ("Ran"), with `tool_execution_output` chunks
 split into stdout and stderr. Read, patch and search cards show the summary
 counts. Subagent chunks are routed by `parent_call_id`, and `subagent_step`
 adds the turn to the subagent card's title. The session journal stores these
-fields, so a reloaded session (read from `session/history`) shows the same
+fields, so a reloaded session (read from `GET /api/sessions/{id}`) shows the same
 cards. Sessions recorded before protocol 3 omit the exit code, duration and
 counts instead of inventing them.

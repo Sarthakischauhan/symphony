@@ -34,8 +34,8 @@ launch URL or forward this port to an untrusted network. These controls protect
 against websites trying to drive a local agent; local processes, extensions,
 and scripts with the capability retain the user's agent permissions.
 
-Web uses the same approval and deny rules as the coding agent. Active session
-registration takes a kernel lifetime lock shared by the TUI and Web workers;
+Web uses the same approval and deny rules as the coding agent. Each session Web
+opens takes a kernel lifetime lock shared with the TUI and headless runs;
 historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
