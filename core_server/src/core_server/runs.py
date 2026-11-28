@@ -114,9 +114,10 @@ class ManagedEventSink(EventSink):
     """Append harness events to a run record without coupling to a client.
 
     The run's status comes from its root agent's terminal event only. The
-    root agent is the ``agent_id`` of the first event with no ``parent_id``;
+    root agent is the ``agent_id`` of the first unparented ``run_started``;
     a subagent's events (``parent_id`` set, or another ``agent_id``) share the
-    sink but never finish the run.
+    sink but never finish the run. An event with no sender, such as bash
+    output or a slash command's text, is never learned as the root.
     """
 
     def __init__(self, record: RunRecord) -> None:
@@ -127,21 +128,28 @@ class ManagedEventSink(EventSink):
         self.terminal_status: Optional[RunStatus] = None
         self.terminal_error: Optional[str] = None
 
-    def from_root(self, payload: dict[str, Any]) -> bool:
-        """Whether an event comes from the run's root agent, learning that agent from its first event."""
+    def from_root(self, event_type: str, payload: dict[str, Any]) -> bool:
+        """Whether an event comes from the run's root agent.
+
+        The root is learned only from an unparented ``run_started`` that names
+        its ``agent_id``. Until then, an event with no ``agent_id`` can still
+        finish a run that never starts the root agent.
+        """
         if payload.get("parent_id"):
             return False
         agent_id = payload.get("agent_id")
-        if not self._root_known:
+        if event_type == "run_started" and agent_id is not None and not self._root_known:
             self.root_agent_id, self._root_known = agent_id, True
-        return agent_id == self.root_agent_id
+        if self._root_known:
+            return agent_id == self.root_agent_id
+        return agent_id is None
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         event = ControlPlaneEvent.typed(event_type, payload)
         async with self.record.condition:
             self.record.events.append(event)
             terminal_status = _TERMINAL_EVENTS.get(event.event_type)
-            if self.from_root(event.payload) and terminal_status is not None:
+            if self.from_root(event.event_type, event.payload) and terminal_status is not None:
                 self.terminal_status = terminal_status
                 if terminal_status == "failed":
                     self.terminal_error = str(
