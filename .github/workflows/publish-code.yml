@@ -33,7 +33,14 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: test "$RELEASE_TAG" = "v$(sed -n 's/^version = "\(.*\)"$/\1/p' coding_agent/pyproject.toml)"
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: coding_agent/web-ui/package-lock.json
+
       - name: Build symphony-code
+        # The wheel build runs npm ci and npm run build for its web frontend.
         run: uv build --package symphony-code -o dist
 
       - name: Publish symphony-code
