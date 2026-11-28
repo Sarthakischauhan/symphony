@@ -1,8 +1,10 @@
 """Live registry of Symphony processes that currently own a session.
 
 Resume should not offer a conversation another process is still using. Each
-running agent writes one small JSON file under ``~/.symphony/active`` and
-removes it on a clean exit. A file whose process is gone is stale and ignored.
+session a process holds (a :class:`SessionLease`) writes one small JSON file
+under ``~/.symphony/active`` and removes it on release. A file whose process
+is gone is stale and ignored. Older versions wrote one ``<pid>.json`` per
+process; those files are still read.
 """
 
 from __future__ import annotations
@@ -12,11 +14,11 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 
 def active_dir() -> Path:
-    """Directory that holds one registry file per live Symphony process."""
+    """Directory that holds one registry file per session a live Symphony process holds."""
     from coding_agent.config import symphony_dir
 
     target = symphony_dir() / "active"
@@ -24,13 +26,9 @@ def active_dir() -> Path:
     return target
 
 
-def _path(pid: int) -> Path:
-    return active_dir() / f"{pid}.json"
-
-
 @dataclass(frozen=True)
 class ActiveSession:
-    """One Symphony process and the session it currently owns."""
+    """One Symphony process and one session it currently owns."""
 
     session_id: str
     pid: int
@@ -50,18 +48,50 @@ class ActiveSession:
         }
 
 
-# Advisory lifetime locks coordinate all local hosts, including the TUI. Registry
-# files alone have a check-then-write race. The kernel releases locks on crashes.
-_owned_lock = None
-_owned_session = None
+class SessionLease:
+    """This process's hold on one session: its lifetime lock and its registry file.
+
+    A process may hold many leases (Symphony Web runs one agent per session),
+    each with its own lock handle, so claiming one session never drops another.
+    """
+
+    def __init__(self, record: ActiveSession, handle: IO[str], path: Path) -> None:
+        self.record = record
+        self._handle: IO[str] | None = handle
+        self._path = path
+
+    @property
+    def session_id(self) -> str:
+        return self.record.session_id
+
+    def release(self) -> None:
+        """Remove the registry file, then drop the lock. Releasing twice is fine."""
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        self._path.unlink(missing_ok=True)
+        handle.close()
 
 
-def _claim(session_id: str) -> None:
-    global _owned_lock, _owned_session
+def claim_session(
+    session_id: str,
+    *,
+    workspace: str | Path,
+    kind: str,
+    model_id: str = "",
+    label: str = "",
+) -> SessionLease:
+    """Take ``session_id`` for this process, or raise ``RuntimeError`` if another holder has it.
+
+    Advisory lifetime locks coordinate all local hosts, including the TUI and
+    older Symphony versions, which lock the same file. Registry files alone
+    have a check-then-write race. The kernel releases a lock when its process
+    dies. Each lease opens its own handle, and ``flock`` treats separate opens
+    independently, so a second claim of a session in this same process fails
+    as well.
+    """
     import fcntl
 
-    if _owned_session == session_id:
-        return
     digest = hashlib.sha256(session_id.encode()).hexdigest()
     handle = (active_dir() / f"{digest}.lock").open("a")
     try:
@@ -71,50 +101,20 @@ def _claim(session_id: str) -> None:
     except (OSError, RuntimeError) as exc:
         handle.close()
         raise RuntimeError("Session is owned by another live Symphony process") from exc
-    if _owned_lock is not None:
-        _owned_lock.close()
-    _owned_lock, _owned_session = handle, session_id
-
-
-def register_active(
-    session_id: str,
-    *,
-    workspace: str | Path,
-    kind: str,
-    model_id: str = "",
-    label: str = "",
-    pid: int | None = None,
-) -> ActiveSession:
-    """Record that this process owns ``session_id``. Replaces any prior record."""
-    if pid is None or pid == os.getpid():
-        _claim(session_id)
     record = ActiveSession(
         session_id=session_id,
-        pid=os.getpid() if pid is None else pid,
+        pid=os.getpid(),
         kind=kind,
         workspace=str(workspace),
         model_id=model_id,
         label=label,
     )
-    path = _path(record.pid)
+    # One file per (process, session), so leases in one process never overwrite each other.
+    path = active_dir() / f"{record.pid}-{digest}.json"
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(record.as_dict()), encoding="utf-8")
     temporary.replace(path)
-    return record
-
-
-def release_active(pid: int | None = None) -> None:
-    """Drop this process's registry file. Missing files are fine."""
-    global _owned_lock, _owned_session
-    if pid is None or pid == os.getpid():
-        if _owned_lock is not None:
-            _owned_lock.close()
-        _owned_lock = _owned_session = None
-    path = _path(os.getpid() if pid is None else pid)
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return
+    return SessionLease(record, handle, path)
 
 
 def _load(path: Path) -> ActiveSession | None:

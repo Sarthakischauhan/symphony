@@ -20,7 +20,7 @@ from coding_agent.addons.voice import VoiceAddon
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
-from coding_agent.addons.persistence.active import register_active, release_active
+from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TopBar
 from coding_agent.tui.commands import CommandManager, model_options
 from coding_agent.tui.composer import (
@@ -154,6 +154,8 @@ class CodingAgentApp(
         )
         self.sink = TextualEventSink(workspace=self.workspace)
         self._agent: Optional[CodingAgent] = None
+        # The session this window holds; another process cannot open it meanwhile.
+        self._session_lease: SessionLease | None = None
         self._busy = False
         # Set once the agent is built; the start screen reads it.
         self.welcome_summary: WelcomeSummary | None = None
@@ -334,7 +336,8 @@ class CodingAgentApp(
         store = self._agent.session_store
         if store is not None:
             store.client = "tui"
-        self._register_active_session()
+        if self._agent.session_id:
+            self._claim_session(self._agent.session_id)
         topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
@@ -556,16 +559,24 @@ class CodingAgentApp(
             self._agent.bash_jobs if self._agent is not None else None,
         ))
 
-    def _register_active_session(self) -> None:
-        agent = self._agent
-        if agent is None or not agent.session_id:
+    def _claim_session(self, session_id: str) -> None:
+        """Hold ``session_id`` instead of the current session; ``RuntimeError`` if another process has it.
+
+        The new session is claimed before the old one is let go, so a refused
+        claim leaves this window holding what it held.
+        """
+        held = self._session_lease
+        if held is not None and held.session_id == session_id:
             return
-        register_active(
-            agent.session_id,
+        agent = self._agent
+        self._session_lease = claim_session(
+            session_id,
             workspace=self.workspace,
             kind="tui",
-            model_id=agent.harness.model_id or "",
+            model_id=(agent.harness.model_id or "") if agent is not None else "",
         )
+        if held is not None:
+            held.release()
 
     async def on_unmount(self) -> None:
         from coding_agent.tui.composer.voice_mode import close_voice_addon
@@ -576,7 +587,9 @@ class CodingAgentApp(
         # Exiting: give the audio threads a bounded moment to release the
         # devices instead of leaving them to interpreter shutdown.
         close_voice_addon(self, timeout=2.0)
-        release_active()
+        if self._session_lease is not None:
+            self._session_lease.release()
+            self._session_lease = None
         if self._agent is not None:
             await self._agent.harness.shutdown_children()
         if self._busy:

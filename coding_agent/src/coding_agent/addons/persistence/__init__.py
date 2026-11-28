@@ -12,11 +12,11 @@ from coding_agent.addons.persistence.collection import (
 )
 from coding_agent.addons.persistence.active import (
     ActiveSession,
+    SessionLease,
     active_dir,
     active_session_ids,
+    claim_session,
     list_active,
-    register_active,
-    release_active,
 )
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary, sessions_dir
 
@@ -24,18 +24,18 @@ __all__ = [
     "ActiveSession",
     "COLLECTABLE_EVENT_TYPES",
     "JsonlPersistence",
+    "SessionLease",
     "SessionSummary",
     "TERMINAL_EVENT_TYPES",
     "active_dir",
     "active_session_ids",
     "apply_collection",
+    "claim_session",
     "collectable_from_events",
     "collected_keys",
     "event_key",
     "is_collectable_event",
     "is_collected",
     "list_active",
-    "register_active",
-    "release_active",
     "sessions_dir",
 ]

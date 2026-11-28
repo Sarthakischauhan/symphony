@@ -13,7 +13,7 @@ from core_ai import has_configured_provider
 from coding_agent.agent import build_agent
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
-from coding_agent.addons.persistence import JsonlPersistence, register_active, release_active, sessions_dir
+from coding_agent.addons.persistence import JsonlPersistence, claim_session, sessions_dir
 from coding_agent.resources.usage import process_alive
 from coding_agent.run.detach import detach
 from coding_agent.run.interrupted import detached_run_pid, interrupted_session, resume_note, stop_orphaned_jobs
@@ -53,11 +53,11 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
         profile_name=profile_name,
     )
     print(f"session {agent.session_id}", flush=True)
-    register_active(
+    lease = claim_session(
         agent.session_id,
         workspace=workspace,
         kind="run",
-        model_id=getattr(agent.harness, "model_id", "") or (model or ""),
+        model_id=agent.harness.model_id or (model or ""),
         label=task,
     )
 
@@ -75,7 +75,7 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
         print(f"run failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return 1
     finally:
-        release_active()
+        lease.release()
     return 0
 
 

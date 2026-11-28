@@ -347,7 +347,7 @@ async def start_new_session(app: CodingAgentApp) -> None:
     session_id = str(uuid.uuid4())
     app.session_id = session_id
     agent.bind_session(session_id)
-    app._register_active_session()
+    app._claim_session(session_id)
     app._ui_state.model_id = agent.harness.model_id
     app.reset_session_chrome(
         SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
@@ -358,8 +358,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
 
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
-    from coding_agent.addons.persistence.active import register_active
-
     agent = app._agent
     if agent is None:
         app.add_notice(OFFLINE_HINT, "error")
@@ -371,7 +369,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         return
     # Claim the session first: if another window owns it, nothing here has changed yet.
     try:
-        register_active(session_id, workspace=app.workspace, kind="tui", model_id=agent.harness.model_id or "")
+        app._claim_session(session_id)
     except RuntimeError:
         app.add_notice("That conversation is open in another Symphony window.", "warning")
         return
