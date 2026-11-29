@@ -81,11 +81,12 @@ runs (`core_server` forgets finished runs past its 1,024 most recent). The
 stream keeps events from the start of the session's latest run: a page opened
 during a run gets the history saved before it and the stream's cursor at its
 start, and a page opened between runs gets the transcript and the current
-cursor. The saved transcript covers everything through that cursor, which is
-recorded beside it as events are published (`cursor.json`); the live stream
-serves only later ids, so two identical events on either side of the boundary
-each arrive once. A cursor the stream no longer holds answers 410, and the
-page reads the session afresh. Closing the server (Ctrl-C)
+cursor. The saved transcript covers everything through that in-memory cursor
+(the live stream serves only later ids), so two identical events on either
+side of the boundary each arrive once. The cursor is not written to disk: on
+reopen the full journal is history and numbering starts again from 1. A cursor
+the stream no longer holds answers 410, and the page reads the session
+afresh. Closing the server (Ctrl-C)
 closes every session stream before uvicorn waits for open connections, then
 stops runs and releases leases. Restarting the server restores durable
 transcripts, not token deltas.

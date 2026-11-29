@@ -11,8 +11,9 @@ from core_server.runs import ManagedEventSink, RunRecord
 
 from coding_agent.addons.persistence import active_session_ids
 from coding_agent.web import backend
+from coding_agent.web import backend as web_backend
 from coding_agent.web.backend import CodingAgentBackend, SessionSink, SessionStream, StreamGone
-from web_harness import PNG, ended, open_session, request, session_events, start, status_of
+from web_harness import PNG, Web, ended, open_session, request, session_events, start, status_of
 import uuid
 
 
@@ -139,6 +140,119 @@ def test_identical_events_each_arrive_once_across_the_history_stream_boundary(tm
     assert shown == ["same output"] and cursor == 1
     assert (number, kind, delta) == (2, "tool_execution_output", "same output")
     assert later == ["same output", "same output"] and end == 2
+
+
+def _event_seqs(events):
+    return [payload.get("seq") for kind, payload in events if isinstance(payload, dict) and payload.get("seq") is not None]
+
+
+def test_concurrent_emits_keep_history_and_the_stream_consistent(tmp_path, model):
+    async def scenario():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        bad = 0
+        for i in range(20):
+            await asyncio.gather(
+                *(
+                    live.agent.harness.emit(
+                        "tool_execution_started", {"tool_call_id": f"t{i}-{k}", "tool_name": "x"}
+                    )
+                    for k in range(3)
+                )
+            )
+            view = await live.view()
+            tail = [
+                event.payload.get("seq")
+                for n, event in enumerate(live.sink.stream.events, start=live.sink.stream.first)
+                if n > view["cursor"]
+            ]
+            journal = _event_seqs(await live.store.load_events(session_id=live.lease.session_id))
+            hist = _event_seqs(view["events"])
+            seen = hist + [seq for seq in tail if seq is not None]
+            if sorted(seen) != sorted(journal) or len(set(seen)) != len(seen):
+                bad += 1
+        await backend.shutdown()
+        return bad
+
+    assert asyncio.run(scenario()) == 0
+
+
+def test_a_view_started_before_an_event_still_includes_it(tmp_path, model, monkeypatch):
+    original = web_backend.session_records
+
+    async def slow(store, sid):
+        records = await original(store, sid)
+        await asyncio.sleep(0.2)
+        return records
+
+    async def scenario():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        await live.agent.harness.emit("tool_execution_started", {"tool_call_id": "before", "tool_name": "x"})
+        monkeypatch.setattr(web_backend, "session_records", slow)
+        viewing = asyncio.create_task(live.view())
+        await asyncio.sleep(0.05)
+        await live.agent.harness.emit("tool_execution_started", {"tool_call_id": "during", "tool_name": "x"})
+        view = await viewing
+        tail = [
+            event.payload.get("tool_call_id")
+            for n, event in enumerate(live.sink.stream.events, start=live.sink.stream.first)
+            if n > view["cursor"]
+        ]
+        hist = [payload.get("tool_call_id") for kind, payload in view["events"] if kind == "tool_execution_started"]
+        await backend.shutdown()
+        return hist, tail
+
+    hist, tail = asyncio.run(scenario())
+    assert "during" in hist or "during" in tail
+
+
+def test_reopening_a_session_shows_the_full_journal(tmp_path, model):
+    async def first():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        sid = live.lease.session_id
+        for k in range(3):
+            await live.agent.harness.emit(
+                "tool_execution_started", {"tool_call_id": f"o{k}", "tool_name": "x"}
+            )
+        await backend.shutdown()
+        return sid
+
+    async def second(sid):
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open(sid)
+        view = await live.view()
+        journal = await live.store.load_events(session_id=sid)
+        await backend.shutdown()
+        return len(view["events"]), len(journal), view["cursor"]
+
+    shown, total, cursor = asyncio.run(second(asyncio.run(first())))
+    assert shown == total and cursor == 0
+
+
+@pytest.mark.slow
+def test_a_leftover_cursor_file_does_not_block_resume(tmp_path, model, static):
+    async def make():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        sid = live.lease.session_id
+        await live.agent.harness.emit("tool_execution_started", {"tool_call_id": "a", "tool_name": "x"})
+        await backend.shutdown()
+        return sid
+
+    sid = asyncio.run(make())
+    from coding_agent.addons.persistence import sessions_dir
+
+    (sessions_dir(tmp_path, client="web") / sid / "cursor.json").write_text("{not json")
+    web = Web(tmp_path, static)
+    try:
+        status, body = request(web, f"/api/sessions/{sid}/resume", {})
+        assert status == 200, body
+        view = request(web, f"/api/sessions/{sid}")[1]
+        assert len([e for e in view["events"] if e[0] == "tool_execution_started"]) == 1
+    finally:
+        web.close()
 
 
 @pytest.mark.slow

@@ -17,30 +17,25 @@ frame did.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from typing import Any
 
-from core_harness import Answer, ControlPlaneEvent, EventSink, HumanInteraction, Interrupt
+from core_harness import Answer, ControlPlaneEvent, EventSink, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 from core_server.runs import RunRecord
 
 from coding_agent.addons.persistence import JsonlPersistence, SessionLease, claim_session, sessions_dir
-from coding_agent.addons.persistence.artifacts import safe_path, snapshot
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.protocols.stdio import commands
 from coding_agent.protocols.stdio.requests import session_records, switch_model
 from coding_agent.protocols.stdio.transport import user_content
-from coding_agent.widget_fields import EventFields
+from coding_agent.web.stream import SessionSink, SessionStream, StreamGone
 
 logger = logging.getLogger(__name__)
 
 CLIENT = "web"
-# The stream cursor recorded beside the session transcript (same pattern as cost.json).
-CURSOR_FILE = "cursor.json"
 # RunContext.metadata key for the image files a run sends with its prompt.
 ATTACHMENTS = "attachments"
 FINISHED = frozenset({"completed", "failed", "cancelled"})
@@ -52,159 +47,6 @@ class AgentStartError(RuntimeError):
 
 class RunError(RuntimeError):
     """A run's failure, named ``Type: message`` by the exception that ended it, as stdio named it."""
-
-
-class StreamGone(LookupError):
-    """A session stream no longer holds the events after the cursor asked for."""
-
-
-class SessionStream:
-    """A session's events, numbered from 1, kept from the start of its latest run.
-
-    The page reads it from a cursor and gets every later event as it arrives.
-    Events before the retained start are dropped on the next publish, or at
-    once when a new run starts: the session's saved history holds them.
-    """
-
-    def __init__(self) -> None:
-        self.events: list[ControlPlaneEvent] = []
-        # The number of the first event in ``events``.
-        self.first = 1
-        # The first event number to keep; publish drops everything before it.
-        self._keep = 1
-        self.closed = False
-        self._wake = asyncio.Event()
-
-    @property
-    def last(self) -> int:
-        """The number of the newest event; 0 before the first."""
-        return self.first + len(self.events) - 1
-
-    def publish(self, event_type: str, payload: dict[str, Any]) -> None:
-        self.events.append(ControlPlaneEvent.typed(event_type, payload))
-        self.trim(self._keep - 1)
-        self._wake.set()
-        self._wake = asyncio.Event()
-
-    def keep_after(self, through: int) -> None:
-        """Drop events through ``through`` on the next publish, not before."""
-        self._keep = max(self._keep, through + 1)
-
-    def trim(self, through: int) -> None:
-        """Drop the events numbered up to ``through``, and keep doing so on later publishes."""
-        self.keep_after(through)
-        drop = min(max(through - self.first + 1, 0), len(self.events))
-        del self.events[:drop]
-        self.first += drop
-
-    def close(self) -> None:
-        """End every reader once it has what was published."""
-        self.closed = True
-        self._wake.set()
-
-    def read(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
-        """Every event after number ``after``, then each new one, until the stream closes.
-
-        ``StreamGone`` at once when ``after`` is not a cursor this stream can
-        continue from; a reader that later falls behind a trim simply ends.
-        """
-        if not self.first - 1 <= after <= self.last:
-            raise StreamGone(after)
-        return self._follow(after)
-
-    async def _follow(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
-        while True:
-            wake = self._wake
-            while after < self.last:
-                if after < self.first - 1:
-                    return
-                after += 1
-                yield after, self.events[after - self.first]
-            if after < self.first - 1 or self.closed:
-                return
-            await wake.wait()
-
-
-class SessionSink(EventSink):
-    """One agent's sink: the widget fields on every event, to the session stream and the run in progress.
-
-    Questions wait for a person (``HumanInteraction``), who answers through
-    ``CodingAgentBackend.answer``. After each publish, the stream cursor is
-    recorded beside the session transcript: the saved events up to
-    ``saved`` cover the stream through ``cursor``, and the live buffer
-    serves only later ids.
-    """
-
-    def __init__(self, store: JsonlPersistence | None = None, session_id: str = "") -> None:
-        super().__init__()
-        self.interaction = HumanInteraction(self)
-        self.fields = EventFields()
-        self.stream = SessionStream()
-        self.run: EventSink | None = None
-        self.store = store
-        self.session_id = session_id
-        # The committed boundary: stream seq ``cursor`` and the number of
-        # saved journal events that belong to it. Until the first record,
-        # the whole saved transcript is history and the stream starts empty.
-        self.cursor = 0
-        self.saved = 0
-        self._recorded = False
-        if store is not None and session_id:
-            self._restore()
-
-    def _cursor_path(self) -> Path:
-        return safe_path(self.store.session_dir(self.session_id), CURSOR_FILE)
-
-    def _restore(self) -> None:
-        path = self._cursor_path()
-        if not path.is_file():
-            return
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"session stream cursor unreadable: {self.session_id}") from exc
-        if not isinstance(data, dict) or not isinstance(data.get("cursor"), int) or not isinstance(data.get("event_count"), int):
-            raise ValueError(f"session stream cursor unreadable: {self.session_id}")
-        if data["cursor"] < 0 or data["event_count"] < 0:
-            raise ValueError(f"session stream cursor unreadable: {self.session_id}")
-        self.cursor = data["cursor"]
-        self.saved = data["event_count"]
-        self._recorded = True
-        # This process's stream continues from the recorded id.
-        self.stream.first = self.cursor + 1
-        self.stream._keep = self.cursor + 1
-
-    def bound(self, events: list) -> list:
-        """The saved events that belong to this sink's committed cursor."""
-        return events[: self.saved] if self._recorded else events
-
-    async def record(self, *, events: int | None = None) -> None:
-        """Remember that the saved transcript covers the stream through ``last``.
-
-        ``events`` is the number of journal events that belong to that cursor.
-        When omitted, the current count is kept, as after a ``done`` that is
-        not journaled. The in-memory boundary is updated before any await.
-        """
-        if events is not None:
-            self.saved = events
-        self.cursor = self.stream.last
-        self._recorded = True
-        if self.store is not None and self.session_id:
-            await asyncio.to_thread(
-                snapshot, self._cursor_path(), {"cursor": self.cursor, "event_count": self.saved}
-            )
-
-    async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
-        saved = self.saved
-        if self.store is not None and self.session_id:
-            # Persist happens before deliver, so the journal already has this event.
-            saved = len(await self.store.load_events(session_id=self.session_id))
-        target = self.run
-        for name, body in self.fields.apply(event_type, payload):
-            self.stream.publish(name, body)
-            if target is not None:
-                await target.deliver(name, body)
-        await self.record(events=saved)
 
 
 class LiveSession:
@@ -224,26 +66,22 @@ class LiveSession:
         """The history to render and the stream cursor to follow from.
 
         During a run that is the history when it started and its events since;
-        otherwise the saved history now. The recorded cursor is the boundary:
-        the saved transcript covers everything through that id, and the live
-        stream serves only later ones.
+        otherwise the saved history now. The cursor is read first: the saved
+        transcript covers everything through that id, and the live stream
+        serves only later ones.
         """
         if self.running:
             return {**self.history, "cursor": self.since, "running": self.running}
+        cursor, saved = self.sink.cursor, self.sink.saved
         records = await session_records(self.store, self.lease.session_id)
-        return {
-            **records,
-            "events": self.sink.bound(records["events"]),
-            "cursor": self.sink.cursor,
-            "running": "",
-        }
+        return {**records, "events": records["events"][:saved], "cursor": cursor, "running": ""}
 
     async def run(self, run_id: str, request: RunRequest, attachments: Sequence[str], target: EventSink) -> None:
         """One prompt: a slash command without the model, or an agent turn."""
         agent, sink = self.agent, self.sink
-        self.since = sink.cursor
+        self.since, saved = sink.cursor, sink.saved
         records = await session_records(self.store, self.lease.session_id)
-        self.history = {**records, "events": sink.bound(records["events"])}
+        self.history = {**records, "events": records["events"][:saved]}
         sink.stream.trim(self.since)
         sink.run, self.running = target, run_id
         try:
@@ -296,7 +134,8 @@ class CodingAgentBackend:
             sid = session_id or str(uuid.uuid4())
             lease = claim_session(sid, workspace=self.workspace, kind=CLIENT, model_id=model or self.model or "")
             try:
-                sink = SessionSink(self.store, sid)
+                sink = SessionSink()
+                sink.saved = len(await self.store.load_events(session_id=sid))
                 agent = await asyncio.to_thread(self._build, sid, model or self.model, sink)
             except BaseException:
                 lease.release()
@@ -335,13 +174,7 @@ class CodingAgentBackend:
         """Put the run's end on its session stream once its status is final."""
         async with record.condition:
             await record.condition.wait_for(lambda: record.status in FINISHED)
-        live.sink.stream.publish(
-            "done", {"run_id": record.run_id, "status": record.status, "error": record.error}
-        )
-        # The saved history has this run; drop it on the next publish, not now,
-        # so a view can still tell an unpublished tail from a trimmed run.
-        live.sink.stream.keep_after(live.sink.stream.last)
-        await live.sink.record()
+        await live.sink.end_run(record.run_id, record.status, record.error)
 
     async def get(self, run_id: str) -> RunRecord:
         return await self.manager.get(run_id)
