@@ -176,21 +176,27 @@ def create_web_router(
     @router.get("/api/sessions/{session_id}/events")
     async def session_events(
         session_id: uuid.UUID,
-        after: str = Query(default="0"),
+        after: str | None = Query(default=None),
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     ) -> StreamingResponse:
         """A held session's events after ``after`` (or ``Last-Event-ID``), as SSE ``<session>:<hold>:<n>`` ids.
 
-        410 when the stream no longer holds that cursor, or the hold does not
-        match: reopen the session. A bare number is a position in this hold.
+        410 when the cursor is bare or missing, the hold does not match, or
+        the stream no longer holds that position: reopen the session.
         """
         sid = str(session_id)
         live = backend.sessions.get(sid)
         if live is None:
             raise HTTPException(status_code=409, detail="Resume session first")
         try:
-            cursor = max(parse_cursor(after, live.sink.stream), parse_cursor(last_event_id, live.sink.stream))
-            events = live.sink.stream.read(cursor)
+            numbers = []
+            if after:
+                numbers.append(parse_cursor(after, live.sink.stream))
+            if last_event_id:
+                numbers.append(parse_cursor(last_event_id, live.sink.stream))
+            if not numbers:
+                raise StreamGone(after)
+            events = live.sink.stream.read(max(numbers))
         except StreamGone:
             raise HTTPException(status_code=410, detail="Session stream moved on; reopen the session") from None
 

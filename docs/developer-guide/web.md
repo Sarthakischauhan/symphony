@@ -72,11 +72,12 @@ same events `core_server`'s run streams carry, and each run's end is a `done`
 event with `{run_id, status, error}`. A failed run's error reads
 `Type: message`. `src/controlPlane.ts` maps the events the page renders to the
 frames its reducer has always read (a `question_asked` also raises the
-`input_requested` frame), and ignores repeated ids. `Last-Event-ID` (or
-`?after=<session>:<hold>:<n>`, or a bare number in the current hold) resumes a
-dropped stream. A hold or cursor the stream no longer holds answers 410, and
-the page reads the session afresh. A run's status comes only from its root
-agent's terminal event, so a subagent's failure does not fail the run.
+`input_requested` frame), and ignores repeated ids. `Last-Event-ID` or
+`?after=<session>:<hold>:<n>` resumes a dropped stream. A bare or missing
+cursor, a hold that does not match, or a position the stream no longer holds
+answers 410, and the page reads the session afresh. A run's status comes only
+from its root agent's terminal event, so a subagent's failure does not fail
+the run.
 
 History comes from the session's own saved transcript, never from replaying
 runs (`core_server` forgets finished runs past its 1,024 most recent). The

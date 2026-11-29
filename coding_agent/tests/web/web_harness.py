@@ -142,9 +142,16 @@ def wait_for(web, run, predicate, timeout=15):
     return [(kind, body) for _, kind, body in found]
 
 
+def session_cursor(web, sid, after=0):
+    """The SSE id ``<session>:<hold>:<n>`` for a position in this hold."""
+    if isinstance(after, str) and after.count(":") == 2:
+        return after
+    return web.backend.sessions[sid].sink.stream.event_id(int(after))
+
+
 def session_events(web, sid, predicate, *, after=0, timeout=15, headers=None):
     """A held session's stream from ``after`` until ``predicate`` holds: (number, event type, payload) per event."""
-    found = follow(web, f"/api/sessions/{sid}/events?after={after}", predicate, timeout=timeout, headers=headers)
+    found = follow(web, f"/api/sessions/{sid}/events?after={session_cursor(web, sid, after)}", predicate, timeout=timeout, headers=headers)
     return [(int(event_id.rsplit(":", 1)[1]), kind, body) for event_id, kind, body in found]
 
 

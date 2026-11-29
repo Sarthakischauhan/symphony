@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     from coding_agent.widget_fields import EventFields
 
 SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
-_SKIP_EVENTS = SKIP_EVENTS
 _MESSAGE_FIELDS = ("role", "content", "tool_calls", "tool_call_id", "tool_call_metadata")
 _MESSAGE_TYPES = frozenset({"system", "user", "assistant", "tool_result", "message"})
 

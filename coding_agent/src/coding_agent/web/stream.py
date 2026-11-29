@@ -28,23 +28,6 @@ class StreamGone(LookupError):
     """A session stream no longer holds the events after the cursor asked for."""
 
 
-class StreamCursor(int):
-    """An event number in one hold of a session stream."""
-
-    def __new__(cls, n: int, hold: str) -> StreamCursor:
-        cursor = int.__new__(cls, n)
-        cursor.hold = hold
-        return cursor
-
-    def __add__(self, other: object) -> StreamCursor:
-        if isinstance(other, int):
-            return StreamCursor(int(self) + int(other), self.hold)
-        return NotImplemented
-
-    def __radd__(self, other: object) -> StreamCursor:
-        return self.__add__(other)
-
-
 class SessionStream:
     """A session's events, numbered from 1, kept from the start of its latest run.
 
@@ -67,9 +50,9 @@ class SessionStream:
         self._wake = asyncio.Event()
 
     @property
-    def last(self) -> StreamCursor:
+    def last(self) -> int:
         """The number of the newest event; 0 before the first."""
-        return StreamCursor(self.first + len(self.events) - 1, self.hold)
+        return self.first + len(self.events) - 1
 
     def event_id(self, n: int) -> str:
         """The SSE id ``<session>:<hold>:<n>`` for a position in this hold."""
@@ -98,18 +81,15 @@ class SessionStream:
         self.closed = True
         self._wake.set()
 
-    def read(self, after: int | str) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
-        """Every event after ``after``, then each new one, until the stream closes.
+    def read(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+        """Every event after number ``after``, then each new one, until the stream closes.
 
-        ``after`` is a number in this hold, a ``StreamCursor`` from a hold, or
-        an SSE id ``<session>:<hold>:<n>``. ``StreamGone`` at once when it
-        names another hold or is not a cursor this stream can continue from;
-        a reader that later falls behind a trim simply ends.
+        ``StreamGone`` at once when ``after`` is not a cursor this stream can
+        continue from; a reader that later falls behind a trim simply ends.
         """
-        n = parse_cursor(after, self)
-        if not self.first - 1 <= n <= self.last:
+        if not self.first - 1 <= after <= self.last:
             raise StreamGone(after)
-        return self._follow(n)
+        return self._follow(after)
 
     async def _follow(self, after: int) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
         while True:
@@ -124,25 +104,13 @@ class SessionStream:
             await wake.wait()
 
 
-def parse_cursor(value: object, stream: SessionStream) -> int:
-    """The event number to follow after in ``stream``.
+def parse_cursor(value: str, stream: SessionStream) -> int:
+    """The event number in ``stream`` named by an SSE id ``<session>:<hold>:<n>``.
 
-    A bare number is a position in this hold. A ``StreamCursor`` or an SSE id
-    ``<session>:<hold>:<n>`` must name this stream's hold; any other hold is
-    ``StreamGone``.
+    A bare number, a missing or malformed id, or a hold that is not this
+    stream's, is ``StreamGone``.
     """
-    if value is None or value == "":
-        return 0
-    if isinstance(value, StreamCursor):
-        if value.hold != stream.hold:
-            raise StreamGone(value)
-        return int(value)
-    if isinstance(value, int):
-        return int(value)
-    text = str(value).strip()
-    if text.isdigit():
-        return int(text)
-    parts = text.split(":")
+    parts = value.split(":")
     if len(parts) != 3:
         raise StreamGone(value)
     session, hold, ordinal = parts
@@ -173,7 +141,7 @@ class SessionSink(EventSink):
         self.fields = EventFields()
         self.stream = SessionStream(session_id)
         self.run: EventSink | None = None
-        self.cursor: int = StreamCursor(0, self.stream.hold)
+        self.cursor = 0
         self.saved = 0
         self._lock = asyncio.Lock()
 
@@ -213,7 +181,6 @@ class SessionSink(EventSink):
 __all__ = [
     "SessionSink",
     "SessionStream",
-    "StreamCursor",
     "StreamGone",
     "UNSAVED",
     "parse_cursor",

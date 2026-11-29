@@ -31,7 +31,7 @@ from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.protocols.stdio import commands
 from coding_agent.protocols.stdio.requests import session_records, switch_model
 from coding_agent.protocols.stdio.transport import user_content
-from coding_agent.web.stream import SessionSink, SessionStream, StreamGone
+from coding_agent.web.stream import SessionSink
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +246,5 @@ __all__ = [
     "LiveSession",
     "RunError",
     "SessionSink",
-    "SessionStream",
-    "StreamGone",
     "run_context",
 ]
