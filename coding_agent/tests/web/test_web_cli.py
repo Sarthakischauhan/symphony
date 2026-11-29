@@ -33,7 +33,25 @@ def test_browser_refresh_streaming_and_approval(web):
         page = browser.new_page()
         failures = []
         page.on("pageerror", lambda error: failures.append(str(error)))
+        page.route(
+            "https://models.dev/logos/**",
+            lambda route: route.fulfill(
+                content_type="image/svg+xml",
+                body='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>',
+            ),
+        )
         page.goto(f"{web.origin}/#{web.token}")
+        # Catalog logos must be loadable under the app's real Content Security Policy.
+        assert page.evaluate("""async () => {
+            const response = await fetch('/api/models', {
+                headers: { 'X-Symphony-Token': sessionStorage.getItem('symphony-token') },
+            });
+            const { providers } = await response.json();
+            const image = new Image();
+            image.src = providers.find(provider => provider.logo).logo;
+            await image.decode();
+            return image.naturalWidth;
+        }""") == 16
         # SDK layout tokens must not stack the main panel below the sidebar.
         sidebar_box = page.locator('[data-slot="sidebar-container"]').bounding_box()
         main_box = page.locator("main").bounding_box()
@@ -43,6 +61,10 @@ def test_browser_refresh_streaming_and_approval(web):
         (web.workspace / "web-result.txt").write_text("Original content\n")
         # The chat SDK composer starts a session with its first prompt.
         page.get_by_label("Coding task").fill("write a file")
+        page.locator(".chat-model-trigger").click()
+        picker_logo = page.locator('.chat-model-row img.chat-provider-logo').first
+        expect(picker_logo).to_have_css("filter", "invert(1) contrast(1.05)")
+        page.keyboard.press("Escape")
         page.get_by_role("button", name="Send message", exact=True).click()
         # A live session shows its model in the header and no reconnecting badge.
         expect(page.locator(".topbar .model")).to_have_attribute("title", "local:web-test")
