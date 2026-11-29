@@ -9,7 +9,7 @@ from core_server.runs import ManagedEventSink, RunRecord
 
 from coding_agent.web import backend as web_backend
 from coding_agent.web.backend import CodingAgentBackend
-from coding_agent.web.stream import SessionSink, SessionStream, StreamGone
+from coding_agent.web.stream import SessionSink, SessionStream, StreamGone, parse_cursor
 from web_harness import Web, request
 
 
@@ -45,6 +45,16 @@ def test_the_session_stream_drops_retained_events_on_the_next_publish():
     assert stream.first == 4 and stream.last == 4
     with pytest.raises(StreamGone):
         stream.read(1)
+
+
+def test_a_cursor_ordinal_that_is_not_plain_digits_is_gone():
+    stream = SessionStream("sid")
+    hold = stream.hold
+    for ordinal in ("-1", "+5", " 5", "5 ", ""):
+        with pytest.raises(StreamGone):
+            parse_cursor(f"sid:{hold}:{ordinal}", stream)
+    assert parse_cursor(f"sid:{hold}:0", stream) == 0
+    assert parse_cursor(f"sid:{hold}:5", stream) == 5
 
 
 def test_identical_events_each_arrive_once_across_the_history_stream_boundary(tmp_path, model):

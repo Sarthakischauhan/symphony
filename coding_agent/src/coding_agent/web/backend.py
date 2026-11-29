@@ -245,6 +245,5 @@ __all__ = [
     "CodingAgentBackend",
     "LiveSession",
     "RunError",
-    "SessionSink",
     "run_context",
 ]

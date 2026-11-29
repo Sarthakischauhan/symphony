@@ -34,6 +34,35 @@ def test_the_session_stream_carries_every_run_and_each_end(web):
     assert end["status"] == "failed" and end["error"].startswith("ValueError: ")
 
 
+def _events_status(web, sid, *, after=None, last_event_id=None):
+    headers = {"X-Symphony-Token": web.token}
+    if last_event_id:
+        headers["Last-Event-ID"] = last_event_id
+    path = f"/api/sessions/{sid}/events"
+    if after is not None:
+        path = f"{path}?after={after}"
+    conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=5)
+    conn.request("GET", path, headers=headers)
+    status = conn.getresponse().status
+    conn.close()
+    return status
+
+
+@pytest.mark.slow
+def test_a_session_stream_without_a_cursor_is_410(web):
+    sid = open_session(web)
+    assert _events_status(web, sid) == 410
+
+
+@pytest.mark.slow
+def test_last_event_id_alone_follows_the_session_stream(web):
+    sid = open_session(web)
+    first = start(web, sid, "Say hello")
+    seen = session_events(web, sid, ended(first))
+    hold = web.backend.sessions[sid].sink.stream.hold
+    assert _events_status(web, sid, last_event_id=f"{sid}:{hold}:{seen[0][0]}") == 200
+
+
 @pytest.mark.slow
 def test_a_background_subagent_reaches_the_page_after_its_parent_run_ends(web):
     sid = open_session(web)

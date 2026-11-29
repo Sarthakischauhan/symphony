@@ -38,9 +38,9 @@ class SessionStream:
     hold is rejected even when the new stream has reached the same numbers.
     """
 
-    def __init__(self, session_id: str = "", hold: str | None = None) -> None:
+    def __init__(self, session_id: str = "") -> None:
         self.session_id = session_id
-        self.hold = hold if hold is not None else uuid.uuid4().hex
+        self.hold = uuid.uuid4().hex
         self.events: list[ControlPlaneEvent] = []
         # The number of the first event in ``events``.
         self.first = 1
@@ -107,8 +107,8 @@ class SessionStream:
 def parse_cursor(value: str, stream: SessionStream) -> int:
     """The event number in ``stream`` named by an SSE id ``<session>:<hold>:<n>``.
 
-    A bare number, a missing or malformed id, or a hold that is not this
-    stream's, is ``StreamGone``.
+    A bare number, a missing or malformed id, an ordinal that is not plain
+    ASCII digits, or a hold that is not this stream's, is ``StreamGone``.
     """
     parts = value.split(":")
     if len(parts) != 3:
@@ -116,10 +116,9 @@ def parse_cursor(value: str, stream: SessionStream) -> int:
     session, hold, ordinal = parts
     if session != stream.session_id or hold != stream.hold:
         raise StreamGone(value)
-    try:
-        return max(int(ordinal), 0)
-    except ValueError:
-        raise StreamGone(value) from None
+    if not ordinal.isascii() or not ordinal.isdigit():
+        raise StreamGone(value)
+    return int(ordinal)
 
 
 class SessionSink(EventSink):
