@@ -40,8 +40,9 @@ uv run --package symphony-code symphony    # launch the TUI
 
 Tests do not need provider keys. Keep it that way: mock providers, never call
 a live API from a test. Commit subjects must use Conventional Commits, for example
-`fix(memory): handle empty capture`; PR CI checks every commit. Merge commits
-must also have a conventional subject, so prefer rebasing onto the base branch.
+`fix(memory): handle empty capture`; PR CI checks every non-merge commit. Merge
+commits are exempt from the check; still prefer a conventional `chore(merge): ...`
+subject, or rebase onto the base branch.
 
 ## Conventions
 
