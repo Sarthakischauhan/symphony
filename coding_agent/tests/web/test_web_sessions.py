@@ -12,7 +12,8 @@ from core_server.runs import ManagedEventSink, RunRecord
 from coding_agent.addons.persistence import active_session_ids
 from coding_agent.web import backend
 from coding_agent.web import backend as web_backend
-from coding_agent.web.backend import CodingAgentBackend, SessionSink, SessionStream, StreamGone
+from coding_agent.web.backend import CodingAgentBackend
+from coding_agent.web.stream import SessionSink, SessionStream, StreamGone
 from web_harness import PNG, Web, ended, open_session, request, session_events, start, status_of
 import uuid
 
@@ -27,7 +28,8 @@ def test_the_session_stream_carries_every_run_and_each_end(web):
     assert seen[-1][2] == {"run_id": first, "status": "completed", "error": None}
     assert [number for number, _, _ in seen] == list(range(1, len(seen) + 1))
     # Last-Event-ID resumes after the given event.
-    resumed = session_events(web, sid, ended(first), headers={"Last-Event-ID": f"{sid}:2"})
+    hold = web.backend.sessions[sid].sink.stream.hold
+    resumed = session_events(web, sid, ended(first), headers={"Last-Event-ID": f"{sid}:{hold}:2"})
     assert resumed[0][0] == 3
     # A failed run's end names it as the stdio error frame did: "Type: message".
     failed = start(web, sid, "hi", model_id="local:missing")
@@ -251,6 +253,87 @@ def test_a_leftover_cursor_file_does_not_block_resume(tmp_path, model, static):
         assert status == 200, body
         view = request(web, f"/api/sessions/{sid}")[1]
         assert len([e for e in view["events"] if e[0] == "tool_execution_started"]) == 1
+    finally:
+        web.close()
+
+
+def test_unsaved_is_the_journal_skip_set():
+    from coding_agent.addons.persistence.jsonl import SKIP_EVENTS
+    from coding_agent.web.stream import UNSAVED
+
+    assert UNSAVED is SKIP_EVENTS
+
+
+def test_child_events_do_not_inflate_the_parent_saved_count(tmp_path, model):
+    """A child shares the parent's sink but journals under its own session_id."""
+
+    async def scenario():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        sid = live.lease.session_id
+        await live.agent.harness.emit("tool_execution_started", {"tool_call_id": "p1", "tool_name": "x"})
+        child = {"tool_call_id": "c1", "tool_name": "x", "session_id": "child-sess", "agent_id": "child", "parent_id": "root"}
+        await live.store.append_event(event_type="tool_execution_started", payload=dict(child))
+        await live.sink.emit("tool_execution_started", dict(child))
+        journal_len = len(await live.store.load_events(session_id=sid))
+        saved = live.sink.saved
+        e = {"tool_call_id": "E", "tool_name": "x", "session_id": sid}
+        await live.store.append_event(event_type="tool_execution_started", payload=dict(e))
+        view = await live.view()
+        await live.sink.emit("tool_execution_started", dict(e))
+        hist = [p.get("tool_call_id") for k, p in view["events"] if k == "tool_execution_started"]
+        tail = [
+            ev.payload.get("tool_call_id")
+            for n, ev in zip(range(live.sink.stream.first, 10**9), live.sink.stream.events)
+            if n > view["cursor"]
+        ]
+        await backend.shutdown()
+        return saved, journal_len, hist, tail
+
+    saved, journal_len, hist, tail = asyncio.run(scenario())
+    assert saved == journal_len
+    assert (hist + tail).count("E") == 1
+
+
+@pytest.mark.slow
+def test_a_cursor_from_a_previous_hold_is_410(tmp_path, model, static):
+    """After reopen, a cursor from the last hold is rejected even when the new stream passes that number."""
+
+    async def first():
+        backend = CodingAgentBackend(tmp_path, "local:web-test")
+        live = await backend.open()
+        sid = live.lease.session_id
+        for k in range(5):
+            await live.agent.harness.emit("tool_execution_started", {"tool_call_id": f"old{k}", "tool_name": "x"})
+        old = live.sink.stream.last
+        stale = live.sink.stream.event_id(old)
+        await backend.shutdown()
+        return sid, old, stale
+
+    sid, old, stale = asyncio.run(first())
+    web = Web(tmp_path, static)
+    try:
+        assert request(web, f"/api/sessions/{sid}/resume", {})[0] == 200
+        live = web.backend.sessions[sid]
+
+        async def fill():
+            for k in range(8):
+                await live.agent.harness.emit(
+                    "tool_execution_started", {"tool_call_id": f"new{k}", "tool_name": "x"}
+                )
+
+        asyncio.run(fill())
+        with pytest.raises(StreamGone):
+            live.sink.stream.read(old)
+        assert request(web, f"/api/sessions/{sid}/events?after={stale}")[0] == 410
+        conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=5)
+        conn.request(
+            "GET",
+            f"/api/sessions/{sid}/events",
+            headers={"X-Symphony-Token": web.token, "Last-Event-ID": stale},
+        )
+        assert conn.getresponse().status == 410
+        conn.close()
     finally:
         web.close()
 

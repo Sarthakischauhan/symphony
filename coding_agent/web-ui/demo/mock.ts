@@ -273,12 +273,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       model: owned.has(id) ? sessionModels[id] || models.providers[0].defaultModel : "",
       // The mock keeps no transcript: its stream replays from the start.
       cursor: 0,
+      hold: "demo",
       running: Object.keys(runs).find((run) => runs[run].session === id && runs[run].status === "running") ?? "",
     });
   return json({ detail: "Not found" }, 404);
 };
 
-// The session stream: named events with `id: <session>:<n>`, from `after`.
+// The session stream: named events with `id: <session>:<hold>:<n>`, from `after`.
 class MockEventSource {
   static CLOSED = 2;
   readyState = 1;
@@ -290,10 +291,11 @@ class MockEventSource {
   constructor(url: string) {
     const at = new URL(url, location.href);
     const session = at.pathname.split("/")[3];
-    const after = Number(at.searchParams.get("after") ?? 0);
+    const raw = at.searchParams.get("after") ?? "0";
+    const after = raw.includes(":") ? Number(raw.slice(raw.lastIndexOf(":") + 1)) : Number(raw);
     this.stream = streamOf(session);
     this.listener = (event, payload, n) =>
-      this.handlers[event]?.({ lastEventId: `${session}:${n}`, data: JSON.stringify({ event_type: event, payload }) });
+      this.handlers[event]?.({ lastEventId: `${session}:demo:${n}`, data: JSON.stringify({ event_type: event, payload }) });
     setTimeout(() => {
       this.onopen?.();
       this.stream.events.slice(after).forEach(([event, payload], i) => this.listener(event, payload, after + i + 1));

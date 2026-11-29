@@ -57,9 +57,11 @@ it("ends a run from its status", () => {
   ]);
 });
 
-it("reads the ordinal only from the run's own event ids", () => {
+it("reads the ordinal only from the stream's own event ids", () => {
   expect(ordinal("run-1:7", "run-1")).toBe(7);
+  expect(ordinal("s:hold1:7", "s")).toBe(7);
   expect(ordinal("run-2:7", "run-1")).toBe(0);
+  expect(ordinal("s:hold1:7", "other")).toBe(0);
   expect(ordinal("run-1:x", "run-1")).toBe(0);
   expect(ordinal("", "run-1")).toBe(0);
 });
@@ -79,7 +81,7 @@ class Source {
     this.listeners[name] = listener;
   }
   emit(n: number, event_type: string, payload: object) {
-    this.listeners[event_type]?.({ lastEventId: `s:${n}`, data: JSON.stringify({ event_type, payload }) });
+    this.listeners[event_type]?.({ lastEventId: `s:h1:${n}`, data: JSON.stringify({ event_type, payload }) });
   }
   close() {
     this.closed = true;
@@ -92,7 +94,7 @@ it("follows a session's stream past its cursor, with each run's end and late eve
   const frames: unknown[] = [];
   const ends: [string, unknown][] = [];
   let lost = 0;
-  const close = followSession("s", 2, "/api/sessions/s/events?after=2", {
+  const close = followSession("s", 2, "/api/sessions/s/events?after=s:h1:2", {
     live: () => true,
     frame: (frame) => frames.push(frame),
     ended: (run, end) => ends.push([run, end]),

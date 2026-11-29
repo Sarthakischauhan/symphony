@@ -68,13 +68,13 @@ class LiveSession:
         During a run that is the history when it started and its events since;
         otherwise the saved history now. The cursor is read first: the saved
         transcript covers everything through that id, and the live stream
-        serves only later ones.
+        serves only later ``<session>:<hold>:<n>`` ones.
         """
         if self.running:
-            return {**self.history, "cursor": self.since, "running": self.running}
+            return {**self.history, "cursor": self.since, "hold": self.sink.stream.hold, "running": self.running}
         cursor, saved = self.sink.cursor, self.sink.saved
         records = await session_records(self.store, self.lease.session_id)
-        return {**records, "events": records["events"][:saved], "cursor": cursor, "running": ""}
+        return {**records, "events": records["events"][:saved], "cursor": cursor, "hold": self.sink.stream.hold, "running": ""}
 
     async def run(self, run_id: str, request: RunRequest, attachments: Sequence[str], target: EventSink) -> None:
         """One prompt: a slash command without the model, or an agent turn."""
@@ -134,7 +134,7 @@ class CodingAgentBackend:
             sid = session_id or str(uuid.uuid4())
             lease = claim_session(sid, workspace=self.workspace, kind=CLIENT, model_id=model or self.model or "")
             try:
-                sink = SessionSink()
+                sink = SessionSink(sid)
                 sink.saved = len(await self.store.load_events(session_id=sid))
                 agent = await asyncio.to_thread(self._build, sid, model or self.model, sink)
             except BaseException:

@@ -9,7 +9,7 @@ import {
   act,
 } from "@testing-library/react";
 import { App } from "./main";
-// The held session's event stream: named events, `id: <session>:<n>`, open
+// The held session's event stream: named events, `id: <session>:<hold>:<n>`, open
 // between runs, with each run's end as `done`.
 let source: any;
 class Stream {
@@ -29,7 +29,7 @@ class Stream {
   }
   emit(ordinal: number, event_type: string, payload: object) {
     this.listeners[event_type]?.({
-      lastEventId: `session-1:${ordinal}`,
+      lastEventId: `session-1:hold1:${ordinal}`,
       data: JSON.stringify({ event_type, payload }),
     });
   }
@@ -52,7 +52,7 @@ const server = (calls: any[]) =>
               ? { run_id: "run-1", session_id: "session-1", status: "queued", events_url: "/api/runs/run-1/events" }
               : path.endsWith("/answer") || path.endsWith("/interrupt")
                 ? null
-                : { owned: true, messages: [], events: [], children: [], model: "", cursor: 0, running: "" };
+                : { owned: true, messages: [], events: [], children: [], model: "", cursor: 0, hold: "hold1", running: "" };
     return {
       ok: true,
       status: body === null ? 204 : 200,
@@ -81,7 +81,7 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   // The new session's event stream opens from the history's cursor.
   await waitFor(() =>
-    expect(source?.url).toContain("/api/sessions/session-1/events?after=0&token="),
+    expect(source?.url).toContain("/api/sessions/session-1/events?after=session-1:hold1:0&token="),
   );
   await waitFor(() => expect(screen.queryByText("reconnecting…")).toBeNull());
   const run = calls.find(([url]) => url === "/api/runs");

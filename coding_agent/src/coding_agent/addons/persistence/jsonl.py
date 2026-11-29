@@ -47,7 +47,8 @@ _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 if TYPE_CHECKING:
     from coding_agent.widget_fields import EventFields
 
-_SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
+SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
+_SKIP_EVENTS = SKIP_EVENTS
 _MESSAGE_FIELDS = ("role", "content", "tool_calls", "tool_call_id", "tool_call_metadata")
 _MESSAGE_TYPES = frozenset({"system", "user", "assistant", "tool_result", "message"})
 
@@ -925,7 +926,7 @@ class JsonlPersistence:
                 if (payload := self._message_payload_from_entry(entry)) is not None]
 
     async def append_event(self, *, event_type: str, payload: dict[str, Any]) -> None:
-        if event_type in _SKIP_EVENTS:
+        if event_type in SKIP_EVENTS:
             return
         fields = self.fields
         for name, body in fields.apply(event_type, payload) if fields is not None else [(event_type, payload)]:

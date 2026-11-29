@@ -1,7 +1,7 @@
 // core_server run events as the protocol frames the reducer renders.
 //
 // Symphony Web follows each held session's `GET /api/sessions/{id}/events`:
-// named SSE events with `id: <session>:<n>` and `data: {event_type, payload}`,
+// named SSE events with `id: <session>:<hold>:<n>` and `data: {event_type, payload}`,
 // the same events core_server's run streams carry. It stays open between runs,
 // so a background subagent's late output still arrives, and each run's end
 // comes as a `done` event with the run's status.
@@ -104,11 +104,10 @@ export function finished(run: RunState): Frame[] {
     : [done];
 }
 
-/** The ordinal of an event id `<stream>:<ordinal>`; 0 when it is not for `streamId`. */
+/** The ordinal of an event id `<session>:<hold>:<n>`; 0 when it is not for `streamId`. */
 export function ordinal(eventId: string, streamId: string): number {
-  const at = eventId.lastIndexOf(":");
-  if (at < 0 || eventId.slice(0, at) !== streamId) return 0;
-  const value = Number(eventId.slice(at + 1));
+  if (!eventId.startsWith(`${streamId}:`)) return 0;
+  const value = Number(eventId.slice(eventId.lastIndexOf(":") + 1));
   return Number.isInteger(value) && value > 0 ? value : 0;
 }
 

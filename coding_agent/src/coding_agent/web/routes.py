@@ -22,7 +22,6 @@ from collections.abc import AsyncIterator
 
 from core_server import RunAccepted, RunCapacityError, RunRequest, RunSubmission, ServerConfig, ThinkingLevel
 from core_server.catalog import is_accepted_model
-from core_server.runs import parse_last_event_id
 from core_server.sse import encode_sse
 from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -30,7 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from coding_agent.addons.artifacts import ArtifactStore
 from coding_agent.protocols.stdio.requests import git_branch, session_records, session_summaries
-from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, StreamGone, run_context
+from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, run_context
+from coding_agent.web.stream import StreamGone, parse_cursor
 from coding_agent.web.guard import ARTIFACT_ROUTE, MAX_ATTACHMENTS, MAX_IMAGE_BYTES
 
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
@@ -176,26 +176,27 @@ def create_web_router(
     @router.get("/api/sessions/{session_id}/events")
     async def session_events(
         session_id: uuid.UUID,
-        after: int = Query(default=0, ge=0),
+        after: str = Query(default="0"),
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     ) -> StreamingResponse:
-        """A held session's events after ``after`` (or ``Last-Event-ID``), as SSE ``<session>:<n>`` ids.
+        """A held session's events after ``after`` (or ``Last-Event-ID``), as SSE ``<session>:<hold>:<n>`` ids.
 
-        410 when the stream no longer holds that cursor: reopen the session.
+        410 when the stream no longer holds that cursor, or the hold does not
+        match: reopen the session. A bare number is a position in this hold.
         """
         sid = str(session_id)
         live = backend.sessions.get(sid)
         if live is None:
             raise HTTPException(status_code=409, detail="Resume session first")
-        cursor = max(after, parse_last_event_id(last_event_id, sid))
         try:
+            cursor = max(parse_cursor(after, live.sink.stream), parse_cursor(last_event_id, live.sink.stream))
             events = live.sink.stream.read(cursor)
         except StreamGone:
             raise HTTPException(status_code=410, detail="Session stream moved on; reopen the session") from None
 
         async def stream() -> AsyncIterator[str]:
             async for number, event in events:
-                yield encode_sse(event, event_id=f"{sid}:{number}")
+                yield encode_sse(event, event_id=live.sink.stream.event_id(number))
 
         return StreamingResponse(
             stream(),

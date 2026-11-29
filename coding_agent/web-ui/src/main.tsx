@@ -57,6 +57,7 @@ type SessionView = SessionHistory & {
   owned: boolean;
   model: string;
   cursor: number;
+  hold: string;
   running: string;
 };
 type CatalogModel = {
@@ -258,7 +259,7 @@ export function App() {
       if (!data.owned) return;
       active.current = data.running ? [data.running] : [];
       // A held session's stream carries everything since the history was read.
-      const url = withToken(`/api/sessions/${id}/events?after=${data.cursor}`);
+      const url = withToken(`/api/sessions/${id}/events?after=${id}:${data.hold}:${data.cursor}`);
       stream.current = followSession(id, data.cursor, url, {
         live: () => opened === generation.current,
         frame: apply,
