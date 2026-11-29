@@ -65,7 +65,7 @@ from coding_agent.tui.tools import (
     build_user_content,
     display_from_content,
     dropped_image_paths,
-    textual_image,
+    image_summary,
 )
 from coding_agent.tui.screens import (
     ContentModal,
@@ -3841,16 +3841,15 @@ def test_display_from_content_rebuilds_clickable_markers() -> None:
     assert images[0].marker == "[Image 1]"
 
 
-def test_textual_image_renders_bytes() -> None:
-    from textual_image.widget import Image as TextualImage
-
-    from PIL import Image as PILImage
-
-    preview = textual_image(PNG_1X1)
-    assert isinstance(preview, TextualImage)
-    with PILImage.open(preview.image) as decoded:
-        assert decoded.size == (1, 1)
-    assert (preview.styles.max_width.value, preview.styles.max_height.value) == (88, 28)
+def test_image_summary_reads_the_png_header() -> None:
+    image = ImageAttachment(
+        marker="[Image 1]",
+        filename="shot.png",
+        media_type="image/png",
+        data=base64.b64encode(PNG_1X1).decode("ascii"),
+        path="/tmp/shot.png",
+    )
+    assert image_summary(image) == f"/tmp/shot.png\n1 × 1 px\nimage/png · {len(PNG_1X1):,} bytes"
 
 
 def test_subagent_card_opens_nested_session_screen(

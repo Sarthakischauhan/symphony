@@ -19,7 +19,7 @@ from coding_agent.tui.tools.images import (
     build_user_content,
     display_from_content,
     dropped_image_paths,
-    textual_image,
+    image_summary,
 )
 from coding_agent.tui.tools.snapshots import (
     CompletedRunSummary,
@@ -46,8 +46,8 @@ __all__ = [
     "diff_stats",
     "display_from_content",
     "dropped_image_paths",
+    "image_summary",
     "make_tool_widget",
     "make_unified_diff",
     "snapshot_from_call",
-    "textual_image",
 ]

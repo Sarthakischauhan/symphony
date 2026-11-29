@@ -29,7 +29,7 @@ from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.commands.theme import select_theme, show_theme_picker
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import CONTENT_MODAL_CSS
-from coding_agent.tui.tools.images import ImageAttachment, textual_image
+from coding_agent.tui.tools.images import ImageAttachment, image_summary
 from coding_agent.tui.screens import (
     ContextModal,
     DiffModal,
@@ -71,7 +71,7 @@ class SessionModal(ModalBase[None]):
                     yield Static(f"Image {index} · {path.name}", markup=False)
                     try:
                         image = ImageAttachment.from_path(path, f"[Image {index}]")
-                        yield textual_image(image.decoded())
+                        yield Static(image_summary(image), markup=False)
                     except OSError:
                         yield Static("Image is unavailable.")
             yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")

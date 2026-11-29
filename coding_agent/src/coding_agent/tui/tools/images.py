@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import io
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,11 +10,17 @@ from typing import Sequence
 from urllib.parse import unquote, urlparse
 
 from rich.text import Text
+from textual.app import ComposeResult
 from textual.containers import Container
-from textual.widget import Widget
 from textual.widgets import Static
 
-from core_ai.content import IMAGE_MIME_BY_SUFFIX, image_part, normalize_content, sniff_image_media_type
+from core_ai.content import (
+    IMAGE_MIME_BY_SUFFIX,
+    image_dimensions,
+    image_part,
+    normalize_content,
+    sniff_image_media_type,
+)
 from core_ai.types import Content
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import IMAGE_MODAL_CSS
@@ -137,16 +142,6 @@ def display_from_content(content: Content) -> tuple[str, tuple[ImageAttachment, 
     return "".join(chunks).strip(), tuple(images)
 
 
-def textual_image(payload: bytes, *, widget_id: str | None = None) -> Widget:
-    """Render image bytes with textual-image, which picks the terminal's best protocol."""
-    from textual_image.widget import Image as TextualImage
-
-    image = TextualImage(io.BytesIO(payload) if payload else None, id=widget_id)
-    image.styles.max_width = 88
-    image.styles.max_height = 28
-    return image
-
-
 def _split_path_tokens(text: str) -> list[str]:
     tokens: list[str] = []
     current: list[str] = []
@@ -203,7 +198,7 @@ def _resolve_image_path(token: str) -> Path | None:
 
 
 class ImageModal(ModalBase[None]):
-    """Terminal image preview behind a compact `[Image 1]` chip."""
+    """Details of the image behind a compact `[Image 1]` chip, as text."""
 
     CSS = IMAGE_MODAL_CSS
 
@@ -211,12 +206,12 @@ class ImageModal(ModalBase[None]):
         super().__init__()
         self.attachment = attachment
 
-    def compose(self):  # type: ignore[no-untyped-def]
+    def compose(self) -> ComposeResult:
         with Container(id="content-pane", classes="modal-pane"):
             yield ModalCloseButton("Esc", id="modal-close")
             yield Static(self._title(), id="image-title")
             with ModalScroll(id="content-body", classes="modal-body"):
-                yield textual_image(self.attachment.decoded(), widget_id="image-preview")
+                yield Static(image_summary(self.attachment), id="image-preview", markup=False)
             yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")
 
     def _title(self) -> Text:
@@ -229,22 +224,18 @@ class ImageModal(ModalBase[None]):
 
     def _details(self) -> str:
         bits = [self.attachment.media_type]
-        payload = self.attachment.decoded()
-        size = _image_size(payload)
+        size = image_dimensions(self.attachment.decoded())
         if size is not None:
             bits.insert(0, f"{size[0]}×{size[1]}")
         return "  ·  ".join(bits)
 
 
-def _image_size(payload: bytes) -> tuple[int, int] | None:
-    if not payload:
-        return None
-    try:
-        from PIL import Image
-    except ImportError:
-        return None
-    try:
-        with Image.open(io.BytesIO(payload)) as image:
-            return image.size
-    except Exception:  # noqa: BLE001
-        return None
+def image_summary(attachment: ImageAttachment) -> str:
+    """The text that stands in for an image preview: where it is and how big."""
+    payload = attachment.decoded()
+    lines = [attachment.path or attachment.filename]
+    size = image_dimensions(payload)
+    if size is not None:
+        lines.append(f"{size[0]} × {size[1]} px")
+    lines.append(f"{attachment.media_type} · {len(payload):,} bytes")
+    return "\n".join(lines)
