@@ -14,7 +14,7 @@ On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pend
 | Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code`; `publish.yml` for `core-server` |
 | Environment name | `pypi` |
 
-A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment; configure any desired approvals. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
+A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
 
 ## First release: 0.0.1
 
