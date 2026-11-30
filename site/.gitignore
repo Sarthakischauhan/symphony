@@ -1,0 +1,5 @@
+capture/out/
+.next/
+out/
+node_modules/
+.vercel/
