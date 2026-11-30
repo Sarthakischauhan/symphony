@@ -3,7 +3,6 @@ import json
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
-from dotenv import load_dotenv
 
 from core_ai.content import split_text_and_images, to_gemini_parts
 from core_ai.models.registry import get_model
@@ -12,7 +11,6 @@ from core_ai.providers.connection_pool import provider_client
 from core_ai.providers.http import iter_sse_json, stream_with_retries
 from core_ai.types import Message, StreamEvent
 
-load_dotenv(override=True)
 
 
 class GeminiProvider(BaseProvider):

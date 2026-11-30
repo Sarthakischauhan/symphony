@@ -84,7 +84,7 @@ def test_local_api_key_alone_does_not_opt_in(monkeypatch: pytest.MonkeyPatch) ->
         called.append(base_url)
         return ["should-not-run"]
 
-    monkeypatch.setattr("core_ai.providers.defaults.discover_local_models", fake_discover)
+    monkeypatch.setattr("core_ai.providers.local.discover_local_models", fake_discover)
     registry = build_default_registry()
     assert registry.namespaces() == ("openai",)
     assert called == []
@@ -97,7 +97,7 @@ def test_local_base_url_opts_in_and_registers_discovered_models(
     monkeypatch.setenv("LOCAL_BASE_URL", "http://127.0.0.1:1234")
     monkeypatch.setenv("LOCAL_MODEL", "qwen2.5-coder")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_local_models",
+        "core_ai.providers.local.discover_local_models",
         lambda *args, **kwargs: ["llama-3.1-8b"],
     )
     try:
@@ -120,7 +120,7 @@ def test_local_model_colon_tag_is_not_treated_as_provider(
     monkeypatch.setenv("LOCAL_BASE_URL", "http://127.0.0.1:1234/v1")
     monkeypatch.setenv("LOCAL_MODEL", "qwen2.5-coder:7b")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_local_models",
+        "core_ai.providers.local.discover_local_models",
         lambda *args, **kwargs: [],
     )
     try:

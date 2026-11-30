@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Final, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core_harness.config import HarnessConfig
+from coding_agent.config.paths import (
+    DEFAULT_THEME,
+    SPAWN_SETTINGS_NAME,
+    THEME_FILE,
+    spawn_settings_path,
+    user_theme_path,
+)
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT
 
-SPAWN_SETTINGS_NAME = "config.json"
 SettingsSource = Union["CodingAgentConfig", str, Path]
 
 
@@ -216,10 +221,6 @@ class UpdatesConfig(BaseModel):
     auto: bool = False
 
 
-DEFAULT_THEME = "default"
-THEME_FILE = "theme.toml"
-
-
 class CodingAgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -305,33 +306,6 @@ def _validate_tools(config: CodingAgentConfig) -> None:
         raise ValueError(
             "tools.bash.default_timeout_seconds cannot exceed max_timeout_seconds"
         )
-
-
-def symphony_dir() -> Path:
-    """Return the user-wide Symphony data/config directory.
-
-    ``SYMPHONY_HOME`` can point directly at that directory without changing
-    the process home. Cargo and other tools must keep the user's real home.
-    """
-    override = os.environ.get("SYMPHONY_HOME", "").strip()
-    if override:
-        return Path(override).expanduser().resolve()
-    return (Path.home() / ".symphony").expanduser().resolve()
-
-
-def user_theme_path() -> Path:
-    """The user's own ``theme.toml`` in the Symphony home. When it exists it overrides every other theme."""
-    return symphony_dir() / THEME_FILE
-
-
-def spawn_settings_path(workspace: str | Path | None = None) -> Path:
-    """Return the user-wide config file path.
-
-    Configuration is shared across projects. ``workspace`` is ignored and kept
-    only so existing callers do not need to change.
-    """
-    del workspace
-    return symphony_dir() / SPAWN_SETTINGS_NAME
 
 
 def load_coding_agent_config(

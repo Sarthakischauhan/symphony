@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import base64
 import re
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Sequence
 from urllib.parse import unquote, urlparse
 
-from core_ai.types import Content
+# Re-exported: callers have read image sizes from core_ai.content.
+from core_ai.image_size import image_dimensions as image_dimensions
+
+if TYPE_CHECKING:
+    from core_ai.types import Content
 
 ContentPart = Dict[str, Any]
 

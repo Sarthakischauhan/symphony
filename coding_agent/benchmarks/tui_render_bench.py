@@ -29,6 +29,10 @@ widgets mounted/removed (counted the way the render repro's churn probe does),
 and the screen layout passes; per output chunk, its time, relayout requests
 and mounts; plus the run-end time.
 
+Every step waits with ``pilot_wait.repainted`` (queued messages handled, then
+the next screen refresh), never ``Pilot.pause()``, whose idle sleeps pad
+each sample.
+
 Animations are off (``TEXTUAL_ANIMATIONS=none``) so row fade-ins do not count.
 The first run is a warm-up and is discarded. Times are in milliseconds.
 """
@@ -61,6 +65,7 @@ from textual.screen import Screen  # noqa: E402
 from textual.widget import Widget  # noqa: E402
 
 from coding_agent.tui.app import CodingAgentApp  # noqa: E402
+from pilot_wait import repainted  # noqa: E402
 from coding_agent.tui.composer import QueuedTurn  # noqa: E402
 from coding_agent.tui.runtime.events import EventPresenter  # noqa: E402
 from coding_agent.tui.tools.snapshots import ToolCallSummary  # noqa: E402
@@ -113,39 +118,39 @@ async def run_once(rows: int, group: int, samples: Samples | None) -> tuple[int,
     workspace = Path(tempfile.mkdtemp(prefix="tui-bench-ws-"))
     app = CodingAgentApp(workspace=workspace)
     async with app.run_test(size=SIZE) as pilot:
-        await pilot.pause()
+        await repainted(pilot)
 
         start = perf_counter()
         mount_fixture(app, rows, group)
-        await pilot.pause()
+        await repainted(pilot)
         summaries = expand_all(app)
-        await pilot.pause()
+        await repainted(pilot)
         mount = perf_counter() - start
 
         start = perf_counter()
         add_finished_tool(app, "call-appended", rows)
-        await pilot.pause()
+        await repainted(pilot)
         append = perf_counter() - start
 
         target = summaries[len(summaries) // 2]
         start = perf_counter()
         target.toggle()
-        await pilot.pause()
+        await repainted(pilot)
         target.toggle()
-        await pilot.pause()
+        await repainted(pilot)
         toggle = perf_counter() - start
 
         start = perf_counter()
         app.screen.refresh(layout=True)
-        await pilot.pause()
+        await repainted(pilot)
         relayout = perf_counter() - start
 
         transcript = app.query_one("#transcript", VerticalScroll)
         start = perf_counter()
         transcript.scroll_home(animate=False)
-        await pilot.pause()
+        await repainted(pilot)
         transcript.scroll_end(animate=False)
-        await pilot.pause()
+        await repainted(pilot)
         scroll = perf_counter() - start
 
         expanded_rows = sum(summary.count for summary in summaries if summary.is_expanded)
@@ -283,7 +288,7 @@ async def history(app: CodingAgentApp, pilot: Pilot[None]) -> None:
                 handle(event, payload)
         stream_text(app, handle, turn)
         handle("run_completed", {"output_text": f"Earlier answer {turn}."})
-        await pilot.pause()
+        await repainted(pilot)
 
 
 async def timed_event(
@@ -297,7 +302,7 @@ async def timed_event(
     COUNTS.clear()
     start = perf_counter()
     handle(event, payload)
-    await pilot.pause()
+    await repainted(pilot)
     elapsed = perf_counter() - start
     totals.update(COUNTS)
     return elapsed
@@ -308,10 +313,10 @@ async def run_live_once(tools: int) -> dict[str, float]:
     app = CodingAgentApp(workspace=workspace)
     app.run_agent = lambda content: None  # the bench feeds events itself
     async with app.run_test(size=SIZE) as pilot:
-        await pilot.pause()
+        await repainted(pilot)
         await history(app, pilot)
         handle = start_turn(app, "the live question")
-        await pilot.pause()
+        await repainted(pilot)
         totals: collections.Counter[str] = collections.Counter()
         chunk_totals: collections.Counter[str] = collections.Counter()
         update_seconds = chunk_seconds = 0.0
@@ -326,10 +331,10 @@ async def run_live_once(tools: int) -> dict[str, float]:
             update_seconds += await timed_event(handle, pilot, *done, totals)
             if (index + 1) % TEXT_EVERY == 0:
                 stream_text(app, handle, index)
-                await pilot.pause()
+                await repainted(pilot)
         start = perf_counter()
         handle("run_completed", {"output_text": "Final answer."})
-        await pilot.pause()
+        await repainted(pilot)
         run_end = perf_counter() - start
     updates = tools * len(tool_events("", 0))
     metrics = {
@@ -376,15 +381,15 @@ async def run_voice_once(ticks: int) -> dict[str, float]:
     workspace = Path(tempfile.mkdtemp(prefix="tui-bench-ws-"))
     app = CodingAgentApp(workspace=workspace)
     async with app.run_test(size=SIZE) as pilot:
-        await pilot.pause()
+        await repainted(pilot)
         _set_voice_border(app, True)
         app._voice_timer.stop()
-        await pilot.pause()
+        await repainted(pilot)
         COUNTS.clear()
         start = perf_counter()
         for _ in range(ticks):
             _advance_voice_border(app)
-        await pilot.pause()
+        await repainted(pilot)
         elapsed = perf_counter() - start
     return {
         "ms/tick": elapsed * 1000 / ticks,

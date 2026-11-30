@@ -5,12 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from coding_agent._lazy import resolve
-from coding_agent.addons.evaluation.evaluators import (
-    LLMEvaluator,
-    MockEvaluator,
-    StubEvaluator,
-    VercelJevEvaluator,
-)
 from coding_agent.addons.evaluation.handlers import HandlerResult, dispatch
 from coding_agent.addons.evaluation.policy import (
     JEV_SYSTEM_SEGMENT,
@@ -31,7 +25,12 @@ from coding_agent.addons.evaluation.protocol import (
 )
 from coding_agent.addons.evaluation.state import RunState, build_run_state, clip_text
 
+# The evaluators bring httpx and the Vercel client; the TUI only needs the policy.
 _ADDON_EXPORTS = {
+    **{
+        name: ("coding_agent.addons.evaluation.evaluators", name)
+        for name in ("LLMEvaluator", "MockEvaluator", "StubEvaluator", "VercelJevEvaluator")
+    },
     "JevAddon": ("coding_agent.addons.evaluation.addon", "JevAddon"),
     "jev_from_config": ("coding_agent.addons.evaluation.addon", "jev_from_config"),
 }

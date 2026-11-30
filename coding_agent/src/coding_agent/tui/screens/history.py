@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from coding_agent.addons.artifacts import Manifest
-from coding_agent.agent import CodingAgent
-from coding_agent.protocols.stdio.requests import artifact_list
 from coding_agent.tui.chrome import SessionChrome, artifact_key
 from coding_agent.tui.chrome.session import ArtifactEntry
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
@@ -27,6 +25,9 @@ from coding_agent.tui.tools.snapshots import (
 from coding_agent.tui.transcript import UserMessage
 from core_ai.content import text_from_content
 from core_harness.context import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
+
+if TYPE_CHECKING:
+    from coding_agent.agent import CodingAgent
 
 
 class HistoryView(Protocol):
@@ -109,6 +110,8 @@ def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
     if agent.artifacts is None:
         return {}
     store = agent.artifacts.store
+    from coding_agent.protocols.stdio.requests import artifact_list
+
     reply = artifact_list(agent, "tui-resume", agent.session_id)
     rows = reply.get("artifacts")
     found: dict[Path, ArtifactEntry] = {}

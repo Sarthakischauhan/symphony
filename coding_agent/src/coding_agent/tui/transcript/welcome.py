@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from rich import box
 from rich.cells import cell_len
@@ -26,8 +26,10 @@ from rich.text import Text
 from textual.message import Message
 from textual.widgets import Static
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.theme import SYMPHONY_COLORS
+
+if TYPE_CHECKING:
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 LOGO = (
     " ███████╗██╗   ██╗███╗   ███╗██████╗ ██╗  ██╗ ██████╗ ███╗   ██╗██╗   ██╗",

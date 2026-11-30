@@ -47,6 +47,9 @@ def _no_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     # so the OAuth directory has to be pointed away from ~/.symphony/oauth.
     monkeypatch.setenv("HOME", "/nonexistent-symphony-home")
     monkeypatch.setattr(Path, "home", lambda: Path("/nonexistent-symphony-home"))
+    # main() loads the checkout's core_ai/.env; a developer's file must not leak in.
+    monkeypatch.setattr("core_ai.env_files.checkout_env_file", lambda: None)
+    monkeypatch.delenv("SYMPHONY_HOME", raising=False)
     monkeypatch.setattr(
         "core_ai.oauth.store.oauth_dir",
         lambda: Path("/nonexistent-symphony-home/.symphony/oauth"),

@@ -42,12 +42,26 @@ def test_tui_pushes_and_sets_title_on_mount_and_pops_on_exit(
     assert written.count(POP_TITLE) == 1
 
 
-def test_cli_entry_names_the_process_symphony(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_entry_names_the_process_symphony(monkeypatch: pytest.MonkeyPatch) -> None:
     titles: list[str] = []
-    monkeypatch.setattr(cli, "setproctitle", titles.append)
-    monkeypatch.setattr(cli.sys, "argv", ["symphony", "--version"])
+    monkeypatch.setattr("setproctitle.setproctitle", titles.append)
+    monkeypatch.setattr(cli.sys, "argv", ["symphony", "themes", "--help"])
+
+    with pytest.raises(SystemExit):
+        cli.main()
+
+    assert titles == ["symphony"]
+
+
+@pytest.mark.parametrize("flag", ["--version", "--help"])
+def test_version_and_help_print_without_naming_the_process(
+    flag: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    titles: list[str] = []
+    monkeypatch.setattr("setproctitle.setproctitle", titles.append)
+    monkeypatch.setattr(cli.sys, "argv", ["symphony", flag])
 
     cli.main()
 
-    assert titles == ["symphony"]
-    assert capsys.readouterr().out.startswith("symphony ")
+    assert titles == []
+    assert capsys.readouterr().out.startswith("symphony " if flag == "--version" else "usage: symphony")

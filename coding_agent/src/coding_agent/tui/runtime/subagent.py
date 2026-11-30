@@ -14,7 +14,6 @@ from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.tui.chrome import TopBar, render_footer, display_workspace_path
-from coding_agent.tui.runtime.events import EventPresenter
 from coding_agent.tui.runtime.state import UiRunState
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.theme import APP_CSS
@@ -157,6 +156,8 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
     def __init__(self, record: SubagentRecord | None = None, workspace: Any = None,
                  *, background_tasks: Callable[[], int], subagents: Mapping[str, SubagentRecord],
                  child_id: str = "", parent_id: str = "") -> None:
+        from coding_agent.tui.runtime.events import EventPresenter
+
         super().__init__()
         self._background_tasks = background_tasks
         self._app_subagents = subagents

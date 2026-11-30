@@ -15,7 +15,8 @@ from coding_agent.tui.transcript.process import (
     RunProcess,
     ThinkingStatus,
 )
-from coding_agent.tui.transcript.surface import TranscriptScroll, TranscriptSurface
+from coding_agent.tui.transcript.scroll import TranscriptScroll
+from coding_agent.tui.transcript.surface import TranscriptSurface
 from coding_agent.tui.transcript.welcome import Welcome
 
 __all__ = [

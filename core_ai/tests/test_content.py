@@ -1,3 +1,6 @@
+import struct
+
+from core_ai.image_size import image_dimensions
 from core_ai.content import (
     IMAGE_TOKEN_ESTIMATE,
     estimate_content_tokens,
@@ -133,3 +136,26 @@ def test_split_text_and_images_keeps_tool_text_and_parts() -> None:
     assert text == "Read image shot.png"
     assert images[0]["data"] == PNG_B64
     assert images[0]["filename"] == "shot.png"
+
+
+def test_image_dimensions_reads_png_gif_jpeg_and_webp_headers() -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 37, 91)
+    gif = b"GIF89a" + struct.pack("<HH", 37, 91)
+    jpeg = (
+        b"\xff\xd8"
+        + b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00" + bytes(9)
+        + b"\xff\xc2" + struct.pack(">HBHH", 17, 8, 91, 37)
+    )
+    riff = b"RIFF" + struct.pack("<I", 0) + b"WEBP"
+    lossy = riff + b"VP8 " + struct.pack("<I", 0) + b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 37, 91)
+    lossless = riff + b"VP8L" + struct.pack("<I", 0) + b"\x2f" + struct.pack("<I", 36 | (90 << 14))
+    extended = riff + b"VP8X" + struct.pack("<I", 0) + bytes(4) + (36).to_bytes(3, "little") + (90).to_bytes(3, "little")
+    for header in (png, gif, jpeg, lossy, lossless, extended):
+        assert image_dimensions(header) == (37, 91)
+
+
+def test_image_dimensions_rejects_short_or_unknown_headers() -> None:
+    assert image_dimensions(b"") is None
+    assert image_dimensions(b"\x89PNG\r\n\x1a\nexample") is None
+    assert image_dimensions(b"\xff\xd8\xff") is None
+    assert image_dimensions(b"BM" + bytes(30)) is None

@@ -55,7 +55,6 @@ def test_anthropic_streams_text_tools_and_usage() -> None:
 
     events = asyncio.run(collect())
     assert [event.type for event in events] == [
-        "usage",
         "text_delta",
         "reasoning_delta",
         "toolcall_start",
@@ -63,13 +62,12 @@ def test_anthropic_streams_text_tools_and_usage() -> None:
         "usage",
         "done",
     ]
-    assert events[0].prompt_tokens == 11
-    assert events[1].delta == "Reading"
-    assert events[2].delta == "Need the file"
-    assert events[3].tool_name == "read_file"
-    assert events[3].tool_call_id == "toolu_1"
-    assert events[4].delta == '{"path":"a.py"}'
-    assert events[5].completion_tokens == 7
+    assert events[0].delta == "Reading"
+    assert events[1].delta == "Need the file"
+    assert events[2].tool_name == "read_file"
+    assert events[2].tool_call_id == "toolu_1"
+    assert events[3].delta == '{"path":"a.py"}'
+    assert (events[4].prompt_tokens, events[4].completion_tokens, events[4].total_tokens) == (11, 7, 18)
 
 
 def test_anthropic_rate_limit_retries_using_retry_after_header() -> None:
