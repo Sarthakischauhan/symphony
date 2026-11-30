@@ -103,6 +103,44 @@ jobs:
         if: failure()
         run: python .github/scripts/annotate-tests.py /tmp/symphony-tests.xml
 
+  bench:
+    # Boot and TUI timings, uploaded as a JSON artifact for comparing runs.
+    # Informational only: no number fails CI, and neither does this job.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install workspace
+        run: uv sync --locked --all-packages --dev
+
+      - name: Install hyperfine
+        run: sudo apt-get update && sudo apt-get install -y hyperfine
+
+      - name: Boot benchmark
+        # --version, --help, ready-for-input and agent-ready, in a temporary HOME.
+        run: |
+          mkdir -p bench-results
+          uv run --no-sync python coding_agent/benchmarks/boot_bench.py --runs 10 --warmup 2 --out bench-results/boot.json
+
+      - name: TUI benchmark
+        # 300- and 500-message transcripts, scrolling, typing and menus, in a temporary HOME.
+        run: uv run --no-sync python coding_agent/benchmarks/tui_pilot_bench.py --runs 5 --out bench-results/tui.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: symphony-bench
+          path: bench-results/
+          if-no-files-found: warn
+
   web:
     runs-on: ubuntu-latest
     steps:
