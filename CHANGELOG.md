@@ -20,6 +20,16 @@ Symphony Web on `core-server` (`symphony-code`, unreleased):
 - The web frontend ships only woff2 fonts.
 - `symphony-code` depends on `core-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed. `publish-code.yml` fails early when the `core-server` version `symphony-code` requires is not on PyPI.
 
+Boot and TUI speed (`symphony-code`, `symphony-core`, unreleased):
+
+- `symphony --version` and `symphony --help` answer before Textual, `core_ai` or the agent load. `--version` reads the installed `symphony_code-*.dist-info` name.
+- The TUI paints and focuses the prompt before it builds the agent; keys typed meanwhile wait in the composer. httpx, the slash-command manager, voice, onboarding, plugin discovery (unless a plugin theme is selected) and the Jev addon load on first use.
+- `core_ai` imports a provider only when `get_provider`/`build_default_registry` builds it, and its package exports load lazily. The provider modules no longer call `load_dotenv(override=True)` at import; the `symphony` command loads `.env` itself after `--version`/`--help`, so library users of `symphony-core` must load their own `.env`.
+- Pillow and textual-image are no longer dependencies of `symphony-code`. Pasted-image previews show the file name, pixel size, media type and byte size, read from the PNG, JPEG, GIF or WebP header (`core_ai.image_dimensions`). Pillow stays a workspace dev dependency for `drive_tui.py`.
+- The transcript mounts only rows within one viewport height of the viewport. The rest wait unmounted in spacers that keep their height in the scroll range; shown message rows more than two viewport heights away unmount again 0.5 s after scrolling stops. Assistant markdown is parsed when a row is first shown.
+- Claude turns report how full the context window is: the Anthropic provider sends one usage event per message with prompt, output and total tokens. It used to send the output count as a second event without a total, which reset the turn's measured prompt size to 0, so the TUI meter and the Web context row showed 0 tokens used.
+- `coding_agent/benchmarks/boot_bench.py` (hyperfine) and `tui_pilot_bench.py` write median/p95 JSON from an isolated temporary `HOME`; CI uploads them as the `symphony-bench` artifact without gating on them. `tui_render_bench.py` no longer waits with `Pilot.pause()`.
+
 ## 0.0.12
 
 Release notes for `symphony-code` 0.0.12, `symphony-harness` 0.0.11, and `symphony-core` 0.0.9.
