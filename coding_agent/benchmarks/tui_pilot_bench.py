@@ -33,12 +33,14 @@ import argparse
 import asyncio
 import json
 import os
-import statistics
 import tempfile
 import time
 from pathlib import Path
 
 _HOME = Path(tempfile.mkdtemp(prefix="symphony-tui-bench-"))
+# Langfuse keys would send traces of the benchmark runs.
+for _name in [name for name in os.environ if name.startswith("LANGFUSE_")]:
+    del os.environ[_name]
 os.environ.update(
     HOME=str(_HOME),
     SYMPHONY_HOME=str(_HOME / "symphony"),
@@ -55,6 +57,7 @@ from textual.pilot import Pilot  # noqa: E402
 from textual.widget import Widget  # noqa: E402
 
 from coding_agent.tui.app import CodingAgentApp  # noqa: E402
+from bench_stats import summary  # noqa: E402
 from pilot_wait import settle  # noqa: E402
 from coding_agent.tui.transcript import UserMessage  # noqa: E402
 
@@ -67,23 +70,9 @@ SHOWN_POLLS = 2_000
 _KEY_NAMES = {" ": "space", "/": "slash", "-": "minus"}
 
 
-def percentile(values: list[float], pct: float) -> float:
-    ordered = sorted(values)
-    rank = (len(ordered) - 1) * pct / 100
-    low = int(rank)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
-
-
-def summary(name: str, ms: list[float]) -> dict[str, float]:
-    row = {
-        "median_ms": statistics.median(ms),
-        "p95_ms": percentile(ms, 95),
-        "mean_ms": statistics.mean(ms),
-        "min_ms": min(ms),
-        "max_ms": max(ms),
-        "n": len(ms),
-    }
+def report_row(name: str, ms: list[float]) -> dict[str, float]:
+    """Summarize ``ms`` and print it as one line under ``name``."""
+    row = summary(ms)
     print(f"{name:<22} median={row['median_ms']:8.2f} ms  p95={row['p95_ms']:8.2f} ms  n={row['n']}")
     return row
 
@@ -169,8 +158,8 @@ async def bench_history(messages: int, runs: int) -> dict[str, dict[str, float]]
             mount.append(mounted)
             scroll.append(scrolled)
     return {
-        f"mount {messages} messages": summary(f"mount {messages} messages", mount),
-        f"scroll {messages} messages": summary(f"scroll {messages} messages", scroll),
+        f"mount {messages} messages": report_row(f"mount {messages} messages", mount),
+        f"scroll {messages} messages": report_row(f"scroll {messages} messages", scroll),
     }
 
 
@@ -202,9 +191,9 @@ async def bench_typing(runs: int) -> dict[str, dict[str, float]]:
             if run:
                 model.append((time.perf_counter() - start) * 1000)
     return {
-        "keypress": summary("keypress", keypress),
-        "open slash menu": summary("open slash menu", slash),
-        "type /model": summary("type /model", model),
+        "keypress": report_row("keypress", keypress),
+        "open slash menu": report_row("open slash menu", slash),
+        "type /model": report_row("type /model", model),
     }
 
 
@@ -217,6 +206,7 @@ async def run(args: argparse.Namespace) -> dict[str, dict[str, float]]:
 
 
 def main() -> None:
+    """Run every TUI benchmark and write the summaries to ``--out``."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--messages", type=int, action="append", help="history size (repeatable); default 300 and 500")
     parser.add_argument("--runs", type=int, default=10)

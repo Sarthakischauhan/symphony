@@ -26,11 +26,12 @@ import json
 import os
 import shlex
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from bench_stats import summary
 
 PROBE = Path(__file__).resolve().with_name("boot_ready_probe.py")
 PROVIDER_KEYS = (
@@ -38,10 +39,17 @@ PROVIDER_KEYS = (
     "OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "VERCEL_AI_GATEWAY_API_KEY",
 )
 
+TRACING_PREFIX = "LANGFUSE_"
+
 
 def isolated_env(root: Path, bin_dir: Path) -> dict[str, str]:
     """A process environment that shares nothing with the caller's home."""
-    env = {key: value for key, value in os.environ.items() if key not in PROVIDER_KEYS}
+    # Langfuse keys would send traces of the benchmark runs.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in PROVIDER_KEYS and not key.startswith(TRACING_PREFIX)
+    }
     home = root / "home"
     for name in ("symphony", ".cache", ".config", ".local/share"):
         (home / name).mkdir(parents=True, exist_ok=True)
@@ -62,27 +70,8 @@ def isolated_env(root: Path, bin_dir: Path) -> dict[str, str]:
     return env
 
 
-def percentile(values: list[float], pct: float) -> float:
-    ordered = sorted(values)
-    rank = (len(ordered) - 1) * pct / 100
-    low = int(rank)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
-
-
-def summary(times_s: list[float]) -> dict[str, float]:
-    ms = [value * 1000 for value in times_s]
-    return {
-        "median_ms": statistics.median(ms),
-        "p95_ms": percentile(ms, 95),
-        "mean_ms": statistics.mean(ms),
-        "min_ms": min(ms),
-        "max_ms": max(ms),
-        "n": len(ms),
-    }
-
-
 def main() -> None:
+    """Time each command with hyperfine and write the summaries to ``--out``."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bin-dir", type=Path, default=Path(sys.executable).parent)
     parser.add_argument("--runs", type=int, default=20)
@@ -113,7 +102,7 @@ def main() -> None:
             command += ["--command-name", name, line]
         subprocess.run(command, check=True, cwd=workspace, env=isolated_env(root, bin_dir))
         results = json.loads(export.read_text())["results"]
-    report = {result["command"]: summary(result["times"]) for result in results}
+    report = {result["command"]: summary([seconds * 1000 for seconds in result["times"]]) for result in results}
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     for name, row in report.items():
         print(f"{name:<20} median={row['median_ms']:8.1f} ms  p95={row['p95_ms']:8.1f} ms  n={row['n']}")

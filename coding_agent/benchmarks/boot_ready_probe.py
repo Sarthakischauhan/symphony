@@ -55,6 +55,7 @@ async def _until_ready(workspace: Path, until: str) -> None:
 
 
 def main() -> None:
+    """Start the TUI on the workspace in ``argv[1]`` and exit once it reaches the readiness in ``argv[2]``."""
     workspace = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     until = sys.argv[2] if len(sys.argv) > 2 else "input"
     if until not in {"input", "agent"}:
