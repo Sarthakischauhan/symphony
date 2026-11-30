@@ -1,12 +1,10 @@
 """FastAPI application for connection-independent harness runs."""
 
-from __future__ import annotations
-
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
-from typing import AsyncIterator
+from typing import Annotated, AsyncIterator
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
@@ -68,6 +66,19 @@ async def _authorized_record(
     if not await config.authorize_run(request, record.context):
         raise HTTPException(status_code=404, detail="Run not found")
     return record
+
+
+def authorized_run(config: ServerConfig, run_backend: RunBackend):
+    """The run behind ``{run_id}``, 404 when it is missing or not authorized.
+
+    A dependency so a route declares that it needs an authorized run instead of
+    taking the raw request and calling ``_authorized_record`` itself.
+    """
+
+    async def dependency(run_id: str, request: Request) -> RunState:
+        return await _authorized_record(request, config, run_backend, run_id)
+
+    return dependency
 
 
 def create_router(
@@ -158,6 +169,7 @@ def create_router(
 
     if isinstance(run_backend, RunControl):
         control = run_backend
+        AuthorizedRun = Annotated[RunState, Depends(authorized_run(config, run_backend))]
 
         @router.post(
             "/runs/{run_id}/answer",
@@ -169,8 +181,8 @@ def create_router(
                 },
             },
         )
-        async def answer_run(run_id: str, answer: AnswerRequest, request: Request) -> Response:
-            await _authorized_record(request, config, run_backend, run_id)
+        async def answer_run(run_id: str, answer: AnswerRequest, authorized: AuthorizedRun) -> Response:
+            del authorized
             if not await control.answer(run_id, answer.request_id, answer.value):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -179,8 +191,8 @@ def create_router(
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
         @router.post("/runs/{run_id}/interrupt", response_model=RunInterrupted)
-        async def interrupt_run(run_id: str, request: Request) -> RunInterrupted:
-            await _authorized_record(request, config, run_backend, run_id)
+        async def interrupt_run(run_id: str, authorized: AuthorizedRun) -> RunInterrupted:
+            del authorized
             return RunInterrupted(interrupted=await control.interrupt(run_id))
 
     return router
