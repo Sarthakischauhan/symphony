@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from rich.console import Console, ConsoleOptions, Group, RenderResult
+from rich.console import Group
 from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
@@ -18,10 +18,9 @@ from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
-from coding_agent.tui.theme import SYMPHONY_COLORS, themed_markdown
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.transcript.assistant_markdown import DeferredMarkdown
 from coding_agent.tui.tools.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
-
-_MERMAID_FENCE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 # Accent glyph that opens every user prompt in the transcript (mock: purple `>`).
 USER_PROMPT_GLYPH = ">"
@@ -286,26 +285,6 @@ class UserMessage(SelectableStatic):
             self.app.push_screen(ImageModal(image))
 
 
-class DeferredMarkdown:
-    """Assistant markdown (and mermaid diagrams), parsed when first rendered.
-
-    Restored and parked rows that are never scrolled into view never parse.
-    """
-
-    def __init__(self, source: str) -> None:
-        self.source = source
-        self._built: Group | None = None
-
-    def build(self) -> Group:
-        if self._built is None:
-            prose, diagrams = render_mermaid(self.source)
-            self._built = Group(themed_markdown(prose), *diagrams)
-        return self._built
-
-    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        yield self.build()
-
-
 class AssistantMessage(SelectableStatic):
     def __init__(
         self, content: str = "", *, streaming: bool = False
@@ -350,6 +329,7 @@ class AssistantMessage(SelectableStatic):
 
     @property
     def streaming(self) -> bool:
+        """The reply is still arriving (plain text); False once it renders as markdown."""
         return self._streaming
 
     def finish_stream(self) -> None:
@@ -377,25 +357,6 @@ def _link_at(content: str, event: events.Click) -> str | None:
         if match.start() <= column <= match.end():
             return match.group(2) or match.group(3)
     return None
-
-
-def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
-    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown."""
-    diagrams: list[Text] = []
-
-    def draw(match: re.Match[str]) -> str:
-        source = match.group(1).strip()
-        if not source:
-            return match.group(0)
-        try:
-            from termaid import render_rich
-
-            diagrams.append(render_rich(source))
-        except Exception as exc:  # noqa: BLE001
-            diagrams.append(Text(f"Could not render diagram ({exc}).", style="#c67b82"))
-        return ""
-
-    return _MERMAID_FENCE.sub(draw, content).strip() or " ", tuple(diagrams)
 
 
 def _overlaps(start: int, end: int, occupied: Sequence[tuple[int, int]]) -> bool:
