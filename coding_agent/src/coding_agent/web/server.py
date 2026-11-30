@@ -218,6 +218,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) >= 3 and parts[:2] == ["api", "sessions"]:
                 session_id = str(uuid.UUID(parts[2]))
                 worker = self.app.sessions.workers.get(session_id)
+                if len(parts) == 4 and parts[3] == "checkpoints":
+                    return self._json(self.app.sessions.checkpoints(session_id))
                 if len(parts) == 4 and parts[3] == "artifacts":
                     return self._json({**self.app.sessions.artifacts(session_id),
                                        "base": f"/{ARTIFACT_ROUTE}/{self.app.artifact_token}/{session_id}"})
@@ -289,6 +291,11 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) != 4 or parts[:2] != ["api", "sessions"]:
                 return self._json({"error": "Not found"}, 404)
             session_id = str(uuid.UUID(parts[2]))
+            if parts[3] == "fork":
+                checkpoint = data.get("checkpoint_id")
+                if checkpoint is not None and (type(checkpoint) is not int or checkpoint < 1):
+                    raise ValueError("checkpoint_id must be a positive integer")
+                return self._json(sessions.fork(session_id, checkpoint))
             if parts[3] == "resume":
                 known = {str(item.get("session_id")) for item in sessions.listing()} | sessions.workers.keys()
                 if session_id not in known:

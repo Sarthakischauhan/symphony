@@ -21,6 +21,8 @@ from coding_agent.protocols.stdio.requests import (
     artifact_list,
     ready_frame,
     select_model,
+    session_checkpoints,
+    session_fork,
     session_history,
     session_list,
 )
@@ -162,7 +164,7 @@ async def serve(
                 stdio.write_frame({
                     "type": "error", "request_id": request_id, "message": f"{type(exc).__name__}: {exc}",
                 })
-        elif kind in {"session/list", "session/history", "model"}:
+        elif kind in {"session/list", "session/history", "session/checkpoints", "session/fork", "model"}:
             request_id = _request_id(command, kind)
             if request_id is None:
                 continue
@@ -174,6 +176,14 @@ async def serve(
                     if not isinstance(target, str) or not target:
                         raise ValueError("session/history requires session_id")
                     stdio.write_frame(await session_history(agent, request_id, target))
+                elif kind in {"session/checkpoints", "session/fork"}:
+                    target = command.get("session_id", agent.session_id)
+                    if not isinstance(target, str) or not target:
+                        raise ValueError(f"{kind} session_id must be a non-empty string")
+                    if kind == "session/checkpoints":
+                        stdio.write_frame(await session_checkpoints(agent, request_id, target))
+                    else:
+                        stdio.write_frame(await session_fork(agent, request_id, target, command.get("checkpoint_id")))
                 else:
                     selected = command.get("model")
                     if not isinstance(selected, str) or not selected:

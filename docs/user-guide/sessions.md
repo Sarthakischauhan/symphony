@@ -12,6 +12,18 @@ uv run --package symphony-code symphony --resume
 
 You can also use `/new` in the TUI to begin a fresh conversation. The `/session` command inspects saved session information. See the [CLI reference](../reference/cli.md) for interrupted-run continuation options.
 
+## Fork a conversation
+
+In the terminal UI, run `/fork`. In Symphony Web, choose **Fork
+session**. Either one copies the conversation through its latest completed turn
+and opens that copy as a separate session. A turn that is still running is not
+included. You can send a new prompt there without changing the original transcript.
+
+Forking copies the conversation, not the Git worktree. Files on disk stay as they
+are, and running jobs and subagents stay with the original. The [stdio
+protocol](../../coding_agent/src/coding_agent/protocols/stdio/README.md#fork-a-session)
+exposes the same operation to other clients.
+
 ## Where data lives
 
 By default, user-level data is stored below `~/.symphony/`; set `SYMPHONY_HOME` to use another home directory. Keep session archives out of version control and restrict access: they can contain prompts, private code, tool output, and image attachments.

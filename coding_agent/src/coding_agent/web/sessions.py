@@ -141,7 +141,7 @@ class Worker:
             stream.write(json.dumps(frame) + "\n")
             stream.flush()
 
-    def request(self, kind: str, **fields: str) -> JsonObject:
+    def request(self, kind: str, **fields: object) -> JsonObject:
         """Send one request frame and wait for the reply with its ``request_id``."""
         request_id = f"web-{uuid.uuid4()}"
         with self.condition:
@@ -238,6 +238,13 @@ class Sessions:
         reply = self.control().request("session/history", session_id=session_id)
         return {"messages": reply.get("messages", []), "events": reply.get("events", []),
                 "children": reply.get("children", [])}
+
+    def checkpoints(self, session_id: str) -> JsonObject:
+        reply = self.control().request("session/checkpoints", session_id=session_id)
+        return {"checkpoints": objects(reply, "checkpoints")}
+
+    def fork(self, session_id: str, checkpoint_id: object) -> JsonObject:
+        return self.control().request("session/fork", session_id=session_id, checkpoint_id=checkpoint_id)
 
     def artifacts(self, session_id: str) -> JsonObject:
         """The session's artifact manifests (the stdio ``artifacts_list`` reply)."""

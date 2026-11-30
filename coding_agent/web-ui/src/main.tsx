@@ -190,6 +190,24 @@ export function App() {
     if (document.hidden) setTimeout(flush, 100);
     else requestAnimationFrame(flush);
   };
+  const [forking, setForking] = useState(false);
+  async function fork(id: string) {
+    const current = generation.current;
+    setForking(true);
+    try {
+      const event = await api<{ event: string; payload: { session_id: string } }>(
+        `sessions/${id}/fork`, {},
+      );
+      if (event.event !== "session_created" || !event.payload?.session_id)
+        throw new Error("Agent did not confirm the fork");
+      if (current === generation.current) await open(event.payload.session_id);
+      await refresh();
+    } catch (e) {
+      if (current === generation.current) error(e);
+    } finally {
+      setForking(false);
+    }
+  }
   const refresh = () =>
     api<(SessionSummary & { owned: boolean })[]>("sessions")
       .then(setSessions)
@@ -441,6 +459,13 @@ export function App() {
                   </span>
                 )}
                 <ContextMeter context={state.context} usage={state.usage} />
+                {session && (
+                  <Button variant="outline" size="sm" className="pill"
+                    disabled={forking}
+                    onClick={() => void fork(selected)}>
+                    Fork session
+                  </Button>
+                )}
                 {state.model && (
                   <span className="model" title={state.model}>
                     {shown.provider && <ProviderLogo provider={shown.provider} />}

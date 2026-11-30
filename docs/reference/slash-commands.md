@@ -25,6 +25,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/dashboard` | Show active Symphony agents |
 | `/diff` | Inspect the workspace diff |
 | `/new` | Start a fresh conversation |
+| `/fork` | Copy this conversation through its latest completed turn into a new session |
 | `/reload` | Reload provider environment, registry and user addons ([guide](../addons/README.md)) |
 | `/addons` | List loaded and failed user addons |
 | `/clear` | Clear the visible transcript |
