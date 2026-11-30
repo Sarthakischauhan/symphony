@@ -3243,6 +3243,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
     reloaded_agent = SimpleNamespace(
         session_id="current-session",
         harness=SimpleNamespace(
+            child_tasks={},
             model_id="openai:reloaded-model",
             reasoning_effort=None,
             state=SimpleNamespace(context_limit=lambda _model_id: 64_000),
@@ -3274,7 +3275,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
                 session_id="current-session",
                 learning_loop=None,
                 harness=SimpleNamespace(
-                    reasoning_effort="high", shutdown_children=_no_children, submit=_no_submit
+                    child_tasks={}, reasoning_effort="high", shutdown_children=_no_children, submit=_no_submit
                 ),
                 shutdown=_no_children,
                 user_addons=no_user_addons(),
