@@ -273,8 +273,7 @@ class CodingAgentApp(
 
     def compose(self) -> ComposeResult:
         yield TopBar(id="topbar", background_tasks=self.background_task_count)
-        with TranscriptScroll(id="transcript"):
-            yield Welcome(self.workspace)
+        yield TranscriptScroll(id="transcript", welcome=Welcome(self.workspace))
         yield SlashMenu(id="slash-menu")
         yield ComposerOverlay()
         yield QueuedPrompt(id="queued-prompt-row")

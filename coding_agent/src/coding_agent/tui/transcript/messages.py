@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from rich.console import Group
+from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
@@ -286,6 +286,26 @@ class UserMessage(SelectableStatic):
             self.app.push_screen(ImageModal(image))
 
 
+class DeferredMarkdown:
+    """Assistant markdown (and mermaid diagrams), parsed when first rendered.
+
+    Restored and parked rows that are never scrolled into view never parse.
+    """
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self._built: Group | None = None
+
+    def build(self) -> Group:
+        if self._built is None:
+            prose, diagrams = render_mermaid(self.source)
+            self._built = Group(themed_markdown(prose), *diagrams)
+        return self._built
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        yield self.build()
+
+
 class AssistantMessage(SelectableStatic):
     def __init__(
         self, content: str = "", *, streaming: bool = False
@@ -308,9 +328,8 @@ class AssistantMessage(SelectableStatic):
             self._markdown = None
             body: object = Text(content or " ")
         else:
-            prose, diagrams = render_mermaid(content or " ")
-            self._markdown = themed_markdown(prose)
-            body = Group(self._markdown, *diagrams) if diagrams else self._markdown
+            self._markdown = DeferredMarkdown(content or " ")
+            body = self._markdown
         # Finishing the stream swaps plain text for markdown. That is a new
         # visual even when the source text is the same, so it lays out.
         if streaming:
@@ -328,6 +347,10 @@ class AssistantMessage(SelectableStatic):
 
         webbrowser.open(href)
         event.stop()
+
+    @property
+    def streaming(self) -> bool:
+        return self._streaming
 
     def finish_stream(self) -> None:
         if self._streaming:
