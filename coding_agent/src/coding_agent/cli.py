@@ -45,10 +45,11 @@ def main() -> None:
     from setproctitle import setproctitle
 
     setproctitle("symphony")
-    # Library imports no longer read .env; the command still does, as before.
-    from dotenv import load_dotenv
+    # Library imports no longer read .env; the command loads the same file
+    # importing a provider used to (core_ai/.env in a checkout).
+    from core_ai.env_files import load_checkout_env
 
-    load_dotenv(override=True)
+    load_checkout_env()
     if command == "update":
         from coding_agent.updates import update_main
 
