@@ -198,3 +198,57 @@ def test_estimated_height_wraps_text_to_the_width() -> None:
     wide, narrow = estimated_height(row, 203), estimated_height(row, 53)
     assert wide == 1 + ROW_GAP
     assert narrow == 2 + ROW_GAP
+
+
+def test_a_late_update_shows_a_parked_restored_card_in_its_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Resume registers older tool cards; one that finishes while parked mounts where it belongs."""
+    from coding_agent.tui.tools.calls import make_tool_widget
+
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            card = make_tool_widget("bg-1", "bash", workspace=tmp_path)
+            card.set_arguments({"command": "sleep 100", "background": True}, "")
+            history = [UserMessage("start a job"), card, *_history(ROWS)]
+            app._tools["bg-1"] = card
+            app.prepend_transcript_batch(history)
+            await _settle(pilot)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            assert card.parent is None
+            app.update_tool("bg-1", tool_name="bash", status="done", result="finished")
+            await _settle(pilot)
+            assert card.parent is transcript
+            assert not any(isinstance(child, ParkedRows) and card in child.rows for child in transcript.children)
+            ordered = [child for child in transcript.children if not isinstance(child, ParkedRows)]
+            assert ordered.index(card) < ordered.index(history[-1])
+            transcript.scroll_home(animate=False)
+            await _settle(pilot)
+            assert _shown(history[0])
+
+    asyncio.run(run())
+
+
+def test_a_selected_row_stays_mounted_when_scrolled_far_away(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Textual drops unmounted widgets from a selection, so selected rows never park."""
+    from textual.selection import Selection
+
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            rows = _append(app, ROWS)
+            await _settle(pilot)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            transcript.scroll_home(animate=False)
+            await _settle(pilot)
+            app.screen.selections = {rows[0]: Selection(None, None)}
+            await pilot.pause()
+            selected = app.screen.get_selected_text()
+            assert selected and "Question 0" in selected
+            transcript.scroll_end(animate=False)
+            await _settle(pilot)
+            assert _shown(rows[0]) and not _shown(rows[2])
+            assert app.screen.get_selected_text() == selected
+
+    asyncio.run(run())
