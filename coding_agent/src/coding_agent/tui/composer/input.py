@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from textual import events
 from textual.containers import Container, Horizontal
@@ -13,9 +13,11 @@ from textual.message import Message
 from textual.widgets import Button, Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
-from core_ai.types import Content
 from coding_agent.tui.tools.images import ImageAttachment, ImageModal, dropped_image_paths
 from coding_agent.tui.transcript import UserMessage
+
+if TYPE_CHECKING:
+    from core_ai.types import Content
 
 
 @dataclass(frozen=True)

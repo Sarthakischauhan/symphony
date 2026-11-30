@@ -134,3 +134,28 @@ def test_old_import_paths_hand_back_the_moved_objects() -> None:
     assert old_catalog.command_matches is catalog.command_matches
     assert tui_voice.grok_voice_credentials is credentials.grok_voice_credentials
     assert tui_voice.UnavailableVoice is credentials.UnavailableVoice
+
+
+# Loaded with the agent or on first use, never for the TUI's first paint.
+AFTER_FIRST_PAINT = ("pydantic", "core_harness", "markdown_it", "pygments", "httpx")
+
+
+def test_tui_first_paint_leaves_agent_dependencies_unloaded(tmp_path) -> None:
+    script = (
+        "import asyncio, sys\n"
+        "from coding_agent.tui.app import CodingAgentApp\n"
+        "CodingAgentApp._start_agent = lambda self: None\n"
+        "async def main():\n"
+        f"    app = CodingAgentApp(workspace={str(tmp_path)!r})\n"
+        "    async with app.run_test() as pilot:\n"
+        "        await pilot.pause()\n"
+        "        assert app.query_one('#prompt').has_focus\n"
+        f"        loaded = sorted(name for name in sys.modules if name.split('.')[0] in {AFTER_FIRST_PAINT!r})\n"
+        "        print(','.join(loaded))\n"
+        "asyncio.run(main())\n"
+    )
+    env = {**os.environ, "HOME": str(tmp_path), "SYMPHONY_HOME": str(tmp_path / "symphony")}
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, env=env, check=True
+    )
+    assert done.stdout.strip() == ""

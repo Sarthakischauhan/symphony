@@ -1947,7 +1947,7 @@ def test_finished_assistant_does_not_reparse_markdown(
         parsed.append(str(markup))
         return original(markup, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.transcript.messages.themed_markdown", spy)
+    monkeypatch.setattr("coding_agent.tui.transcript.assistant_markdown.themed_markdown", spy)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -4253,6 +4253,8 @@ def test_unsuccessful_run_keeps_work_visible(
 
     async def _run() -> None:
         async with app.run_test() as pilot:
+            # The presenter starts with the agent, after the first paint.
+            await pilot.pause()
             app._presenter.handle("run_started", {})
             app.set_reasoning("Work before interruption")
             app.finish_reasoning()

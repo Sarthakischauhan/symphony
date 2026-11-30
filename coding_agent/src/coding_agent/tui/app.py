@@ -15,7 +15,6 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.timer import Timer
 
-from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TopBar
@@ -28,12 +27,7 @@ from coding_agent.tui.composer import (
     SlashMenu,
 )
 from coding_agent.tui.composer.surface import ComposerSurface
-from coding_agent.tui.runtime import (
-    EventPresenter,
-    SubagentRecord,
-    TextualEventSink,
-    UiRunState,
-)
+from coding_agent.tui.runtime.state import UiRunState
 from coding_agent.tui.runtime.subagent import SubagentSurface
 from coding_agent.tui.runtime.turn import TurnSurface
 from coding_agent.tui.screens.ask import QuestionSurface
@@ -41,12 +35,9 @@ from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.terminal_title import TerminalTitleSurface
 from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME
-from coding_agent.tui.theme.active import effective_palette, load_active_theme, publish_theme, selected_palette
-from coding_agent.tui.theme.load import ThemeConfigError, ThemeDocument, theme_signature
-from coding_agent.tui.theme.plugin_palette import ThemePalette
-from coding_agent.tui.tools import ToolCallModal, ToolCallSummary, ToolCallWidget
+from coding_agent.tui.theme.load import theme_signature
+from coding_agent.tui.theme.surface import ThemeSurface
 from coding_agent.tui.tools.images import dropped_image_paths
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.transcript.welcome import WelcomeSummary
 from coding_agent.tui.transcript import (
     AssistantMessage,
@@ -58,10 +49,14 @@ from coding_agent.tui.transcript import (
     Welcome,
 )
 from core_ai import has_configured_provider
-from core_harness import Answer, Interrupt, Op
 
 if TYPE_CHECKING:
     from coding_agent.addons.voice import VoiceAddon
+    from coding_agent.tui.runtime import EventPresenter, SubagentRecord, TextualEventSink
+    from coding_agent.tui.theme.plugin_palette import ThemePalette
+    from coding_agent.tui.tools import ToolCallSummary, ToolCallWidget
+    from core_harness import Op
+    from coding_agent.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
     from coding_agent.tui.commands.manager import CommandManager
     from coding_agent.tui.composer.voice import VoiceCapture, VoiceTranscriber
@@ -99,6 +94,7 @@ class CodingAgentApp(
     ComposerSurface,
     TurnSurface,
     TerminalTitleSurface,
+    ThemeSurface,
     App[None],
 ):
     """Full-screen chat transcript backed by core_harness events."""
@@ -149,10 +145,7 @@ class CodingAgentApp(
             overrides["evaluation"] = {"enabled": enable_jev}
         if unattended:
             overrides["unattended"] = True
-        self.config = ensure_spawn_settings(
-            self.workspace, overrides=overrides or None
-        )
-        self.sink = TextualEventSink(workspace=self.workspace)
+        self._config_overrides = overrides or None
         self._agent: Optional[CodingAgent] = None
         # The session this window holds; another process cannot open it meanwhile.
         self._session_lease: SessionLease | None = None
@@ -211,6 +204,22 @@ class CodingAgentApp(
         self._voice_session: Optional[VoiceSession] = None
         self._voice_capture: Optional[VoiceCapture] = None
         self._voice_transcriber: Optional[VoiceTranscriber] = None
+
+    @cached_property
+    def config(self) -> CodingAgentConfig:
+        """Saved settings with this launch's overrides. pydantic loads here, after the first paint."""
+        from coding_agent.config import ensure_spawn_settings
+
+        return ensure_spawn_settings(self.workspace, overrides=self._config_overrides)
+
+    @cached_property
+    def sink(self) -> TextualEventSink:
+        """The agent's event sink, bound to this app. core_harness loads here, with the agent."""
+        from coding_agent.tui.runtime.sink import TextualEventSink
+
+        sink = TextualEventSink(workspace=self.workspace)
+        sink.bind(self)
+        return sink
 
     @cached_property
     def _command_manager(self) -> CommandManager:
@@ -286,17 +295,6 @@ class CodingAgentApp(
     def on_mount(self) -> None:
         self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
         self._restore_selected_theme()
-        self.sink.bind(self)
-        self._presenter = EventPresenter(
-            state=self._ui_state,
-            view=self,
-            set_status=self._set_status,
-            workspace=str(self.workspace),
-            schedule_flush=self._schedule_stream_flush,
-            speak=self.feed_voice,
-            jev_decision=self.jev_decision,
-            saved_costs=self.saved_costs,
-        )
         topbar = self.query_one("#topbar", TopBar)
         topbar.set_context(self.workspace, self.model_id or os.getenv("OPENAI_MODEL", ""))
         self._update_composer_hint()
@@ -308,8 +306,22 @@ class CodingAgentApp(
     def _start_agent(self) -> None:
         """Build the agent and fill the chrome that depends on it."""
         topbar = self.query_one("#topbar", TopBar)
+        from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
+        from coding_agent.tui.runtime.events import EventPresenter
 
+        self._presenter = EventPresenter(
+            state=self._ui_state,
+            view=self,
+            set_status=self._set_status,
+            workspace=str(self.workspace),
+            schedule_flush=self._schedule_stream_flush,
+            speak=self.feed_voice,
+            jev_decision=self.jev_decision,
+            saved_costs=self.saved_costs,
+        )
+        # Outside the try: a broken config.json is not an offline provider.
+        config = self.config
         try:
             self._agent = build_agent(
                 workspace=self.workspace,
@@ -318,7 +330,7 @@ class CodingAgentApp(
                 session_id=self.session_id,
                 enable_learning=self.enable_learning,
                 enable_jev=self.enable_jev,
-                config=self.config,
+                config=config,
                 client="tui",
                 profile_name=self.profile_name,
             )
@@ -418,73 +430,12 @@ class CodingAgentApp(
             return
         show_model_picker(self)
 
-    def _restore_selected_theme(self) -> None:
-        """Apply the theme saved in config. One that no longer exists falls back to the default with a notice."""
-        try:
-            palette = selected_palette(self.config, self.workspace)
-        except ValueError as exc:
-            self.add_notice(f"Theme {self.config.theme!r} is unavailable ({exc}); using the default.", "warning")
-            return
-        if palette is not None:
-            self.show_theme(palette)
-
-    def show_theme(self, palette: ThemePalette | None) -> None:
-        """Repaint the TUI with a plugin theme's palette (None is Symphony's default).
-
-        The user's own theme.toml still wins, so this may change nothing on screen.
-        Text already in the transcript keeps the colors it was written with.
-        """
-        self._palette = palette
-        self._apply_document(load_active_theme(palette))
-        self._theme_signature = theme_signature()
-
-    def _reload_theme_if_changed(self) -> None:
-        """Repaint when ~/.symphony/theme.toml (or the packaged fallback) changes.
-
-        A half-written or invalid file is ignored so a save in progress does
-        not blank the running session. The previous theme stays up.
-        """
-        signature = theme_signature()
-        if signature is None or signature == self._theme_signature:
-            return
-        try:
-            document = load_active_theme(self._palette)
-        except (OSError, ThemeConfigError):
-            return
-        self._apply_document(document)
-        self._theme_signature = signature
-
-    def _apply_document(self, document: ThemeDocument) -> None:
-        publish_theme(document)
-        # ANSI themes hand their terminal colors to the terminal; others convert them to RGB.
-        palette = effective_palette(self._palette)
-        self.ansi_color = palette is not None and palette.ansi
-        # A console copies a theme's styles when it is pushed, so push the updated one again.
-        self.console.pop_theme()
-        self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
-        # reparse() rereads whatever is already stored. Replace the app's source
-        # first, or an edit to the CSS body never reaches the widgets. Widget and
-        # screen sources stay: an open picker keeps its own styles.
-        sources = self.stylesheet.source
-        for key in [key for key, source in sources.items() if source.content == self._applied_css]:
-            del sources[key]
-        self.stylesheet.add_source(document.app_css, is_default_css=True)
-        self._applied_css = document.app_css
-        self.stylesheet.reparse()
-        for screen in self.screen_stack:
-            self.stylesheet.update(screen)
-            # Code views bake their colours in when built, so rebuild an open drawer.
-            if isinstance(screen, ToolCallModal):
-                screen.restyle()
-        self.refresh(repaint=True, layout=True)
-        for topbar in self.query(TopBar):
-            topbar.refresh_theme()
-        self._set_status("")
-
     def submit_op(self, op: Op) -> bool:
         """Send one operation to the agent's harness. True when it landed."""
         if self._agent is not None:
             return bool(self._agent.harness.submit(op))
+        from core_harness import Answer
+
         # No agent yet: a question can still be waiting on the TUI's own port.
         if isinstance(op, Answer):
             return self.sink.interaction.answer(op.request_id, op.value)
@@ -492,6 +443,8 @@ class CodingAgentApp(
 
     def _cancel_active_run(self, reason: str) -> None:
         """Stop the agent turn. ``reason`` is reported on ``run_cancelled``."""
+        from core_harness import Interrupt
+
         self.sink.request_cancel(reason)
         if self.submit_op(Interrupt(reason)):
             return

@@ -8,11 +8,15 @@ config.json), then the packaged default.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from coding_agent.config import DEFAULT_THEME, CodingAgentConfig
+from coding_agent.config import DEFAULT_THEME
 from coding_agent.tui.theme.load import ThemeDocument, apply_theme, load_theme, user_theme_path
 from coding_agent.tui.theme.plugin_palette import ThemePalette, palette_for
 from coding_agent.tui.theme.style import restyle
+
+if TYPE_CHECKING:
+    from coding_agent.config import CodingAgentConfig
 
 
 def selected_palette(config: CodingAgentConfig, workspace: Path) -> ThemePalette | None:

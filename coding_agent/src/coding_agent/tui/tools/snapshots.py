@@ -23,7 +23,6 @@ from coding_agent.tui.transcript.messages import (
     clip_text,
     return_composer_focus,
 )
-from coding_agent.tui.transcript.thinking_markdown import thinking_plain_text
 
 
 LIVE_STATUSES = frozenset({"preparing", "running"})
@@ -154,6 +153,8 @@ def verb_component(status: str) -> str:
 
 def detail_preview(content: str, limit: int) -> str:
     """A thought's markdown as one clipped line of plain text, markers stripped."""
+    from coding_agent.tui.transcript.thinking_markdown import thinking_plain_text
+
     return clip_text(thinking_plain_text(content), limit)
 
 
@@ -347,6 +348,8 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         """One compact line per entry behind the guide, flush with the header."""
         styles = {component: self._nested_style(component) for component in self.COMPONENT_CLASSES}
         last_index = len(self.entries) - 1
+        from coding_agent.tui.transcript.thinking_markdown import thinking_plain_text
+
         for index, entry in enumerate(self.entries):
             guide, continuation = guide_glyphs(index == last_index)
             if isinstance(entry, ThoughtSnapshot):

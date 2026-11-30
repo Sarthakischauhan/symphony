@@ -6,7 +6,7 @@ import base64
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 from urllib.parse import unquote, urlparse
 
 from rich.text import Text
@@ -16,14 +16,16 @@ from textual.widgets import Static
 
 from core_ai.content import (
     IMAGE_MIME_BY_SUFFIX,
-    image_dimensions,
     image_part,
     normalize_content,
     sniff_image_media_type,
 )
-from core_ai.types import Content
+from core_ai.image_size import image_dimensions
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import IMAGE_MODAL_CSS
+
+if TYPE_CHECKING:
+    from core_ai.types import Content
 
 
 IMAGE_MARKER_RE = re.compile(r"\[Image (\d+)\]")
@@ -205,13 +207,15 @@ class ImageModal(ModalBase[None]):
     def __init__(self, attachment: ImageAttachment) -> None:
         super().__init__()
         self.attachment = attachment
+        # Decoded once; the title and the summary both read it.
+        self._payload = attachment.decoded()
 
     def compose(self) -> ComposeResult:
         with Container(id="content-pane", classes="modal-pane"):
             yield ModalCloseButton("Esc", id="modal-close")
             yield Static(self._title(), id="image-title")
             with ModalScroll(id="content-body", classes="modal-body"):
-                yield Static(image_summary(self.attachment), id="image-preview", markup=False)
+                yield Static(image_summary(self.attachment, self._payload), id="image-preview", markup=False)
             yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")
 
     def _title(self) -> Text:
@@ -224,15 +228,19 @@ class ImageModal(ModalBase[None]):
 
     def _details(self) -> str:
         bits = [self.attachment.media_type]
-        size = image_dimensions(self.attachment.decoded())
+        size = image_dimensions(self._payload)
         if size is not None:
             bits.insert(0, f"{size[0]}×{size[1]}")
         return "  ·  ".join(bits)
 
 
-def image_summary(attachment: ImageAttachment) -> str:
-    """The text that stands in for an image preview: where it is and how big."""
-    payload = attachment.decoded()
+def image_summary(attachment: ImageAttachment, payload: bytes | None = None) -> str:
+    """The text that stands in for an image preview: where it is and how big.
+
+    ``payload`` is the decoded image when the caller already has it.
+    """
+    if payload is None:
+        payload = attachment.decoded()
     lines = [attachment.path or attachment.filename]
     size = image_dimensions(payload)
     if size is not None:

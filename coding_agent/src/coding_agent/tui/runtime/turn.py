@@ -16,13 +16,12 @@ from coding_agent.tui.chrome import (
     running_background_tasks,
 )
 from coding_agent.tui.composer.input import PromptInput
-from coding_agent.tui.runtime.sink import HarnessEvent
-from coding_agent.tui.screens.history import load_session_history
-from core_ai.types import Content
-from core_harness import HarnessCancelled, HarnessLimitExceeded, HarnessResult
 
 if TYPE_CHECKING:
     from coding_agent.addons.evaluation.policy import PolicyDecision
+    from coding_agent.tui.runtime.sink import HarnessEvent
+    from core_ai.types import Content
+    from core_harness import HarnessResult
 
 STREAM_PAINT_INTERVAL_S = 1 / 15
 
@@ -93,6 +92,8 @@ class TurnSurface:
     async def load_session_history(self) -> None:
         if self._agent is None:
             return
+        from coding_agent.tui.screens.history import load_session_history
+
         older_slices = await load_session_history(self._agent, self)
         # The loader has painted the newest turn. Add the rest in one update
         # so Textual does not repaint an intermediate transcript for every turn.
@@ -198,6 +199,8 @@ class TurnSurface:
 
     @work(exclusive=True, group="run_agent")
     async def run_agent(self, user_input: Content) -> None:
+        from core_harness import HarnessCancelled, HarnessLimitExceeded
+
         generation = self._run_generation
         try:
             await self._run_agent_turn(user_input)

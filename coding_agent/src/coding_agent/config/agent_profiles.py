@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from coding_agent.config.config import symphony_dir
+from coding_agent.config.paths import symphony_dir
 
 
 @dataclass(frozen=True)

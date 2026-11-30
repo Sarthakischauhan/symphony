@@ -18,7 +18,7 @@ from coding_agent.tui.theme.load import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS
 from coding_agent.tui.theme.plugin_palette import palette_for
 from coding_agent.tui.screens.diff import _numbered_diff
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme.style import PaletteSyntaxTheme
+from coding_agent.tui.theme.syntax import PaletteSyntaxTheme
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 ALL_KEYS = (*SYMPHONY_COLOR_KEYS, *OPTIONAL_COLOR_KEYS)

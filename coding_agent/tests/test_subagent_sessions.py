@@ -111,6 +111,8 @@ def test_gpt_snapshots_keep_tools_in_one_uninterrupted_widget_group(monkeypatch,
 
     async def run() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
+            # The presenter starts with the agent, after the first paint.
+            await pilot.pause()
             for index in range(2):
                 call = {"turn": index, "tool_call_id": f"call-{index}", "tool_name": "bash"}
                 app.on_harness_event(HarnessEvent("tool_call_started", call))
