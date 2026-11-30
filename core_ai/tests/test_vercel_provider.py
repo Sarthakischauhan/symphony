@@ -247,7 +247,7 @@ def test_vercel_registers_from_ai_gateway_api_key(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("AI_GATEWAY_API_KEY", "gw-key")
     monkeypatch.setenv("VERCEL_MODEL", "openai/gpt-4o")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_vercel_models",
+        "core_ai.providers.vercel.discover_vercel_models",
         lambda *args, **kwargs: ["anthropic/claude-sonnet-5"],
     )
     try:
@@ -267,7 +267,7 @@ def test_vercel_registers_from_ai_gateway_api_key(monkeypatch: pytest.MonkeyPatc
 def test_vercel_registers_from_alias_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERCEL_AI_GATEWAY_API_KEY", "alias-key")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_vercel_models",
+        "core_ai.providers.vercel.discover_vercel_models",
         lambda *args, **kwargs: [],
     )
     try:

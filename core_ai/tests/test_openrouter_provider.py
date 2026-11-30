@@ -98,7 +98,7 @@ def test_openrouter_registers_from_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
     monkeypatch.setenv("OPENROUTER_MODEL", "anthropic/claude-sonnet-4")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_openrouter_models",
+        "core_ai.providers.openrouter.discover_openrouter_models",
         lambda *args, **kwargs: ["openai/gpt-4o", "google/gemini-2.5-pro"],
     )
     try:

@@ -2,7 +2,6 @@ import json
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 import httpx
-from dotenv import load_dotenv
 
 from core_ai.content import to_anthropic_blocks
 from core_ai.providers.base import BaseProvider
@@ -15,7 +14,6 @@ from core_ai.providers.http import (
 )
 from core_ai.types import Message, StreamEvent
 
-load_dotenv(override=True)
 
 DEFAULT_MAX_TOKENS = 8192
 # A cache breakpoint caches the prompt up to and including its block.
