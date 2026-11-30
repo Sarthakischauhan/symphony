@@ -1,0 +1,58 @@
+.demo-stage.hero-stage {
+  display: flex;
+  justify-content: center;
+  padding: clamp(56px, 8vw, 104px) clamp(28px, 8vw, 120px);
+}
+.demo-stage .demo-window {
+  /* Match the capture's 100-column grid using the terminal font, not the page font. */
+  --demo-inline-padding: 0px;
+  font: 400 13px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  width: calc(100ch + 2 * var(--demo-inline-padding));
+  max-width: 100%;
+  border-radius: 12px;
+}
+.demo-window .chrome { justify-content: flex-start; }
+html[data-theme="light"] .demo-window .chrome .title { color: #6f6a63; }
+.demo-viewport {
+  overflow-x: auto;
+  display: grid;
+  background: #0a0a0a;
+  color: #ededed;
+}
+html[data-theme="light"] .demo-viewport { background: #faf8f5; color: #302d39; }
+.demo-layer {
+  grid-area: 1 / 1;
+  width: calc(100ch + 2 * var(--demo-inline-padding));
+  background: inherit;
+}
+.demo-layer.outgoing { pointer-events: none; user-select: none; animation: demo-fade-out 460ms ease both; }
+@keyframes demo-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .demo-layer.outgoing { animation: none; }
+}
+.demo-terminal {
+  margin: 0;
+  padding: 2px var(--demo-inline-padding) 16px;
+  font: inherit;
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+.demo-line { display: block; height: 1lh; }
+.demo-line > span { display: inline-block; height: 100%; vertical-align: top; }
+.demo-progress {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;
+}
+.demo-progress button {
+  padding: 5px 11px; border: 1px solid var(--line, #ffffff22); border-radius: 999px;
+  background: transparent; color: var(--muted); font: inherit;
+  font-size: 13px; cursor: pointer;
+}
+.demo-progress button[aria-pressed="true"] { color: var(--fg); border-color: var(--fg); }
+.demo-progress button:hover { color: var(--fg); }
+.demo-window :focus-visible, .demo-progress button:focus-visible {
+  outline: 2px solid var(--accent, #d7baff); outline-offset: 2px;
+}
+@media (max-width: 700px) {
+  .demo-stage.hero-stage { justify-content: flex-start; padding: 40px 0 0 20px; }
+  .demo-stage .demo-window { flex: none; max-width: none; }
+}
