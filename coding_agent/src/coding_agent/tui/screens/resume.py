@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
 from core_ai.content import text_from_content
 from core_harness.context import COMPACTED_CONTEXT_MARK
 
@@ -117,12 +117,12 @@ def _row(session: SessionOption, width: int) -> Option:
         meta_width,
     )
     heading = Text(f"›  {title}", no_wrap=True, overflow="ellipsis")
-    heading.highlight_words(["›"], style="bold #e1c16e")
-    details = Text(f"   {meta}", no_wrap=True, overflow="ellipsis", style="#737373")
+    heading.highlight_words(["›"], style="bold " + SYMPHONY_COLORS["type"])
+    details = Text(f"   {meta}", no_wrap=True, overflow="ellipsis", style=SYMPHONY_COLORS["muted"])
     return Option(Group(heading, details), id=session.session_id)
 
 
-class ResumeApp(App[str | None]):
+class ResumeApp(PaletteVariables, App[str | None]):
     """Choose a session before the conversation UI is created."""
 
     CSS = RESUME_CSS

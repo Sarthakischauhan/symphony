@@ -18,6 +18,8 @@ from coding_agent.tui.theme.load import (
     RESUME_CSS,
     SYMPHONY_COLORS,
     TOOLS_CSS,
+    PaletteVariables,
+    palette_variables,
 )
 from coding_agent.tui.theme.style import (
     SYMPHONY_CODE_THEME,
@@ -45,7 +47,9 @@ __all__ = [
     "SYMPHONY_COLORS",
     "SYMPHONY_RICH_THEME",
     "PaletteSyntaxTheme",
+    "PaletteVariables",
     "TOOLS_CSS",
+    "palette_variables",
     "restyle",
     "themed_markdown",
 ]

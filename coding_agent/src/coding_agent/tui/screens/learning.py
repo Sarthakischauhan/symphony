@@ -12,7 +12,7 @@ from textual.widgets import Static, TabbedContent, TabPane
 
 from coding_agent.addons.learning import LearningStore, Lesson
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import LEARNING_MODAL_CSS
+from coding_agent.tui.theme import LEARNING_MODAL_CSS, SYMPHONY_COLORS
 
 def _human_date(value: str) -> str:
     try:
@@ -32,21 +32,21 @@ class LearningCard(Container):
 
     def compose(self):  # type: ignore[no-untyped-def]
         lesson = self.lesson
-        confidence_color = "#79a985" if lesson.confidence >= 0.7 else "#d0a85c"
+        confidence_color = SYMPHONY_COLORS["string"] if lesson.confidence >= 0.7 else SYMPHONY_COLORS["type"]
         meta = Text()
         meta.append(f"{round(lesson.confidence * 100)}%", style=f"bold {confidence_color}")
         if lesson.created_at:
-            meta.append(f"  {_human_date(lesson.created_at)}", style="#858d91")
+            meta.append(f"  {_human_date(lesson.created_at)}", style=SYMPHONY_COLORS["muted"])
         if lesson.source_task:
-            meta.append(f"  ·  {lesson.source_task}", style="#858d91")
+            meta.append(f"  ·  {lesson.source_task}", style=SYMPHONY_COLORS["muted"])
         with Horizontal(classes="learning-card-header"):
             yield Static("◆", classes="learning-marker")
             yield Static(f"lesson {self.index}", classes="learning-card-title")
             yield Static(meta, classes="learning-meta")
         rows: list[object] = []
-        self._append_items(rows, "WHEN TO USE", lesson.applicable_when, "#8eafc2", "›")
-        self._append_items(rows, "WORKED", lesson.worked, "#79a985", "+")
-        self._append_items(rows, "WATCH OUT", lesson.failed, "#c67b82", "−")
+        self._append_items(rows, "WHEN TO USE", lesson.applicable_when, SYMPHONY_COLORS["attribute"], "›")
+        self._append_items(rows, "WORKED", lesson.worked, SYMPHONY_COLORS["string"], "+")
+        self._append_items(rows, "WATCH OUT", lesson.failed, SYMPHONY_COLORS["keyword"], "−")
         yield Static(Group(*rows), classes="learning-body-content")
 
     @staticmethod
@@ -59,7 +59,7 @@ class LearningCard(Container):
         for item in items:
             line = Text("  ")
             line.append(f"{marker}  ", style=color)
-            line.append(item, style="#aaaaaa")
+            line.append(item, style=SYMPHONY_COLORS["subtext"])
             rows.append(line)
 
 

@@ -10,15 +10,15 @@ from textual.containers import Container
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
 
 
-class UpdateApp(App[bool]):
+class UpdateApp(PaletteVariables, App[bool]):
     """Ask whether to install the newer published release."""
 
     CSS = RESUME_CSS + """
     #update-mark {
-        color: #e1c16e;
+        color: $palette-type;
         text-style: bold;
         margin-bottom: 1;
     }
@@ -46,11 +46,11 @@ class UpdateApp(App[bool]):
             yield OptionList(
                 Option(Group(
                     Text("›  Update now", no_wrap=True),
-                    Text("   Install the latest symphony-code and restart", style="#737373"),
+                    Text("   Install the latest symphony-code and restart", style=SYMPHONY_COLORS["muted"]),
                 ), id="yes"),
                 Option(Group(
                     Text("›  Not now", no_wrap=True),
-                    Text("   Keep this version and open Symphony", style="#737373"),
+                    Text("   Keep this version and open Symphony", style=SYMPHONY_COLORS["muted"]),
                 ), id="no"),
                 id="resume-list",
             )

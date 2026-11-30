@@ -146,11 +146,11 @@ class DiffFileCard(Container):
 
     def compose(self):  # type: ignore[no-untyped-def]
         stats = Text()
-        stats.append(f"+{self.additions}", style="bold #8fc49a")
-        stats.append(f"  −{self.deletions}", style="bold #df8b91")
+        stats.append(f"+{self.additions}", style="bold " + SYMPHONY_COLORS["string"])
+        stats.append(f"  −{self.deletions}", style="bold " + SYMPHONY_COLORS["keyword"])
         with Horizontal(classes="diff-file-header"):
             yield Static("▾", classes="diff-file-chevron")
-            yield Static(Text(self.path, style="bold #d0d0d0"), classes="diff-file-path")
+            yield Static(Text(self.path, style="bold " + SYMPHONY_COLORS["foreground"]), classes="diff-file-path")
             yield Static(stats, classes="diff-file-stats")
         patch = self.patch if self.patch is not None else _numbered_diff(self.body)
         yield Static(patch, classes="diff-patch", markup=False)
@@ -195,9 +195,9 @@ class DiffModal(ModalBase[None]):
                 Static("", id="diff-path"),
                 Static(
                     Text.assemble(
-                        ("+0", "bold #8fc49a"),
-                        ("  ", "#777777"),
-                        ("−0", "bold #df8b91"),
+                        ("+0", "bold " + SYMPHONY_COLORS["string"]),
+                        ("  ", SYMPHONY_COLORS["muted"]),
+                        ("−0", "bold " + SYMPHONY_COLORS["keyword"]),
                     ),
                     id="diff-total-stats",
                 ),
@@ -284,9 +284,9 @@ class DiffModal(ModalBase[None]):
         )
         self.query_one("#diff-total-stats", Static).update(
             Text.assemble(
-                (f"+{additions}", "bold #8fc49a"),
-                ("  ", "#777777"),
-                (f"−{deletions}", "bold #df8b91"),
+                (f"+{additions}", "bold " + SYMPHONY_COLORS["string"]),
+                ("  ", SYMPHONY_COLORS["muted"]),
+                (f"−{deletions}", "bold " + SYMPHONY_COLORS["keyword"]),
             )
         )
         if scroll:

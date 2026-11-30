@@ -12,6 +12,11 @@ from coding_agent.addons.skills.args import ExtensionArg
 from coding_agent.extensions import Diagnostic
 from coding_agent.tui.screens.extensions import ExtensionsModal
 from coding_agent.tui.screens.modal import EmptyState
+from coding_agent.tui.theme import PaletteVariables
+
+
+class Host(PaletteVariables, App[None]):
+    """A bare app that supplies the palette variables modal CSS names."""
 
 
 def _plugin(base: Path, name: str, **fields: object) -> ResolvedPlugin:
@@ -24,7 +29,7 @@ def _plugin(base: Path, name: str, **fields: object) -> ResolvedPlugin:
 
 def _texts(modal: ExtensionsModal) -> list[str]:
     async def _run() -> list[str]:
-        app = App()
+        app = Host()
         async with app.run_test(size=(120, 50)) as pilot:
             app.push_screen(modal)
             await pilot.pause()
@@ -73,7 +78,7 @@ def test_markup_like_names_and_paths_render_literally(tmp_path: Path) -> None:
 
 def test_an_empty_screen_shows_the_empty_state() -> None:
     async def _run() -> int:
-        app = App()
+        app = Host()
         async with app.run_test(size=(120, 50)) as pilot:
             app.push_screen(ExtensionsModal(build_catalog((), settings={}, max_tokens=100), ()))
             await pilot.pause()

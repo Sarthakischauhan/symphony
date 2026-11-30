@@ -21,17 +21,17 @@ class CostBreakdownScreen(ModalBase[None]):
         height: auto;
         max-height: 80%;
         padding: 0 1 1 1;
-        background: #0A0A0A;
-        border: round #262626;
+        background: $palette-background;
+        border: round $palette-edge;
     }
     #cost-title {
         height: 3;
         padding: 1 1 0 1;
-        color: #d9dde0;
+        color: $palette-foreground;
         text-style: bold;
-        background: #0A0A0A;
+        background: $palette-background;
     }
-    #cost-body { height: auto; padding: 0 1; background: #0A0A0A; color: #ededed; }
+    #cost-body { height: auto; padding: 0 1; background: $palette-background; color: $palette-foreground; }
     """
 
     def __init__(self, costs: dict[str, float], total: float | None = None) -> None:

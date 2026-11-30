@@ -12,6 +12,7 @@ from coding_agent.addons.learning import LearningStore
 from coding_agent.addons.persistence import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images, session_report
 from coding_agent.tui.commands.manager import SessionModal
+from coding_agent.tui.theme import PaletteVariables
 
 
 def test_archive_report_and_image_gallery_survive_compaction(tmp_path):
@@ -39,7 +40,7 @@ def test_archive_report_and_image_gallery_survive_compaction(tmp_path):
         assert len(session_images(store.session_dir("s"))) == 1
         assert image["data"] not in report
 
-        class TestApp(App):
+        class TestApp(PaletteVariables, App):
             pass
 
         async with TestApp().run_test() as pilot:
