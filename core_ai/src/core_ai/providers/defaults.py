@@ -13,6 +13,7 @@ from core_ai.providers.catalog import (
     provider_auth_preference,
     provider_is_configured,
 )
+from core_ai.providers.listing import ListedModel, upstream_context_limit
 from core_ai.registry import ModelRegistry
 
 DEFAULT_MODELS = {spec.id: spec.default_model for spec in PROVIDERS}
@@ -239,23 +240,23 @@ def _refresh_runtime_models(spec: ProviderSpec, base_url: str, api_key: str) -> 
     if spec.id == "ollama":
         from core_ai.providers.ollama import discover_ollama_models
 
-        discovered = discover_ollama_models(base_url)
+        discovered = [ListedModel(model_id) for model_id in discover_ollama_models(base_url)]
         preferred = _unqualified_model(os.getenv("OLLAMA_MODEL"))
-        _replace_runtime_models(spec.id, _merge_model_ids(preferred, discovered))
+        _replace_runtime_models(spec.id, _merge_models(preferred, discovered))
         return
     if spec.id == "local":
         from core_ai.providers.local import discover_local_models
 
-        discovered = discover_local_models(base_url, api_key=api_key)
+        discovered = [ListedModel(model_id) for model_id in discover_local_models(base_url, api_key=api_key)]
         preferred = _unqualified_model(os.getenv("LOCAL_MODEL"))
-        _replace_runtime_models(spec.id, _merge_model_ids(preferred, discovered))
+        _replace_runtime_models(spec.id, _merge_models(preferred, discovered))
         return
     if spec.id == "openrouter":
         from core_ai.providers.openrouter import discover_openrouter_models
 
         discovered = discover_openrouter_models(base_url, api_key=api_key)
         preferred = _unqualified_model(os.getenv("OPENROUTER_MODEL")) or "openai/gpt-4o"
-        _replace_runtime_models(spec.id, _merge_model_ids(preferred, discovered))
+        _replace_runtime_models(spec.id, _merge_models(preferred, discovered))
         return
     if spec.id == "vercel":
         from core_ai.providers.vercel import discover_vercel_models
@@ -266,26 +267,36 @@ def _refresh_runtime_models(spec: ProviderSpec, base_url: str, api_key: str) -> 
             or _unqualified_model(os.getenv("AI_GATEWAY_MODEL"))
             or "openai/gpt-4o"
         )
-        _replace_runtime_models(spec.id, _merge_model_ids(preferred, discovered))
+        _replace_runtime_models(spec.id, _merge_models(preferred, discovered))
 
 
-def _replace_runtime_models(provider: str, model_ids: list[str]) -> None:
+def _replace_runtime_models(provider: str, models: list[ListedModel]) -> None:
+    """Register what a runtime provider serves, each with a context window when one is known.
+
+    The window is the one the provider's own listing reports; failing that,
+    the catalog window of the model a routed ``creator/model`` id names.
+    """
     for existing in list_models(provider):
         unregister_model(provider, existing.id)
-    for model_id in model_ids:
+    for model in models:
         register_model(
-            ModelInfo(id=model_id, provider=provider, api="chat_completions")
+            ModelInfo(
+                id=model.id,
+                provider=provider,
+                api="chat_completions",
+                context_limit=model.context_limit or upstream_context_limit(model.id),
+            )
         )
 
 
-def _merge_model_ids(preferred: str, discovered: list[str]) -> list[str]:
-    ids: list[str] = []
+def _merge_models(preferred: str, discovered: list[ListedModel]) -> list[ListedModel]:
+    """``preferred`` first (with its listed window when listed), then the rest of the listing."""
+    listed = {model.id: model for model in discovered}
+    models: list[ListedModel] = []
     if preferred:
-        ids.append(preferred)
-    for model_id in discovered:
-        if model_id not in ids:
-            ids.append(model_id)
-    return ids
+        models.append(listed.get(preferred, ListedModel(preferred)))
+    models.extend(model for model in discovered if model.id != preferred)
+    return models
 
 
 def _split_known_provider(value: str) -> tuple[str | None, str]:
