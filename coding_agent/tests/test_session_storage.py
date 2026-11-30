@@ -40,6 +40,48 @@ def test_directory_layout_compactions_checkpoint_and_stable_replay(tmp_path: Pat
     asyncio.run(run())
 
 
+def test_fork_preserves_checkpoint_prefix_and_compacted_context(tmp_path: Path) -> None:
+    asyncio.run(_check_fork(tmp_path))
+
+
+async def _check_fork(tmp_path: Path) -> None:
+    store = JsonlPersistence(tmp_path)
+    encoded = base64.b64encode(b"\x89PNG\r\n\x1a\nexample").decode()
+    history = [Message(role="system", content="sys"),
+               Message(role="user", content=[{"type": "image", "media_type": "image/png", "data": encoded}]),
+               Message(role="assistant", content="first reply")]
+    await store.save_conversation(session_id="source", messages=history)
+    await store.save_checkpoint(checkpoint=Checkpoint(session_id="source", turn=1, status="completed"))
+    compacted = [history[0], Message(role="user", content=f"{COMPACTED_CONTEXT_MARK}\nsummary"),
+                 Message(role="assistant", content="second reply")]
+    await store.save_conversation(session_id="source", messages=compacted)
+    await store.save_checkpoint(checkpoint=Checkpoint(session_id="source", turn=1, status="completed",
+                                                     metadata={"goal": "test", "background_jobs": ["job"]}))
+    expected_transcript, expected_context = await store.load_resume(session_id="source")
+    await store.save_conversation(session_id="source", messages=[*compacted, Message(role="user", content="unfinished")])
+    await store.save_checkpoint(checkpoint=Checkpoint(session_id="source", turn=0, status="running"))
+    source_path = store.session_dir("source") / "transcript.jsonl"
+    before = source_path.read_bytes()
+    assert await store.list_fork_checkpoints("source") == [
+        {"checkpoint_id": 1, "message_count": 3}, {"checkpoint_id": 2, "message_count": 4},
+    ]
+    latest, point = await store.fork_session("source")
+    earlier, _ = await store.fork_session("source", 1)
+    assert point == 2 and len({latest, earlier, "source"}) == 3
+    restarted = JsonlPersistence(tmp_path)
+    transcript, context = await restarted.load_resume(session_id=latest)
+    assert context == expected_context
+    assert [m.content for m in transcript[2:]] == [m.content for m in expected_transcript[2:]]
+    image = (await restarted.load_transcript(session_id=earlier))[1].content[0]
+    assert image["data"] == encoded and f"/{earlier}/images/" in image["url"]
+    assert (await restarted.load_checkpoint(session_id=latest)).metadata == {"goal": "test"}
+    follow_up = Message(role="user", content="try a different approach")
+    await restarted.save_conversation(session_id=latest, messages=[*context, follow_up])
+    assert (await restarted.load_conversation(session_id=latest))[-1] == follow_up
+    assert source_path.read_bytes() == before
+    assert (await restarted.load_transcript(session_id=earlier))[-1].content == "first reply"
+
+
 @pytest.mark.parametrize("session_id", [".", "..", "../other", "a/b", "a\\b", "/absolute", "a\n", ""])
 def test_invalid_ids(tmp_path: Path, session_id: str) -> None:
     store = JsonlPersistence(tmp_path)

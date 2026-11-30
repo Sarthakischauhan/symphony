@@ -171,6 +171,23 @@ def test_real_worker_stream_history_refresh_and_recovery(web):
     # The prompt arrives as the protocol's run_started event, not a host frame.
     assert any(e["data"].get("event") == "run_started" for e in worker.events)
     assert not any(e["data"].get("type") == "user" for e in worker.events)
+    path = f"/api/sessions/{sid}"
+    status, points = request(web, f"{path}/checkpoints")
+    assert status == 200 and len(points["checkpoints"]) == 1
+    status, event = request(web, f"{path}/fork", {"checkpoint_id": 1})
+    assert status == 200 and event["event"] == "session_created"
+    fork_id = event["payload"]["session_id"]
+    assert fork_id != sid and event["payload"]["source_session_id"] == sid
+    fork_path = f"/api/sessions/{fork_id}"
+    assert request(web, fork_path)[1]["messages"] == history["messages"]
+    assert request(web, f"{fork_path}/resume", {})[0] == 200
+    assert request(web, f"{fork_path}/prompt", {"prompt": "Try the alternative"})[0] == 200
+    wait(web.sessions.workers[fork_id], lambda w: any(e["data"].get("type") == "done" for e in w.events))
+    fork_messages = web.sessions.history(fork_id)["messages"]
+    assert fork_messages[:len(history["messages"])] == history["messages"]
+    assert any(m["content"] == "Try the alternative" for m in fork_messages)
+    assert web.sessions.history(sid)["messages"] == history["messages"]
+    assert web.sessions.owned(sid) is worker
     worker.close()
     assert request(web, f"/api/sessions/{sid}/resume", {})[0] == 200
     assert web.sessions.workers[sid] is not worker

@@ -1,8 +1,8 @@
 # Coding agent host protocols
 
 `stdio.py` is the versioned JSONL boundary for desktop and other external
-hosts. The coding agent owns execution and persisted checkpoints. A host owns
-its composer queue and submits a single prompt per active turn.
+hosts. The coding agent owns execution and persisted checkpoints. A host sends
+one `run` per prompt. The protocol decides what that means.
 
 The `ready` frame carries `session_id`, `model`, `workspace`, `branch`,
 `client`, `protocol_version` (currently `4`) and `capabilities`. Protocol 2
@@ -14,7 +14,10 @@ commands, or a request with a `request_id` (below), and reads `event`,
 and `steer` are passed to `CoreHarness.submit` as `Answer`, `Interrupt`, and
 `UserInput` operations. `{"type":"steer","prompt":"..."}` adds a user message
 to the active run before its next model call and is an error when no run is
-active.
+active. A `run` that arrives while `harness.run` is active is the same
+injection: the text is queued and `message_injected` reports it. Hosts do not
+detect that themselves. A slash command, an image attachment, or a `run` whose
+task is not inside the harness is still rejected with `a run is already active`.
 
 A question arrives as the ordinary `question_asked` event, the same as in
 every other host, followed by the protocol 2 `input_requested` frame with the
@@ -46,6 +49,31 @@ same `request_id`, or an `error` frame with it.
 | `{"type":"model","model":"provider:model"}` | `model_selected`: `model`, `context_limit`; an error during an active run | `model_switch` |
 | `{"type":"artifacts_list","session_id":"..."}` | `artifacts`: `session_id`, `artifacts` (manifests in creation order); `session_id` defaults to this worker's session | `artifacts` |
 | `{"type":"artifacts_get","session_id":"...","artifact_id":"..."}` | `artifact`: `session_id`, `artifact` (the manifest), `path` (absolute path of the entry file), `files` (the latest version's files, relative to its folder) | `artifacts` |
+
+### Fork a session
+
+With the `session_fork` capability, send `session/checkpoints` to list eligible
+branch points or `session/fork` to copy the conversation from its start through
+one completed checkpoint. Both requests take a `request_id` and an optional
+`session_id` (defaults to the worker's current session). Checkpoint discovery
+returns a `session_checkpoints` reply with `checkpoints`, ordered oldest first;
+each row has a one-based `checkpoint_id` and a transcript `message_count`.
+
+```json
+{"type":"session/fork","request_id":"f1","session_id":"source","checkpoint_id":2}
+```
+
+Omit `checkpoint_id` to use the latest completed checkpoint. After publishing the
+new session, the agent replies:
+
+```json
+{"type":"event","event":"session_created","request_id":"f1","payload":{"session_id":"new-id","source_session_id":"source","checkpoint_id":2}}
+```
+
+The client can open a worker with `--session-id` set to the returned ID. The
+original worker stays on its session, even if it is still working. The fork
+preserves messages, archived images, and compacted model context, but does not
+copy active tasks, approvals, artifacts, or workspace files.
 
 ## Subagents
 

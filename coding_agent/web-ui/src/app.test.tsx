@@ -31,6 +31,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
+it("opens the session returned by the agent after one fork click", async () => {
+  sessionStorage.setItem("symphony-session", "source");
+  const fetcher = vi.fn(async (url: string, options: RequestInit) => {
+    const reply = (body: unknown) => ({ ok: true, json: async () => body });
+    if (url === "/api/sessions")
+      return reply([{ session_id: "source", first_message: "Original conversation" }]);
+    if (url.endsWith("/fork")) {
+      expect(JSON.parse(String(options.body))).toEqual({});
+      return reply({ type: "event", event: "session_created", payload: { session_id: "forked" } });
+    }
+    if (url === "/api/models") return reply({ defaultProviderId: "", default: "", providers: [] });
+    if (url === "/api/commands") return reply([]);
+    return reply({ owned: false, model: "", events: [], children: [], messages: [
+      { role: "user", content: url.endsWith("/forked") ? "Inherited prompt" : "Original prompt" },
+    ] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Fork session" }));
+  await screen.findByText("Inherited prompt");
+  expect(sessionStorage.getItem("symphony-session")).toBe("forked");
+});
+
 it("loads history, streams a task, renders SDK tool/approval/subagent widgets", async () => {
   vi.stubGlobal("EventSource", Stream);
   const calls: any[] = [];
