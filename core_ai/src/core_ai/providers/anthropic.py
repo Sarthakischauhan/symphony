@@ -137,7 +137,8 @@ class AnthropicProvider(BaseProvider):
             response.raise_for_status()
             # message_start carries the prompt counts and message_delta the
             # final output count; the harness reads one usage event per
-            # message, so the two are reported together.
+            # message, so the two are reported together. message_delta's
+            # input and cache counts may be null; a null keeps the earlier count.
             usage: Dict[str, Any] = {}
             async for data in iter_sse_json(response):
                 event_type = data.get("type")
@@ -145,7 +146,7 @@ class AnthropicProvider(BaseProvider):
                     usage.update((data.get("message") or {}).get("usage") or {})
                     continue
                 if event_type == "message_delta":
-                    usage.update(data.get("usage") or {})
+                    usage.update({key: value for key, value in (data.get("usage") or {}).items() if value is not None})
                     continue
                 event = self._translate(data)
                 if event is not None:
