@@ -6,7 +6,7 @@ hold references to them. Colors are Rich colors (hex or terminal ANSI names).
 
 from __future__ import annotations
 
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 from pygments.token import (
     Comment,
@@ -21,12 +21,14 @@ from pygments.token import (
     Text,
     _TokenType,
 )
-from rich.markdown import Markdown
 from rich.style import Style
 from rich.syntax import SyntaxTheme
 from rich.theme import Theme
 
 from coding_agent.tui.theme.load import SYMPHONY_COLORS
+
+if TYPE_CHECKING:
+    from rich.markdown import Markdown
 
 
 def syntax_styles(colors: Mapping[str, str]) -> dict[_TokenType, Style]:
@@ -124,7 +126,12 @@ def restyle() -> None:
 
 
 def themed_markdown(markup: str, **kwargs: object) -> Markdown:
-    """Build Rich Markdown using Symphony's syntax theme (not Rich's monokai default)."""
+    """Build Rich Markdown using Symphony's syntax theme (not Rich's monokai default).
+
+    rich.markdown (with markdown-it) loads here, on the first finished reply.
+    """
+    from rich.markdown import Markdown
+
     kwargs.setdefault("code_theme", SYMPHONY_CODE_THEME)
     kwargs.setdefault("inline_code_theme", SYMPHONY_CODE_THEME)
     return Markdown(markup, **kwargs)  # type: ignore[arg-type]

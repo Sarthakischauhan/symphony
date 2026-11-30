@@ -83,6 +83,46 @@ def test_symphony_subcommands_do_not_load_textual_or_the_tui(command: str) -> No
     assert done.stderr.strip() == ""
 
 
+@pytest.mark.parametrize("flag", ["--version", "--help"])
+def test_version_and_help_load_neither_textual_nor_the_agent(flag: str) -> None:
+    script = (
+        "import sys\n"
+        "from coding_agent.cli import main\n"
+        f"sys.argv = ['symphony', {flag!r}]\n"
+        "main()\n"
+        "print(','.join(sorted(name for name in sys.modules\n"
+        "    if name in {'textual', 'core_ai', 'core_harness', 'coding_agent.agent', 'coding_agent.tui.app'}\n"
+        "    or name.startswith('textual.'))), file=sys.stderr)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert done.stdout.startswith("symphony " if flag == "--version" else "usage: symphony")
+    assert done.stderr.strip() == ""
+
+
+def test_version_matches_the_installed_distribution() -> None:
+    from importlib.metadata import version
+
+    from coding_agent.cli import dist_info_version
+
+    assert dist_info_version() == version("symphony-code")
+
+
+def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
+    script = (
+        "import sys\n"
+        "import core_ai, coding_agent\n"
+        "print(','.join(sorted(name for name in sys.modules\n"
+        "    if name in {'httpx', 'dotenv', 'coding_agent.agent'} or name.startswith('core_ai.providers.')\n"
+        "    and name not in {'core_ai.providers.base', 'core_ai.providers.catalog'})))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert done.stdout.strip() == ""
+
+
 def test_old_import_paths_hand_back_the_moved_objects() -> None:
     from coding_agent.addons.voice import credentials
     from coding_agent.commands import catalog

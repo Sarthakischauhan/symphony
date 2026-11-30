@@ -56,6 +56,7 @@ def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
 
     async def run():
         async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()  # the agent starts after the first refresh
             app._agent = SimpleNamespace(harness=SimpleNamespace(tools={"message_agent": Tool(message_agent)}, child_tasks={}), sink=None)
             record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="Inspect")
             app._subagents["child"] = record

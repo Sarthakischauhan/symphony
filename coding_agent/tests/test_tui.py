@@ -4561,7 +4561,7 @@ def test_tui_rejects_saved_plan_session_before_enabling_agent(tmp_path, monkeypa
     path.parent.mkdir(parents=True)
     path.write_text('{"mode": "plan"}')
     agent = SimpleNamespace(session_id=session_id, persistence=None)
-    monkeypatch.setattr("coding_agent.tui.app.build_agent", lambda **kwargs: agent)
+    monkeypatch.setattr("coding_agent.agent.build_agent", lambda **kwargs: agent)
     app = CodingAgentApp(workspace=tmp_path, session_id=session_id)
     notices = []
     app.add_notice = lambda message, *args: notices.append(message)

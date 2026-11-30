@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from textual import work
 
-from coding_agent.addons.evaluation.addon import JevAddon
-from coding_agent.addons.evaluation.policy import PolicyDecision
 from coding_agent.tui.chrome import (
     SessionChrome,
     TopBar,
@@ -22,6 +20,9 @@ from coding_agent.tui.runtime.sink import HarnessEvent
 from coding_agent.tui.screens.history import load_session_history
 from core_ai.types import Content
 from core_harness import HarnessCancelled, HarnessLimitExceeded, HarnessResult
+
+if TYPE_CHECKING:
+    from coding_agent.addons.evaluation.policy import PolicyDecision
 
 STREAM_PAINT_INTERVAL_S = 1 / 15
 
@@ -131,6 +132,8 @@ class TurnSurface:
         """The Jev critic's last decision on the live agent, if one is mounted."""
         if self._agent is None:
             return None
+        from coding_agent.addons.evaluation.addon import JevAddon
+
         addon = self._agent.harness.find_addon(JevAddon)
         return addon.last_decision if addon is not None else None
 

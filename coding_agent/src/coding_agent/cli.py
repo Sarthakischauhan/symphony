@@ -3,27 +3,52 @@
 Each subcommand is imported only when chosen, so ``web``, ``stdio``, ``acp``,
 ``bench``, ``run``, ``skills``, ``plugins`` and ``themes`` never load Textual or ``coding_agent.tui``.
 ``doctor`` loads the theme parser only when ``~/.symphony/theme.toml`` exists.
+``--version`` and ``--help`` import neither Textual nor the agent.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 
-from setproctitle import setproctitle
+DIST_INFO_PREFIX = "symphony_code-"
+DIST_INFO_SUFFIX = ".dist-info"
+
+
+def dist_info_version() -> str:
+    """symphony-code's version, read from its ``.dist-info`` folder name.
+
+    ``importlib.metadata`` imports the ``email`` package to parse metadata
+    files; that import alone costs more than the rest of ``--version``.
+    """
+    for entry in sys.path:
+        try:
+            names = os.listdir(entry or ".")
+        except OSError:
+            continue
+        for name in names:
+            if name.startswith(DIST_INFO_PREFIX) and name.endswith(DIST_INFO_SUFFIX):
+                return name[len(DIST_INFO_PREFIX):-len(DIST_INFO_SUFFIX)]
+    return "unknown"
 
 
 def main() -> None:
-    setproctitle("symphony")
     command = sys.argv[1] if len(sys.argv) > 1 else None
     if command in {"--version", "-V"}:
-        from importlib.metadata import PackageNotFoundError, version
-
-        try:
-            value = version("symphony-code")
-        except PackageNotFoundError:
-            value = "unknown"
-        print(f"symphony {value}")
+        print(f"symphony {dist_info_version()}")
         return
+    if command in {"--help", "-h"}:
+        from coding_agent.tui.__main__ import build_parser
+
+        build_parser().print_help()
+        return
+    from setproctitle import setproctitle
+
+    setproctitle("symphony")
+    # Library imports no longer read .env; the command still does, as before.
+    from dotenv import load_dotenv
+
+    load_dotenv(override=True)
     if command == "update":
         from coding_agent.updates import update_main
 

@@ -5,10 +5,9 @@ from __future__ import annotations
 import os
 import time
 import traceback
-
-import httpx
+from functools import cached_property
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from textual import events
 from textual.app import App, ComposeResult
@@ -16,13 +15,11 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.timer import Timer
 
-from coding_agent.addons.voice import VoiceAddon
-from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TopBar
-from coding_agent.tui.commands import CommandManager, model_options
+from coding_agent.commands.catalog import model_options
 from coding_agent.tui.composer import (
     Composer,
     PromptInput,
@@ -31,8 +28,6 @@ from coding_agent.tui.composer import (
     SlashMenu,
 )
 from coding_agent.tui.composer.surface import ComposerSurface
-from coding_agent.tui.composer.voice import VoiceCapture, VoiceTranscriber
-from coding_agent.tui.composer.voice_mode import VoiceSession
 from coding_agent.tui.runtime import (
     EventPresenter,
     SubagentRecord,
@@ -44,15 +39,13 @@ from coding_agent.tui.runtime.turn import TurnSurface
 from coding_agent.tui.screens.ask import QuestionSurface
 from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.screens.onboard import OnboardApp
 from coding_agent.tui.terminal_title import TerminalTitleSurface
 from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME
 from coding_agent.tui.theme.active import effective_palette, load_active_theme, publish_theme, selected_palette
 from coding_agent.tui.theme.load import ThemeConfigError, ThemeDocument, theme_signature
 from coding_agent.tui.theme.plugin_palette import ThemePalette
-from coding_agent.tui.tools import ToolCallSummary, ToolCallWidget
+from coding_agent.tui.tools import ToolCallModal, ToolCallSummary, ToolCallWidget
 from coding_agent.tui.tools.images import dropped_image_paths
-from coding_agent.tui.tools.modal import ToolCallModal
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.transcript.welcome import WelcomeSummary
 from coding_agent.tui.transcript import (
@@ -66,6 +59,13 @@ from coding_agent.tui.transcript import (
 )
 from core_ai import has_configured_provider
 from core_harness import Answer, Interrupt, Op
+
+if TYPE_CHECKING:
+    from coding_agent.addons.voice import VoiceAddon
+    from coding_agent.agent import CodingAgent
+    from coding_agent.tui.commands.manager import CommandManager
+    from coding_agent.tui.composer.voice import VoiceCapture, VoiceTranscriber
+    from coding_agent.tui.composer.voice_mode import VoiceSession
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -193,7 +193,6 @@ class CodingAgentApp(
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
         self._model_options = model_options()
-        self._command_manager = CommandManager(self)
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
         self._run_generation = 0
@@ -212,6 +211,13 @@ class CodingAgentApp(
         self._voice_session: Optional[VoiceSession] = None
         self._voice_capture: Optional[VoiceCapture] = None
         self._voice_transcriber: Optional[VoiceTranscriber] = None
+
+    @cached_property
+    def _command_manager(self) -> CommandManager:
+        """Slash-command handlers, loaded with their screens on the first command."""
+        from coding_agent.tui.commands.manager import CommandManager
+
+        return CommandManager(self)
 
     def _fatal_error(self) -> None:
         """Exit with one line instead of Textual's full traceback and locals.
@@ -295,6 +301,15 @@ class CodingAgentApp(
         topbar = self.query_one("#topbar", TopBar)
         topbar.set_context(self.workspace, self.model_id or os.getenv("OPENAI_MODEL", ""))
         self._update_composer_hint()
+        self.query_one("#prompt", PromptInput).focus()
+        # Paint the composer first. Keys typed while the agent builds wait in
+        # the queue behind this callback, so none are lost.
+        self.call_after_refresh(self._start_agent)
+
+    def _start_agent(self) -> None:
+        """Build the agent and fill the chrome that depends on it."""
+        topbar = self.query_one("#topbar", TopBar)
+        from coding_agent.agent import build_agent
 
         try:
             self._agent = build_agent(
@@ -355,6 +370,8 @@ class CodingAgentApp(
         self.query_one("#prompt", PromptInput).focus()
 
     async def _refresh_model_catalog(self) -> None:
+        import httpx
+
         from core_ai.models.discovery import refresh_models
 
         agent = self._agent
@@ -612,6 +629,8 @@ def run_tui(
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
     if not has_configured_provider():
+        from coding_agent.tui.screens.onboard import OnboardApp
+
         OnboardApp(workspace).run()
         load_provider_env(workspace)
     CodingAgentApp(
