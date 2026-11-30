@@ -1,9 +1,9 @@
 import struct
 
+from core_ai.image_size import image_dimensions
 from core_ai.content import (
     IMAGE_TOKEN_ESTIMATE,
     estimate_content_tokens,
-    image_dimensions,
     image_part,
     normalize_content,
     sniff_image_media_type,
