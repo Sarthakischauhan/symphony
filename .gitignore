@@ -13,3 +13,9 @@ coding_agent/src/coding_agent/web/static/
 
 # Provider benchmark output (bench/run.py).
 bench/results/
+
+# Landing page build and capture output.
+site/.next/
+site/out/
+site/.vercel/
+site/capture/out/
