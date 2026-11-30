@@ -1,16 +1,14 @@
 """Run with an isolated wheel environment's Python, without source path injection.
 
-SYMPHONY_SMOKE_WEB_TARBALL names a built web-<version>.tar.gz. It is served
-like a GitHub release, so the installed `symphony web --update` downloads it,
-checks its .sha256, and switches to it before the server starts.
+The symphony-code wheel carries the built frontend as package data; the
+installed `symphony web` serves it with no download and no source checkout.
 """
 
-import functools
-import hashlib
 import json
 import os
 import threading
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from pathlib import Path
 import re
 import subprocess
@@ -21,7 +19,7 @@ import urllib.request
 
 
 class LocalModels(BaseHTTPRequestHandler):
-    """A local OpenAI-compatible provider, so the stdio worker can start."""
+    """A local OpenAI-compatible provider, so a session's agent can start."""
 
     def log_message(self, *args):
         pass
@@ -38,33 +36,12 @@ def main():
     models = ThreadingHTTPServer(("127.0.0.1", 0), LocalModels)
     threading.Thread(target=models.serve_forever, daemon=True).start()
     provider = {"LOCAL_BASE_URL": f"http://127.0.0.1:{models.server_port}/v1", "LOCAL_MODEL": "smoke"}
-    tarball = Path(os.environ["SYMPHONY_SMOKE_WEB_TARBALL"]).resolve()
-    version = tarball.name.removeprefix("web-").removesuffix(".tar.gz")
+    packaged = files("coding_agent.web") / "dist" / "index.html"
+    assert packaged.is_file(), "Wheel omitted the built frontend"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        release = root / "releases" / f"v{version}"
-        release.mkdir(parents=True)
-        (release / tarball.name).write_bytes(tarball.read_bytes())
-        digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
-        (release / f"{tarball.name}.sha256").write_text(f"{digest}  {tarball.name}\n")
-        files = ThreadingHTTPServer(
-            ("127.0.0.1", 0),
-            functools.partial(SimpleHTTPRequestHandler, directory=str(root / "releases")),
-        )
-        threading.Thread(target=files.serve_forever, daemon=True).start()
         symphony = str(Path(sysconfig.get_path("scripts")) / "symphony")
-        env = {
-            **os.environ,
-            **provider,
-            "SYMPHONY_HOME": str(root / "symphony"),
-            "SYMPHONY_WEB_RELEASES": f"http://127.0.0.1:{files.server_port}",
-        }
-        missing = subprocess.run(
-            [symphony, "web", "--no-browser"], env=env, capture_output=True, text=True, check=False
-        )
-        assert missing.returncode == 1 and "symphony web --update" in missing.stderr, missing.stderr
-        subprocess.run([symphony, "web", "--update", "--bundle-version", version], env=env, check=True)
-        assert (root / "symphony" / "web" / "current" / "index.html").is_file()
+        env = {**os.environ, **provider, "SYMPHONY_HOME": str(root / "symphony")}
         with (root / "server.log").open("w+") as log:
             process = subprocess.Popen(
                 [
@@ -100,10 +77,13 @@ def main():
                 with urllib.request.urlopen(url.rstrip("/") + script[1]) as response:
                     assert response.status == 200 and len(response.read()) > 1000
                 request = urllib.request.Request(url + "api/sessions", headers={"X-Symphony-Token": token})
-                # Sessions come from the installed stdio worker's session/list frame.
                 with urllib.request.urlopen(request, timeout=60) as response:
                     assert response.status == 200 and json.load(response) == []
-                print("Installed wheel: bundle update, CLI, HTTP server, compiled JavaScript, and session API passed")
+                # core_server's routes, from the core-server dependency.
+                request = urllib.request.Request(url + "api/models", headers={"X-Symphony-Token": token})
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    assert response.status == 200 and "providers" in json.load(response)
+                print("Installed wheel: packaged frontend, CLI, HTTP server, compiled JavaScript, session and core_server APIs passed")
             finally:
                 process.terminate()
                 process.wait(timeout=10)

@@ -1,14 +1,12 @@
-"""python -m coding_agent.tui"""
+"""python -m coding_agent.tui
+
+Only argparse loads at import, so ``symphony --help`` and argument errors
+never import Textual or the agent.
+"""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
-from pathlib import Path
-
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
-from coding_agent.tui.app import run_tui
-from coding_agent.tui.screens.resume import ResumeApp, load_session_options
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -72,6 +70,8 @@ def main() -> None:
 
     if run_startup_update_check(unattended=args.unattended) == "updated":
         return
+    from pathlib import Path
+
     workspace = Path(args.workspace or ".").resolve()
     if args.continue_run:
         if not args.resume:
@@ -83,6 +83,11 @@ def main() -> None:
         raise SystemExit(continue_interrupted(workspace, model=args.model))
     session_id = None
     if args.resume:
+        import asyncio
+
+        from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+        from coding_agent.tui.screens.resume import ResumeApp, load_session_options
+
         persistence = JsonlPersistence(sessions_dir(workspace, client="tui"))
         sessions = asyncio.run(load_session_options(persistence))
         if not sessions:
@@ -90,6 +95,8 @@ def main() -> None:
         session_id = ResumeApp(sessions).run()
         if session_id is None:
             return
+    from coding_agent.tui.app import run_tui
+
     run_tui(
         workspace=workspace,
         model_id=args.model,

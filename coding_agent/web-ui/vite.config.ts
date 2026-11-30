@@ -6,6 +6,11 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@\//, replacement: fileURLToPath(new URL("./src/", import.meta.url)) },
+      // The chat SDK's Geist faces without their woff copies (see src/fonts).
+      ...["sans", "mono"].map((face) => ({
+        find: `@fontsource/geist-${face}/latin.css`,
+        replacement: fileURLToPath(new URL(`./src/fonts/geist-${face}.css`, import.meta.url)),
+      })),
     ],
   },
   test: {

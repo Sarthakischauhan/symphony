@@ -2,7 +2,6 @@ import json
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 import httpx
-from dotenv import load_dotenv
 
 from core_ai.content import to_anthropic_blocks
 from core_ai.providers.base import BaseProvider
@@ -15,7 +14,6 @@ from core_ai.providers.http import (
 )
 from core_ai.types import Message, StreamEvent
 
-load_dotenv(override=True)
 
 DEFAULT_MAX_TOKENS = 8192
 # A cache breakpoint caches the prompt up to and including its block.
@@ -137,10 +135,24 @@ class AnthropicProvider(BaseProvider):
             timeout=60.0,
         ) as response:
             response.raise_for_status()
+            # message_start carries the prompt counts and message_delta the
+            # final output count; the harness reads one usage event per
+            # message, so the two are reported together. message_delta's
+            # input and cache counts may be null; a null keeps the earlier count.
+            usage: Dict[str, Any] = {}
             async for data in iter_sse_json(response):
+                event_type = data.get("type")
+                if event_type == "message_start":
+                    usage.update((data.get("message") or {}).get("usage") or {})
+                    continue
+                if event_type == "message_delta":
+                    usage.update({key: value for key, value in (data.get("usage") or {}).items() if value is not None})
+                    continue
                 event = self._translate(data)
                 if event is not None:
                     yield event
+            if usage:
+                yield message_usage(usage)
         yield StreamEvent(type="done", content_index=0)
 
     def _translate(self, data: Dict[str, Any]) -> Optional[StreamEvent]:
@@ -177,29 +189,6 @@ class AnthropicProvider(BaseProvider):
                     type="toolcall_delta",
                     content_index=index,
                     delta=delta.get("partial_json") or "",
-                )
-            return None
-        if event_type == "message_delta":
-            usage = data.get("usage") or {}
-            if "output_tokens" in usage:
-                return StreamEvent(
-                    type="usage",
-                    completion_tokens=usage.get("output_tokens"),
-                )
-            return None
-        if event_type == "message_start":
-            usage = (data.get("message") or {}).get("usage") or {}
-            if "input_tokens" in usage:
-                # ``input_tokens`` counts only the uncached part of the prompt.
-                cache_read = usage.get("cache_read_input_tokens")
-                cache_write = usage.get("cache_creation_input_tokens")
-                return StreamEvent(
-                    type="usage",
-                    prompt_tokens=(usage.get("input_tokens") or 0)
-                    + (cache_read or 0)
-                    + (cache_write or 0),
-                    cache_read_tokens=cache_read,
-                    cache_write_tokens=cache_write,
                 )
             return None
         return None
@@ -318,3 +307,23 @@ class AnthropicProvider(BaseProvider):
         if isinstance(content, str):
             return [{"type": "text", "text": content}] if content else []
         return list(content)
+
+
+def message_usage(usage: Dict[str, Any]) -> StreamEvent:
+    """One usage event for a whole message from Anthropic's merged usage counts.
+
+    ``input_tokens`` counts only the uncached part of the prompt, so cache
+    reads and writes are added back to give the full prompt size.
+    """
+    cache_read = usage.get("cache_read_input_tokens")
+    cache_write = usage.get("cache_creation_input_tokens")
+    prompt_tokens = (usage.get("input_tokens") or 0) + (cache_read or 0) + (cache_write or 0)
+    completion_tokens = usage.get("output_tokens") or 0
+    return StreamEvent(
+        type="usage",
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=prompt_tokens + completion_tokens,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+    )

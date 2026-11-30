@@ -9,6 +9,7 @@ import pytest
 from core_ai.models import get_model, unregister_model
 from core_ai.providers.catalog import configured_provider_ids, find_provider
 from core_ai.providers.defaults import build_default_registry, default_model_id
+from core_ai.providers.listing import ListedModel
 from core_ai.providers.openrouter import (
     OPENROUTER_DEFAULT_BASE_URL,
     OpenRouterProvider,
@@ -84,22 +85,22 @@ def test_discover_openrouter_models_lists_ids() -> None:
         assert request.headers["authorization"] == "Bearer or-key"
         return httpx.Response(
             200,
-            json={"data": [{"id": "openai/gpt-4o"}, {"id": "anthropic/claude-sonnet-4"}]},
+            json={"data": [{"id": "openai/gpt-4o", "context_length": 128000}, {"id": "anthropic/claude-sonnet-4"}]},
         )
 
     names = discover_openrouter_models(
         api_key="or-key",
         transport=httpx.MockTransport(handler),
     )
-    assert names == ["openai/gpt-4o", "anthropic/claude-sonnet-4"]
+    assert names == [ListedModel("openai/gpt-4o", 128000), ListedModel("anthropic/claude-sonnet-4")]
 
 
 def test_openrouter_registers_from_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
     monkeypatch.setenv("OPENROUTER_MODEL", "anthropic/claude-sonnet-4")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_openrouter_models",
-        lambda *args, **kwargs: ["openai/gpt-4o", "google/gemini-2.5-pro"],
+        "core_ai.providers.openrouter.discover_openrouter_models",
+        lambda *args, **kwargs: [ListedModel("openai/gpt-4o"), ListedModel("google/gemini-2.5-pro")],
     )
     try:
         assert configured_provider_ids() == ("openrouter",)

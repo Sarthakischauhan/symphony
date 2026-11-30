@@ -13,6 +13,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from core_ai.models import ModelInfo
+
 from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.persistence import JsonlPersistence, active_session_ids
 from coding_agent.config import ensure_spawn_settings
@@ -61,33 +63,37 @@ def _store(agent: CodingAgent) -> JsonlPersistence:
     return store
 
 
-async def session_list(agent: CodingAgent, request_id: str) -> Frame:
-    """Parent sessions of this client's store, newest first."""
-    store = _store(agent)
+async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
+    """Parent sessions of the store's client, newest first, each marked ``active`` while a process holds it."""
     active = active_session_ids()
+    return [
+        {**asdict(item), "active": item.session_id in active}
+        for item in await store.list_sessions()
+        if item.client == store.client
+    ]
+
+
+async def session_records(store: JsonlPersistence, session_id: str) -> dict[str, object]:
+    """Transcript, journal events, and subagent children of one session."""
+    store.session_dir(session_id)  # Validates the id before any read.
+    transcript = await store.load_transcript(session_id=session_id)
     return {
-        "type": "sessions",
-        "request_id": request_id,
-        "sessions": [
-            {**asdict(item), "active": item.session_id in active}
-            for item in await store.list_sessions()
-            if item.client == store.client
-        ],
+        "messages": [message.model_dump(mode="json") for message in transcript],
+        "events": [[kind, payload] for kind, payload in await store.load_events(session_id=session_id)],
+        "children": await store.load_children(parent_session_id=session_id),
     }
 
 
+async def session_list(agent: CodingAgent, request_id: str) -> Frame:
+    return {"type": "sessions", "request_id": request_id, "sessions": await session_summaries(_store(agent))}
+
+
 async def session_history(agent: CodingAgent, request_id: str, session_id: str) -> Frame:
-    """Transcript, journal events, and subagent children of one session."""
-    store = _store(agent)
-    store.session_dir(session_id)  # Validates the id before any read.
-    transcript = await store.load_transcript(session_id=session_id)
     return {
         "type": "session_history",
         "request_id": request_id,
         "session_id": session_id,
-        "messages": [message.model_dump(mode="json") for message in transcript],
-        "events": [[kind, payload] for kind, payload in await store.load_events(session_id=session_id)],
-        "children": await store.load_children(parent_session_id=session_id),
+        **await session_records(_store(agent), session_id),
     }
 
 
@@ -122,8 +128,8 @@ def artifact_get(agent: CodingAgent, request_id: str, session_id: str, artifact_
     }
 
 
-def select_model(agent: CodingAgent, request_id: str, selected: str) -> Frame:
-    """Switch the live harness to ``selected``, as the TUI model picker does."""
+def switch_model(agent: CodingAgent, selected: str) -> ModelInfo:
+    """Switch the live harness to ``selected``, as the TUI model picker does, and remember it."""
     namespaces = agent.registry.namespaces()
     known = {item.full_id: item for item in agent.registry.models() if item.provider in namespaces}
     info = known.get(selected)
@@ -133,6 +139,11 @@ def select_model(agent: CodingAgent, request_id: str, selected: str) -> Frame:
     if agent.learning_loop is not None:
         agent.learning_loop.model_id = info.full_id
     agent.config = ensure_spawn_settings(agent.workspace, config=agent.config, overrides={"last_model": info.full_id})
+    return info
+
+
+def select_model(agent: CodingAgent, request_id: str, selected: str) -> Frame:
+    info = switch_model(agent, selected)
     return {
         "type": "model_selected",
         "request_id": request_id,
@@ -141,4 +152,16 @@ def select_model(agent: CodingAgent, request_id: str, selected: str) -> Frame:
     }
 
 
-__all__ = ["artifact_get", "artifact_list", "git_branch", "model_id", "ready_frame", "select_model", "session_history", "session_list"]
+__all__ = [
+    "artifact_get",
+    "artifact_list",
+    "git_branch",
+    "model_id",
+    "ready_frame",
+    "select_model",
+    "session_history",
+    "session_list",
+    "session_records",
+    "session_summaries",
+    "switch_model",
+]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from browser_agent.run.cli import main
@@ -20,3 +22,25 @@ def test_missing_credentials_exit_before_the_browser(capsys: pytest.CaptureFixtu
     assert "API_KEY" in err
     assert out == ""
     assert not trace.exists()
+
+
+def test_main_loads_the_checkout_env_then_the_symphony_home_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    checkout = tmp_path / "checkout.env"
+    checkout.write_text("BROWSER_ENV_CHECKOUT=checkout\nBROWSER_ENV_SHARED=checkout\n")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".env").write_text("BROWSER_ENV_HOME=home\nBROWSER_ENV_SHARED=home\nBROWSER_ENV_PROCESS=home\n")
+    monkeypatch.setattr("core_ai.env_files.checkout_env_file", lambda: checkout)
+    monkeypatch.setenv("SYMPHONY_HOME", str(home))
+    monkeypatch.setenv("BROWSER_ENV_PROCESS", "process")
+    for name in ("BROWSER_ENV_CHECKOUT", "BROWSER_ENV_SHARED", "BROWSER_ENV_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit):
+        main(["--help"])
+
+    assert os.environ["BROWSER_ENV_CHECKOUT"] == "checkout"
+    assert os.environ["BROWSER_ENV_SHARED"] == "checkout"
+    assert os.environ["BROWSER_ENV_HOME"] == "home"
+    assert os.environ["BROWSER_ENV_PROCESS"] == "process"
+    for name in ("BROWSER_ENV_CHECKOUT", "BROWSER_ENV_SHARED", "BROWSER_ENV_HOME"):
+        monkeypatch.delenv(name, raising=False)

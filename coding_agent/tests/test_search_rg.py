@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from coding_agent.tools import BashTool, PatchTool, ReadFileTool, SearchTool, WriteFileTool
+from coding_agent.tools import gitignore
 from coding_agent.tools import search as search_module
 
 HAS_RG = shutil.which("rg") is not None
@@ -57,7 +58,7 @@ def test_ignore_discovery_prunes_skipped_directories(tmp_path: Path, monkeypatch
     (tmp_path / "node_modules" / "dep" / ".gitignore").write_text("ignored\n")
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / ".gitignore").write_text("ignored\n")
-    real_walk = search_module.os.walk
+    real_walk = gitignore.os.walk
     visited: list[Path] = []
 
     def recording_walk(*args, **kwargs):
@@ -65,8 +66,8 @@ def test_ignore_discovery_prunes_skipped_directories(tmp_path: Path, monkeypatch
             visited.append(Path(directory))
             yield directory, dirs, files
 
-    monkeypatch.setattr(search_module.os, "walk", recording_walk)
-    rules = search_module.load_rules(tmp_path)
+    monkeypatch.setattr(gitignore.os, "walk", recording_walk)
+    rules = gitignore.load_rules(tmp_path)
     assert [base for base, _ in rules] == [tmp_path / "src"]
     assert tmp_path / "node_modules" not in visited
 

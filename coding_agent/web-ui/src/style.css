@@ -581,6 +581,10 @@ label.settings-row {
   color: var(--sy-mute);
   white-space: nowrap;
 }
+/* The SDK's dark-mode filter misses catalog images with this class. */
+.chat-root[data-theme="dark"] img.chat-provider-logo[src^="https://models.dev/logos/"] {
+  filter: invert(1) contrast(1.05);
+}
 .model .chat-provider-logo {
   display: inline-grid;
   place-items: center;

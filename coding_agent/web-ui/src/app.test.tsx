@@ -9,17 +9,56 @@ import {
   act,
 } from "@testing-library/react";
 import { App } from "./main";
+// The held session's event stream: named events, `id: <session>:<hold>:<n>`, open
+// between runs, with each run's end as `done`.
 let source: any;
 class Stream {
+  static CLOSED = 2;
+  readyState = 1;
+  url: string;
   onopen: any;
-  onmessage: any;
   onerror: any;
-  constructor() {
+  listeners: Record<string, (message: any) => void> = {};
+  constructor(url: string) {
+    this.url = url;
     source = this;
     queueMicrotask(() => this.onopen?.());
   }
-  close() {}
+  addEventListener(name: string, listener: (message: any) => void) {
+    this.listeners[name] = listener;
+  }
+  emit(ordinal: number, event_type: string, payload: object) {
+    this.listeners[event_type]?.({
+      lastEventId: `session-1:hold1:${ordinal}`,
+      data: JSON.stringify({ event_type, payload }),
+    });
+  }
+  close() {
+    this.readyState = 2;
+  }
 }
+const server = (calls: any[]) =>
+  vi.fn(async (url, options) => {
+    calls.push([url, options]);
+    const path = String(url);
+    const body =
+      path === "/api/sessions" && options?.method === "POST"
+        ? { session_id: "session-1", model: "local:test" }
+        : path === "/api/sessions"
+          ? []
+          : path === "/api/models"
+            ? { defaultProviderId: "", providers: [] }
+            : path === "/api/runs"
+              ? { run_id: "run-1", session_id: "session-1", status: "queued", events_url: "/api/runs/run-1/events" }
+              : path.endsWith("/answer") || path.endsWith("/interrupt")
+                ? null
+                : { owned: true, messages: [], events: [], children: [], model: "", cursor: 0, hold: "hold1", running: "" };
+    return {
+      ok: true,
+      status: body === null ? 204 : 200,
+      json: async () => body,
+    };
+  });
 // main.tsx applies SSE frames together on the next animation frame.
 const paint = () =>
   act(
@@ -31,123 +70,59 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
-it("loads history, streams a task, renders SDK tool/approval/subagent widgets", async () => {
+it("loads history, streams a run, renders SDK tool/approval/subagent widgets", async () => {
   vi.stubGlobal("EventSource", Stream);
   const calls: any[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url, options) => {
-      calls.push([url, options]);
-      const path = String(url);
-      return {
-        ok: true,
-        json: async () =>
-          options.method === "POST"
-            ? { session_id: "session-1", model: "local:test" }
-            : path === "/api/sessions"
-              ? []
-              : path === "/api/models"
-                ? { defaultProviderId: "", default: "", providers: [] }
-                : path === "/api/commands"
-                  ? [
-                      {
-                        name: "help",
-                        description: "Show commands",
-                        inputHint: null,
-                        options: [],
-                      },
-                    ]
-                  : {
-                      owned: true,
-                      messages: [],
-                      events: [],
-                      children: [],
-                      model: "",
-                    },
-      };
-    }),
-  );
+  vi.stubGlobal("fetch", server(calls));
   render(<App />);
   // The SDK composer starts the session on the first prompt.
   const input = await screen.findByLabelText("Coding task");
   fireEvent.change(input, { target: { value: "Build a report" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  // A connected session shows no status badge; the context gauge takes its place.
-  await waitFor(() => expect(source?.onmessage).toBeTruthy());
-  await waitFor(() => expect(screen.queryByText("reconnecting…")).toBeNull());
+  // The new session's event stream opens from the history's cursor.
   await waitFor(() =>
-    expect(calls.some(([url]) => url.endsWith("/prompt"))).toBe(true),
+    expect(source?.url).toContain("/api/sessions/session-1/events?after=session-1:hold1:0&token="),
   );
+  await waitFor(() => expect(screen.queryByText("reconnecting…")).toBeNull());
+  const run = calls.find(([url]) => url === "/api/runs");
+  expect(JSON.parse(run[1].body)).toEqual({ message: "Build a report", session_id: "session-1" });
   expect(calls.findIndex(([url]) => url === "/api/sessions")).toBeLessThan(
-    calls.findIndex(([url]) => url.endsWith("/prompt")),
+    calls.findIndex(([url]) => url === "/api/runs"),
   );
-  const frames = [
-    {
-      type: "event",
-      event: "run_started",
-      payload: { prompt: "Build a report" },
-    },
-    { type: "event", event: "text_delta", payload: { delta: "Working on it" } },
-    {
-      type: "event",
-      event: "tool_execution_started",
-      payload: {
+  const events: [string, object][] = [
+    ["run_started", { prompt: "Build a report" }],
+    ["text_delta", { delta: "Working on it" }],
+    [
+      "tool_execution_started",
+      {
         tool_call_id: "p",
         tool_name: "patch",
         arguments: { path: "a.py", old_str: "old", new_str: "new" },
       },
-    },
-    {
-      type: "event",
-      event: "agent_spawned",
-      payload: { child_id: "c", label: "Research", prompt: "Inspect code" },
-    },
-    {
-      type: "event",
-      event: "tool_execution_started",
-      payload: {
+    ],
+    ["agent_spawned", { child_id: "c", label: "Research", prompt: "Inspect code" }],
+    [
+      "tool_execution_started",
+      {
         tool_call_id: "w",
         tool_name: "write_file",
         arguments: { path: "report.md", content: "# Done" },
       },
-    },
-    {
-      type: "event",
-      event: "tool_execution_completed",
-      payload: {
-        tool_call_id: "w",
-        status: "success",
-        result: "wrote report.md",
-      },
-    },
-    {
-      type: "event",
-      event: "usage",
-      payload: {
-        prompt_tokens: 1200,
-        completion_tokens: 80,
-        cumulative_tokens: 1280,
-      },
-    },
-    {
-      type: "event",
-      event: "context",
-      payload: { tokens_used: 92200, context_limit: 128000 },
-    },
-    {
-      type: "input_requested",
-      request_id: "q",
-      question: "Allow writing?",
-      choices: ["Allow once", "Deny"],
-    },
+    ],
+    [
+      "tool_execution_completed",
+      { tool_call_id: "w", status: "success", result: "wrote report.md" },
+    ],
+    ["usage", { prompt_tokens: 1200, completion_tokens: 80, cumulative_tokens: 1280 }],
+    ["context", { tokens_used: 92200, context_limit: 128000 }],
+    [
+      "question_asked",
+      { request_id: "q", question: "Allow writing?", choices: ["Allow once", "Deny"] },
+    ],
   ];
   await act(async () => {
-    frames.forEach((frame, i) =>
-      source.onmessage({
-        lastEventId: String(i + 1),
-        data: JSON.stringify(frame),
-      }),
-    );
+    // Ordinals count events the page does not listen for, too.
+    events.forEach(([name, payload], i) => source.emit(2 * i + 1, name, payload));
   });
   await paint();
   // The user turn comes from the protocol's run_started prompt.
@@ -179,92 +154,110 @@ it("loads history, streams a task, renders SDK tool/approval/subagent widgets", 
     expect(
       calls.some(
         ([url, options]) =>
-          url.endsWith("/answer") && options.body.includes("Allow once"),
+          url === "/api/runs/run-1/answer" && options.body.includes("Allow once"),
       ),
     ).toBe(true),
   );
   // The question closes locally; the protocol has no answered frame.
   await waitFor(() => expect(screen.queryByText("Allow writing?")).toBeNull());
-  // Replaying the same SSE id must not append duplicate text.
-  await act(async () =>
-    source.onmessage({ lastEventId: "2", data: JSON.stringify(frames[1]) }),
-  );
+  // A replayed event id (a reconnect) must not append duplicate text.
+  await act(async () => source.emit(3, "text_delta", { delta: "Working on it" }));
   await paint();
   expect(screen.getAllByText("Working on it")).toHaveLength(1);
+  // The run's end arrives as `done`; the stream stays open for what follows.
   await act(async () =>
-    source.onmessage({
-      lastEventId: String(frames.length + 1),
-      data: JSON.stringify({ type: "done", status: "completed" }),
-    }),
+    source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
   );
   await screen.findByRole("button", { name: "Send message" });
+  expect(source.readyState).toBe(1);
+  // A background subagent's output after the run still reaches the page.
+  await act(async () =>
+    source.emit(31, "agent_completed", { agent_id: "c", child_id: "c", label: "Research", result: "Found it" }),
+  );
+  await paint();
+  expect(screen.getByText("Research")).toBeTruthy();
 });
 
-it("answers an approval card with the chosen choice through the answer frame", async () => {
+it("reopens the session when the server drops the stream for good", async () => {
   vi.stubGlobal("EventSource", Stream);
   const calls: any[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url, options) => {
-      calls.push([url, options]);
-      const path = String(url);
-      return {
-        ok: true,
-        json: async () =>
-          options?.method === "POST"
-            ? { session_id: "session-1", model: "local:test" }
-            : path === "/api/sessions"
-              ? []
-              : path === "/api/models"
-                ? { defaultProviderId: "", default: "", providers: [] }
-                : path === "/api/commands"
-                  ? []
-                  : { owned: true, messages: [], events: [], children: [], model: "" },
-      };
-    }),
-  );
+  vi.stubGlobal("fetch", server(calls));
+  render(<App />);
+  const input = await screen.findByLabelText("Coding task");
+  fireEvent.change(input, { target: { value: "Build a report" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(source?.url).toContain("/api/sessions/session-1/events"));
+  const reads = () => calls.filter(([url]) => url === "/api/sessions/session-1").length;
+  const before = reads();
+  const dropped = source;
+  await act(async () => {
+    dropped.readyState = Stream.CLOSED;
+    dropped.onerror();
+  });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  await waitFor(() => expect(source).not.toBe(dropped));
+});
+
+it("answers an approval card with the chosen choice through the run's answer route", async () => {
+  vi.stubGlobal("EventSource", Stream);
+  const calls: any[] = [];
+  vi.stubGlobal("fetch", server(calls));
   render(<App />);
   const input = await screen.findByLabelText("Coding task");
   fireEvent.change(input, { target: { value: "Fix health" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  // A connected session shows no status badge; the context gauge takes its place.
-  await waitFor(() => expect(source?.onmessage).toBeTruthy());
+  await waitFor(() => expect(source?.listeners.question_asked).toBeTruthy());
   await waitFor(() => expect(screen.queryByText("reconnecting…")).toBeNull());
   await act(async () => {
-    source.onmessage({
-      lastEventId: "1",
-      data: JSON.stringify({ type: "event", event: "run_started", payload: { prompt: "Fix health" } }),
-    });
-    source.onmessage({
-      lastEventId: "2",
-      data: JSON.stringify({
-        type: "input_requested",
-        request_id: "q-7",
-        question: "Overwrite existing file `app/api.py`?",
-        choices: ["Allow once", "Always allow", "Deny"],
-        default: "Allow once",
-        kind: "approval",
-        target: "app/api.py",
-        detail: "Overwrite existing file `app/api.py`?",
-        bytes: 29,
-      }),
+    source.emit(1, "run_started", { prompt: "Fix health" });
+    source.emit(4, "question_asked", {
+      request_id: "q-7",
+      question: "Overwrite existing file `app/api.py`?",
+      choices: ["Allow once", "Always allow", "Deny"],
+      default: "Allow once",
+      kind: "approval",
+      target: "app/api.py",
+      detail: "Overwrite existing file `app/api.py`?",
+      bytes: 29,
     });
   });
   await paint();
   const card = screen.getByRole("region", { name: "Approval required" });
   expect(card.textContent).toContain("app/api.py");
   expect(card.textContent).toContain("29 bytes");
-  const posted = () => calls.filter(([url]) => String(url).endsWith("/prompt")).length;
+  const posted = () => calls.filter(([url]) => String(url) === "/api/runs").length;
   const before = posted();
   fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
   await waitFor(() =>
-    expect(calls.some(([url]) => String(url).endsWith("/answer"))).toBe(true),
+    expect(calls.some(([url]) => String(url) === "/api/runs/run-1/answer")).toBe(true),
   );
-  const [, options] = calls.find(([url]) => String(url).endsWith("/answer"));
+  const [, options] = calls.find(([url]) => String(url) === "/api/runs/run-1/answer");
   expect(JSON.parse(options.body)).toEqual({ request_id: "q-7", value: "Always allow" });
   // An approval is never sent as a chat message.
   expect(posted()).toBe(before);
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "Approval required" })).toBeNull(),
   );
+});
+
+it("stops the run through its interrupt route and shows a failed run's error", async () => {
+  vi.stubGlobal("EventSource", Stream);
+  const calls: any[] = [];
+  vi.stubGlobal("fetch", server(calls));
+  render(<App />);
+  const input = await screen.findByLabelText("Coding task");
+  fireEvent.change(input, { target: { value: "Long task" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(source?.listeners.run_started).toBeTruthy());
+  await act(async () => source.emit(1, "run_started", { prompt: "Long task" }));
+  await paint();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop response" }));
+  await waitFor(() =>
+    expect(calls.some(([url]) => url === "/api/runs/run-1/interrupt")).toBe(true),
+  );
+  await act(async () =>
+    source.emit(2, "done", { run_id: "run-1", status: "failed", error: null }),
+  );
+  await paint();
+  expect(await screen.findByText("Run failed")).toBeTruthy();
 });

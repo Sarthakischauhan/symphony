@@ -13,13 +13,15 @@ from their own palette.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
-from coding_agent.addons.plugins import PluginTheme
 from coding_agent.tui.theme.ansi_colors import parse_theme_color
 from coding_agent.tui.theme.base_palettes import ANSI_BASES, base_palette
 from coding_agent.tui.theme.claude_slots import SYNTAX_MAPPINGS, TERMINAL_OWNED_TOKENS, UI_MAPPINGS, SlotMapping
 from coding_agent.tui.theme.load import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS
+
+if TYPE_CHECKING:
+    from coding_agent.addons.plugins import PluginTheme
 
 KNOWN_TOKENS = frozenset((*SYMPHONY_COLOR_KEYS, *OPTIONAL_COLOR_KEYS))
 

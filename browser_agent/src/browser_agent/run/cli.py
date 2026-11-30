@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 from urllib.parse import quote_plus
 
+from core_ai.env_files import load_checkout_env, symphony_env_file
 from core_ai.providers.catalog import MissingProviderCredentials
+from dotenv import load_dotenv
 from playwright.async_api import Error as PlaywrightError
 
 from browser_agent.agent import BrowserAgent
@@ -75,8 +77,15 @@ async def run_query(args: argparse.Namespace, url: str) -> int:
     return 0 if result.status == "done" else 1
 
 
+def load_command_env() -> None:
+    """Load the checkout ``.env`` (over the process env, as before), then ``~/.symphony/.env`` under it."""
+    load_checkout_env()
+    load_dotenv(symphony_env_file(), override=False)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for ``symphony-browser``."""
+    load_command_env()
     args = build_parser().parse_args(argv)
     # DuckDuckGo's HTML endpoint, not Google. A fresh Playwright Chromium is
     # routinely served Google's "this page was blocked" interstitial, and the

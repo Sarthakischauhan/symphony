@@ -8,6 +8,7 @@ from typing import Any, Optional
 import httpx
 
 from core_ai.models import get_model
+from core_ai.providers.listing import ListedModel, with_context_limits
 from core_ai.providers.ollama import openai_compatible_model_ids
 from core_ai.providers.openai import OpenAIProvider, openai_compat_base_url
 
@@ -83,8 +84,8 @@ def discover_openrouter_models(
     api_key: str,
     timeout: float = DISCOVER_TIMEOUT,
     transport: Optional[httpx.BaseTransport] = None,
-) -> list[str]:
-    """List OpenRouter model slugs. Never raises; returns [] on failure."""
+) -> list[ListedModel]:
+    """List OpenRouter model slugs with their ``context_length``. Never raises; returns [] on failure."""
     chat_url = openrouter_chat_base_url(base_url)
     if not chat_url or not api_key:
         return []
@@ -96,6 +97,7 @@ def discover_openrouter_models(
         with httpx.Client(transport=transport, timeout=timeout) as client:
             response = client.get(f"{chat_url}/models", headers=headers)
             response.raise_for_status()
-            return openai_compatible_model_ids(response.json())
+            payload = response.json()
+            return with_context_limits(openai_compatible_model_ids(payload), payload)
     except (httpx.HTTPError, ValueError, OSError):
         return []

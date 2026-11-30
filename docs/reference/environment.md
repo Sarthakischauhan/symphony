@@ -145,7 +145,10 @@ other catalog keys) or `SYMPHONY_MODEL`. `--model provider:model` overrides
 the resolved id. With no configured provider the command exits before
 launching Chromium.
 
-The command also loads `~/.symphony/.env` without overriding process variables.
+In a source checkout the command first loads `core_ai/.env` (the nearest
+`.env` above the provider modules) over the process environment, as
+`symphony` does. It then loads `~/.symphony/.env` without overriding
+process variables.
 The Chromium sandbox is on by default; `--no-sandbox` turns it off for root or
 container runs only.
 

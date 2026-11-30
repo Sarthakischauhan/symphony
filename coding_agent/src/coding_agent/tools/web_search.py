@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-import httpx
 from pydantic import Field
 
 from coding_agent.config import WebSearchConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+
+if TYPE_CHECKING:
+    import httpx
 
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 EXA_SEARCH_TOOL = "web_search_exa"
@@ -109,6 +111,8 @@ class WebSearchTool(WorkspaceTool):
         if key:
             headers["x-api-key"] = key
         timeout = self.config.timeout_seconds
+        import httpx
+
         try:
             async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
                 response = await client.post(EXA_MCP_URL, json=request, headers=headers)

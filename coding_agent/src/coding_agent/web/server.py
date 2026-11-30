@@ -1,12 +1,15 @@
-"""Dependency-free loopback HTTP commands and ordered, replayable SSE events."""
+"""``symphony web``: core_server's run routes and Symphony Web's own, on one loopback port.
+
+One uvicorn process serves the built frontend, core_server's router under
+``/api`` (models, runs, run events, answers and interrupts), and the session
+routes in :mod:`coding_agent.web.routes`. Each open session is an in-process
+``CodingAgent`` (:mod:`coding_agent.web.backend`). :mod:`coding_agent.web.guard`
+checks every request first.
+"""
 
 from __future__ import annotations
 
 import argparse
-import base64
-import binascii
-import json
-import mimetypes
 import secrets
 import shutil
 import signal
@@ -14,390 +17,164 @@ import socket
 import sys
 import tempfile
 import threading
-import uuid
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from types import FrameType
 
-from coding_agent.addons.artifacts import ArtifactStore
-from coding_agent.addons.persistence import sessions_dir
-from coding_agent.updates import installed_version
-from coding_agent.web.bundle import BundleError, bundle_root, install, resolve_static, rollback
-from coding_agent.web.sessions import JsonObject, Sessions, Worker, WorkerError
+import uvicorn
+from core_ai import build_default_registry, default_model_id
+from core_ai.registry import ModelRegistry
+from core_server import RunContext, ServerConfig, create_router, install_middlewares
+from fastapi import FastAPI, HTTPException, Request
 
+from coding_agent.config import ensure_spawn_settings
+from coding_agent.config.credentials import load_provider_env
+from coding_agent.web.assets import AssetsError, resolve_static
+from coding_agent.web.backend import CodingAgentBackend, run_context
+from coding_agent.web.guard import WebGuard
+from coding_agent.web.routes import create_web_router
 
-# The stdio run frame takes at most 8 images of under 20 MiB each.
-MAX_ATTACHMENTS = 8
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
-# Base64 grows 4/3; a prompt may carry every image plus its text.
-PROMPT_LIMIT = MAX_ATTACHMENTS * (MAX_IMAGE_BYTES * 4 // 3 + 1024) + 1024 * 1024
-IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
-APP_CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-    "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-)
-# Artifact files run in an opaque origin with scripts but nothing of the app:
-# no cookies, storage, forms, popups or requests back to it, and only the app
-# may frame them.
-ARTIFACT_CSP = (
-    "sandbox allow-scripts; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; "
-    "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors {origin}"
-)
-ARTIFACT_ROUTE = "artifacts"
+# uvicorn waits this long for open event streams before it stops the server.
+# The same wait the old per-session worker processes got to exit.
+SHUTDOWN_GRACE_SECONDS = 5
 
 
-def stage_attachments(raw: object, folder: Path) -> list[str]:
-    """Write composer images (data URLs) to files; the run frame takes host paths."""
-    if raw is None:
-        return []
-    if not isinstance(raw, list) or len(raw) > MAX_ATTACHMENTS:
-        raise ValueError(f"attachments must be a list of at most {MAX_ATTACHMENTS} images")
-    decoded: list[tuple[str, bytes]] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            raise ValueError("Each attachment must be an object")
-        media_type, data_url = item.get("media_type"), item.get("data_url")
-        if not isinstance(media_type, str) or media_type not in IMAGE_TYPES:
-            raise ValueError("Attachments must be PNG, JPEG, GIF or WebP images")
-        prefix = f"data:{media_type};base64,"
-        if not isinstance(data_url, str) or not data_url.startswith(prefix):
-            raise ValueError("Attachment data must be a base64 data URL of its media type")
+def create_app(
+    workspace: Path,
+    model: str | None,
+    *,
+    static: Path,
+    origin: str,
+    token: str,
+) -> FastAPI:
+    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``."""
+    backend = CodingAgentBackend(workspace, model)
+    registry = build_default_registry()
+
+    async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:
+        # Runs go only to sessions this server holds; opening one claims it first.
+        del request
+        if session_id is None or session_id not in backend.sessions:
+            raise HTTPException(status_code=409, detail="Resume session first")
+        return run_context(session_id)
+
+    config = ServerConfig(
+        registry=registry,
+        model_id=default_model(registry, model or ensure_spawn_settings(workspace).last_model),
+        resolve_run_context=resolve_run_context,
+    )
+    # Composer images live here until the server stops; the agent reads them by path.
+    uploads = Path(tempfile.mkdtemp(prefix="symphony-web-uploads-"))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
-            data = base64.b64decode(data_url[len(prefix) :], validate=True)
-        except binascii.Error as exc:
-            raise ValueError("Attachment data is not valid base64") from exc
-        if not 0 < len(data) < MAX_IMAGE_BYTES:
-            raise ValueError("Each image must be under 20 MiB")
-        decoded.append((IMAGE_TYPES[media_type], data))
-    paths: list[str] = []
-    for suffix, data in decoded:
-        path = folder / f"{uuid.uuid4().hex}{suffix}"
-        path.write_bytes(data)
-        paths.append(str(path))
-    return paths
+            yield
+        finally:
+            try:
+                await backend.shutdown()
+            finally:
+                shutil.rmtree(uploads, ignore_errors=True)
+
+    app = FastAPI(title="Symphony Web", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.backend = backend
+    app.state.uploads = uploads
+    install_middlewares(app, config, prefix="/api")
+    # Added last, so it runs first.
+    app.add_middleware(WebGuard, origin=origin, token=token)
+    app.include_router(create_router(config, run_backend=backend, prefix="/api"))
+    app.include_router(
+        create_web_router(
+            backend,
+            config,
+            static=static,
+            uploads=uploads,
+            origin=origin,
+            artifact_token=secrets.token_urlsafe(32),
+        )
+    )
+    return app
 
 
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, address: tuple[str, int], sessions: Sessions, static: Path) -> None:
-        self.sessions = sessions
-        self.static = static
-        self.token = secrets.token_urlsafe(32)
-        # Read-only capability for artifact files. It sits in their URL path,
-        # since a sandboxed frame's own requests cannot carry the API token.
-        self.artifact_token = secrets.token_urlsafe(32)
-        self.artifacts = ArtifactStore(sessions_dir(sessions.workspace, client="web"))
-        # Composer images live here until the server stops; workers read them by path.
-        self.uploads = Path(tempfile.mkdtemp(prefix="symphony-web-uploads-"))
-        super().__init__(address, Handler)
-        self.origin = f"http://127.0.0.1:{self.server_port}"
-
-    def handle_error(
-        self,
-        request: socket.socket | tuple[bytes, socket.socket],
-        client_address: tuple[str, int],
-    ) -> None:
-        # Browsers drop idle keep-alive connections (reloads, closed streams);
-        # http.server reads the next request line outside the handler's try.
-        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
-            return
-        super().handle_error(request, client_address)
-
-    def server_close(self) -> None:
-        self.sessions.close()
-        shutil.rmtree(self.uploads, ignore_errors=True)
-        super().server_close()
+def default_model(registry: ModelRegistry, preferred: str | None) -> str:
+    """The model a new session starts with, as ``build_agent`` picks it; empty with no provider."""
+    try:
+        return default_model_id(registry, preferred or None)
+    except RuntimeError:
+        return ""
 
 
-class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+class Server(uvicorn.Server):
+    """uvicorn's server; closes session streams before the graceful wait."""
 
-    def log_message(self, format: str, *args: object) -> None:
-        pass  # URLs may contain the per-launch capability token.
+    def __init__(self, config: uvicorn.Config, backend: CodingAgentBackend) -> None:
+        super().__init__(config)
+        self.backend = backend
 
-    @property
-    def app(self) -> Server:
-        server = self.server
-        if not isinstance(server, Server):
-            raise TypeError("Handler requires the Symphony Web server")
-        return server
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self.backend.close_streams()
+        await super().shutdown(sockets)
 
-    def _guard(self, mutation: bool = False) -> None:
-        # Exact Host stops DNS rebinding. Origin + Fetch Metadata + a random
-        # capability stop cross-site requests, including form and SSE requests.
-        if self.headers.get("Host") != urlsplit(self.app.origin).netloc:
-            raise PermissionError("Invalid Host")
-        origin = self.headers.get("Origin")
-        if origin and origin != self.app.origin:
-            raise PermissionError("Invalid Origin")
-        if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
-            raise PermissionError("Cross-site request denied")
-        if mutation and self.headers.get("Content-Type") != "application/json":
-            raise PermissionError("JSON content type required")
-        if urlsplit(self.path).path.startswith("/api/"):
-            supplied = self.headers.get("X-Symphony-Token") or parse_qs(urlsplit(self.path).query).get("token", [""])[0]
-            if not secrets.compare_digest(supplied, self.app.token):
-                raise PermissionError("Invalid capability")
 
-    def _headers(self, status: int, content_type: str, length: int | None = None, csp: str = APP_CSP) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", csp)
-        if length is not None:
-            self.send_header("Content-Length", str(length))
-        self.end_headers()
-
-    def _json(self, data: object, status: int = 200) -> None:
-        body = json.dumps(data, default=str).encode()
-        self._headers(status, "application/json", len(body))
-        self.wfile.write(body)
-
-    def _stream(self, live: Worker, cursor: int) -> None:
-        """Send the worker's events after ``cursor`` as SSE until it exits.
-
-        Once the event-stream headers are out, a write error ends the stream;
-        it never becomes a JSON error body inside the stream.
-        """
-        self._headers(200, "text/event-stream")
-        try:
-            while True:
-                with live.condition:
-                    live.condition.wait_for(lambda: len(live.events) > cursor, timeout=10)
-                    batch = live.events[cursor:]
-                for event in batch:
-                    self.wfile.write(f"id: {event['id']}\ndata: {json.dumps(event['data'])}\n\n".encode())
-                    cursor = event["id"]
-                if not batch:
-                    self.wfile.write(b": heartbeat\n\n")
-                self.wfile.flush()
-                if not live.alive and cursor == len(live.events):
-                    return
-        except OSError:
-            return
-
-    def _artifact_file(self, parts: list[str]) -> None:
-        """``/artifacts/<artifact token>/<session>/<artifact>/v<N>/<file>``, sandboxed."""
-        if self.headers.get("Host") != urlsplit(self.app.origin).netloc:
-            raise PermissionError("Invalid Host")
-        if len(parts) < 6 or not secrets.compare_digest(parts[1], self.app.artifact_token):
-            raise PermissionError("Invalid capability")
-        session_id = str(uuid.UUID(parts[2]))
-        try:
-            # Rejects traversal, symlinks and folders.
-            path = self.app.artifacts.file(session_id, parts[3], "/".join(parts[4:]))
-        except (KeyError, ValueError):
-            return self._json({"error": "Not found"}, 404)
-        body = path.read_bytes()
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        self._headers(200, content_type, len(body), ARTIFACT_CSP.format(origin=self.app.origin))
-        self.wfile.write(body)
-
-    def do_GET(self) -> None:
-        try:
-            path = urlsplit(self.path).path
-            parts = path.strip("/").split("/")
-            if parts[0] == ARTIFACT_ROUTE:
-                # Requests from inside the sandbox come from an opaque origin;
-                # the path capability replaces the Origin and token checks.
-                return self._artifact_file(parts)
-            self._guard()
-            if path == "/api/sessions":
-                return self._json(self.app.sessions.listing())
-            if path == "/api/info":
-                return self._json(self.app.sessions.info())
-            if path == "/api/models":
-                return self._json(self.app.sessions.models())
-            if path == "/api/commands":
-                return self._json(self.app.sessions.commands())
-            if len(parts) >= 3 and parts[:2] == ["api", "sessions"]:
-                session_id = str(uuid.UUID(parts[2]))
-                worker = self.app.sessions.workers.get(session_id)
-                if len(parts) == 4 and parts[3] == "artifacts":
-                    return self._json({**self.app.sessions.artifacts(session_id),
-                                       "base": f"/{ARTIFACT_ROUTE}/{self.app.artifact_token}/{session_id}"})
-                if len(parts) == 4 and parts[3] == "events":
-                    if worker is None:
-                        return self._json({"error": "Resume session first"}, 409)
-                    query = parse_qs(urlsplit(self.path).query)
-                    cursor = int(self.headers.get("Last-Event-ID") or query.get("after", ["0"])[0])
-                    if cursor < 0 or cursor > len(worker.events):
-                        return self._json({"error": "Invalid event cursor; reload session"}, 409)
-                    return self._stream(worker, cursor)
-                if len(parts) != 3:
-                    return self._json({"error": "Not found"}, 404)
-                owned = self.app.sessions.owned(session_id)
-                if owned is None:
-                    return self._json({**self.app.sessions.history(session_id), "owned": False, "model": ""})
-                baseline = self.app.sessions.baselines.get(session_id, {})
-                return self._json({**baseline, "owned": True, "model": owned.ready.model})
-            if path.startswith("/api/"):
-                return self._json({"error": "Not found"}, 404)
-            static = self.app.static.resolve()
-            asset = (static / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
-            if not asset.is_relative_to(static) or not asset.is_file():
-                return self._json({"error": "Not found"}, 404)
-            types = {
-                ".html": "text/html",
-                ".js": "text/javascript",
-                ".css": "text/css",
-                ".svg": "image/svg+xml",
-                ".woff2": "font/woff2",
-            }
-            body = asset.read_bytes()
-            self._headers(200, types.get(asset.suffix, "application/octet-stream"), len(body))
-            self.wfile.write(body)
-        except PermissionError as exc:
-            self._json({"error": str(exc)}, 403)
-        except (ValueError, KeyError) as exc:
-            self._json({"error": str(exc)}, 400)
-        except WorkerError as exc:
-            self._json({"error": str(exc)}, 503)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except OSError as exc:
-            # A static asset or an upload could not be read or written. Log
-            # the cause; the client gets no internals.
-            self.log_error("%s", exc)
-            self._json({"error": "Internal server error"}, 500)
-
-    def do_POST(self) -> None:
-        try:
-            self._guard(mutation=True)
-            parts = urlsplit(self.path).path.strip("/").split("/")
-            length = int(self.headers.get("Content-Length", "0"))
-            # Only a prompt may carry images; every other command stays small.
-            limit = PROMPT_LIMIT if parts[-1:] == ["prompt"] else 1024 * 1024
-            if not 0 < length <= limit:
-                raise ValueError(f"Request must be between 1 byte and {limit // (1024 * 1024)} MiB")
-            self.connection.settimeout(30)
-            data: object = json.loads(self.rfile.read(length))
-            if not isinstance(data, dict):
-                raise ValueError("Expected JSON object")
-            sessions = self.app.sessions
-            model = data.get("model")
-            if model is not None and (not isinstance(model, str) or not 0 < len(model) <= 200):
-                raise ValueError("Invalid model")
-            if parts == ["api", "sessions"]:
-                sid = sessions.resume(model=model)
-                return self._json({"session_id": sid, "model": sessions.model_of(sid)})
-            if len(parts) != 4 or parts[:2] != ["api", "sessions"]:
-                return self._json({"error": "Not found"}, 404)
-            session_id = str(uuid.UUID(parts[2]))
-            if parts[3] == "resume":
-                known = {str(item.get("session_id")) for item in sessions.listing()} | sessions.workers.keys()
-                if session_id not in known:
-                    raise ValueError("Unknown session")
-                sid = sessions.resume(session_id, model)
-                return self._json({"session_id": sid, "model": sessions.model_of(sid)})
-            worker = sessions.owned(session_id)
-            if worker is None:
-                raise WorkerError("Resume session first")
-            if parts[3] == "prompt":
-                prompt = data.get("prompt")
-                if not isinstance(prompt, str) or not prompt.strip():
-                    raise ValueError("A prompt is required")
-                command: JsonObject = {"type": "run", "prompt": prompt}
-                attachments = stage_attachments(data.get("attachments"), self.app.uploads)
-                if attachments:
-                    command["attachments"] = attachments
-                effort = data.get("reasoning_effort")
-                if isinstance(effort, str):
-                    # The worker validates the effort and rejects overlapping runs.
-                    command["reasoning_effort"] = effort
-                worker.command(command)
-            elif parts[3] == "cancel":
-                worker.command({"type": "interrupt"})
-            elif parts[3] == "answer":
-                request_id, value = data.get("request_id"), data.get("value")
-                if not isinstance(request_id, str) or not isinstance(value, str):
-                    raise ValueError("An answer needs a request_id and a value")
-                # The worker rejects ids with no waiting question.
-                worker.command({"type": "answer", "request_id": request_id, "value": value})
-            else:
-                return self._json({"error": "Not found"}, 404)
-            self._json({"ok": True})
-        except PermissionError as exc:
-            self._json({"error": str(exc)}, 403)
-        except (ValueError, KeyError) as exc:
-            self._json({"error": str(exc)}, 400)
-        except WorkerError as exc:
-            self._json({"error": str(exc)}, 409)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except OSError as exc:
-            # A static asset or an upload could not be read or written. Log
-            # the cause; the client gets no internals.
-            self.log_error("%s", exc)
-            self._json({"error": "Internal server error"}, 500)
+def stopped(signum: int, frame: FrameType | None) -> None:
+    """The stop signal uvicorn re-raises once it has shut down: the server already stopped."""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """``symphony web``: serve the workspace on a free loopback port until Ctrl-C; the exit status."""
     parser = argparse.ArgumentParser(prog="symphony web", description="Run Symphony in your local browser")
     parser.add_argument("--workspace", default=".")
     parser.add_argument("--model")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: choose a free port)")
     parser.add_argument("--no-browser", action="store_true")
-    assets = parser.add_mutually_exclusive_group()
-    assets.add_argument(
-        "--update",
-        action="store_true",
-        help="Download and switch to the web assets for the installed symphony-code (or --bundle-version), then exit",
-    )
-    assets.add_argument("--rollback", action="store_true", help="Switch back to the previous web assets, then exit")
-    parser.add_argument("--bundle-version", help="Release to install with --update (default: installed symphony-code)")
     args = parser.parse_args(argv)
-    root = bundle_root()
-    release = installed_version()
     try:
-        if args.update:
-            version = args.bundle_version or release
-            if version is None:
-                parser.error("cannot tell the installed symphony-code release; pass --bundle-version")
-            # A release other than the installed one is pinned, or the next start would replace it.
-            target = install(version, root, pin=release is not None and version != release)
-            print(f"Symphony Web {version} installed in {target}", flush=True)
-            return 0
-        if args.rollback:
-            version = rollback(root)
-            print(f"Symphony Web rolled back to {version}; it stays until `symphony web --update`", flush=True)
-            return 0
-        static = resolve_static(root, version=release)
-    except BundleError as exc:
+        static = resolve_static()
+    except AssetsError as exc:
         print(f"symphony web: error: {exc}", file=sys.stderr, flush=True)
         return 1
+    workspace = Path(args.workspace).expanduser().resolve()
+    load_provider_env(workspace)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", args.port))
+    # Listen now, so the browser's first request waits in the backlog until uvicorn starts.
+    listener.listen()
+    origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    token = secrets.token_urlsafe(32)
+    app = create_app(workspace, args.model, static=static, origin=origin, token=token)
+    # No access log: the event stream URL carries the capability token.
     server = Server(
-        ("127.0.0.1", args.port), Sessions(Path(args.workspace).expanduser().resolve(), args.model), static
+        uvicorn.Config(
+            app,
+            log_level="warning",
+            access_log=False,
+            timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
+        ),
+        backend=app.state.backend,
     )
-    print(f"Symphony Web listening on {server.origin}", flush=True)
-
-    def terminate(signum: int, frame: object) -> None:
-        # shutdown() cannot run on the serve_forever thread: it would deadlock.
-        raise KeyboardInterrupt
-
-    previous_sigterm = signal.signal(signal.SIGTERM, terminate)
+    print(f"Symphony Web listening on {origin}", flush=True)
     browser_timer = None
+    # Capability stays in the URL fragment, never in the HTTP request or logs.
+    if not args.no_browser:
+        browser_timer = threading.Timer(0.2, webbrowser.open, args=[f"{origin}/#{token}"])
+        browser_timer.start()
+    else:
+        print(f"Open {origin}/#{token} in a trusted local browser", flush=True)
+    # uvicorn shuts down gracefully on SIGINT/SIGTERM, then re-raises the signal to
+    # the handler it found; Ctrl-C is how this server stops, so that handler is quiet.
+    previous = {signum: signal.signal(signum, stopped) for signum in (signal.SIGINT, signal.SIGTERM)}
     try:
-        server.sessions.warm()
-        # Capability stays in the URL fragment, never in the HTTP request or logs.
-        if not args.no_browser:
-            browser_timer = threading.Timer(0.2, webbrowser.open, args=[f"{server.origin}/#{server.token}"])
-            browser_timer.start()
-        else:
-            print(f"Open {server.origin}/#{server.token} in a trusted local browser", flush=True)
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("Goodbye!", flush=True)
+        server.run(sockets=[listener])
     finally:
-        try:
-            if browser_timer is not None:
-                browser_timer.cancel()
-            server.server_close()
-        finally:
-            signal.signal(signal.SIGTERM, previous_sigterm)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        if browser_timer is not None:
+            browser_timer.cancel()
+        listener.close()
+    print("Goodbye!", flush=True)
     return 0
+
+
+__all__ = ["SHUTDOWN_GRACE_SECONDS", "Server", "create_app", "default_model", "main"]
