@@ -16,7 +16,7 @@ from textual.widgets.option_list import Option
 
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, dismiss_overlay
-from coding_agent.tui.theme import ONBOARD_CSS, PROVIDER_MODAL_CSS, SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import ONBOARD_CSS, PROVIDER_MODAL_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
 from core_ai.oauth import LoginCancelled, LoginFlow, save_token, start_login
 from core_ai.providers.catalog import (
     PROVIDERS,
@@ -32,13 +32,13 @@ def _provider_row(spec: ProviderSpec, configured: bool) -> Option:
     content.append(spec.label)
     content.append("\n  ")
     if configured:
-        content.append("ready", style="#799e7c")
+        content.append("ready", style=SYMPHONY_COLORS["string"])
         badge = spec.base_url_env if not spec.requires_key and spec.base_url_env else spec.env_key
         if spec.supports_oauth:
             badge = f"{badge} or subscription"
-        content.append(f"   {badge}", style="#555555")
+        content.append(f"   {badge}", style=SYMPHONY_COLORS["muted_dim"])
     else:
-        content.append(spec.description, style="#737373")
+        content.append(spec.description, style=SYMPHONY_COLORS["muted"])
     return Option(content, id=f"provider:{spec.id}")
 
 
@@ -46,7 +46,7 @@ def _continue_row(configured: tuple[str, ...]) -> Option:
     labels = ", ".join(get_provider(provider_id).label for provider_id in configured)
     content = Text("Continue")
     content.append("\n  ")
-    content.append(f"Use {labels}", style="#737373")
+    content.append(f"Use {labels}", style=SYMPHONY_COLORS["muted"])
     return Option(content, id="continue")
 
 
@@ -54,7 +54,7 @@ def _method_row(method_id: str, title: str, detail: str) -> Option:
     content = Text("› ")
     content.append(title)
     content.append("\n  ")
-    content.append(detail, style="#737373")
+    content.append(detail, style=SYMPHONY_COLORS["muted"])
     return Option(content, id=f"method:{method_id}")
 
 
@@ -389,7 +389,7 @@ class ProviderWizard(Vertical):
         self.query_one("#onboard-hint", Static).update(self._hint_text())
 
 
-class OnboardApp(App[tuple[str, ...]]):
+class OnboardApp(PaletteVariables, App[tuple[str, ...]]):
     """Full-screen first-run provider setup, matching the resume selector."""
 
     CSS = ONBOARD_CSS

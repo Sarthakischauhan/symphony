@@ -6,6 +6,7 @@ from textual.widgets import Static
 
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.screens.usage import UsageScreen
+from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.quota import QuotaResult, QuotaWindow
 
 
@@ -18,8 +19,8 @@ def test_usage_meters_use_context_glyphs_and_window_colors():
     assert "█" * 11 + "░" * 11 in rendered.plain
     assert "█" * 22 in rendered.plain
     assert "░" * 22 in rendered.plain
-    assert any(span.style == "#b49ad8" for span in rendered.spans)
-    assert any(span.style == "#c7b66e" for span in rendered.spans)
+    assert any(span.style == SYMPHONY_COLORS["accent"] for span in rendered.spans)
+    assert any(span.style == SYMPHONY_COLORS["type"] for span in rendered.spans)
 
 
 def test_usage_labels_are_consistent_and_keep_additional_pools():

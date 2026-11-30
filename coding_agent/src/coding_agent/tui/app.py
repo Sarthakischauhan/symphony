@@ -46,7 +46,7 @@ from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.screens.onboard import OnboardApp
 from coding_agent.tui.terminal_title import TerminalTitleSurface
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME, PaletteVariables
 from coding_agent.tui.theme.active import effective_palette, load_active_theme, publish_theme, selected_palette
 from coding_agent.tui.theme.load import ThemeConfigError, ThemeDocument, theme_signature
 from coding_agent.tui.theme.plugin_palette import ThemePalette
@@ -99,6 +99,7 @@ class CodingAgentApp(
     ComposerSurface,
     TurnSurface,
     TerminalTitleSurface,
+    PaletteVariables,
     App[None],
 ):
     """Full-screen chat transcript backed by core_harness events."""
@@ -451,6 +452,8 @@ class CodingAgentApp(
             del sources[key]
         self.stylesheet.add_source(document.app_css, is_default_css=True)
         self._applied_css = document.app_css
+        # Screen CSS names the palette as $palette-* variables; give them the new colors.
+        self.stylesheet.set_variables(self.get_css_variables())
         self.stylesheet.reparse()
         for screen in self.screen_stack:
             self.stylesheet.update(screen)

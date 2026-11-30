@@ -17,12 +17,13 @@ from textual.worker import get_current_worker
 from coding_agent.addons.persistence.active import ActiveSession, list_active
 from coding_agent.resources.usage import sample_usage
 from coding_agent.tui.screens.modal import ModalBase
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
     from core_harness import Harness
 
 
-_KIND_COLOR = {"tui": "#d7a84b", "run": "#72a57a"}
+_KIND_TOKENS = {"tui": "type", "run": "string"}
 
 
 @dataclass
@@ -36,7 +37,7 @@ class AgentDashboard(ModalBase[None]):
 
     CSS = """
     AgentDashboard { align: center middle; background: #000000 60%; }
-    #agent-dashboard { width: 90%; height: 70%; border: round #484F58; background: #0A0A0A; }
+    #agent-dashboard { width: 90%; height: 70%; border: round $palette-panel-edge-focus; background: $palette-background; }
     """
 
     def __init__(self, harness: Harness | None = None, jobs=None) -> None:
@@ -79,11 +80,11 @@ class AgentDashboard(ModalBase[None]):
                     continue
                 kind = "job" if record.status == "background" else "subagent"
                 label = record.label.removeprefix("bash:") if kind == "job" else record.label
-                row = Text(f"{kind:8} running  ", style="#d7a84b")
+                row = Text(f"{kind:8} running  ", style=SYMPHONY_COLORS["type"])
                 row.append(f"{_clip(label, 70)} · {record.child_id[:8]}")
                 if kind == "subagent":
                     activity = record.current_tool or "thinking"
-                    row.append(f"\n         {activity}", style="#a2adb8")
+                    row.append(f"\n         {activity}", style=SYMPHONY_COLORS["subtext"])
                 elif self.jobs is not None and record.child_id in self.jobs.logs:
                     from coding_agent.tools.bash_jobs import log_tail
 
@@ -91,7 +92,7 @@ class AgentDashboard(ModalBase[None]):
                         output = log_tail(self.jobs.logs[record.child_id], 1024).strip()
                     except OSError:
                         output = ""
-                    row.append(f"\n         {_clip(output, 160) if output else 'No output yet'}", style="#a2adb8")
+                    row.append(f"\n         {_clip(output, 160) if output else 'No output yet'}", style=SYMPHONY_COLORS["subtext"])
                 rows.append((row, f"task:{record.child_id}"))
         return rows, next_samples
 
@@ -142,12 +143,12 @@ class AgentDashboard(ModalBase[None]):
             previous_at=previous.sampled_at,
         )
         sample = _Sample(cpu_seconds, sampled_at)
-        color = _KIND_COLOR.get(record.kind, "#a2adb8")
+        color = SYMPHONY_COLORS[_KIND_TOKENS.get(record.kind, "subtext")]
         label = record.label.strip() or _workspace_name(record.workspace) or record.session_id[:8]
         content = Text(f"{record.kind:4} ", style=color)
         content.append(f"{_clip(label, 24):<24} ")
-        content.append(f"{_clip(record.model_id or 'model unset', 24):<24}", style="#737373")
-        content.append(f"  {usage.line()}", style="#a2adb8")
+        content.append(f"{_clip(record.model_id or 'model unset', 24):<24}", style=SYMPHONY_COLORS["muted"])
+        content.append(f"  {usage.line()}", style=SYMPHONY_COLORS["subtext"])
         return content, sample
 
     def _row(self, record: ActiveSession) -> Text:
@@ -161,7 +162,7 @@ class JobLogScreen(ModalBase[None]):
 
     CSS = """
     JobLogScreen { align: center middle; background: #000000 60%; }
-    #job-log { width: 90%; height: 70%; border: round #484F58; background: #0A0A0A; }
+    #job-log { width: 90%; height: 70%; border: round $palette-panel-edge-focus; background: $palette-background; }
     """
 
     def __init__(self, command, path) -> None:

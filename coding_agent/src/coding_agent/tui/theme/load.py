@@ -42,6 +42,11 @@ SYMPHONY_COLOR_KEYS = (
 
 # Read by chrome, tools and syntax when present. A theme.toml without them still loads.
 OPTIONAL_COLOR_KEYS = ("panel_edge_focus", "diff_added", "diff_removed")
+# The required token an optional one stands in for when a theme leaves it out.
+OPTIONAL_COLOR_FALLBACKS = {"panel_edge_focus": "edge", "diff_added": "surface", "diff_removed": "overlay"}
+
+# Every palette token is a global Textual variable, ``$palette-<key>`` with ``_`` as ``-``.
+PALETTE_VARIABLE_PREFIX = "palette-"
 
 SPACING_PREFIX = "space-"
 
@@ -184,6 +189,34 @@ def textual_variable_block(colors: Mapping[str, str], variables: Mapping[str, st
             raise ThemeConfigError(f"[css.variables].{name} refers to unknown color {token!r}")
         lines.append(f"${name}: {textual_color(colors[token])};")
     return "\n".join(lines) + "\n\n"
+
+
+def palette_variables(colors: Mapping[str, str]) -> dict[str, str]:
+    """Textual variables for every palette token, ``$palette-background`` and so on.
+
+    Screens add their CSS to the stylesheet once and never again, so a color written
+    into that CSS keeps the theme the screen first opened with. A variable is
+    resolved on every reparse, so CSS that names these follows a theme switch.
+    Optional tokens a theme leaves out take their fallback, so CSS can always name them.
+    """
+    resolved = dict(colors)
+    for key, fallback in OPTIONAL_COLOR_FALLBACKS.items():
+        resolved.setdefault(key, colors[fallback])
+    return {
+        PALETTE_VARIABLE_PREFIX + key.replace("_", "-"): textual_color(resolved[key])
+        for key in (*SYMPHONY_COLOR_KEYS, *OPTIONAL_COLOR_KEYS)
+    }
+
+
+class PaletteVariables:
+    """App mixin: expose the active palette to all CSS as ``$palette-*`` variables.
+
+    Textual calls ``get_css_variables`` when it builds and refreshes the stylesheet.
+    After changing ``SYMPHONY_COLORS``, call ``stylesheet.set_variables`` with it again.
+    """
+
+    def get_css_variables(self) -> dict[str, str]:
+        return {**super().get_css_variables(), **palette_variables(SYMPHONY_COLORS)}  # type: ignore[misc]
 
 
 def spacing_tokens(css: Mapping[str, Any]) -> dict[str, int]:

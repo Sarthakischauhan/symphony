@@ -28,12 +28,12 @@ class LangfuseSetupScreen(ModalBase[bool]):
         max-width: 180;
         height: 94%;
         padding: 0 1;
-        background: #0A0A0A;
-        border: round #262626;
+        background: $palette-background;
+        border: round $palette-edge;
     }
 
     #langfuse-pane > #modal-close {
-        background: #0A0A0A;
+        background: $palette-background;
     }
 
     #langfuse-title {
@@ -41,46 +41,46 @@ class LangfuseSetupScreen(ModalBase[bool]):
         height: 3;
         min-height: 3;
         padding: 1 8 0 1;
-        color: #d9dde0;
+        color: $palette-foreground;
         text-style: bold;
-        background: #0A0A0A;
-        border-bottom: solid #262626;
+        background: $palette-background;
+        border-bottom: solid $palette-edge;
     }
 
     #langfuse-subtitle {
         width: 100%;
         height: 2;
         padding: 1 1 0 1;
-        color: #858d91;
-        background: #0A0A0A;
+        color: $palette-muted;
+        background: $palette-background;
     }
 
     #langfuse-pane Input {
         width: 100%;
         height: 3;
         margin: 1 1 0 1;
-        background: #141414;
-        color: #ededed;
-        border: tall #2a2a2a;
+        background: $palette-surface;
+        color: $palette-foreground;
+        border: tall $palette-edge;
     }
 
     #langfuse-pane Input:focus {
-        border: tall #e1c16e;
+        border: tall $palette-type;
     }
 
     #langfuse-error {
         height: 1;
         margin: 1 1 0 1;
-        color: #db6767;
+        color: $palette-keyword;
     }
 
     #langfuse-hint {
         width: 100%;
         height: 2;
         padding: 1 1 0 1;
-        color: #686868;
-        background: #0A0A0A;
-        border-top: solid #262626;
+        color: $palette-muted-dim;
+        background: $palette-background;
+        border-top: solid $palette-edge;
     }
     """
 

@@ -7,6 +7,11 @@ from textual.widgets import TabbedContent, Static
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.tui.commands.catalog import SLASH_COMMANDS
 from coding_agent.tui.screens.learning import LearningModal
+from coding_agent.tui.theme import PaletteVariables
+
+
+class Host(PaletteVariables, App[None]):
+    """A bare app that supplies the palette variables modal CSS names."""
 
 
 def seed(store, session, text):
@@ -36,7 +41,7 @@ def test_memory_modal_tabs_switch_and_close(tmp_path):
         store = LearningStore(tmp_path, session_id="first")
         seed(store, "first", "First session tests require fixtures")
         store.memory_operation("add", target="user", text="Prefer concise responses")
-        async with App().run_test() as pilot:
+        async with Host().run_test() as pilot:
             modal = LearningModal(tmp_path, session_id="first", store=store)
             pilot.app.push_screen(modal)
             await pilot.pause()
