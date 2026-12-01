@@ -24,7 +24,7 @@ from coding_agent.tools.search import SearchTool
 from coding_agent.tools.summary import diff_counts, summarize
 from coding_agent.tui.tools.calls import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
 from core_harness import EventSink
-from core_harness.tools import current_tool_call_id
+from core_harness import current_tool_call_id
 
 
 class Collect(EventSink):

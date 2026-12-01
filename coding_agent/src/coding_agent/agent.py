@@ -20,9 +20,9 @@ from core_harness import (
     Persistence,
     Tool,
 )
-from core_harness.addons.persistence import PersistenceAddon
-from core_harness.addons.subagent import SubagentAddon
-from core_harness.context import ContextReport, build_context_report, estimate_prompt_tokens
+from core_harness import PersistenceAddon
+from core_harness import SubagentAddon
+from core_harness import ContextReport, build_context_report, estimate_prompt_tokens
 
 from coding_agent.addons import (
     ApprovalAddon,
@@ -47,7 +47,7 @@ from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.addons.skills import SkillRegistry, discover_skills
 from coding_agent.extensions import Diagnostic
 from coding_agent.addons.manager import UserAddonRuntime, load_user_addons
-from core_harness.extensions import EMPTY_SNAPSHOT, ExtensionSnapshot
+from core_harness import EMPTY_SNAPSHOT, ExtensionSnapshot
 from coding_agent.widget_fields import EventFields
 from coding_agent.tools import BashJobs, build_tools
 

@@ -517,7 +517,7 @@ def test_looping_child_stops_only_when_the_call_sets_max_turns() -> None:
         addons=[SubagentAddon()],
     )
 
-    result = asyncio.run(harness.spawn("keep inspecting", max_turns=8))
+    result = asyncio.run(harness.spawn("keep inspecting", child_config=ChildConfig(max_turns=8)))
 
     assert "Harness exceeded max_turns=8" in result.output_text
     assert len(registry.calls) == 8

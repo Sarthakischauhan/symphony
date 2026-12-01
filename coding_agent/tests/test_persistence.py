@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from core_ai.types import Message, StreamEvent
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 from core_harness import Checkpoint, CoreHarness, HarnessConfig, EventSink, Tool
-from core_harness.addons.persistence import PersistenceAddon
+from core_harness import PersistenceAddon
 from core_harness import ChildConfig, SubagentAddon
 from coding_agent.addons.persistence import JsonlPersistence
 

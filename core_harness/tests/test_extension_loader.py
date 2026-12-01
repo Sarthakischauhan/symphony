@@ -7,11 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core_harness.extensions import dispatch_event, dispose_addons, load_addons
+from core_harness import dispatch_event, dispose_addons, load_addons
 
 GOOD = """
 from core_harness import Tool
-from core_harness.extensions import CommandSpec
+from core_harness import CommandSpec
 
 disposed = []
 
@@ -133,7 +133,7 @@ def test_missing_root_is_empty(tmp_path: Path) -> None:
 
 def test_extensions_package_has_no_product_imports() -> None:
     script = (
-        "import sys, core_harness.extensions, core_harness.extensions.loader\n"
+        "import sys, core_harness.extensions\n"
         "print(','.join(n for n in sys.modules if n.split('.')[0] in {'coding_agent', 'core_server', 'textual'}))\n"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from core_ai import find_provider, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
-from core_harness.context import estimate_text_tokens
+from core_harness import estimate_text_tokens
 from coding_agent.agent import build_agent
 from coding_agent.addons.manager import addons_report, tool_change_notice
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash

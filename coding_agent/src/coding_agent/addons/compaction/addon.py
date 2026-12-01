@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from core_harness.addons import Addon
-from core_harness.config import HarnessConfig
+from core_harness import Addon
+from core_harness import HarnessConfig
 
 from coding_agent.addons.compaction.compactor import (
     DEFAULT_SUMMARY_MAX_OUTPUT_TOKENS,

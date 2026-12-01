@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Mapping, Optional
 
 from core_ai.types import Message
-from core_harness.models import (
+from core_harness import (
     ControlPlaneEvent,
     ControlPlaneEventType,
     HarnessResult,

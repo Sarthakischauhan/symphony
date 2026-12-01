@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 import pytest
-from core_harness.models import ControlPlaneEvent
+from core_harness import ControlPlaneEvent
 from fastapi.testclient import TestClient
 
 from core_server import RunContext, RunManager, ServerConfig, create_app

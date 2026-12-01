@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Collection
 
 from core_harness import Tool
-from core_harness.extensions import CommandSpec, ExtensionSnapshot
+from core_harness import CommandSpec, ExtensionSnapshot
 
 from coding_agent.commands.catalog import SLASH_COMMANDS, SlashCommand
 

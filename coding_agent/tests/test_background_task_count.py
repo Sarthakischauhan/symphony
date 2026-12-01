@@ -11,7 +11,7 @@ from coding_agent.tui.chrome import TopBar, running_background_tasks
 from coding_agent.tui.screens.dashboard import AgentDashboard, JobLogScreen
 from textual.widgets import TextArea
 from rich.cells import cell_len
-from core_harness.addons.subagent.background import ChildTask
+from core_harness import ChildTask
 from test_new_session_chrome import bars
 
 

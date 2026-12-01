@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
 from core_harness import Addon, EventSink
-from core_harness.models import ToolCall
+from core_harness import ToolCall
 
 from coding_agent.config import ApprovalConfig, ensure_spawn_settings
 

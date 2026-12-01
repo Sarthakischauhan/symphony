@@ -1,7 +1,7 @@
 """Configuration, credentials, personalities, and prompts for coding_agent.
 
 Exports load on first use. The path helpers in paths are plain stdlib; the
-settings model (pydantic and core_harness.config) loads with the first
+settings model (pydantic and core_harness) loads with the first
 name that needs it.
 """
 

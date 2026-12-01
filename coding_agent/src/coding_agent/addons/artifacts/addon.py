@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 from core_ai.content import normalize_content
 from core_harness import Addon, CoreHarness
-from core_harness.models import ToolCall, ToolResult
+from core_harness import ToolCall, ToolResult
 
 from coding_agent.addons.artifacts.capture import (
     SITE_ENTRY,

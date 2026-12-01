@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 from core_ai.types import Message, StreamEvent
 from core_harness import CompactionAddon, CoreHarness, HarnessConfig, EventSink
-from core_harness.addons.compaction import KeepSystemRecentCompactor
-from core_harness.context import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
+from core_harness import KeepSystemRecentCompactor
+from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
 
 from coding_agent import CodingAgent
 from coding_agent.agent import default_addons

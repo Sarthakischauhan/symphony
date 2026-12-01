@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 
-from core_harness.events import EventSink
-from core_harness.tools import current_tool_call_id
+from core_harness import EventSink
+from core_harness import current_tool_call_id
 from pydantic import BaseModel, Field, model_validator
 
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool

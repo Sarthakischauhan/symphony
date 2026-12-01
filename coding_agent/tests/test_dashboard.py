@@ -11,7 +11,7 @@ from coding_agent.addons.persistence.active import ActiveSession
 from coding_agent.resources.usage import AgentUsage
 from coding_agent.tui.screens.dashboard import AgentDashboard
 from coding_agent.tui.theme import PaletteVariables
-from core_harness.addons.subagent.background import ChildTask
+from core_harness import ChildTask
 
 
 class Host(PaletteVariables, App[None]):

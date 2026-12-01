@@ -31,7 +31,7 @@ from coding_agent.addons.persistence.jsonl import SessionSummary
 from coding_agent.tui.screens import ContextModal
 from coding_agent.tui.theme import PaletteVariables
 from core_harness import HarnessResult
-from core_harness.context import (
+from core_harness import (
     COMPACTED_CONTEXT_MARK,
     build_context_report,
     estimate_prompt_tokens,

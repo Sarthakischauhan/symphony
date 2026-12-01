@@ -16,7 +16,7 @@ import pytest
 
 from core_ai.types import Message
 from core_harness import Checkpoint
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 
 import coding_agent.addons.persistence.artifacts as artifacts
 import coding_agent.addons.persistence.jsonl as jsonl

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Collection, Iterable
 
 import coding_agent.addons as builtin_addons
-from core_harness.extensions import ExtensionSnapshot, load_addons
+from core_harness import ExtensionSnapshot, load_addons
 
 from coding_agent.config import symphony_dir
 

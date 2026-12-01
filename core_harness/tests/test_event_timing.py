@@ -16,7 +16,7 @@ from core_harness import (
     EventSink,
     Tool,
 )
-from core_harness.timing import duration_human, duration_ms, with_ended, with_started
+from core_harness import duration_human, duration_ms, with_ended, with_started
 
 
 class ScriptedRegistry:
@@ -99,7 +99,6 @@ def test_control_plane_includes_new_members() -> None:
         "run_progress",
         "run_metrics",
         "config_changed",
-        "jev_decision",
         "child_progress",
     ):
         assert name in values

@@ -19,3 +19,6 @@ site/.next/
 site/out/
 site/.vercel/
 site/capture/out/
+
+# Built web UI (CI checks it is never tracked)
+coding_agent/src/coding_agent/web/static/

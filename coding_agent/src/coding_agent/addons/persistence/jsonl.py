@@ -36,7 +36,7 @@ from coding_agent.addons.persistence.images import archive, hydrate
 from core_ai.content import text_from_content
 from core_ai.types import Message
 from core_harness import Checkpoint
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 from coding_agent.addons.persistence.collection import (
     COLLECTABLE_EVENT_TYPES,
     TERMINAL_EVENT_TYPES,

@@ -10,7 +10,7 @@ import pytest
 
 from core_ai.types import Message, StreamEvent
 from core_harness import HarnessResult, EventSink
-from core_harness.models import UsageTotals
+from core_harness import UsageTotals
 
 from coding_agent import CodingAgent
 from coding_agent.agent import default_addons
@@ -483,7 +483,7 @@ def test_learning_does_not_import_loop_internals() -> None:
 
     import coding_agent.addons.learning as learning_pkg
 
-    banned = {"core_harness.loop", "core_harness.turn_runner"}
+    banned = {"core_harness.harness"}
     root = Path(learning_pkg.__file__).resolve().parent
     offenders: list[str] = []
     for path in root.rglob("*.py"):
@@ -495,7 +495,7 @@ def test_learning_does_not_import_loop_internals() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 modules.append(node.module)
             for module in modules:
-                if module in banned or module.startswith("core_harness.loop."):
+                if module in banned:
                     offenders.append(f"{path.name}: {module}")
     assert offenders == []
 

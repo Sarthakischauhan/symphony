@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from core_harness import EventSink
-from core_harness.tools import current_tool_call_id
+from core_harness import current_tool_call_id
 
 from coding_agent import CodingAgent
 from coding_agent.config import CodingAgentConfig, LearningConfig

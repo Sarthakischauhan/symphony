@@ -1,59 +1,44 @@
-"""Event sink for harness runs.
+"""Outbound events (``EventSink``), questions for a human, and duration stamps.
 
-The loop writes typed events here so a UI can render them. It does not
-authorize tools or cancel runs. Clients stop or steer a run by sending an
-operation to ``CoreHarness.submit`` (see ``core_harness.ops``).
+Events go out through a sink; operations come in through ``CoreHarness.submit``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Sequence, Union
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Union
 
-from core_harness.models import ControlPlaneEvent, ControlPlaneEventType
-
-Emit = Callable[[str, Dict[str, Any]], Awaitable[None]]
+from core_harness.types import ControlPlaneEvent, ControlPlaneEventType, event_name
 
 logger = logging.getLogger(__name__)
 
-
-def normalize_event_type(event_type: Union[str, ControlPlaneEventType]) -> str:
-    if isinstance(event_type, ControlPlaneEventType):
-        return event_type.value
-    return event_type
-
-
+Emit = Callable[[str, Dict[str, Any]], Awaitable[None]]
 Listener = Callable[[str, Dict[str, Any]], None]
+normalize_event_type = event_name
+
+TERMINAL_RUN_EVENTS = frozenset({"run_completed", "run_cancelled", "run_limit_exceeded", "run_failed"})
 
 
 class InteractionPort:
-    """Answers the questions a run puts to a human.
+    """Answers questions a run puts to a human. The default has no human and returns ``default``.
 
-    A sink has exactly one. Events fan out to any number of listeners; a
-    question has a single responder, and this is it. The default has no
-    human and returns ``default``. Subclass it when a product tool such as
-    ``ask_user`` should block on a person: ``expect`` a request id, publish
-    the question, and await the future. ``CoreHarness.submit(Answer(...))``
-    resolves it through ``answer``.
+    A sink has exactly one port. ``CoreHarness.submit(Answer(...))`` resolves a
+    pending question through ``answer``.
     """
 
-    pending: Dict[str, "asyncio.Future[str]"]
-
     def __init__(self) -> None:
-        self.pending = {}
+        self.pending: Dict[str, asyncio.Future[str]] = {}
 
-    def expect(self, request_id: str) -> "asyncio.Future[str]":
-        """The future for one question, created on first use."""
-        future = self.pending.get(request_id)
-        if future is None:
-            future = asyncio.get_running_loop().create_future()
-            self.pending[request_id] = future
-        return future
+    def expect(self, request_id: str) -> asyncio.Future[str]:
+        if request_id not in self.pending:
+            self.pending[request_id] = asyncio.get_running_loop().create_future()
+        return self.pending[request_id]
 
     def answer(self, request_id: str, value: str = "") -> bool:
-        """Resolve a pending question. False when nothing was waiting on it."""
+        """Resolve one question. False when nothing was waiting on it."""
         future = self.pending.get(request_id)
         if future is None or future.done():
             return False
@@ -61,32 +46,21 @@ class InteractionPort:
         return True
 
     def dismiss(self, value: str = "") -> None:
-        """Answer every pending question with ``value``."""
         for future in list(self.pending.values()):
             if not future.done():
                 future.set_result(value)
 
-    async def request_user_input(
-        self,
-        *,
-        question: str,
-        choices: Sequence[str] = (),
-        default: str = "",
-        kind: str = "question",
-        metadata: Optional[Dict[str, Any]] = None,
-        emit: Optional[Emit] = None,
-    ) -> str:
-        del question, choices, kind, metadata, emit
+    async def request_user_input(self, *, question: str, choices: Sequence[str] = (), default: str = "",
+                                 kind: str = "question", metadata: Optional[Dict[str, Any]] = None,
+                                 emit: Optional[Emit] = None) -> str:
         return default
 
 
 class HumanInteraction(InteractionPort):
-    """Ask a person through the event stream and wait for an ``Answer`` op.
+    """Publish ``question_asked`` on the sink and wait for the matching ``Answer``.
 
-    Publishes ``question_asked`` on its sink, so every client sees the same
-    question the same way, then waits for the answer to that ``request_id``.
-    One question is open at a time. A child sink gets a ``fork`` of this
-    port: it publishes on the child and is answered through the parent.
+    One question is open at a time. ``fork`` gives a child sink a port that
+    publishes on the child and is answered through the parent.
     """
 
     def __init__(self, sink: "EventSink") -> None:
@@ -96,77 +70,47 @@ class HumanInteraction(InteractionPort):
 
     def fork(self, sink: "EventSink") -> "HumanInteraction":
         child = type(self)(sink)
-        child._lock = self._lock
-        child.pending = self.pending
+        child._lock, child.pending = self._lock, self.pending
         return child
 
-    async def request_user_input(
-        self,
-        *,
-        question: str,
-        choices: Sequence[str] = (),
-        default: str = "",
-        kind: str = "question",
-        metadata: Optional[Dict[str, Any]] = None,
-        emit: Optional[Emit] = None,
-    ) -> str:
+    async def request_user_input(self, *, question: str, choices: Sequence[str] = (), default: str = "",
+                                 kind: str = "question", metadata: Optional[Dict[str, Any]] = None,
+                                 emit: Optional[Emit] = None) -> str:
         async with self._lock:
             request_id = uuid.uuid4().hex
             future = self.expect(request_id)
             try:
-                await (emit or self.sink.emit)(
-                    ControlPlaneEventType.QUESTION_ASKED.value,
-                    {
-                        "request_id": request_id,
-                        "question": question,
-                        "choices": list(choices),
-                        "default": default,
-                        "kind": kind,
-                        **(metadata or {}),
-                    },
-                )
+                await (emit or self.sink.emit)(ControlPlaneEventType.QUESTION_ASKED.value, {
+                    "request_id": request_id, "question": question, "choices": list(choices),
+                    "default": default, "kind": kind, **(metadata or {}),
+                })
                 return await future
             finally:
                 self.pending.pop(request_id, None)
 
 
 class EventSink:
-    """In-memory event log. The default when no UI is attached.
+    """In-memory event log. Override ``deliver`` to stream events (TUI, SSE).
 
-    Subclass and override ``deliver`` to stream events (TUI, SSE). ``emit``
-    calls it, then hands the same event to every ``subscribe`` listener.
-    Questions for a human go through ``interaction``, not through the sink.
+    ``emit`` calls ``deliver`` and then every ``subscribe`` listener.
     """
 
-    events: List[ControlPlaneEvent]
-    interaction: InteractionPort
-
     def __init__(self, interaction: Optional[InteractionPort] = None) -> None:
-        self.events = []
+        self.events: List[ControlPlaneEvent] = []
         self.interaction = interaction or InteractionPort()
         self._listeners: List[Listener] = []
 
-    async def emit(
-        self,
-        event_type: Union[str, ControlPlaneEventType],
-        payload: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        event_name = normalize_event_type(event_type)
-        body = payload or {}
-        await self.deliver(event_name, body)
-        self.notify(event_name, body)
+    async def emit(self, event_type: Union[str, ControlPlaneEventType],
+                   payload: Optional[Dict[str, Any]] = None) -> None:
+        name, body = event_name(event_type), payload or {}
+        await self.deliver(name, body)
+        self.notify(name, body)
 
     async def deliver(self, event_type: str, payload: Dict[str, Any]) -> None:
-        """Hand one event to this sink's own consumer."""
         self.events.append(ControlPlaneEvent.typed(event_type, payload))
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
-        """Add a read-only listener. Returns a function that removes it.
-
-        Listeners run inline on the run's loop, so they must return at once:
-        filter, enqueue, and do the slow work elsewhere. They cannot answer
-        questions or stop a tool.
-        """
+        """Add a read-only listener that runs inline and must return at once. Returns an unsubscribe."""
         self._listeners.append(listener)
 
         def unsubscribe() -> None:
@@ -176,7 +120,6 @@ class EventSink:
         return unsubscribe
 
     def notify(self, event_type: str, payload: Dict[str, Any]) -> None:
-        """Call every listener. A failing listener never fails the run."""
         for listener in tuple(self._listeners):
             try:
                 listener(event_type, payload)
@@ -185,16 +128,34 @@ class EventSink:
 
 
 class EventLog(Protocol):
-    """Append-only journal for stamped harness events."""
-
-    async def append_event(self, *, event_type: str, payload: Dict[str, Any]) -> None:
-        ...
+    async def append_event(self, *, event_type: str, payload: Dict[str, Any]) -> None: ...
 
 
-__all__ = [
-    "EventLog",
-    "EventSink",
-    "HumanInteraction",
-    "InteractionPort",
-    "normalize_event_type",
-]
+# --- duration stamps --------------------------------------------------------------
+
+
+def duration_ms(started_mono: float, ended_mono: Optional[float] = None) -> int:
+    return max(0, round(((time.monotonic() if ended_mono is None else ended_mono) - started_mono) * 1000))
+
+
+def duration_human(ms: int) -> str:
+    if 0 < ms < 1000:
+        return f"{ms}ms"
+    hours, rest = divmod(max(0, ms // 1000), 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}h {minutes}m {seconds}s" if hours else f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+
+
+def with_started(payload: Optional[Mapping[str, Any]] = None, *, at: Optional[float] = None) -> Dict[str, Any]:
+    return {"started_at": time.time() if at is None else float(at), **(payload or {})}
+
+
+def with_ended(payload: Optional[Mapping[str, Any]], started_mono: float, *,
+               ended_mono: Optional[float] = None, include_human: bool = True) -> Dict[str, Any]:
+    """Add ``ended_at``, ``duration_ms`` (+ ``duration_human``, ``elapsed_seconds``) unless present."""
+    ms = duration_ms(started_mono, ended_mono)
+    out = {"ended_at": time.time(), "duration_ms": ms, **(payload or {})}
+    if include_human:
+        out.setdefault("duration_human", duration_human(ms))
+    out.setdefault("elapsed_seconds", out["duration_ms"] / 1000.0)
+    return out

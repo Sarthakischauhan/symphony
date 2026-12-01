@@ -7,7 +7,7 @@ from typing import List, Sequence
 
 from core_ai.content import text_from_content
 from core_ai.types import Message
-from core_harness.addons.compaction import (
+from core_harness import (
     COMPACTION_CONTINUATION,
     compaction_header,
     dropped_turn_facts,

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Mapping
 
-from core_harness.context import estimate_text_tokens
+from core_harness import estimate_text_tokens
 
 from coding_agent.addons.skills.models import CATALOG_DESCRIPTION_CHARS, Skill, SkillMode
 from coding_agent.extensions import Diagnostic

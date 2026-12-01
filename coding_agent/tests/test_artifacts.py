@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from core_harness import EventSink
-from core_harness.models import ToolCall, ToolResult
+from core_harness import ToolCall, ToolResult
 
 from coding_agent.addons.artifacts import (
     ArtifactError,

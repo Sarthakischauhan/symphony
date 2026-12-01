@@ -20,7 +20,7 @@ from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
-    from core_harness import Harness
+    from core_harness import CoreHarness
 
 
 _KIND_TOKENS = {"tui": "type", "run": "string"}
@@ -40,7 +40,7 @@ class AgentDashboard(ModalBase[None]):
     #agent-dashboard { width: 90%; height: 70%; border: round $palette-panel-edge-focus; background: $palette-background; }
     """
 
-    def __init__(self, harness: Harness | None = None, jobs=None) -> None:
+    def __init__(self, harness: CoreHarness | None = None, jobs=None) -> None:
         super().__init__()
         self.harness = harness
         self.jobs = jobs

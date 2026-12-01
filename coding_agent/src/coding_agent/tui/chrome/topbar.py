@@ -22,7 +22,7 @@ from coding_agent.config.personalities import project_root
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
-    from core_harness.addons.subagent.background import ChildTask
+    from core_harness import ChildTask
 
 CLUSTER_GAP = " " * 4
 BRANCH_ICON = "⎇"

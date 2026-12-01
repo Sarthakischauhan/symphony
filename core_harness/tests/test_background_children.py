@@ -97,7 +97,7 @@ def test_message_running_and_continue_completed_child() -> None:
 
 def test_stalled_child_wakes_waiting_parent(monkeypatch) -> None:
     async def run():
-        import core_harness.addons.subagent.background as background
+        import core_harness.subagents as background
         monkeypatch.setattr(background, "STALL_SECONDS", 0.02)
         monkeypatch.setattr(background, "STALL_POLL_SECONDS", 0.01)
         registry = GatedRegistry()
@@ -129,7 +129,7 @@ def test_cancelling_a_waiter_keeps_child_alive_and_explicit_cancel_stops_it() ->
         child_id = response["child_id"]
         second = json.loads(await spawn())
         assert second["child_id"] != child_id
-        from core_harness.addons.subagent.background import wait_for_child_result
+        from core_harness.subagents import wait_for_child_result
         waiter = asyncio.create_task(wait_for_child_result(parent, timeout=None))
         await asyncio.sleep(0)
         waiter.cancel()

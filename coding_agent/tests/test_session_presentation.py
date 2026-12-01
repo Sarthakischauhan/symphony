@@ -5,7 +5,7 @@ import base64
 from types import SimpleNamespace
 
 from core_ai.types import Message
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 from textual.app import App
 
 from coding_agent.addons.learning import LearningStore

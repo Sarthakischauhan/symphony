@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional, TypedDict
 
-from core_harness.tools import current_tool_call_id
+from core_harness import current_tool_call_id
 from pydantic import Field
 
 from coding_agent.config import SearchConfig

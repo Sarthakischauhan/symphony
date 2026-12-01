@@ -24,7 +24,7 @@ from coding_agent.tui.tools.snapshots import (
 )
 from coding_agent.tui.transcript import UserMessage
 from core_ai.content import text_from_content
-from core_harness.context import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
+from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent

@@ -1,6 +1,6 @@
 """An empty user-addon runtime for test doubles that stand in for CodingAgent."""
 
-from core_harness.extensions import EMPTY_SNAPSHOT
+from core_harness import EMPTY_SNAPSHOT
 
 from coding_agent.addons.manager import UserAddonRuntime
 

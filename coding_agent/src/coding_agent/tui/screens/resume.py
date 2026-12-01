@@ -19,7 +19,7 @@ from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
 from core_ai.content import text_from_content
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 
 
 @dataclass(frozen=True)

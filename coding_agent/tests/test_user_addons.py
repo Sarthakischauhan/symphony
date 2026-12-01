@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 ADDON = """
 from core_harness import Tool
-from core_harness.extensions import CommandSpec
+from core_harness import CommandSpec
 
 def setup(api):
     for tool in {tools!r}:

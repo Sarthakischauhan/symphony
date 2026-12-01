@@ -8,7 +8,7 @@ import pytest
 from core_ai.content import to_anthropic_blocks, to_openai_chat_content
 from core_ai.types import Message
 from core_harness import Checkpoint
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 
 from coding_agent.addons.persistence import JsonlPersistence
 
