@@ -891,10 +891,11 @@ class TranscriptSurface:
             self.app.notify("Copied to clipboard!")
             self.screen.clear_selection()
 
-    def action_clear_transcript(self) -> None:
+    def action_clear_transcript(self, *, show_welcome: bool = True) -> None:
         transcript = self.query_one("#transcript", TranscriptScroll)
         transcript.clear_rows()
-        transcript.show_welcome(Welcome(self.workspace))
+        if show_welcome:
+            transcript.show_welcome(Welcome(self.workspace))
         self._assistant = None
         self._thinking = None
         self._reasoning = None

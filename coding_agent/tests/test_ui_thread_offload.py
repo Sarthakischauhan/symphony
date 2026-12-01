@@ -80,6 +80,27 @@ def test_diff_runs_git_in_a_worker_and_paints_a_loading_state(
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize("body", ["Binary files a/image.png and b/image.png differ", "old mode 100644\nnew mode 100755", ""])
+def test_diff_shows_hunkless_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str) -> None:
+    diff = f"diff --git a/image.png b/image.png\n{body}"
+    monkeypatch.setattr("coding_agent.tui.panels.read_workspace_diff", lambda _workspace: diff)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            app.push_screen(DiffModal(tmp_path))
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            card = app.screen.query_one(DiffFileCard)
+            assert card.path == "image.png"
+            assert card.patch is not None
+            assert all(line in card.patch.plain for line in body.splitlines())
+            assert not app.screen.query("#diff-loading")
+
+    asyncio.run(_run())
+
+
 def test_diff_closed_while_git_runs_drops_the_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

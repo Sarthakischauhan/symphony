@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 import time
 import traceback
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
 
 from textual import events
 from textual.app import App, ComposeResult
@@ -18,7 +20,7 @@ from textual.timer import Timer
 from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.commands.catalog import model_options
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
-from coding_agent.config.paths import DEFAULT_THEME, saved_theme
+from coding_agent.config.paths import DEFAULT_THEME, saved_theme, symphony_dir
 from coding_agent.tui.base import ModalBase
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TerminalTitleSurface, TopBar
 from coding_agent.tui.composer import (
@@ -222,6 +224,8 @@ class CodingAgentApp(
         self._forking = False
         # Set once the agent is built; the start screen reads it.
         self.welcome_summary: WelcomeSummary | None = None
+        # Set when building the agent failed, so the start screen stops waiting for it.
+        self.agent_start_failed = False
         self._escape_confirm_until = 0.0
         self._reload_queued = False
         # Prompts submitted while a turn is running are dispatched FIFO.
@@ -342,7 +346,7 @@ class CodingAgentApp(
 
     def compose(self) -> ComposeResult:
         yield TopBar(id="topbar", background_tasks=self.background_task_count)
-        yield TranscriptScroll(id="transcript", welcome=Welcome(self.workspace))
+        yield TranscriptScroll(id="transcript", welcome=None if self._resumed else Welcome(self.workspace))
         yield SlashMenu(id="slash-menu")
         yield ComposerOverlay()
         yield QueuedPrompt(id="queued-prompt-row")
@@ -397,6 +401,9 @@ class CodingAgentApp(
             self.sink.fields.bind(self._agent)
         except Exception as exc:
             self._agent = None
+            self.agent_start_failed = True
+            for welcome in self.query(Welcome):
+                welcome.refresh_facts()
             self._set_status("")
             if "explicitly start a fresh session" in str(exc):
                 self.add_notice(str(exc), "error")
@@ -615,16 +622,70 @@ def run_tui(
     """Load environment configuration and launch the terminal UI."""
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
-    if not has_configured_provider():
-        from coding_agent.tui.startup import OnboardApp
+    with stray_stderr_to_log():
+        if not has_configured_provider():
+            from coding_agent.tui.startup import OnboardApp
 
-        OnboardApp(workspace).run()
-        load_provider_env(workspace)
-    CodingAgentApp(
-        workspace=workspace,
-        model_id=model_id,
-        session_id=session_id,
-        enable_learning=enable_learning,
-        unattended=unattended,
-        profile_name=profile_name,
-    ).run()
+            OnboardApp(workspace).run()
+            load_provider_env(workspace)
+        CodingAgentApp(
+            workspace=workspace,
+            model_id=model_id,
+            session_id=session_id,
+            enable_learning=enable_learning,
+            unattended=unattended,
+            profile_name=profile_name,
+        ).run()
+
+
+STDERR_LOG_MAX_BYTES = 1024 * 1024
+
+
+def stderr_log_path() -> Path:
+    return symphony_dir() / "logs" / "tui-stderr.log"
+
+
+@contextlib.contextmanager
+def stray_stderr_to_log(log_path: Optional[Path] = None) -> Iterator[None]:
+    """Keep process-level stderr writes off the screen while Textual paints.
+
+    Textual draws through ``sys.__stderr__``, which is file descriptor 2. A
+    child forked from this process keeps that descriptor until it execs, so
+    whatever it prints first lands in the middle of the transcript, whatever
+    ``stderr=`` the caller passed. On macOS that is libmalloc's "can't turn
+    off malloc stack logging" notice. C extensions writing to fd 2 have the
+    same effect. Textual gets a private duplicate of the terminal, and fd 2
+    points at a log file until the app exits.
+    """
+    original = sys.__stderr__
+    try:
+        if original is None or not os.isatty(original.fileno()):
+            yield
+            return
+    except (OSError, ValueError):
+        yield
+        return
+    path = log_path or stderr_log_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        if path.exists() and path.stat().st_size > STDERR_LOG_MAX_BYTES:
+            flags |= os.O_TRUNC
+        log_fd = os.open(path, flags, 0o600)
+    except OSError:
+        yield
+        return
+    original.flush()
+    terminal = os.fdopen(os.dup(2), "w", buffering=1, encoding=original.encoding, errors=original.errors)
+    previous_stderr = sys.stderr
+    os.dup2(log_fd, 2)
+    os.close(log_fd)
+    sys.__stderr__ = sys.stderr = terminal
+    try:
+        yield
+    finally:
+        terminal.flush()
+        os.dup2(terminal.fileno(), 2)
+        sys.__stderr__ = original
+        sys.stderr = previous_stderr if previous_stderr is not terminal else original
+        terminal.close()

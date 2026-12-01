@@ -114,6 +114,7 @@ def child_subagent(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI and inject only a deterministic provider."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent import CodingAgent
+    import coding_agent.agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
     from scripted_registry import ScriptedRegistry, first_user_text
@@ -142,7 +143,7 @@ def child_subagent(workspace: Path, log: Path) -> None:
             sink=kwargs["sink"], config=kwargs["config"],
         )
 
-    tui_app.build_agent = build_agent
+    agent_module.build_agent = build_agent
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
 
@@ -150,6 +151,7 @@ def child_dynamic_models(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI with real live models.dev background discovery."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent import CodingAgent
+    import coding_agent.agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import get_model, list_models, unregister_model
     from scripted_registry import ScriptedRegistry, first_user_text
@@ -192,7 +194,7 @@ def child_dynamic_models(workspace: Path, log: Path) -> None:
             sink=kwargs["sink"], config=kwargs["config"],
         )
 
-    tui_app.build_agent = build_agent
+    agent_module.build_agent = build_agent
     try:
         tui_app.CodingAgentApp(workspace=workspace, model_id=DYNAMIC_START_MODEL, enable_learning=False).run()
     finally:
@@ -334,7 +336,11 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
                         state, last_action = "inspector", now
                 elif state == "inspector" and CHILD_MODEL in text and "completed" in text:
                     inspector_seen = True
-                    if now - last_action > 2:
+                    if now - last_action > 1:
+                        os.write(master, b"\r")
+                        state, last_action = "child", now
+                elif state == "child" and CHILD in text and "Esc back" in text:
+                    if now - last_action > 1:
                         break
                 if proc.poll() is not None:
                     raise RuntimeError(f"TUI exited unexpectedly ({proc.returncode}):\n{text}")

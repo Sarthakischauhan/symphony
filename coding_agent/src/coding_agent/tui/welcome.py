@@ -2,16 +2,18 @@
 
 A card in the top-left: the logo and what this workspace loaded on the left,
 recent conversations on the right. A recent row is a click target; the app
-resumes that conversation in place. A tip under the card rotates and prefers
-advice about this workspace. The card measures itself against the space it
-has and drops detail (recent rows, padding, the box) until it fits.
+resumes that conversation in place. Until the recent list has loaded, the
+column holds shimmering skeleton rows in its place, so the card keeps its
+shape when the rows arrive. A tip under the card rotates and prefers advice
+about this workspace. The card measures itself against the space it has and
+drops detail (recent rows, padding, the box) until it fits.
 """
 
 from __future__ import annotations
 
 import asyncio
 import tomllib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
@@ -24,8 +26,10 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.message import Message
+from textual.timer import Timer
 from textual.widgets import Static
 
+from coding_agent.tui.skeleton import SKELETON_SECONDS, reduced_motion, skeleton_bar
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -45,6 +49,10 @@ RECENT_LIMIT = 5
 # The recent column needs this many cells before it sits beside the logo.
 RECENT_MIN_WIDTH = 36
 TIP_SECONDS = 12.0
+# Skeleton title widths, as fractions of the title column, one per placeholder row.
+SKELETON_TITLES = (0.86, 0.62, 0.74, 0.5, 0.68)
+# Cells of the short bar that stands in for a row's age.
+SKELETON_AGE = 3
 
 # (key, rest). Every key names something that exists in the TUI or CLI today.
 TIPS: tuple[tuple[str, str], ...] = (
@@ -87,7 +95,12 @@ class WelcomeFacts:
     skills: int | None = None
     plugins: int | None = None
     personality: str = ""
-    recent: tuple[RecentSession, ...] = field(default_factory=tuple)
+    recent: tuple[RecentSession, ...] | None = None
+
+    @property
+    def recent_loaded(self) -> tuple[RecentSession, ...]:
+        """The recent conversations, empty while they are still loading."""
+        return self.recent or ()
 
 
 class Welcome(Static):
@@ -113,11 +126,14 @@ class Welcome(Static):
         self.art = load_art(workspace)
         self.facts = WelcomeFacts(version=_installed_version(), agents_md=(workspace / "AGENTS.md").is_file())
         self._tip_index = date.today().toordinal()
+        self._shimmer_step = 0
+        self._shimmer_timer: Timer | None = None
         super().__init__("", classes="welcome")
 
     def on_mount(self) -> None:
         self.refresh_facts()
         self.set_interval(TIP_SECONDS, self._next_tip)
+        self._sync_shimmer()
 
     def on_resize(self) -> None:
         self.refresh()
@@ -129,13 +145,19 @@ class Welcome(Static):
         from coding_agent.tui.app import CodingAgentApp
 
         app = self.app
-        if not isinstance(app, CodingAgentApp) or app.welcome_summary is None:
+        if not isinstance(app, CodingAgentApp):
+            return
+        if app.welcome_summary is None:
+            if app.agent_start_failed:
+                self.set_recent(())  # no agent, so nothing will ever fill the list
             return
         summary = app.welcome_summary
         self.set_facts(
             replace(self.facts, skills=summary.skills, plugins=summary.plugins, personality=summary.personality)
         )
-        if summary.persistence is not None:
+        if summary.persistence is None:
+            self.set_recent(())
+        else:
             persistence, current = summary.persistence, app.session_id or ""
             self.run_worker(
                 lambda: self._load_recent(persistence, current),
@@ -148,7 +170,7 @@ class Welcome(Static):
         try:
             options = asyncio.run(load_session_options(persistence))
         except Exception:  # noqa: BLE001 - the start screen must never fail to draw
-            return
+            options = []
         recent = tuple(
             RecentSession(option.session_id, option.first_message, _relative_time(option.updated_at))
             for option in options
@@ -158,14 +180,36 @@ class Welcome(Static):
 
     def set_facts(self, facts: WelcomeFacts) -> None:
         self.facts = facts
+        self._sync_shimmer()
         self.refresh()
 
     def set_recent(self, recent: Sequence[RecentSession]) -> None:
         self.set_facts(replace(self.facts, recent=tuple(recent)))
 
     def action_resume(self, index: int) -> None:
-        if 0 <= index < len(self.facts.recent):
-            self.post_message(self.ResumeRequested(self.facts.recent[index].session_id))
+        recent = self.facts.recent_loaded
+        if 0 <= index < len(recent):
+            self.post_message(self.ResumeRequested(recent[index].session_id))
+
+    # ---- loading ---------------------------------------------------------
+
+    @property
+    def loading_recent(self) -> bool:
+        return self.facts.recent is None
+
+    def _sync_shimmer(self) -> None:
+        """Run the skeleton's shimmer exactly while the recent list is loading."""
+        if not self.is_mounted:
+            return
+        if self.loading_recent and self._shimmer_timer is None and not reduced_motion():
+            self._shimmer_timer = self.set_interval(SKELETON_SECONDS, self._advance_shimmer)
+        elif not self.loading_recent and self._shimmer_timer is not None:
+            self._shimmer_timer.stop()
+            self._shimmer_timer = None
+
+    def _advance_shimmer(self) -> None:
+        self._shimmer_step += 1
+        self.refresh()
 
     # ---- tips ------------------------------------------------------------
 
@@ -193,7 +237,7 @@ class Welcome(Static):
         height = self.size.height or 30
         console = self.app.console
         options = console.options.update_width(width)
-        rows = len(self.facts.recent)
+        rows = RECENT_LIMIT if self.loading_recent else len(self.facts.recent_loaded)
         variants = [(rows, 1), (min(rows, 3), 1), (min(rows, 3), 0), (0, 0)]
         for recent_rows, pad in variants:
             card = self._card(width, recent_rows, pad)
@@ -219,7 +263,8 @@ class Welcome(Static):
             tagline.append(f" · v{self.facts.version}", style=c["muted"])
         identity += [tagline, Text("")]
 
-        recent = self._recent(recent_rows) if recent_rows else []
+        column = inner - art_width - 5 if side_by_side else inner  # less the divider and cell padding
+        recent = self._recent(recent_rows, column) if recent_rows else []
 
         if side_by_side:
             identity += self._context_lines(art_width)
@@ -238,13 +283,15 @@ class Welcome(Static):
     def _logo(self) -> list[Text]:
         return gradient(self.art)
 
-    def _recent(self, count: int) -> list[RenderableType]:
+    def _recent(self, count: int, width: int) -> list[RenderableType]:
         c = SYMPHONY_COLORS
         header = Text()
         header.append("Recent", style=f"bold {c['accent']}")
-        header.append("  click to open", style=c["muted"])
+        header.append("  loading…" if self.loading_recent else "  click to open", style=c["muted"])
         lines: list[RenderableType] = [header]
-        for index, session in enumerate(self.facts.recent[:count]):
+        if self.loading_recent:
+            return lines + self._recent_skeleton(count, width)
+        for index, session in enumerate(self.facts.recent_loaded[:count]):
             row = Table.grid(expand=True, padding=(0, 1))
             row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
             row.add_column(justify="right", no_wrap=True)
@@ -257,6 +304,23 @@ class Welcome(Static):
             row.add_row(title, Text(session.age.removesuffix(" ago"), style=c["muted"]))
             lines.append(row)
         return lines
+
+    def _recent_skeleton(self, count: int, width: int) -> list[RenderableType]:
+        """Placeholder rows shaped like recent rows: a title bar and a short age bar at the right."""
+        title_width = max(1, width - SKELETON_AGE - 1)
+        rows: list[RenderableType] = []
+        for index in range(count):
+            offset = index * 2
+            row = Table.grid(expand=True, padding=(0, 1))
+            row.add_column(ratio=1, no_wrap=True, overflow="crop")
+            row.add_column(justify="right", no_wrap=True)
+            title = round(title_width * SKELETON_TITLES[index % len(SKELETON_TITLES)])
+            row.add_row(
+                skeleton_bar(title, self._shimmer_step, offset=offset, span=width),
+                skeleton_bar(SKELETON_AGE, self._shimmer_step, offset=offset + (width - SKELETON_AGE), span=width),
+            )
+            rows.append(row)
+        return rows
 
     def _context_lines(self, width: int) -> list[Text]:
         """Loaded-context chips, wrapped to ``width``. A filled dot is present, a hollow one missing."""

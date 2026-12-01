@@ -46,7 +46,7 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 | Module | Owns |
 | --- | --- |
 | `theme.py`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
-| `base.py`, `images.py`, `tools.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, the thinking renderer |
+| `base.py`, `images.py`, `tools.py`, `thinking.py`, `skeleton.py` | Modal base, image attachments, tool labels and code views, the thinking renderer, loading placeholders |
 | `transcript.py`, `tool_views.py`, `welcome.py` | Message rows, scrolling, tool-call widgets and drawer, the start card |
 | `process.py`, `events.py`, `sink.py` | The run process block, the event presenter and UI state, the Textual event sink |
 | `composer.py`, `chrome.py`, `modals.py`, `panels.py`, `history.py` | Prompt and menus, top bar and footer, dialogs, full-screen panels, history |

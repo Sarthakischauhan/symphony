@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 
 from textual.app import App
@@ -86,6 +87,94 @@ def test_dashboard_lists_only_live_background_tasks(monkeypatch) -> None:
         finally:
             running.cancel()
             await asyncio.gather(running, return_exceptions=True)
+
+    asyncio.run(_run())
+
+
+def test_dashboard_lists_multiple_sessions_for_one_process(monkeypatch) -> None:
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [
+        ActiveSession("session-one", 4321, "tui", "/work/first"),
+        ActiveSession("session-two", 4321, "tui", "/work/second"),
+    ])
+    monkeypatch.setattr("coding_agent.tui.panels.sample_usage", lambda pid, **_: (AgentUsage(pid, True), 1.0, 2.0))
+
+    async def _run() -> None:
+        app = Host()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            options = app.screen.query_one("#agent-dashboard")
+            assert options.option_count == 2
+            assert "first" in options.get_option_at_index(0).prompt.plain
+            assert "second" in options.get_option_at_index(1).prompt.plain
+
+    asyncio.run(_run())
+
+
+def test_slow_dashboard_refresh_is_not_starved(monkeypatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+    record = ActiveSession("session", 4321, "tui", "/large/workspace")
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [record])
+
+    def slow_sample(pid, **_kwargs):
+        calls.append(pid)
+        entered.set()
+        assert release.wait(5)
+        return AgentUsage(pid=pid, alive=True), 1.0, 2.0
+
+    monkeypatch.setattr("coding_agent.tui.panels.sample_usage", slow_sample)
+
+    async def _run() -> None:
+        app = Host()
+        try:
+            async with app.run_test() as pilot:
+                assert await asyncio.to_thread(entered.wait, 2)
+                await pilot.pause(2.2)
+                options = app.screen.query_one("#agent-dashboard")
+                assert "Loading agents and background tasks" in str(options.get_option_at_index(0).prompt)
+                assert options.get_option_at_index(0).disabled
+                assert len(calls) == 1
+                release.set()
+                await pilot.pause(0.2)
+                options = app.screen.query_one("#agent-dashboard")
+                assert "workspace" in options.get_option_at_index(0).prompt.plain
+        finally:
+            release.set()
+
+    asyncio.run(_run())
+
+
+def test_stale_worker_cannot_overwrite_explicit_refresh(monkeypatch) -> None:
+    from rich.text import Text
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def collect(_dashboard):
+        if threading.current_thread() is not threading.main_thread():
+            entered.set()
+            assert release.wait(5)
+            return [(Text("stale"), "old")], {}
+        return [(Text("fresh"), "new")], {}
+
+    monkeypatch.setattr(AgentDashboard, "_collect_rows", collect)
+
+    async def _run() -> None:
+        app = Host()
+        try:
+            async with app.run_test() as pilot:
+                assert await asyncio.to_thread(entered.wait, 2)
+                app.screen.refresh_agents()
+                release.set()
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+                options = app.screen.query_one("#agent-dashboard")
+                assert options.get_option_at_index(0).prompt.plain == "fresh"
+        finally:
+            release.set()
 
     asyncio.run(_run())
 

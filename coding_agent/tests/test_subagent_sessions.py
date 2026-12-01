@@ -16,6 +16,33 @@ from coding_agent.tui.transcript import AssistantMessage, UserMessage
 from coding_agent.tui.transcript import Notice
 
 
+def test_subagent_modal_layout_and_transcript_visibility(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            record = SubagentRecord("child", "parent", "Inspector", "Inspect files")
+            app._subagents[record.agent_id] = record
+            app.action_subagents()
+            await pilot.pause()
+            options = app.screen.query_one("#subagent-tasks")
+            assert (options.region.x, options.region.y, options.region.width, options.region.height) == (6, 6, 108, 28)
+            await pilot.press("enter")
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, SubagentScreen)
+            transcript = screen.query_one("#transcript")
+            message = screen.query_one(UserMessage)
+            assert transcript.region.height > 0
+            assert message.message_text == "Inspect files"
+            assert transcript.region.contains_region(message.region)
+            assert screen.query_one("#child-heading").region.bottom <= transcript.region.y
+            assert transcript.region.bottom <= screen.query_one("#child-back").region.y
+
+    asyncio.run(run())
+
+
 def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)

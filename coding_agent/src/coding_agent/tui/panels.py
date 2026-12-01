@@ -91,9 +91,7 @@ def _numbered_diff(body: str) -> Text:
     rendered = Text(no_wrap=True, overflow="crop")
     hunks = [match for line in body.splitlines() if (match := _HUNK_RE.match(line))]
     number_width = max(
-        2,
-        *(len(match.group(1)) for match in hunks),
-        *(len(match.group(3)) for match in hunks),
+        [2, *(len(match.group(1)) for match in hunks), *(len(match.group(3)) for match in hunks)]
     )
     # A patch can start with a hunk header followed by no context. Keep the
     # gutter stable and reserve one extra column for the change marker.
@@ -485,23 +483,27 @@ class AgentDashboard(ModalBase[None]):
         self.harness = harness
         self.jobs = jobs
         self._samples: dict[int, _Sample] = {}
+        self._refresh_worker = None
+        self._refresh_generation = 0
 
     def compose(self):  # type: ignore[no-untyped-def]
         yield OptionList(id="agent-dashboard")
 
     def on_mount(self) -> None:
-        self.query_one(OptionList).border_title = "Agents & background tasks · CPU  RAM  disk · Esc back"
+        options = self.query_one(OptionList)
+        options.border_title = "Agents & background tasks · CPU  RAM  disk · Esc back"
+        options.add_option(Option("Loading agents and background tasks…", disabled=True))
         self._schedule_refresh()
         self.set_interval(1, self._schedule_refresh)
         self.query_one(OptionList).focus()
 
     def _schedule_refresh(self) -> None:
-        if not self.is_attached:
+        if not self.is_attached or (self._refresh_worker is not None and not self._refresh_worker.is_finished):
             return
-        self.run_worker(
-            self._collect_and_apply,
+        generation = self._refresh_generation
+        self._refresh_worker = self.run_worker(
+            lambda: self._collect_and_apply(generation),
             thread=True,
-            exclusive=True,
             group="agent-dashboard-refresh",
             exit_on_error=False,
         )
@@ -510,10 +512,10 @@ class AgentDashboard(ModalBase[None]):
         rows: list[tuple[Text, str]] = []
         records = list_active()
         next_samples: dict[int, _Sample] = {}
-        for record in records:
+        for index, record in enumerate(records):
             row, sample = self._row_with_sample(record)
             next_samples[record.pid] = sample
-            rows.append((row, str(record.pid)))
+            rows.append((row, f"process:{index}"))
         if self.harness is not None:
             for record in list(self.harness.child_tasks.values()):
                 if record.status not in {"running", "background"} or (record.task is not None and record.task.done()):
@@ -550,12 +552,17 @@ class AgentDashboard(ModalBase[None]):
                 options.add_option(Option(prompt, id=option_id))
             options.highlighted = min(highlighted or 0, options.option_count - 1)
 
-    def _collect_and_apply(self) -> None:
+    def _collect_and_apply(self, generation: int) -> None:
         rows, next_samples = self._collect_rows()
         if not get_current_worker().is_cancelled and self.is_attached:
-            self.app.call_from_thread(self._apply_rows, rows, next_samples)
+            self.app.call_from_thread(self._apply_refresh, generation, rows, next_samples)
+
+    def _apply_refresh(self, generation: int, rows: list[tuple[Text, str]], next_samples: dict[int, _Sample]) -> None:
+        if generation == self._refresh_generation:
+            self._apply_rows(rows, next_samples)
 
     def refresh_agents(self) -> None:
+        self._refresh_generation += 1
         rows, next_samples = self._collect_rows()
         self._apply_rows(rows, next_samples)
 

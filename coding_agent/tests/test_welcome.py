@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 from textual.app import App, ComposeResult
 
-from coding_agent.tui.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
+from coding_agent.tui.skeleton import BAR
+from coding_agent.tui.welcome import LOGO, RECENT_LIMIT, TIPS, RecentSession, Welcome, load_art
 
 RECENT = tuple(
     RecentSession(f"session-{index}", f"Conversation number {index}", f"{index + 1}h ago") for index in range(5)
@@ -86,6 +87,66 @@ def test_clicking_a_recent_conversation_asks_to_resume_it(tmp_path: Path) -> Non
             await pilot.click(Welcome, offset=(line.index("Conversation number 2") + 2, y))
             await pilot.pause()
             assert app.requested == ["session-2"]
+
+    asyncio.run(run())
+
+
+def test_recent_column_holds_skeleton_rows_until_it_loads(tmp_path: Path) -> None:
+    app = _Host(tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(150, 40)) as pilot:
+            welcome = app.query_one(Welcome)
+            welcome.set_facts(replace(welcome.facts, recent=None))
+            await pilot.pause()
+            assert welcome.loading_recent and welcome._shimmer_timer is not None
+            loading = _rows(welcome)
+            screen = "\n".join(loading)
+            assert "loading…" in screen and "click to open" not in screen
+            assert sum(BAR in line for line in loading) == RECENT_LIMIT
+
+            welcome.set_recent(RECENT)
+            await pilot.pause()
+            assert not welcome.loading_recent and welcome._shimmer_timer is None
+            loaded = _rows(welcome)
+            assert all(session.title in "\n".join(loaded) for session in RECENT)
+            assert BAR not in "\n".join(loaded)
+            # The rows land where the skeleton stood: the card keeps its shape.
+            assert [line.rstrip() != "" for line in loading] == [line.rstrip() != "" for line in loaded]
+
+    asyncio.run(run())
+
+
+def test_an_empty_history_ends_the_skeleton(tmp_path: Path) -> None:
+    app = _Host(tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(150, 40)) as pilot:
+            welcome = app.query_one(Welcome)
+            welcome.set_facts(replace(welcome.facts, recent=None))
+            await pilot.pause()
+            welcome.set_recent(())
+            await pilot.pause()
+            screen = _text(app)
+            assert BAR not in screen and "Recent" not in screen
+            assert welcome._shimmer_timer is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("size", [(150, 40), (90, 30), (64, 24), (60, 12)])
+def test_loading_card_fits_the_space_it_has(tmp_path: Path, size: tuple[int, int]) -> None:
+    app = _Host(tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=size) as pilot:
+            welcome = app.query_one(Welcome)
+            welcome.set_facts(replace(welcome.facts, recent=None))
+            await pilot.pause()
+            lines = app.console.render_lines(welcome.render(), app.console.options.update_width(welcome.size.width))
+            assert len(lines) <= welcome.size.height
+            screen = _text(app)
+            assert ("╰" in screen) == ("╭" in screen)
 
     asyncio.run(run())
 
@@ -170,8 +231,8 @@ class _App:
             raise RuntimeError("owned elsewhere")
         self.claimed.append(session_id)
 
-    def action_clear_transcript(self) -> None:
-        self.calls.append("clear")
+    def action_clear_transcript(self, *, show_welcome: bool = True) -> None:
+        self.calls.append(f"clear:{show_welcome}")
 
     def load_session_history(self) -> None:
         # The real method is a Textual @work worker: calling it starts the load.
@@ -191,7 +252,7 @@ def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
     assert app.claimed == ["older"]
     assert app._agent.harness.shut_down
     assert app.session_id == app._agent.session_id == "older"
-    assert app.calls == ["clear", "history:older", "focus"]
+    assert app.calls == ["clear:False", "history:older", "focus"]
     assert app.notices == []
 
 

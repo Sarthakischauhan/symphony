@@ -195,6 +195,29 @@ def test_the_welcome_leaves_with_the_first_row_and_returns_on_clear(
     asyncio.run(run())
 
 
+def test_resume_does_not_show_welcome_before_history_loads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # Hold startup at the first paint, before the agent or history can load.
+    monkeypatch.setattr(CodingAgentApp, "_start_agent", lambda self: None)
+    app = CodingAgentApp(workspace=tmp_path, session_id="saved")
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            assert transcript.welcome is None
+            assert not app.query(Welcome)
+            app._mount_transcript(UserMessage("old conversation"))
+            await pilot.pause()
+            app.action_clear_transcript(show_welcome=False)
+            await pilot.pause()
+            assert transcript.welcome is None
+            assert not app.query(Welcome)
+            app._mount_transcript(UserMessage("resumed conversation"))
+            await pilot.pause()
+            assert len(app.query(UserMessage)) == 1
+
+    asyncio.run(run())
+
+
 def test_estimated_height_wraps_text_to_the_width() -> None:
     row = UserMessage("x" * 100)
     wide, narrow = estimated_height(row, 203), estimated_height(row, 53)

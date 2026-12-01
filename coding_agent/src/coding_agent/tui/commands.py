@@ -311,7 +311,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     app.session_id = session_id
     agent.bind_session(session_id)
     app._ui_state.model_id = agent.harness.model_id
-    app.action_clear_transcript()
+    app.action_clear_transcript(show_welcome=False)
     app.load_session_history()  # a worker: it paints the history as it loads
     app.query_one("#prompt").focus()
 
