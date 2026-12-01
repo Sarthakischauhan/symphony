@@ -12,7 +12,7 @@ from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images, session_report
 from coding_agent.tui.commands.manager import SessionModal
-from coding_agent.tui.theme.load import PaletteVariables
+from coding_agent.tui.theme import PaletteVariables
 
 
 def test_archive_report_and_image_gallery_survive_compaction(tmp_path):

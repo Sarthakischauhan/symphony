@@ -10,7 +10,7 @@ from textual.app import App
 from coding_agent.addons.persistence.active import ActiveSession
 from coding_agent.resources.usage import AgentUsage
 from coding_agent.tui.screens.dashboard import AgentDashboard
-from coding_agent.tui.theme.load import PaletteVariables
+from coding_agent.tui.theme import PaletteVariables
 from core_harness import ChildTask
 
 

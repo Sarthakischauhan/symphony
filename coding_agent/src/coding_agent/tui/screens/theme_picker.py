@@ -19,9 +19,9 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
-from coding_agent.tui.theme.plugin_palette import ThemePalette
+from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme import ThemePalette
 
 SAMPLE_CODE = '''def load(path):
     """Read the settings."""

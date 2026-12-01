@@ -29,7 +29,7 @@ from core_ai.types import Message, StreamEvent
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.jsonl import SessionSummary
 from coding_agent.tui.screens.context import ContextModal
-from coding_agent.tui.theme.load import PaletteVariables
+from coding_agent.tui.theme import PaletteVariables
 from core_harness import HarnessResult
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
@@ -74,9 +74,9 @@ from coding_agent.tui.tools.images import ImageModal
 from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
-from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
-from coding_agent.tui.theme.style import themed_markdown
+from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme import themed_markdown
 from coding_agent.tui.tools.calls import (
     BashToolWidget,
     GenerateImageWidget,
@@ -735,8 +735,8 @@ def test_composer_chrome_matches_mock(tmp_path: Path) -> None:
 def test_theme_edit_repaints_without_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coding_agent.tui.theme.load import SYMPHONY_COLORS as shared
-    from coding_agent.tui.theme.load import (
+    from coding_agent.tui.theme import SYMPHONY_COLORS as shared
+    from coding_agent.tui.theme import (
         apply_theme,
         load_theme,
         packaged_theme_path,

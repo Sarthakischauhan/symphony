@@ -19,7 +19,7 @@ from textual.timer import Timer
 from textual.widgets import Static
 
 from coding_agent.config.personalities import project_root
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
     from core_harness import ChildTask

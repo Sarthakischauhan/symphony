@@ -13,7 +13,7 @@ from coding_agent.addons.skills.args import ExtensionArg
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.tui.screens.extensions import ExtensionsModal
 from coding_agent.tui.screens.modal import EmptyState
-from coding_agent.tui.theme.load import PaletteVariables
+from coding_agent.tui.theme import PaletteVariables
 
 
 class Host(PaletteVariables, App[None]):

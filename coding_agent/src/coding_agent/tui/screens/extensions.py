@@ -8,7 +8,7 @@ from coding_agent.addons.skills.catalog import CatalogEntry, SkillCatalog
 from coding_agent.addons.skills.args import render_args
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.tui.screens.modal import EmptyState, ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme.load import EXTENSIONS_MODAL_CSS
+from coding_agent.tui.theme import EXTENSIONS_MODAL_CSS
 
 
 _STATE_LABEL = {"full": "ON", "name-only": "NAME ONLY", "manual": "MANUAL", "off": "OFF", "omitted": "OVER BUDGET"}

@@ -6,7 +6,7 @@ from textual.widgets import Static
 
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.screens.usage import UsageScreen
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.quota import QuotaResult, QuotaWindow
 
 

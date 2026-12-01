@@ -18,7 +18,7 @@ from coding_agent.tui.chrome.footer import render_footer
 from coding_agent.tui.chrome.topbar import display_workspace_path
 from coding_agent.tui.runtime.state import UiRunState
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.theme.load import APP_CSS
+from coding_agent.tui.theme import APP_CSS
 from coding_agent.tui.transcript.messages import UserMessage
 from coding_agent.tui.transcript.scroll import TranscriptScroll
 from coding_agent.tui.transcript.surface import TranscriptSurface

@@ -11,7 +11,7 @@ from textual.containers import Container
 from textual.widgets import Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.providers.catalog import configured_provider_ids, get_provider
 from core_ai.quota import QuotaResult, quota_service
 

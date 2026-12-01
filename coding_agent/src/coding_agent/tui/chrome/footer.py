@@ -14,7 +14,7 @@ from textual.widgets import Static
 
 from core_ai.models.pricing import format_cost
 
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
     from coding_agent.tui.runtime.state import RunMetrics, UiRunState

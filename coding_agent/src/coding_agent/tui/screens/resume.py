@@ -17,8 +17,8 @@ from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.tui.theme.load import RESUME_CSS, SYMPHONY_COLORS, PaletteVariables
-from coding_agent.tui.theme.style import SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_COLORS, PaletteVariables
+from coding_agent.tui.theme import SYMPHONY_RICH_THEME
 from core_ai.content import text_from_content
 from core_harness import COMPACTED_CONTEXT_MARK
 

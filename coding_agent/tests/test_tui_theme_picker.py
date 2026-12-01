@@ -18,9 +18,9 @@ from coding_agent.config.paths import user_theme_path
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome.topbar import TopBar
 from coding_agent.tui.screens.theme_picker import ThemePickerScreen
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
-from coding_agent.tui.theme.active import publish_theme
-from coding_agent.tui.theme.load import load_theme, packaged_theme_path
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme import publish_theme
+from coding_agent.tui.theme import load_theme, packaged_theme_path
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 DEFAULT_BACKGROUND = "#0A0A0A"

@@ -18,7 +18,7 @@ from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.transcript.assistant_markdown import DeferredMarkdown
 from coding_agent.tui.tools.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
 

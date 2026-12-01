@@ -25,7 +25,7 @@ from textual.widgets import Static
 from coding_agent.tui.chrome.session import SessionChrome
 from coding_agent.tui.commands.theme import select_theme, show_theme_picker
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme.load import CONTENT_MODAL_CSS
+from coding_agent.tui.theme import CONTENT_MODAL_CSS
 from coding_agent.tui.tools.images import ImageAttachment, image_summary
 from coding_agent.tui.screens.context import ContextModal
 from coding_agent.tui.screens.diff import DiffModal

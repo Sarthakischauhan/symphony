@@ -19,7 +19,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 MAX_CODE_LINES = 2000
 
@@ -44,7 +44,7 @@ def highlighted(lines: list[str], lexer: str, *, wrap: bool = False) -> list[Tex
         return []
     from rich.syntax import Syntax
 
-    from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
+    from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 
     syntax = Syntax("", lexer or "text", theme=SYMPHONY_CODE_THEME)
     block = syntax.highlight("\n".join(lines))
@@ -75,7 +75,7 @@ def code_view(
     hidden = max(0, len(lines) - limit)
     from rich.syntax import Syntax
 
-    from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
+    from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 
     body = Syntax(
         "\n".join(lines[:limit]),

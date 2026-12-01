@@ -16,9 +16,9 @@ from coding_agent.commands.installed import saved_config
 from coding_agent.commands.themes_cli import available_themes, choose_theme, run
 from coding_agent.config.paths import DEFAULT_THEME, symphony_dir, user_theme_path
 from coding_agent.config.config import CodingAgentConfig
-from coding_agent.tui.theme.active import effective_palette, load_active_theme, selected_palette
-from coding_agent.tui.theme.base_palettes import base_palette
-from coding_agent.tui.theme.load import load_theme, packaged_theme_path
+from coding_agent.tui.theme import effective_palette, load_active_theme, selected_palette
+from coding_agent.tui.theme import base_palette
+from coding_agent.tui.theme import load_theme, packaged_theme_path
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 

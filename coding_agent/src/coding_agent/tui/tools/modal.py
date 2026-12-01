@@ -16,8 +16,8 @@ from textual.containers import Container, Horizontal
 from textual.widgets import Input, Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme.load import CONTENT_MODAL_CSS
-from coding_agent.tui.theme.ansi_colors import textual_color
+from coding_agent.tui.theme import CONTENT_MODAL_CSS
+from coding_agent.tui.theme import textual_color
 from coding_agent.tui.tools.code_view import colour, note
 from coding_agent.tui.transcript.messages import SelectableStatic
 

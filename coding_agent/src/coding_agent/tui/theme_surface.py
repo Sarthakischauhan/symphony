@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 from coding_agent.config.paths import DEFAULT_THEME, saved_theme
 from coding_agent.tui.chrome.topbar import TopBar
-from coding_agent.tui.theme.style import SYMPHONY_RICH_THEME
-from coding_agent.tui.theme.active import effective_palette, load_active_theme, publish_theme, selected_palette
-from coding_agent.tui.theme.load import ThemeConfigError, theme_signature
+from coding_agent.tui.theme import SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import effective_palette, load_active_theme, publish_theme, selected_palette
+from coding_agent.tui.theme import ThemeConfigError, theme_signature
 
 if TYPE_CHECKING:
-    from coding_agent.tui.theme.load import ThemeDocument
-    from coding_agent.tui.theme.plugin_palette import ThemePalette
+    from coding_agent.tui.theme import ThemeDocument
+    from coding_agent.tui.theme import ThemePalette
 
 
 class ThemeSurface:

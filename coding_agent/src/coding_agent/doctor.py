@@ -231,7 +231,7 @@ def check_user_theme(ctx: DoctorContext) -> Iterable[Finding]:
         return
     try:
         # The theme parser lives in the TUI package; import it only when there is a file to check.
-        from coding_agent.tui.theme.load import load_theme
+        from coding_agent.tui.theme import load_theme
 
         load_theme(path)
     except Exception as exc:  # noqa: BLE001

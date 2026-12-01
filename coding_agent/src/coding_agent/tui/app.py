@@ -30,10 +30,10 @@ from coding_agent.tui.screens.ask import QuestionSurface
 from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.terminal_title import TerminalTitleSurface
-from coding_agent.tui.theme.load import APP_CSS, PaletteVariables
-from coding_agent.tui.theme.style import SYMPHONY_RICH_THEME
-from coding_agent.tui.theme.load import theme_signature
-from coding_agent.tui.theme.surface import ThemeSurface
+from coding_agent.tui.theme import APP_CSS, PaletteVariables
+from coding_agent.tui.theme import SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import theme_signature
+from coding_agent.tui.theme_surface import ThemeSurface
 from coding_agent.tui.tools.images import dropped_image_paths
 from coding_agent.tui.transcript.welcome import WelcomeSummary
 from coding_agent.tui.transcript.messages import AssistantMessage
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.runtime.events import EventPresenter
     from coding_agent.tui.runtime.subagent import SubagentRecord
     from coding_agent.tui.runtime.sink import TextualEventSink
-    from coding_agent.tui.theme.plugin_palette import ThemePalette
+    from coding_agent.tui.theme import ThemePalette
     from coding_agent.tui.tools.snapshots import ToolCallSummary
     from coding_agent.tui.tools.calls import ToolCallWidget
     from core_harness import Op

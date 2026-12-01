@@ -25,7 +25,7 @@ from pygments.token import (
 from rich.style import Style
 from rich.syntax import SyntaxTheme
 
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 
 def syntax_styles(colors: Mapping[str, str]) -> dict[_TokenType, Style]:

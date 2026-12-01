@@ -17,7 +17,7 @@ from textual.worker import get_current_worker
 from coding_agent.addons.persistence.active import ActiveSession, list_active
 from coding_agent.resources.usage import sample_usage
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
     from core_harness import CoreHarness
