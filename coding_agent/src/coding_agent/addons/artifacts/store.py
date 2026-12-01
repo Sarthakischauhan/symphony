@@ -136,7 +136,7 @@ class ArtifactStore:
             folder = self.folder(session_id, identifier)
             stored = _read_json(folder / MANIFEST)
             previous = Manifest.from_json(stored) if stored is not None else None
-            if previous is not None and previous.sha256 == digest:
+            if previous is not None and previous.sha256 == digest and previous.title == captured.title:
                 return None
             version = previous.version + 1 if previous is not None else 1
             self._write_version(folder, f"v{version}", captured.files)
@@ -194,6 +194,15 @@ class ArtifactStore:
         if stored is None:
             raise KeyError(f"unknown artifact: {artifact}")
         return Manifest.from_json(stored)
+
+    def delete(self, session_id: str, artifact: str) -> None:
+        """Remove one session artifact, including all versions."""
+        with self._lock:
+            folder = self.folder(session_id, artifact)
+            self.get(session_id, artifact)
+            rows = [row for row in self.manifests(session_id) if row.id != artifact]
+            snapshot(self.directory(session_id) / INDEX, {"artifacts": [row.to_json() for row in rows]})
+            shutil.rmtree(folder)
 
     def file(self, session_id: str, artifact: str, relative: str) -> Path:
         """A stored file of the artifact; rejects traversal, links and folders."""

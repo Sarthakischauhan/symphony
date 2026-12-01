@@ -411,6 +411,10 @@ follow-up with the same type. Identity fields (`run_id`, `session_id`,
 `seq`, `ts`, `schema_version`, `agent_id`, `parent_id`) are added by
 `CoreHarness.emit` and omitted from the examples.
 
+### Artifact events
+
+The coding agent emits `artifact_created` and `artifact_updated` with the artifact manifest and an absolute entry `path`. `artifact_deleted` carries `id`, the removed artifact ID. These events are conditional on session artifact storage.
+
 ### `run_started`
 
 ```json

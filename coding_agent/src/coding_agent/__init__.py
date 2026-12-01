@@ -16,7 +16,6 @@ _EXPORTS = {
     "SUBAGENT_SYSTEM_PROMPT": "coding_agent.config.prompts", "SYSTEM_PROMPT": "coding_agent.config.prompts",
     "AskUserArgs": "coding_agent.tools.ask_user", "AskUserTool": "coding_agent.tools.ask_user",
     "BashArgs": "coding_agent.tools.bash", "BashTool": "coding_agent.tools.bash",
-    "GenerateImageArgs": "coding_agent.tools.generate_image", "GenerateImageTool": "coding_agent.tools.generate_image",
     "PatchArgs": "coding_agent.tools.patch", "PatchTool": "coding_agent.tools.patch",
     "ReadFileArgs": "coding_agent.tools.read_file", "ReadFileTool": "coding_agent.tools.read_file",
     "SearchArgs": "coding_agent.tools.search", "SearchTool": "coding_agent.tools.search",

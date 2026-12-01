@@ -825,6 +825,12 @@ class TranscriptSurface:
         else:
             self._mount_transcript(notice)
 
+    def remove_artifact(self, identifier: str) -> None:
+        from coding_agent.tui.chrome import TopBar
+
+        self._session_artifacts = {key: value for key, value in self._session_artifacts.items() if key.name != identifier}
+        self.query_one("#topbar", TopBar).set_artifact_count(len(self._session_artifacts))
+
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
         from coding_agent.tui.chrome import TopBar, artifact_key
 

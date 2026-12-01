@@ -517,7 +517,7 @@ A manifest has:
 
 Capture (the `artifacts` add-on, after each successful tool call):
 
-- `write_file`, `patch` and `generate_image` writing `.html`, `.csv`,
+- `write_file` and `patch` writing `.html`, `.csv`,
   `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`. CSV must be
   UTF-8 and JSON must parse. `index.html` in a folder below the workspace
   keeps that whole folder (a website with its assets), and writing any file
@@ -541,6 +541,7 @@ nothing. Otherwise the parent session's harness emits, in the ordinary
 | Event | Payload |
 | --- | --- |
 | `artifact_created` | the manifest plus `path`, the absolute path of the entry file (`version` is 1) |
+| `artifact_deleted` | `id`, the removed artifact ID |
 | `artifact_updated` | the same, for a new version of an existing artifact |
 
 The event payloads also carry the usual stamped keys (`run_id`,

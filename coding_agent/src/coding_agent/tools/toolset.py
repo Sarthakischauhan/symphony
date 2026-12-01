@@ -9,10 +9,12 @@ from core_harness import Tool
 
 from coding_agent.config.config import ToolsConfig
 from coding_agent.tools.ask_user import AskUserTool
+from coding_agent.tools.create_artifact import CreateArtifactTool
+from coding_agent.tools.update_artifact import UpdateArtifactTool
+from coding_agent.tools.delete_artifact import DeleteArtifactTool
 from coding_agent.tools.base import WorkspaceTool
 from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash_jobs import BashJobs
-from coding_agent.tools.generate_image import GenerateImageTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
@@ -24,8 +26,10 @@ from coding_agent.tools.write_file import WriteFileTool
 TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     ReadFileTool,
     WriteFileTool,
-    GenerateImageTool,
     SaveArtifactTool,
+    CreateArtifactTool,
+    UpdateArtifactTool,
+    DeleteArtifactTool,
     MemoryTool,
     MemorySearchTool,
     MemoryGetTool,

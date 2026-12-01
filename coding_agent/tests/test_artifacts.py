@@ -287,6 +287,40 @@ def test_agent_run_emits_created_then_updated_and_serves_stdio(tmp_path: Path) -
     assert got["path"] == events[1][1]["path"]
 
 
+def test_registered_artifact_tools_store_directly_and_delete(tmp_path: Path) -> None:
+    sink = EventSink()
+    workspace = tmp_path / "workspace"
+    agent = CodingAgent(registry=ScriptedRegistry({}), model_id="fake:test-model", workspace=workspace,
+                        sink=sink, config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True))
+    tools = {tool.name: tool for tool in agent.tools}
+
+    async def exercise() -> None:
+        create, update, delete = (tools[name] for name in ("create_artifact", "update_artifact", "delete_artifact"))
+        await create.execute(sink=sink, args={"kind": "csv", "title": "Data", "content": "  a,b\n1,2\n"})
+        store = agent.artifacts.store
+        manifest = store.manifests(agent.session_id)[0]
+        assert store.file(agent.session_id, manifest.id, manifest.entry).read_bytes() == b"  a,b\n1,2\n"
+        await update.execute(sink=sink, args={"artifact_id": manifest.id, "title": "Renamed"})
+        assert store.get(agent.session_id, manifest.id).version == 2
+        assert store.get(agent.session_id, manifest.id).title == "Renamed"
+        with pytest.raises(ValueError):
+            await delete.execute(sink=sink, args={"artifact_id": "../outside"})
+        await delete.execute(sink=sink, args={"artifact_id": manifest.id})
+        assert store.manifests(agent.session_id) == []
+        assert not store.folder(agent.session_id, manifest.id).exists()
+        await create.execute(sink=sink, args={"kind": "image", "title": "Image", "content": base64.b64encode(png()).decode()})
+        image = store.manifests(agent.session_id)[0]
+        await update.execute(sink=sink, args={"artifact_id": image.id, "content": base64.b64encode(png(3, 3)).decode()})
+        assert store.get(agent.session_id, image.id).version == 2
+        with pytest.raises(ValueError):
+            await create.execute(sink=sink, args={"kind": "image", "title": "bad", "content": "not-base64"})
+
+    asyncio.run(exercise())
+    assert list(workspace.iterdir()) == []
+    assert [event.event_type for event in sink.events if event.event_type.startswith("artifact_")] == [
+        "artifact_created", "artifact_updated", "artifact_deleted", "artifact_created", "artifact_updated"]
+
+
 def test_child_addon_stores_into_the_parent_session(tmp_path: Path) -> None:
     store = ArtifactStore(tmp_path / "sessions")
     parent = ArtifactsAddon(store, tmp_path)
