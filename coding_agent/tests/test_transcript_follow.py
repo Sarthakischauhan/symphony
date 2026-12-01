@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.composer.input import QueuedTurn
+from coding_agent.tui.composer import QueuedTurn
 from coding_agent.tui.tools.calls import BashToolWidget, GenerateImageWidget, PatchDiffWidget
 from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
 from coding_agent.tui.tools.modal import ToolCallModal

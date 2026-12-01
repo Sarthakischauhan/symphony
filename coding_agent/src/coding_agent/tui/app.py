@@ -20,9 +20,9 @@ from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar
 from coding_agent.tui.chrome import TopBar
 from coding_agent.commands.catalog import model_options
-from coding_agent.tui.composer.input import Composer, PromptInput, QueuedPrompt, QueuedTurn
-from coding_agent.tui.composer.slash_menu import SlashMenu
-from coding_agent.tui.composer.surface import ComposerSurface
+from coding_agent.tui.composer import Composer, PromptInput, QueuedPrompt, QueuedTurn
+from coding_agent.tui.composer import SlashMenu
+from coding_agent.tui.composer import ComposerSurface
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.runs import SubagentSurface
 from coding_agent.tui.runs import TurnSurface
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from core_harness import Op
     from coding_agent.config.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
-    from coding_agent.tui.commands.manager import CommandManager
+    from coding_agent.tui.commands import CommandManager
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -202,7 +202,7 @@ class CodingAgentApp(
     @cached_property
     def _command_manager(self) -> CommandManager:
         """Slash-command handlers, loaded with their screens on the first command."""
-        from coding_agent.tui.commands.manager import CommandManager
+        from coding_agent.tui.commands import CommandManager
 
         return CommandManager(self)
 
@@ -372,7 +372,7 @@ class CodingAgentApp(
 
     def on_welcome_resume_requested(self, message: Welcome.ResumeRequested) -> None:
         message.stop()
-        from coding_agent.tui.commands.manager import resume_session
+        from coding_agent.tui.commands import resume_session
 
         self.run_worker(resume_session(self, message.session_id), exclusive=True, group="resume-session")
 
@@ -398,7 +398,7 @@ class CodingAgentApp(
 
     def show_model_picker(self) -> None:
         """Open the same model list as ``/model``, from a click on the model name."""
-        from coding_agent.tui.commands.manager import show_model_picker
+        from coding_agent.tui.commands import show_model_picker
 
         if self._agent is None:
             self.add_notice(OFFLINE_HINT, "error")

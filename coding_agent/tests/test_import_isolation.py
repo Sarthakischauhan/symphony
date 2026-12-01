@@ -107,15 +107,6 @@ def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
     assert done.stdout.strip() == ""
 
 
-def test_old_import_paths_hand_back_the_moved_objects() -> None:
-    from coding_agent.commands import catalog
-    from coding_agent.tui.commands import catalog as old_catalog
-
-    assert old_catalog.SLASH_COMMANDS is catalog.SLASH_COMMANDS
-    assert old_catalog.EFFORTS is catalog.EFFORTS
-    assert old_catalog.command_matches is catalog.command_matches
-
-
 # Loaded with the agent or on first use, never for the TUI's first paint.
 AFTER_FIRST_PAINT = ("pydantic", "core_harness", "markdown_it", "pygments", "httpx")
 

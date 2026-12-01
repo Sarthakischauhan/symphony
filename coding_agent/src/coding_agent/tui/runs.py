@@ -20,7 +20,7 @@ from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.chrome import display_workspace_path
 from coding_agent.tui.chrome import running_background_tasks
 from coding_agent.tui.chrome import footer_hint, render_footer
-from coding_agent.tui.composer.input import PromptInput
+from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.theme import APP_CSS
@@ -237,7 +237,7 @@ class TurnSurface:
                 self._presenter.refresh_chrome()
             self._busy = False
             if self._reload_queued:
-                from coding_agent.tui.commands.manager import reload_project
+                from coding_agent.tui.commands import reload_project
 
                 self._reload_queued = False
                 self.run_worker(reload_project(self), exclusive=False)
@@ -663,8 +663,8 @@ class SubagentSurface:
         if len(record.events) == before:
             return
         if self._pending_question_agent_id == child_id:
-            from coding_agent.tui.composer.input import PromptInput
-            from coding_agent.tui.composer.slash_menu import SlashMenu
+            from coding_agent.tui.composer import PromptInput
+            from coding_agent.tui.composer import SlashMenu
             self._pending_question_id = None
             self._pending_question_agent_id = ""
             self._pending_question_default = ""

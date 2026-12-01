@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from coding_agent.tui.composer.input import PromptInput, QueuedPrompt
-from coding_agent.tui.composer.slash_menu import SlashMenu
+from coding_agent.tui.composer import PromptInput, QueuedPrompt
+from coding_agent.tui.composer import SlashMenu
 
 
 class QuestionSurface:

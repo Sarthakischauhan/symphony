@@ -99,7 +99,7 @@ def test_model_list_request_includes_provider_and_context(monkeypatch):
 
 
 def test_command_catalog_is_the_tui_catalog(monkeypatch):
-    from coding_agent.tui.commands.catalog import SLASH_COMMANDS
+    from coding_agent.commands.catalog import SLASH_COMMANDS
 
     frames = []
     monkeypatch.setattr(stdio, "write_frame", frames.append)

@@ -174,8 +174,8 @@ def test_tui_reload_is_queued_while_busy_then_disposes_and_reports(
     new_registry.namespaces = lambda: ()  # type: ignore[attr-defined]
     new_agent = _agent(workspace, new_registry)
     log.write_text("", encoding="utf-8")
-    monkeypatch.setattr("coding_agent.tui.commands.manager.load_provider_env", lambda _workspace: None)
-    monkeypatch.setattr("coding_agent.tui.commands.manager.build_agent", lambda **_kwargs: new_agent)
+    monkeypatch.setattr("coding_agent.tui.commands.load_provider_env", lambda _workspace: None)
+    monkeypatch.setattr("coding_agent.tui.commands.build_agent", lambda **_kwargs: new_agent)
     app = CodingAgentApp(workspace=workspace)
     notices: list[str] = []
 

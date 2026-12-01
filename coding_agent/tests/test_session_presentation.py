@@ -11,7 +11,7 @@ from textual.app import App
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images, session_report
-from coding_agent.tui.commands.manager import SessionModal
+from coding_agent.tui.commands import SessionModal
 from coding_agent.tui.theme import PaletteVariables
 
 

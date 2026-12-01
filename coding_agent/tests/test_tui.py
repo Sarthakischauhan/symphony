@@ -41,7 +41,7 @@ from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.config.config import CodingAgentConfig, LearningConfig, ApprovalConfig
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.composer.input import QueuedTurn
+from coding_agent.tui.composer import QueuedTurn
 from coding_agent.commands.catalog import (
     EFFORT_CATALOG,
     ModelOption,
@@ -100,8 +100,8 @@ from coding_agent.tui.chrome import (
 )
 from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.chrome import display_workspace_path, read_git_branch, topbar_text
-from coding_agent.tui.composer.input import PromptInput
-from coding_agent.tui.composer.slash_menu import SlashMenu
+from coding_agent.tui.composer import PromptInput
+from coding_agent.tui.composer import SlashMenu
 from coding_agent.tui.events import RunMetrics, UiRunState
 from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
 from coding_agent.tui.transcript.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
@@ -3254,8 +3254,8 @@ def test_reload_refreshes_config_without_clearing_conversation(
         built_with.update(kwargs)
         return reloaded_agent
 
-    monkeypatch.setattr("coding_agent.tui.commands.manager.load_provider_env", _load_provider_env)
-    monkeypatch.setattr("coding_agent.tui.commands.manager.build_agent", _build_agent)
+    monkeypatch.setattr("coding_agent.tui.commands.load_provider_env", _load_provider_env)
+    monkeypatch.setattr("coding_agent.tui.commands.build_agent", _build_agent)
 
     async def _run() -> None:
         async with app.run_test() as pilot:

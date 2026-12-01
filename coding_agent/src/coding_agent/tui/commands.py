@@ -1,50 +1,85 @@
-"""Slash-command handlers and dispatcher."""
-
+"""Slash-command handlers for the TUI."""
 from __future__ import annotations
 
-import json
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
+import json
+import uuid
 
 from core_ai import find_provider, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from core_harness import estimate_text_tokens
-from coding_agent.agent import build_agent
-from coding_agent.addons.manager.report import addons_report
-from coding_agent.addons.manager.tool_changes import tool_change_notice
-from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
-from coding_agent.commands.installed import discover, saved_config
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.presentation import session_images
-from coding_agent.config.config import ensure_spawn_settings
-from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from textual.containers import Container
 from textual.widgets import Static
 
+from coding_agent.addons.manager.report import addons_report
+from coding_agent.addons.manager.tool_changes import tool_change_notice
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.presentation import session_images
+from coding_agent.agent import build_agent
+from coding_agent.commands.catalog import SLASH_COMMANDS, effort_options_for_model, find_model, find_personality, model_options, model_info, model_supports_effort, personality_options
+from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
+from coding_agent.commands.installed import discover, saved_config
+from coding_agent.commands.themes_cli import available_themes, choose_theme
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
+from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.commands.theme import select_theme, show_theme_picker
-from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import CONTENT_MODAL_CSS
-from coding_agent.tui.tools.images import ImageAttachment, image_summary
 from coding_agent.tui.screens.context import ContextModal
 from coding_agent.tui.screens.diff import DiffModal
 from coding_agent.tui.screens.extensions import ExtensionsModal
 from coding_agent.tui.screens.learning import LearningModal
+from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.screens.onboard import ProviderOnboardScreen
+from coding_agent.tui.screens.theme_picker import ThemeEntry, ThemePickerScreen
+from coding_agent.tui.theme import CONTENT_MODAL_CSS
+from coding_agent.tui.theme import ThemePalette, palette_for
+from coding_agent.tui.theme import selected_palette
+from coding_agent.tui.tools.images import ImageAttachment, image_summary
+
 if TYPE_CHECKING:
     from coding_agent.tui.app import CodingAgentApp
 
-from coding_agent.commands.catalog import (
-    SLASH_COMMANDS,
-    effort_options_for_model,
-    find_model,
-    find_personality,
-    model_options,
-    model_info,
-    model_supports_effort,
-    personality_options,
-)
+
+OVERRIDE_NOTE = "Your theme.toml overrides every theme, so previews will not change the colors."
+
+
+def theme_entries(app: CodingAgentApp) -> tuple[ThemeEntry, ...]:
+    entries = [ThemeEntry(DEFAULT_THEME, "Symphony", None)]
+    for theme in available_themes(app.workspace, app.config):
+        entries.append(ThemeEntry(theme.qualified_name, theme.base, palette_for(theme)))
+    return tuple(entries)
+
+
+def select_theme(app: CodingAgentApp, argument: str) -> None:
+    """Use the theme ``argument`` names and save it."""
+    try:
+        config = choose_theme(app.workspace, argument)
+        palette = selected_palette(config, app.workspace)
+    except ValueError as exc:
+        app.add_notice(f"{exc}. Run /theme to see the themes.", "warning")
+        return
+    app.config = config
+    app.show_theme(palette)
+    app.add_update(f"Theme set to {config.theme}")
+    if user_theme_path().is_file():
+        app.add_notice(OVERRIDE_NOTE, "info")
+
+
+def show_theme_picker(app: CodingAgentApp) -> None:
+    """Preview themes as the highlight moves; Enter saves one, Esc puts the old one back."""
+    entries = theme_entries(app)
+    previous: ThemePalette | None = app._palette
+    note = OVERRIDE_NOTE if user_theme_path().is_file() else ""
+
+    def chosen(name: str | None) -> None:
+        if name is None:
+            app.show_theme(previous)
+            return
+        select_theme(app, name)
+
+    app.push_screen(ThemePickerScreen(entries, app.config.theme, app.show_theme, note), chosen)
+
 
 class SessionModal(ModalBase[None]):
     """Durable session archive, including images saved beside the transcript."""
@@ -72,8 +107,6 @@ class SessionModal(ModalBase[None]):
             yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")
 
 
-
-# --- model_switcher.py ---
 def select_model(app: CodingAgentApp, argument: str) -> None:
     agent = app._agent
     assert agent is not None
@@ -130,7 +163,7 @@ def show_personality_picker(app: CodingAgentApp) -> None:
     current = app.config.personality or ""
     app.query_one("#slash-menu").set_personalities(personality_options(), current)
 
-# --- effort_switcher.py ---
+
 def select_effort(app: CodingAgentApp, argument: str) -> None:
     value = argument.strip().lower()
     efforts = effort_options_for_model(app._agent.harness.model_id)
@@ -156,7 +189,6 @@ def show_effort_picker(app: CodingAgentApp) -> None:
     app.query_one("#slash-menu").set_efforts(efforts, current)
 
 
-# --- reload.py ---
 def show_installed(app: CodingAgentApp) -> None:
     """Open the extensions screen for the running agent, or the saved setup when there is none."""
     agent = app._agent
@@ -230,7 +262,6 @@ async def reload_project(app: CodingAgentApp) -> None:
         app.add_notice(f"Reload failed · {exc}", "error")
 
 
-# --- session.py ---
 async def start_new_session(app: CodingAgentApp) -> None:
     agent = app._agent
     assert agent is not None
@@ -300,7 +331,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     app.load_session_history()  # a worker: it paints the history as it loads
     app.query_one("#prompt").focus()
 
-# --- status.py ---
+
 def show_status(app: CodingAgentApp) -> None:
     if app._agent is None:
         app.add_notice("Status · offline", "warning")
@@ -349,7 +380,6 @@ async def show_context(app: CodingAgentApp) -> None:
                                  tool_tokens=tool_tokens, tool_count=len(schemas)))
 
 
-# --- compact.py ---
 async def compact_context(app: CodingAgentApp) -> None:
     """Run the harness-mounted compactor on the saved conversation.
 
@@ -370,7 +400,6 @@ async def compact_context(app: CodingAgentApp) -> None:
         app._presenter.refresh_chrome()
 
 
-# --- command_manager.py ---
 class CommandManager:
     """Parse slash commands and run the matching handler."""
 
@@ -512,7 +541,7 @@ def on_provider_onboard(app: CodingAgentApp, providers: tuple[str, ...] | None) 
 
 
 async def reload_after_provider(app: CodingAgentApp) -> None:
-    from coding_agent.tui.commands.manager import reload_project
+    from coding_agent.tui.commands import reload_project
 
     await reload_project(app)
     current = configured_provider_ids()
