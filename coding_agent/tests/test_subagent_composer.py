@@ -6,7 +6,9 @@ from pathlib import Path
 from gated_child import GatedChildRegistry, gated_agent, spawn_child
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.commands.manager import BUSY_SWITCH_NOTICE, fork_session
+from coding_agent.tui.chrome import ComposerOverlay
+from coding_agent.tui.commands.fork import QUEUED_AFTER_FORK_NOTICE, fork_session
+from coding_agent.tui.commands.manager import BUSY_SWITCH_NOTICE
 from coding_agent.tui.composer import Composer, PromptInput
 from coding_agent.tui.runtime.subagent import SubagentScreen
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
@@ -154,8 +156,8 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
             assert [summary.session_id for summary in await store.list_sessions()] == before
             app._busy = False
 
-            # A message sent while the fork is written is queued, not started,
-            # and the fork is opened.
+            # A message sent while the fork is written is queued, not started;
+            # after the switch it waits, visibly, until the user sends it.
             fork_session_call = store.fork_session
             busy_during_fork = []
 
@@ -170,9 +172,48 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
             monkeypatch.setattr(store, "fork_session", fork_and_watch)
             await fork_session(app)
             assert busy_during_fork == [True]
-            assert [turn.text for turn in app._queued_turns] == ["Follow up"]
-            assert all(message.message_text != "Follow up" for message in app.query(UserMessage))
             assert app.session_id != parent_session and not app._busy
+            assert any(f"Forked · {app.session_id[:8]}" in text for text in _notices(app))
+            assert [turn.text for turn in app._queued_turns] == ["Follow up"]
+            assert app.query_one("#queued-prompt-row").display
+            assert any(QUEUED_AFTER_FORK_NOTICE in text for text in _notices(app))
+            assert all(message.message_text != "Follow up" for message in app.query(UserMessage))
+            await pilot.pause()
+            await pilot.click("#queued-send-now")
+            await _wait_for(pilot, lambda: not app._busy and not app._queued_turns)
+            assert "Follow up" in [message.message_text for message in app.query(UserMessage)]
+            sent = await store.load_transcript(session_id=app.session_id)
+            assert [m.content for m in sent if m.role == "user"][-1] == "Follow up"
+
+    asyncio.run(run())
+
+
+def test_escape_during_a_fork_neither_cancels_nor_leaves_a_banner(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+    registry = GatedChildRegistry()
+
+    async def run():
+        async with app.run_test(size=(120, 40)) as pilot:
+            agent = gated_agent(tmp_path, registry, sink=app.sink)
+            app._agent = agent
+            app.session_id = agent.session_id
+            await agent.run("Parent task")
+            store = agent.session_store
+            fork_session_call = store.fork_session
+            overlay = app.query_one("#composer-overlay", ComposerOverlay)
+            seen = []
+
+            async def fork_with_escape(session_id, checkpoint_id=None):
+                for _ in range(2):
+                    await pilot.press("escape")
+                seen.append((overlay.display, overlay.title, app.sink.cancelled))
+                return await fork_session_call(session_id, checkpoint_id)
+
+            monkeypatch.setattr(store, "fork_session", fork_with_escape)
+            await fork_session(app)
+            assert seen == [(False, "", False)]
+            assert not overlay.display and not app.sink.cancelled
             assert any(f"Forked · {app.session_id[:8]}" in text for text in _notices(app))
 
     asyncio.run(run())
