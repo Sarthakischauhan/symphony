@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.chrome import running_background_tasks
-from coding_agent.tui.screens.dashboard import AgentDashboard, JobLogScreen
+from coding_agent.tui.panels import AgentDashboard, JobLogScreen
 from textual.widgets import TextArea
 from rich.cells import cell_len
 from core_harness import ChildTask
@@ -66,7 +66,7 @@ def test_the_top_bar_polls_the_source_it_was_given(tmp_path: Path) -> None:
 
 
 def test_click_background_task_opens_dashboard(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run() -> None:
@@ -119,7 +119,7 @@ def test_click_background_task_opens_dashboard(tmp_path: Path, monkeypatch) -> N
 def test_dashboard_opens_subagent(tmp_path: Path, monkeypatch) -> None:
     from coding_agent.tui.runs import SubagentRecord, SubagentScreen
 
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run() -> None:

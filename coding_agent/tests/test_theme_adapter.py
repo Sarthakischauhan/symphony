@@ -16,7 +16,7 @@ from coding_agent.tui.theme import ANSI_BASES, base_palette
 from coding_agent.tui.theme import SYNTAX_MAPPINGS, UI_MAPPINGS
 from coding_agent.tui.theme import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS, load_theme, packaged_theme_path
 from coding_agent.tui.theme import palette_for
-from coding_agent.tui.screens.diff import _numbered_diff
+from coding_agent.tui.panels import _numbered_diff
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.syntax import PaletteSyntaxTheme
 

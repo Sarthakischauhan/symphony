@@ -28,7 +28,7 @@ from textual.widgets import OptionList, Static
 from core_ai.types import Message, StreamEvent
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.jsonl import SessionSummary
-from coding_agent.tui.screens.context import ContextModal
+from coding_agent.tui.modals import ContextModal
 from coding_agent.tui.theme import PaletteVariables
 from core_harness import HarnessResult
 from core_harness import (
@@ -56,7 +56,7 @@ from coding_agent.commands.catalog import (
 )
 from coding_agent.tui.events import ControlPlaneEvent
 from coding_agent.tui.sink import TextualEventSink
-from coding_agent.tui.screens.file_selector import (
+from coding_agent.tui.panels import (
     WorkspaceFileIndex,
     active_file_mention,
     complete_file_mention,
@@ -64,12 +64,12 @@ from coding_agent.tui.screens.file_selector import (
 )
 from coding_agent.tui.tool_views import ImageAttachment
 from coding_agent.tui.images import build_user_content, display_from_content, dropped_image_paths, image_summary
-from coding_agent.tui.screens.modal import ContentModal
-from coding_agent.tui.screens.diff import DiffFileCard, DiffModal
+from coding_agent.tui.base import ContentModal
+from coding_agent.tui.panels import DiffFileCard, DiffModal
 from coding_agent.tui.images import ImageModal
 from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentWidget
-from coding_agent.tui.screens.history import load_session_history
-from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
+from coding_agent.tui.history import load_session_history
+from coding_agent.tui.startup import ResumeApp, SessionOption, load_session_options
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.theme import themed_markdown
@@ -1071,7 +1071,7 @@ def test_diff_modal_shows_file_names_and_change_stats(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        "coding_agent.tui.screens.diff.read_workspace_diff",
+        "coding_agent.tui.panels.read_workspace_diff",
         lambda _workspace: (
             "diff --git a/src/app.py b/src/app.py\n"
             "--- a/src/app.py\n"
@@ -1956,13 +1956,13 @@ def test_workspace_file_index_scans_once(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "turn.py").write_text("pass\n", encoding="utf-8")
     walks = {"n": 0}
-    from coding_agent.tui.screens.file_selector import _scan_workspace
+    from coding_agent.tui.panels import _scan_workspace
 
     def counting_scan(*args: object, **kwargs: object):
         walks["n"] += 1
         return _scan_workspace(*args, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.screens.file_selector._scan_workspace", counting_scan)
+    monkeypatch.setattr("coding_agent.tui.panels._scan_workspace", counting_scan)
     index = WorkspaceFileIndex(tmp_path)
     first = file_matches(tmp_path, "turn", index=index)
     second = file_matches(tmp_path, "turn", index=index)
@@ -1999,7 +1999,7 @@ def test_resume_options_use_existing_persistence_api() -> None:
 
 
 def test_resume_title_clipping_has_linear_measurement_cost(monkeypatch) -> None:
-    from coding_agent.tui.screens import resume
+    from coding_agent.tui import startup as resume
 
     original = resume.cell_len
     measured = 0

@@ -26,9 +26,9 @@ from coding_agent.tui.composer import ComposerSurface
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.runs import SubagentSurface
 from coding_agent.tui.runs import TurnSurface
-from coding_agent.tui.screens.ask import QuestionSurface
-from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
-from coding_agent.tui.screens.modal import ModalBase
+from coding_agent.tui.composer import QuestionSurface
+from coding_agent.tui.panels import WorkspaceFileIndex
+from coding_agent.tui.base import ModalBase
 from coding_agent.tui.chrome import TerminalTitleSurface
 from coding_agent.tui.theme import APP_CSS, PaletteVariables
 from coding_agent.tui.theme import SYMPHONY_RICH_THEME
@@ -382,7 +382,7 @@ class CodingAgentApp(
 
     def show_cost_breakdown(self) -> None:
         """Open the per-model spend for this session, from a click on the cost."""
-        from coding_agent.tui.screens.cost import CostBreakdownScreen
+        from coding_agent.tui.modals import CostBreakdownScreen
 
         costs = self._ui_state.metrics.model_costs
         if not costs:
@@ -391,7 +391,7 @@ class CodingAgentApp(
 
     def show_artifacts(self) -> None:
         """Open the latest version of each session artifact in a list."""
-        from coding_agent.tui.screens.artifacts import ArtifactsScreen
+        from coding_agent.tui.transcript import ArtifactsScreen
 
         if self._session_artifacts:
             self.push_screen(ArtifactsScreen(list(self._session_artifacts.values())))
@@ -478,7 +478,7 @@ class CodingAgentApp(
         self.action_cancel_run()
 
     def action_dashboard(self) -> None:
-        from coding_agent.tui.screens.dashboard import AgentDashboard
+        from coding_agent.tui.panels import AgentDashboard
 
         self.push_screen(AgentDashboard(
             self._agent.harness if self._agent is not None else None,
@@ -529,7 +529,7 @@ def run_tui(
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
     if not has_configured_provider():
-        from coding_agent.tui.screens.onboard import OnboardApp
+        from coding_agent.tui.startup import OnboardApp
 
         OnboardApp(workspace).run()
         load_provider_env(workspace)

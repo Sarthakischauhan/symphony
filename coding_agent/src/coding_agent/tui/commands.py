@@ -25,13 +25,13 @@ from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.screens.context import ContextModal
-from coding_agent.tui.screens.diff import DiffModal
-from coding_agent.tui.screens.extensions import ExtensionsModal
-from coding_agent.tui.screens.learning import LearningModal
-from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.screens.onboard import ProviderOnboardScreen
-from coding_agent.tui.screens.theme_picker import ThemeEntry, ThemePickerScreen
+from coding_agent.tui.modals import ContextModal
+from coding_agent.tui.panels import DiffModal
+from coding_agent.tui.modals import ExtensionsModal
+from coding_agent.tui.modals import LearningModal
+from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.startup import ProviderOnboardScreen
+from coding_agent.tui.modals import ThemeEntry, ThemePickerScreen
 from coding_agent.tui.theme import CONTENT_MODAL_CSS
 from coding_agent.tui.theme import ThemePalette, palette_for
 from coding_agent.tui.theme import selected_palette
@@ -437,7 +437,7 @@ class CommandManager:
         elif command == "dashboard":
             app.action_dashboard()
         elif command == "usage":
-            from coding_agent.tui.screens.usage import UsageScreen
+            from coding_agent.tui.modals import UsageScreen
 
             app.push_screen(UsageScreen())
         elif command == "context":

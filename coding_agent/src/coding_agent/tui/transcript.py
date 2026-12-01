@@ -19,7 +19,7 @@ from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
 from textual.await_remove import AwaitRemove
-from textual.containers import VerticalScroll
+from textual.containers import Container, VerticalScroll
 from textual.geometry import Offset
 from textual.selection import Selection
 from textual.strip import Strip
@@ -28,7 +28,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 from textual.widgets import TextArea
 
-from coding_agent.tui.screens.modal import ContentModal
+from coding_agent.tui.base import ContentModal, ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
 from coding_agent.tui.welcome import Welcome
@@ -930,57 +930,28 @@ def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
     return _MERMAID_FENCE.sub(draw, content).strip() or " ", tuple(diagrams)
 
 
+class ArtifactsScreen(ModalBase[None]):
+    """List the latest versions of the session's artifacts."""
 
+    CSS = """
+    ArtifactsScreen { align: center middle; background: rgba(0, 0, 0, 0.52); }
+    #artifacts-pane {
+        width: 80; max-width: 90%; height: auto; max-height: 80%;
+        padding: 0 1 1 1; background: $palette-background; border: round $palette-edge;
+    }
+    #artifacts-title { height: 3; padding: 1 1 0 1; text-style: bold; color: $palette-foreground; }
+    #artifacts-list { height: auto; max-height: 20; }
+    #artifacts-list .artifact { height: auto; padding: 0 1 1 1; }
+    """
 
+    def __init__(self, artifacts: list[tuple[str, str, Path]]) -> None:
+        super().__init__()
+        self.artifacts = artifacts
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    def compose(self) -> ComposeResult:
+        with Container(id="artifacts-pane"):
+            yield ModalCloseButton("esc", id="modal-close")
+            yield Static("Artifacts", id="artifacts-title")
+            with ModalScroll(id="artifacts-list"):
+                for title, detail, path in self.artifacts:
+                    yield ArtifactRow(title, detail, path)

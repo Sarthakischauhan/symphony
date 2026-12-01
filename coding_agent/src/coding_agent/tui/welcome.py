@@ -143,7 +143,7 @@ class Welcome(Static):
             )
 
     def _load_recent(self, persistence: JsonlPersistence, current: str) -> None:
-        from coding_agent.tui.screens.resume import _relative_time, load_session_options
+        from coding_agent.tui.startup import _relative_time, load_session_options
 
         try:
             options = asyncio.run(load_session_options(persistence))

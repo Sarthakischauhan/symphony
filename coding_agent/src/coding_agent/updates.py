@@ -201,7 +201,7 @@ def update_main(argv: list[str] | None = None) -> int:
 
 
 def _screen_prompt(current: str, latest: str) -> bool:
-    from coding_agent.tui.screens.update import ask_to_update
+    from coding_agent.tui.startup import ask_to_update
 
     return ask_to_update(current, latest)
 

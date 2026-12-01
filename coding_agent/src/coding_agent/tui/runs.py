@@ -22,7 +22,7 @@ from coding_agent.tui.chrome import running_background_tasks
 from coding_agent.tui.chrome import footer_hint, render_footer
 from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.events import UiRunState
-from coding_agent.tui.screens.modal import ModalBase
+from coding_agent.tui.base import ModalBase
 from coding_agent.tui.theme import APP_CSS
 from coding_agent.tui.tool_views import BashToolHeader, ToolCallWidget
 from coding_agent.tui.transcript import UserMessage
@@ -105,7 +105,7 @@ class TurnSurface:
     async def load_session_history(self) -> None:
         if self._agent is None:
             return
-        from coding_agent.tui.screens.history import load_session_history
+        from coding_agent.tui.history import load_session_history
 
         older_slices = await load_session_history(self._agent, self)
         # The loader has painted the newest turn. Add the rest in one update
@@ -704,7 +704,7 @@ class SubagentSurface:
     def _show_child_question(self, payload: Mapping[str, Any]) -> None:
         """Surface child questions through the parent's interactive composer."""
         if isinstance(self.screen, SubagentScreen):
-            from coding_agent.tui.screens.modal import dismiss_overlay
+            from coding_agent.tui.base import dismiss_overlay
 
             dismiss_overlay(self.screen)
             self.call_after_refresh(self._show_question, dict(payload))
@@ -811,7 +811,7 @@ class SubagentTasksScreen(ModalBase[None]):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         record = self._subagents.get(event.option.id)
         if record is not None:
-            from coding_agent.tui.screens.modal import dismiss_overlay
+            from coding_agent.tui.base import dismiss_overlay
 
             dismiss_overlay(self)
             self.app.call_after_refresh(self.app.open_subagent, record)
