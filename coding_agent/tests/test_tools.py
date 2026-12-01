@@ -40,7 +40,7 @@ GIF_1X1 = (
 
 def test_tool_surface_is_small(tmp_path: Path) -> None:
     assert [tool.name for tool in build_tools(tmp_path)] == [
-        "read_file", "write_file", "save_artifact", "create_artifact", "update_artifact", "delete_artifact", "patch", "bash", "search", "web_search", "ask_user"
+        "read_file", "write_file", "create_artifact", "update_artifact", "delete_artifact", "patch", "bash", "search", "web_search", "ask_user"
 
     ]
 
@@ -57,7 +57,7 @@ def test_image_generation_is_not_exposed(tmp_path: Path) -> None:
             config.web_search.enabled = web_search_enabled
             names = {tool.name for tool in build_tools(tmp_path, config=config, learning_enabled=learning_enabled)}
             assert "generate_image" not in names
-            assert "save_artifact" in names
+            assert "save_artifact" not in names
 
 
 def test_read_file_returns_image_parts_by_type(tmp_path: Path) -> None:

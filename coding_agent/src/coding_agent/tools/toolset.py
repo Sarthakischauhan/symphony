@@ -18,7 +18,6 @@ from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
-from coding_agent.tools.save_artifact import SaveArtifactTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.web_search import WebSearchTool
 from coding_agent.tools.write_file import WriteFileTool
@@ -26,7 +25,6 @@ from coding_agent.tools.write_file import WriteFileTool
 TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     ReadFileTool,
     WriteFileTool,
-    SaveArtifactTool,
     CreateArtifactTool,
     UpdateArtifactTool,
     DeleteArtifactTool,

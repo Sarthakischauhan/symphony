@@ -1,6 +1,6 @@
 """Files that match an artifact suffix but are project plumbing, not output.
 
-Auto-capture skips them; ``save_artifact`` still keeps any of them on request.
+Auto-capture skips them; ``create_artifact`` can still keep them on request.
 """
 
 from __future__ import annotations

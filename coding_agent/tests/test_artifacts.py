@@ -28,7 +28,7 @@ from coding_agent.addons.artifacts.store import content_digest
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.protocols.requests import artifact_get, artifact_list
-from coding_agent.tools.save_artifact import SaveArtifactArgs, SaveArtifactTool
+from coding_agent.tools.create_artifact import CreateArgs
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui import transcript as artifact_row
@@ -208,18 +208,17 @@ def test_store_rejects_traversal_and_unknown_ids(tmp_path: Path) -> None:
     assert store.manifests("empty") == []
 
 
-# save_artifact
+# create_artifact validation
 
 
-def test_save_artifact_rejects_other_kinds(tmp_path: Path) -> None:
+@pytest.mark.parametrize("args", [
+    {"kind": "file", "path": "a.txt"}, {"kind": "json"},
+    {"kind": "json", "path": "x", "content": "{}"},
+    {"kind": "json", "path": "  "}, {"kind": "json", "content": "{}"},
+])
+def test_create_artifact_invalid_arguments(args: dict) -> None:
     with pytest.raises(ValidationError):
-        SaveArtifactArgs.model_validate({"path": "a.txt", "kind": "file"})
-    (tmp_path / "out.txt").write_text("a,b\n")
-    (tmp_path / "bad.json").write_text("{")
-    tool = SaveArtifactTool(tmp_path)
-    assert tool.run("out.txt", ArtifactKind.CSV, "Report") == "saved out.txt as csv artifact 'Report'"
-    assert tool.run("bad.json", ArtifactKind.JSON).startswith("error: cannot save bad.json")
-    assert tool.run("out.txt", ArtifactKind.IMAGE).startswith("error:")
+        CreateArgs.model_validate(args)
 
 
 # Add-on
@@ -249,8 +248,8 @@ def test_agent_run_emits_created_then_updated_and_serves_stdio(tmp_path: Path) -
         [("write_file", {"path": "data.csv", "content": "a\n1\n"})],
         [("write_file", {"path": "data.csv", "content": "a\n2\n"}),
          ("bash", {"command": "printf '{\"ok\": true}' > out.txt"})],
-        [("save_artifact", {"path": "out.txt", "kind": "json", "title": "Result"}),
-         ("save_artifact", {"path": "out.txt", "kind": "file"})],
+        [("create_artifact", {"path": "out.txt", "kind": "json", "title": "Result"}),
+         ("create_artifact", {"path": "out.txt", "kind": "file"})],
     ]
     sink = EventSink()
     agent = CodingAgent(
@@ -425,11 +424,37 @@ def test_generated_site_is_still_captured_beside_an_app(tmp_path: Path) -> None:
     assert [item.source for item in captured] == ["preview"]
 
 
-def test_noise_can_still_be_saved_explicitly(tmp_path: Path) -> None:
+def test_create_from_paths_captures_site_and_noise(tmp_path: Path) -> None:
+    sink = EventSink()
+    agent = CodingAgent(registry=ScriptedRegistry({}), model_id="fake:test-model", workspace=tmp_path,
+                        sink=sink, config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True))
+    create = next(tool for tool in agent.tools if tool.name == "create_artifact")
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("<h1>hi</h1>")
+    (site / "app.css").write_text("h1{}")
     (tmp_path / "package.json").write_text('{"name": "x"}')
-    addon = ArtifactsAddon(ArtifactStore(tmp_path / "sessions"), tmp_path)
-    call = ToolCall(id="s", name="save_artifact", arguments={"path": "package.json", "kind": "json"})
-    assert [c.source for c in addon.snapshots(call, ToolResult(status="success", content="ok"))] == ["package.json"]
+    (tmp_path / "bad.json").write_text("{")
+
+    async def exercise() -> None:
+        store = agent.artifacts.store
+        result = await create.execute(sink=sink, args={"kind": "html", "path": "site"})
+        identifier = result.split()[-1]
+        manifest = store.get(agent.session_id, identifier)
+        assert manifest.title == "site" and store.files(agent.session_id, manifest) == ["app.css", "index.html"]
+        assert await create.execute(sink=sink, args={"kind": "html", "path": "site"}) == f"unchanged artifact {identifier}"
+        (site / "app.css").write_text("h1{color:red}")
+        assert await create.execute(sink=sink, args={"kind": "html", "path": "site"}) == f"updated artifact {identifier}"
+        result = await create.execute(sink=sink, args={"kind": "json", "path": "package.json"})
+        assert store.get(agent.session_id, result.split()[-1]).source == "package.json"
+        with pytest.raises(ValueError):
+            await create.execute(sink=sink, args={"kind": "json", "path": "bad.json"})
+        with pytest.raises(ValueError):
+            await create.execute(sink=sink, args={"kind": "csv", "path": "site"})
+
+    asyncio.run(exercise())
+    assert len([e for e in sink.events if e.event_type == "artifact_created"]) == 2
+    assert "exactly one" in create.parameters["properties"]["path"]["description"]
 
 
 def git(repo: Path, *args: str) -> None:
@@ -459,8 +484,6 @@ def test_patched_tracked_html_and_json_are_source_edits(tmp_path: Path) -> None:
     assert captured("patch", "fresh.json") == ["fresh.json"]
     assert captured("patch", "site/index.html") == ["site"]
     assert captured("write_file", "page.html") == ["page.html"]
-    save = ToolCall(id="s", name="save_artifact", arguments={"path": "page.html", "kind": "html"})
-    assert [c.source for c in addon.snapshots(save, ToolResult(status="success", content="ok"))] == ["page.html"]
 
 
 def test_resumed_tui_session_shows_its_artifact_rows(tmp_path: Path) -> None:
