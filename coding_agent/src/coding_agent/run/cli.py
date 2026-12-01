@@ -81,7 +81,7 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
 
 
 def continue_interrupted(workspace: Path, *, model: Optional[str] = None) -> int:
-    persistence = JsonlPersistence(sessions_dir(workspace))
+    persistence = JsonlPersistence(sessions_dir())
     found = asyncio.run(interrupted_session(persistence))
     if found is None:
         print("nothing to continue: the most recent session was not interrupted mid-run")

@@ -122,7 +122,7 @@ def test_persistence_honors_configured_symphony_home(tmp_path, monkeypatch):
     from coding_agent.addons.persistence.active import active_dir
 
     monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path / "custom"))
-    assert sessions_dir(client="tui") == tmp_path / "custom" / "tui" / "sessions"
+    assert sessions_dir(client="tui") == tmp_path / "custom" / "tui" / "sessions" / "v2"
     assert active_dir() == tmp_path / "custom" / "active"
 
 

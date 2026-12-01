@@ -129,7 +129,7 @@ class CodingAgent:
         self.registry = registry
         self.model_id = model_id
         self.session_id = session_id or str(uuid.uuid4())
-        self.persistence = persistence or JsonlPersistence(sessions_dir(self.workspace))
+        self.persistence = persistence or JsonlPersistence(sessions_dir())
         self.goal = ""
         if isinstance(self.persistence, JsonlPersistence):
             self.persistence.checkpoint_metadata = self._checkpoint_metadata
@@ -158,7 +158,7 @@ class CodingAgent:
         )
         self.discover_extensions()
         self.bash_jobs = BashJobs(
-            sessions_dir(self.workspace) / "jobs",
+            sessions_dir() / "jobs",
             max_seconds=self.config.tools.bash.max_background_seconds,
         )
         self.tools = tools if tools is not None else build_tools(
@@ -361,11 +361,6 @@ class CodingAgent:
         session_id: Optional[str] = None,
     ) -> HarnessResult:
         """Run the agent. Rejected OAuth tokens are refreshed inside the provider."""
-        # UI/protocol state must not be bypassed by direct API or headless resume.
-        from coding_agent.addons.persistence.compatibility import validate_session_workflow
-
-        effective_session = session_id or self.session_id
-        await asyncio.to_thread(validate_session_workflow, self._session_dir(effective_session), effective_session)
         self._active_runs += 1
         try:
             return await self._run_turns(user_input, conversation=conversation, session_id=session_id)
@@ -534,7 +529,7 @@ def build_agent(
         overrides=overrides or None,
     )
     profile = load_agent_profile(workspace, profile_name) if profile_name else None
-    store = JsonlPersistence(sessions_dir(workspace, client=client))
+    store = JsonlPersistence(sessions_dir(client=client))
     agent = CodingAgent(
         registry=registry,
         model_id=default_model_id(registry, model_id or (profile.model if profile else "") or resolved.last_model),

@@ -199,7 +199,7 @@ def test_a_session_held_elsewhere_is_not_opened(web):
     from core_ai.types import Message
 
     sid = str(uuid.uuid4())
-    store = JsonlPersistence(sessions_dir(web.workspace, client="web"))
+    store = JsonlPersistence(sessions_dir(client="web"))
     store.client = "web"
     asyncio.run(store.save_conversation(session_id=sid, messages=[Message(role="user", content="Held task")]))
     # The TUI (here, a lease in this process) holds it: the lock is per lease, not per process.
@@ -223,7 +223,7 @@ def test_saved_web_sessions_list_and_read_without_an_agent(web):
     from core_ai.types import Message
 
     sid = str(uuid.uuid4())
-    store = JsonlPersistence(sessions_dir(web.workspace, client="web"))
+    store = JsonlPersistence(sessions_dir(client="web"))
     store.client = "web"
     asyncio.run(store.save_conversation(session_id=sid, messages=[Message(role="user", content="Historical web task")]))
     listing = request(web)[1]

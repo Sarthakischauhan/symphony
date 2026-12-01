@@ -112,7 +112,7 @@ class CodingAgentBackend:
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
         # The web client's sessions, read for history.
-        self.store = JsonlPersistence(sessions_dir(workspace, client=CLIENT))
+        self.store = JsonlPersistence(sessions_dir(client=CLIENT))
         self.store.client = CLIENT
         self._opening = asyncio.Lock()
         self._closed = False

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from coding_agent.config.config import LearningConfig
-from coding_agent.addons.persistence.artifacts import append_bytes, fsync_dir, publish, safe_path
+from coding_agent.addons.persistence.files import append_bytes, fsync_dir, publish, safe_path
 from coding_agent.addons.learning.sanitize import sanitize_memory, sanitize_task, sanitize_text
 
 logger = logging.getLogger(__name__)

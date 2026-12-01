@@ -40,87 +40,6 @@ def test_state_is_saved_and_loaded_within_session_bundle(tmp_path, monkeypatch, 
     assert resumed.harness.reasoning_effort == "high"
 
 
-def test_legacy_state_is_migrated_to_bundle_on_load(tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    legacy = commands._state_path(SESSION_ID)
-    legacy.parent.mkdir(parents=True)
-    original = '{"mode": "build", "effort": "low", "extra": "preserved"}\n'
-    legacy.write_text(original)
-    persistence = JsonlPersistence(tmp_path / "sessions")
-    agent = make_agent(tmp_path, persistence)
-
-    commands.load_state(agent)
-
-    assert agent.harness.reasoning_effort == "low"
-    assert (persistence.session_dir(SESSION_ID) / "state.json").read_text() == original
-    assert not legacy.exists()
-
-
-def test_legacy_state_is_preserved_when_command_updates_it(tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    legacy = commands._state_path(SESSION_ID)
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text(json.dumps({"mode": "build", "extra": "preserved"}))
-    persistence = JsonlPersistence(tmp_path / "sessions")
-    agent = make_agent(tmp_path, persistence)
-
-    asyncio.run(commands.execute(agent, "/effort default"))
-
-    state = persistence.session_dir(SESSION_ID) / "state.json"
-    assert json.loads(state.read_text()) == {
-        "extra": "preserved", "effort": "default",
-    }
-    assert not legacy.exists()
-
-
-def test_existing_bundle_state_takes_precedence_over_legacy(tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    legacy = commands._state_path(SESSION_ID)
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text('{"effort": "high"}')
-    persistence = JsonlPersistence(tmp_path / "sessions")
-    state = persistence.session_dir(SESSION_ID) / "state.json"
-    state.parent.mkdir(parents=True)
-    state.write_text('{"mode": "build", "effort": "default"}')
-    agent = make_agent(tmp_path, persistence)
-    agent.harness.reasoning_effort = "low"
-
-    commands.load_state(agent)
-
-    assert agent.harness.reasoning_effort is None
-    assert legacy.exists()
-
-
-@pytest.mark.parametrize("backend", [None, SimpleNamespace(session_dir=Mock())])
-def test_non_jsonl_backend_retains_legacy_state_location(tmp_path, monkeypatch, backend):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    agent = make_agent(tmp_path, backend)
-
-    asyncio.run(commands.execute(agent, "/effort low"))
-
-    assert json.loads(commands._state_path(SESSION_ID).read_text()) == {"effort": "low"}
-    resumed = make_agent(tmp_path, backend)
-    commands.load_state(resumed)
-    assert resumed.harness.reasoning_effort == "low"
-    if backend is not None:
-        backend.session_dir.assert_not_called()
-
-
-def test_mock_without_persistence_keeps_legacy_state(tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    agent = make_agent(tmp_path)
-    del agent.persistence
-
-    asyncio.run(commands.execute(agent, "/effort low"))
-
-    assert commands._state_path(SESSION_ID).is_file()
-
-
-def test_non_uuid_mock_without_state_can_load(tmp_path):
-    agent = make_agent(tmp_path, session_id="session-test")
-    commands.load_state(agent)
-
-
 def test_session_command_delegates_to_report(tmp_path, monkeypatch):
     from coding_agent.addons.persistence import presentation
 
@@ -161,24 +80,6 @@ def test_learning_command_falls_back_for_lightweight_agents(tmp_path, monkeypatc
     assert asyncio.run(commands.execute(agent, "/learning")) == "Workspace lessons"
     fallback.assert_called_once_with(tmp_path)
     fallback_store.to_markdown.assert_called_once_with()
-
-
-@pytest.mark.parametrize("bundled", [False, True])
-@pytest.mark.parametrize("mode", ["plan", "unknown", None])
-def test_unsafe_legacy_state_requires_explicit_fresh_session(tmp_path, monkeypatch, bundled, mode):
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    persistence = JsonlPersistence(tmp_path / "sessions") if bundled else None
-    agent = make_agent(tmp_path, persistence)
-    path = commands._agent_state_path(agent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    original = json.dumps({"mode": mode, "effort": "high"})
-    path.write_text(original)
-    with pytest.raises(ValueError, match="explicitly start a fresh session"):
-        commands.load_state(agent)
-    assert agent.harness.reasoning_effort is None
-    with pytest.raises(ValueError, match="fresh session"):
-        asyncio.run(commands.execute(agent, "/effort low"))
-    assert path.read_text() == original
 
 
 @pytest.mark.parametrize("command", ["/plan", "/plans", "/mode plan"])

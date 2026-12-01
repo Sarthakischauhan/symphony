@@ -27,7 +27,7 @@ from pathlib import Path
 
 from coding_agent.addons.artifacts.capture import Snapshot
 from coding_agent.addons.artifacts.kinds import ArtifactKind
-from coding_agent.addons.persistence.artifacts import safe_path, snapshot
+from coding_agent.addons.persistence.files import safe_path, snapshot
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 ARTIFACT_ID = re.compile(r"^[0-9a-f]{16}$")

@@ -81,7 +81,7 @@ def main() -> None:
         from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
         from coding_agent.tui.screens.resume import ResumeApp, load_session_options
 
-        persistence = JsonlPersistence(sessions_dir(workspace, client="tui"))
+        persistence = JsonlPersistence(sessions_dir(client="tui"))
         sessions = asyncio.run(load_session_options(persistence))
         if not sessions:
             parser.error("no saved sessions found")

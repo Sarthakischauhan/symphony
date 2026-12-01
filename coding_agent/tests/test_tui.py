@@ -4544,30 +4544,6 @@ def test_churning_is_text_only_and_thinking_does_not_remount_when_last(
     asyncio.run(_run())
 
 
-def test_tui_rejects_saved_plan_session_before_enabling_agent(tmp_path, monkeypatch):
-    from coding_agent.protocols import commands
-
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    session_id = "0876c78a-9f47-4bd5-a495-a8e912c3757c"
-    path = commands._state_path(session_id)
-    path.parent.mkdir(parents=True)
-    path.write_text('{"mode": "plan"}')
-    agent = SimpleNamespace(session_id=session_id, persistence=None)
-    monkeypatch.setattr("coding_agent.agent.build_agent", lambda **kwargs: agent)
-    app = CodingAgentApp(workspace=tmp_path, session_id=session_id)
-    notices = []
-    app.add_notice = lambda message, *args: notices.append(message)
-
-    async def run():
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            assert app._agent is None
-            assert any("explicitly start a fresh session" in notice for notice in notices)
-            assert path.read_text() == '{"mode": "plan"}'
-
-    asyncio.run(run())
-
-
 @pytest.mark.parametrize(
     ("question", "tool_name", "title", "subject", "label"),
     [

@@ -188,7 +188,7 @@ def test_a_leftover_cursor_file_does_not_block_resume(tmp_path, model, static):
     sid = asyncio.run(make())
     from coding_agent.addons.persistence.jsonl import sessions_dir
 
-    (sessions_dir(tmp_path, client="web") / sid / "cursor.json").write_text("{not json")
+    (sessions_dir(client="web") / sid / "cursor.json").write_text("{not json")
     web = Web(tmp_path, static)
     try:
         status, body = request(web, f"/api/sessions/{sid}/resume", {})

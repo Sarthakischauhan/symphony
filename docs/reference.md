@@ -88,7 +88,7 @@ It reports one line per check: ✓ fine, · worth knowing, ! warning, ✗ broken
 | Theme | Renames a `~/.symphony/theme.toml` that does not load, so the built-in theme applies |
 | Sign-in | Renames an unreadable OAuth token; an expired one that cannot refresh asks you to run `/login` |
 | Secrets | Restricts `~/.symphony/.env` and OAuth tokens to your user (`chmod 600`) |
-| Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, tidies unused lock files once they pile up, and moves a legacy `<workspace>/.sessions` into the home |
+| Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, and tidies unused lock files once they pile up |
 
 It also reports, without changing anything, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
 
@@ -487,8 +487,8 @@ and `null` for top-level events.
 `ready` reports `"protocol_version": 4` and the `artifacts` capability. Every
 protocol 3 frame is unchanged. Symphony keeps the html, csv, json and image
 files a run produces as versioned session artifacts, under
-`$SYMPHONY_HOME/sessions/<session_id>/artifacts/` (TUI sessions:
-`$SYMPHONY_HOME/tui/sessions/<session_id>/artifacts/`):
+`$SYMPHONY_HOME/sessions/v2/<session_id>/artifacts/` (TUI sessions:
+`$SYMPHONY_HOME/tui/sessions/v2/<session_id>/artifacts/`):
 
 ```
 artifacts/index.json                    {"artifacts": [manifest, ...]}

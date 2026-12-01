@@ -46,6 +46,8 @@ def test_path_arguments_are_stripped_and_must_not_be_blank(model: type) -> None:
 def test_jsonl_persistence_declares_an_empty_client(tmp_path: Path) -> None:
     store = JsonlPersistence(tmp_path)
     assert store.client == ""
-    assert store._ensure_metadata("s1")["client"] == ""
+    with store._writing("s1"):
+        assert store._update_manifest("s1")["client"] == ""
     store.client = "zeron"
-    assert store._ensure_metadata("s2")["client"] == "zeron"
+    with store._writing("s2"):
+        assert store._update_manifest("s2")["client"] == "zeron"

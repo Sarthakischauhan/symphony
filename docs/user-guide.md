@@ -298,7 +298,16 @@ exposes the same operation to other clients.
 
 By default, user-level data is stored below `~/.symphony/`; set `SYMPHONY_HOME` to use another home directory. Keep session archives out of version control and restrict access: they can contain prompts, private code, tool output, and image attachments.
 
-Older JSONL sessions are migrated when accessed; the original file may be retained as a compatibility backup. Plan mode has been removed; sessions recorded in that mode must not silently resume with write-capable tools. Start a fresh conversation for new work. Do not edit active session files by hand.
+Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sessions: `~/.symphony/tui/sessions/v2/`):
+
+| File | Holds |
+| --- | --- |
+| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
+| `events.jsonl` | The event journal used to redraw history (never token deltas) |
+| `session.json` | Client, title, message count, latest checkpoint, costs and fork lineage |
+| `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
+
+Sessions saved by releases before this format live outside `v2/` and are not opened; delete them when you no longer need them. Do not edit active session files by hand.
 
 ### Use sessions in an application
 
@@ -343,7 +352,7 @@ Interactive approval prompts can ask before selected operations. A harness used 
 
 ### Artifacts
 
-The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`) that the agent writes with `write_file`, `patch` or `generate_image` are kept as **artifacts** of the session, in `~/.symphony/sessions/<session>/artifacts/` (TUI sessions: `~/.symphony/tui/sessions/...`; `SYMPHONY_HOME` moves both). A folder below the workspace with an `index.html` is kept as one website, with its stylesheets, scripts and images. Each change that alters the content adds a version (`v1`, `v2`, ...); rewriting identical content adds nothing. Project plumbing is skipped: package manifests, `tsconfig*.json` and `*.config.json`, lockfiles, anything under `node_modules`, `.git`, `dist` or `build`, and patches to html or json files your git repository already tracks (outside a website folder). Files made another way, such as a command's output, are kept with `save_artifact`, which takes the path, the kind (`html`, `csv`, `json` or `image`) and an optional title.
+The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`) that the agent writes with `write_file`, `patch` or `generate_image` are kept as **artifacts** of the session, in `~/.symphony/sessions/v2/<session>/artifacts/` (TUI sessions: `~/.symphony/tui/sessions/v2/...`; `SYMPHONY_HOME` moves both). A folder below the workspace with an `index.html` is kept as one website, with its stylesheets, scripts and images. Each change that alters the content adds a version (`v1`, `v2`, ...); rewriting identical content adds nothing. Project plumbing is skipped: package manifests, `tsconfig*.json` and `*.config.json`, lockfiles, anything under `node_modules`, `.git`, `dist` or `build`, and patches to html or json files your git repository already tracks (outside a website folder). Files made another way, such as a command's output, are kept with `save_artifact`, which takes the path, the kind (`html`, `csv`, `json` or `image`) and an optional title.
 
 - **TUI:** each new artifact or version adds an `Artifact: <title>` row with its path. Click it to open the file with your system's default app.
 - **Symphony Web:** the **Artifacts** button lists the session's artifacts and previews them: a website in a sandboxed frame (its scripts run, but cannot reach Symphony or your session), a CSV as a table, JSON as a collapsible tree and images in a viewer.

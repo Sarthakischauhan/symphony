@@ -63,7 +63,7 @@ def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     (site / "index.html").write_text("<script>document.title='x'</script>")
     (site / "app.css").write_text("body{}")
     sid = str(uuid.uuid4())
-    saved = ArtifactStore(sessions_dir(tmp_path, client="web")).save(sid, snapshot_path(site, tmp_path), "c1")
+    saved = ArtifactStore(sessions_dir(client="web")).save(sid, snapshot_path(site, tmp_path), "c1")
     assert saved is not None
     root = web.artifact_base
     base = f"{root}/{sid}/{saved.manifest.id}"

@@ -7,6 +7,7 @@ Codebase reduction (breaking for anyone importing internals):
 - Removed: voice mode (`/voice`, Ctrl+A), Langfuse tracing (`/langfuse`, the `langfuse` extra) and the Jev critic (`/jev`, `--jev`, `jev_decision`). Saved configs with `langfuse` or `evaluation` keys still load.
 - `core_harness` is eight modules; import everything public from `core_harness` itself. `core_server` is `config`, `runs` and `app`; `openapi.json` is unchanged.
 - `coding_agent` subpackage `__init__` files no longer re-export; import from the defining module. The stdio and ACP hosts are `coding_agent.protocols.stdio` and `.acp`; shared slash commands and session requests are `coding_agent.protocols.commands` and `.requests`.
+- Sessions use format v2: `~/.symphony/sessions/v2/<id>/` holds `messages.jsonl`, `events.jsonl` and `session.json`. Sessions from earlier releases are no longer read or migrated, and the legacy `~/.symphony/protocols` state is ignored.
 - Docs are three guides: `docs/user-guide.md`, `docs/reference.md` and `docs/developer-guide.md`.
 
 Release preparation for `core-server` 0.0.1, its first PyPI release (not uploaded yet).

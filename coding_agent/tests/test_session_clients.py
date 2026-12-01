@@ -28,7 +28,7 @@ def test_stamping_client_does_not_repair_invalid_bundle(tmp_path):
     directory = store.session_dir("broken")
     directory.mkdir()
     metadata = {"version": 99, "session_id": "broken"}
-    (directory / "metadata.json").write_text(json.dumps(metadata))
-    with pytest.raises(ValueError, match="unsupported session bundle version"):
+    (directory / "session.json").write_text(json.dumps(metadata))
+    with pytest.raises(ValueError, match="unsupported session format"):
         asyncio.run(store.save_conversation(session_id="broken", messages=[]))
-    assert json.loads((directory / "metadata.json").read_text()) == metadata
+    assert json.loads((directory / "session.json").read_text()) == metadata
