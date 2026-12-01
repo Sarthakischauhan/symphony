@@ -8,7 +8,14 @@ coding_agent enables background execution. The model can override it per call.
 The harness owns each background task, its result, and shutdown. Children use
 independent harness/session instances; the maximum number of active background
 children is `max_parallel_tool_calls`. Waiting and result delivery are runtime
-operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued. Hosts must await
+operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued.
+Clients acting for the user call `reply_to_child(parent, child_id, content)`
+instead: it queues input only into a running child and raises `ChildFinished`
+for a finished one (`UnknownChild` for an unknown id); it never continues a
+child. `ChildTask.snapshot()` (and `child_snapshots(parent)`) reports
+`parent_session_id`, `can_reply` (true only while running) and `can_fork`
+(finished with at least one completed run), so clients render from these
+values rather than from events. Hosts must await
 `harness.shutdown_children()` on shutdown.
 
 Completed child results enter an inbox drained before the parent's next model
