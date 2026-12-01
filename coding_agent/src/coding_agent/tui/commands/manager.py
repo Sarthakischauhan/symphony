@@ -379,11 +379,14 @@ async def fork_session(app: CodingAgentApp) -> None:
 async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> None:
     """Run ``fork`` (``/fork``, or ``f`` on a finished subagent) and resume the new session.
 
-    The busy check comes first so a refused switch never leaves an unopened fork behind.
+    Refused while a turn runs. The app stays busy for the whole fork, so a
+    message sent meanwhile is queued instead of starting a turn, and the new
+    session is always opened once it exists.
     """
     if app._busy:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
+    app._busy = True
     try:
         new_id, _selected = await fork()
     except (ChildRunning, UnknownChild) as exc:
@@ -393,6 +396,9 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         message = "No completed turn to fork from yet." if "not found" in str(exc) else f"Fork failed · {exc}"
         app.add_notice(message, "warning" if "not found" in str(exc) else "error")
         return
+    finally:
+        app._busy = False
+    # No await between releasing busy and resume_session's own busy check.
     await resume_session(app, new_id)
     if app.session_id == new_id:
         app.add_notice(f"Forked · {new_id[:8]}", "success")

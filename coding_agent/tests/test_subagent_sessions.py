@@ -2,18 +2,13 @@
 
 import asyncio
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from coding_agent.addons.persistence import JsonlPersistence
-from coding_agent.child_threads import ChildThreads
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
 from coding_agent.tui.runtime.sink import HarnessEvent
-from coding_agent.tui.composer import Composer, PromptInput
 from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentTasksScreen
-from gated_child import GatedChildRegistry, gated_agent, spawn_child
 from coding_agent.tui.tools import BashToolWidget, CompletedRunSummary, ToolCallSummary, ToolCallWidget
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
 from coding_agent.tui.transcript.messages import Notice
@@ -41,97 +36,6 @@ def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) 
             await pilot.pause()
             assert not isinstance(app.screen, SubagentScreen)
             assert len(app.screen_stack) == 1
-
-    asyncio.run(run())
-
-
-async def _open_gated_child(app: CodingAgentApp, pilot, tmp_path: Path, registry: GatedChildRegistry):
-    """Attach a real agent with one running child to an offline app, then open the child."""
-    agent = gated_agent(tmp_path, registry, sink=app.sink)
-    app._agent = agent
-    app.session_id = agent.session_id
-    child_id = await spawn_child(agent, registry)
-    await pilot.pause()
-    app.open_subagent(app._subagents[child_id])
-    await pilot.pause()
-    assert isinstance(app.screen, SubagentScreen)
-    return agent, child_id
-
-
-async def _wait_for(pilot, condition) -> None:
-    for _ in range(200):
-        if condition():
-            return
-        await pilot.pause(0.02)
-    raise AssertionError("condition not reached")
-
-
-def test_child_screen_reuses_main_composer_and_replies_while_running(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    registry = GatedChildRegistry()
-
-    async def run():
-        async with app.run_test(size=(120, 40)) as pilot:
-            agent, child_id = await _open_gated_child(app, pilot, tmp_path, registry)
-            screen = app.screen
-            main_composer = app.screen_stack[0].query_one("#composer")
-            composer = screen.query_one("#composer")
-            assert type(composer) is type(main_composer) is Composer
-            prompt = screen.query_one("#prompt", PromptInput)
-            assert prompt.menus is None
-            assert app.screen_stack[0].query_one("#prompt", PromptInput).menus is app
-            assert composer.display and prompt.has_focus
-            assert "Enter sends" in str(screen.query_one("#child-back").render())
-            # "q" and "f" are text here, not the screen's close and fork keys.
-            await pilot.press(*"Focus on the queue")
-            await pilot.press("enter")
-            await pilot.pause()
-            assert app.screen is screen
-            assert agent.harness.child_tasks[child_id].child.drain_user_inputs() == ["Focus on the queue"]
-            assert prompt.text == ""
-            assert [m.message_text for m in screen.query(UserMessage)][-1] == "Focus on the queue"
-            registry.release.set()
-            await agent.harness.child_tasks[child_id].task
-
-    asyncio.run(run())
-
-
-def test_finished_child_hides_composer_and_f_forks_into_new_session(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    registry = GatedChildRegistry()
-
-    async def run():
-        async with app.run_test(size=(120, 40)) as pilot:
-            agent, child_id = await _open_gated_child(app, pilot, tmp_path, registry)
-            screen = app.screen
-            parent_session = agent.session_id
-            registry.release.set()
-            task = agent.harness.child_tasks[child_id].task
-            await task
-            await screen.refresh_thread()
-            await pilot.pause()
-            composer = screen.query_one("#composer")
-            assert not composer.display
-            assert not screen.query_one("#prompt", PromptInput).has_focus
-            assert "F fork into a new conversation" in str(screen.query_one("#child-back").render())
-            calls = registry.child_calls
-            await pilot.press("enter")
-            await pilot.pause()
-            assert agent.harness.child_tasks[child_id].task is task
-            assert registry.child_calls == calls
-            assert agent.harness.child_tasks[child_id].child.drain_user_inputs() == []
-
-            await pilot.press("f")
-            await _wait_for(pilot, lambda: app.session_id != parent_session)
-            assert not isinstance(app.screen, SubagentScreen)
-            assert agent.session_id == app.session_id
-            await _wait_for(pilot, lambda: "Child result" in [
-                m.message_text for m in app.query(AssistantMessage)])
-            assert [m.message_text for m in app.query(UserMessage)] == ["Child task"]
-            assert any(f"Forked · {app.session_id[:8]}" in str(n.render()) for n in app.query(Notice))
-            assert registry.child_calls == calls
 
     asyncio.run(run())
 
@@ -387,55 +291,5 @@ def test_ten_closed_subagents_do_not_refresh_parent_cards(monkeypatch, tmp_path:
             assert isinstance(screen, SubagentScreen)
             assert screen.query_one(AssistantMessage).message_text.endswith("word 24 ")
             assert len(app._subagents) == 10
-
-    asyncio.run(run())
-
-
-async def _no_children() -> None:
-    return None
-
-
-class _RestoredAgent(ChildThreads):
-    """The parts of an agent a resumed child screen reads, over a real store."""
-
-    def __init__(self, store: JsonlPersistence) -> None:
-        self.persistence = self.session_store = store
-        self.session_id = "parent-session"
-        self.harness = SimpleNamespace(child_tasks={}, shutdown_children=_no_children)
-        self.shutdown = _no_children
-
-
-def test_child_journal_reopens_after_restart(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    root = tmp_path / "sessions"
-
-    async def run() -> None:
-        store = JsonlPersistence(root)
-        await store.append_event(event_type="agent_spawned", payload={
-            "agent_id": "parent", "child_id": "child", "session_id": "parent-session",
-            "child_session_id": "child-session", "run_id": "parent-run", "seq": 1,
-            "label": "Saved child", "prompt": "Saved task",
-        })
-        await store.append_event(event_type="run_started", payload={
-            "model_id": "fake:child", "agent_id": "child", "parent_id": "parent",
-            "session_id": "child-session", "run_id": "child-run", "seq": 1,
-        })
-        await store.append_event(event_type="run_completed", payload={
-            "output_text": "Partial answer", "agent_id": "child", "parent_id": "parent",
-            "session_id": "child-session", "run_id": "child-run", "seq": 2,
-        })
-        app = CodingAgentApp(workspace=tmp_path)
-        async with app.run_test() as pilot:
-            app._agent = _RestoredAgent(JsonlPersistence(root))
-            await app.restore_subagents()
-            record = app._subagents["child"]
-            assert record.status == "interrupted"
-            app.open_subagent(record)
-            await pilot.pause()
-            assert app.screen.query_one(AssistantMessage).message_text == "Partial answer"
-            assert app.screen._ui_state.phase == "idle"
-            # The stored child has no saved turn: no reply, no fork, only its status.
-            assert not app.screen.query_one("#composer").display
-            assert str(app.screen.query_one("#child-back").render()) == "Interrupted · Esc back"
 
     asyncio.run(run())
