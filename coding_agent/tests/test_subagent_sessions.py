@@ -11,10 +11,10 @@ from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
 from coding_agent.tui.events import HarnessEvent
 from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentTasksScreen
-from coding_agent.tui.tools.calls import BashToolWidget, ToolCallWidget
-from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
-from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
-from coding_agent.tui.transcript.messages import Notice
+from coding_agent.tui.tool_views import BashToolWidget, ToolCallWidget
+from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.transcript import Notice
 
 
 def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) -> None:

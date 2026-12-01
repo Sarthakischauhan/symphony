@@ -13,7 +13,7 @@ from textual.widgets import Input, OptionList, Static
 from coding_agent.config.credentials import global_env_path, workspace_env_path
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.screens.onboard import OnboardApp, ProviderOnboardScreen
-from coding_agent.tui.transcript.messages import Notice
+from coding_agent.tui.transcript import Notice
 from core_ai.oauth import LoginCancelled
 from core_ai.oauth.types import LoginPrompt, OAuthToken
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids

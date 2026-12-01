@@ -78,7 +78,7 @@ class ThemeSurface:
         for screen in self.screen_stack:
             self.stylesheet.update(screen)
             # Code views bake their colours in when built, so rebuild an open drawer.
-            from coding_agent.tui.tools.modal import ToolCallModal
+            from coding_agent.tui.tool_views import ToolCallModal
 
             if isinstance(screen, ToolCallModal):
                 screen.restyle()

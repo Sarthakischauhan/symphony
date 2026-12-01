@@ -14,14 +14,12 @@ and the real closing marker replaces the synthetic one on the next chunk.
 
 Streaming renders freeze every top-level block except the unfinished tail.
 Later chunks reuse that frozen renderable and parse only the tail, matching
-the stable-checkpoint approach used by Grok's streaming Markdown renderer.
-"""
+the stable-checkpoint approach used by Grok's streaming Markdown renderer."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from markdown_it.tree import SyntaxTreeNode
@@ -31,19 +29,46 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+
 PARSER = MarkdownIt("commonmark").enable("strikethrough")
+
+
 FENCE_LINE = re.compile(r"^[ \t]{0,3}(?:```|~~~)", re.MULTILINE)
+
+
 BULLETS = ("•", "◦", "▪")
+
+
 QUOTE_BAR = "│"
+
+
 RULE = "───"
+
+
 CODE_BLOCK_INDENT = 2
+
+
 PLAIN = Style()
+
+
 BOLD = Style(bold=True)
+
+
 ITALIC = Style(italic=True)
+
+
 STRIKE = Style(strike=True)
+
+
 LINK = Style(underline=True)
+
+
 HEADING = Style(bold=True)
+
+
 TOP_HEADING = Style(bold=True, underline=True)
+
+
 BLOCK_SEPARATOR = " · "
 
 

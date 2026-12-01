@@ -35,7 +35,7 @@ from coding_agent.tui.screens.theme_picker import ThemeEntry, ThemePickerScreen
 from coding_agent.tui.theme import CONTENT_MODAL_CSS
 from coding_agent.tui.theme import ThemePalette, palette_for
 from coding_agent.tui.theme import selected_palette
-from coding_agent.tui.tools.images import ImageAttachment, image_summary
+from coding_agent.tui.images import ImageAttachment, image_summary
 
 if TYPE_CHECKING:
     from coding_agent.tui.app import CodingAgentApp

@@ -23,7 +23,7 @@ from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.summary import diff_counts, summarize
-from coding_agent.tui.tools.calls import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
+from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
 from core_harness import EventSink
 from core_harness import current_tool_call_id
 

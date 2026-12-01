@@ -12,7 +12,7 @@ import pytest
 from core_harness import current_tool_call_id
 
 from coding_agent.tools.patch import PatchArgs, PatchTool
-from coding_agent.tui.tools.calls import make_unified_diff
+from coding_agent.tui.tool_views import make_unified_diff
 
 
 async def invoke(tool, **kwargs):

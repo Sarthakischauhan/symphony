@@ -10,8 +10,8 @@ from pydantic import ValidationError
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tools.patch import PatchArgs
 from coding_agent.tools.write_file import WriteFileArgs
-from coding_agent.tui.tools.labels import patch_path, read_file_detail
-from coding_agent.tui.tools.partial_args import string_field
+from coding_agent.tui.tools import patch_path, read_file_detail
+from coding_agent.tui.tools import string_field
 
 
 def test_string_field_decodes_escapes_and_ignores_incomplete_values() -> None:

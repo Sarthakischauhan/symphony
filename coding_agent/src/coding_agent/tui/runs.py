@@ -24,11 +24,11 @@ from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.theme import APP_CSS
-from coding_agent.tui.tools.calls import BashToolHeader, ToolCallWidget
-from coding_agent.tui.transcript.messages import UserMessage
-from coding_agent.tui.transcript.messages import clip_text, compact_json, preview_text
-from coding_agent.tui.transcript.scroll import TranscriptScroll
-from coding_agent.tui.transcript.surface import TranscriptSurface
+from coding_agent.tui.tool_views import BashToolHeader, ToolCallWidget
+from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript import clip_text, compact_json, preview_text
+from coding_agent.tui.transcript import TranscriptScroll
+from coding_agent.tui.process import TranscriptSurface
 
 if TYPE_CHECKING:
     from coding_agent.tui.events import HarnessEvent

@@ -15,7 +15,7 @@ from coding_agent.protocols.acp import TOOL_KINDS
 from coding_agent.tools.web_search import WebSearchTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.tools.web_search import EXA_KEY_ENV, EXA_MCP_URL, rpc_message
-from coding_agent.tui.tools.labels import tool_detail, tool_label
+from coding_agent.tui.tools import tool_detail, tool_label
 from core_harness import EventSink, HumanInteraction
 
 RESULTS = "Title: Transports\nURL: https://www.python-httpx.org/advanced/transports/\nHighlights:\nMock transports"

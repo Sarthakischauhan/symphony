@@ -27,9 +27,9 @@ from coding_agent.tui.screens.file_selector import FileOption
 from coding_agent.tui.screens.file_selector import active_file_mention, complete_file_mention
 from coding_agent.tui.screens.modal import ContentModal
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.tools.images import ImageAttachment, ImageModal, dropped_image_paths
-from coding_agent.tui.tools.images import build_user_content
-from coding_agent.tui.transcript.messages import UserMessage
+from coding_agent.tui.images import ImageAttachment, ImageModal, dropped_image_paths
+from coding_agent.tui.images import build_user_content
+from coding_agent.tui.transcript import UserMessage
 
 if TYPE_CHECKING:
     from core_ai.types import Content

@@ -9,7 +9,7 @@ from textual.containers import Container
 from textual.widgets import Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.transcript.artifact import ArtifactRow
+from coding_agent.tui.transcript import ArtifactRow
 
 
 class ArtifactsScreen(ModalBase[None]):

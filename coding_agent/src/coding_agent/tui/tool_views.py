@@ -1,64 +1,871 @@
-"""Tool-call widgets for the coding-agent TUI."""
-
+"""Richer tool views: image attachments, highlighted code, grouped call snapshots and the call-detail drawer."""
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
-from difflib import SequenceMatcher
+from dataclasses import field
 from pathlib import Path
-from time import monotonic
-from typing import TYPE_CHECKING, Any, Callable, Final, Mapping
+from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING
+import re
 
 from rich.console import Group
 from rich.style import Style
 from rich.text import Text
 from textual import events
+from textual.binding import Binding
+from textual.containers import Container
 from textual.containers import Horizontal
 from textual.content import Content
-from textual.message import Message
-from textual.widgets import Collapsible, Static
+from textual.widgets import Input, Static
 
+from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.theme import CONTENT_MODAL_CSS
+from coding_agent.tui.theme import textual_color
+from coding_agent.tui.tools import CallTally, CountedCall, is_exploring, colour, note
+from coding_agent.tui.tools import ToolCallRecord
+from coding_agent.tui.tools import choose_completion_verb, explored_count_label, parse_activity
+from coding_agent.tui.tools import header_target, patch_path, tool_detail, tool_label
+from coding_agent.tui.transcript import SelectableStatic
+from coding_agent.tui.transcript import clip_text, return_composer_focus
+from collections import deque
+from difflib import SequenceMatcher
+from time import monotonic
+from typing import Callable, Final
+from textual.message import Message
+from textual.widgets import Collapsible
 from coding_agent.tools.summary import ToolSummary
-from coding_agent.tui.tools.activity import strip_activity_json, take_activity
-from coding_agent.tui.tools.images import ImageAttachment, ImageModal
-from coding_agent.tui.tools.labels import (
-    generate_image_result,
-    header_target,
-    read_file_detail,
-    read_file_result,
-    result_preview,
-    patch_path,
-    tool_detail,
-    tool_header_text,
-    tool_label,
-)
-from coding_agent.tui.tools.modal import ToolCallModal
-from coding_agent.tui.tools.partial_args import string_field
-from coding_agent.tui.tools.records import ToolCallRecord
-from coding_agent.tui.tools.code_view import (
-    arguments_view,
-    code_view,
-    colour,
-    diff_view,
-    lexer_for_path,
-    split_diff_view,
-    strip_line_numbers,
-)
-from coding_agent.tui.tools.kinds import is_exploring
-from coding_agent.tui.tools.snapshots import LIVE_STATUSES, ToolCallSnapshot
-from coding_agent.tui.transcript.messages import (
-    SelectableStatic,
-    clip_text,
-    return_composer_focus,
-)
+from coding_agent.tui.tools import strip_activity_json, take_activity
+from coding_agent.tui.images import ImageAttachment, ImageModal
+from coding_agent.tui.tools import generate_image_result, read_file_detail, read_file_result, result_preview, tool_header_text
+from coding_agent.tui.tools import string_field
+from coding_agent.tui.tools import arguments_view, code_view, diff_view, lexer_for_path, split_diff_view, strip_line_numbers
 
 if TYPE_CHECKING:
+    from core_ai.types import Content
+
     from coding_agent.tools.bash import Stream
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+LIVE_STATUSES = frozenset({"preparing", "running"})
+
+
+SHIMMER_COLORS = ("#6f5930", "#94733a", "#bd9145", "#e2b85f", "#f0d58a", "#d7a84b", "#a77f3d")
+
+
+SHIMMER_SECONDS = 0.12
+
+
+ROW_META = "tool_row"
+
+
+@dataclass(frozen=True)
+class ThoughtSnapshot:
+    """Display data retained after a completed reasoning widget is folded."""
+
+    title: str
+    content: str = ""
+
+
+@dataclass(frozen=True)
+class ToolCallSnapshot:
+    """Display data retained after a live tool card is folded away."""
+
+    call_id: str
+    tool_name: str = "tool"
+    label: str = "Tool"
+    detail: str = ""
+    status: str = "done"
+    result: str = ""
+    activity_verb: str = ""
+    activity_reason: str = ""
+    activity_group: str = ""
+    duration: float | None = None
+    # The file a read or edit touched, so fold headers count distinct files.
+    path: str = ""
+    # What reopens a finished call's details from its row. Not part of equality.
+    record: ToolCallRecord | None = field(default=None, compare=False, repr=False)
+
+    def counted(self) -> CountedCall:
+        return CountedCall(
+            self.tool_name,
+            path=self.path,
+            running=self.status in LIVE_STATUSES,
+            failed=self.status == "failed",
+        )
+
+    def as_text(self) -> str:
+        marker = "×" if self.status == "failed" else "✓"
+        line = f"{marker}  {self.label}"
+        if self.detail:
+            line = f"{line}  {self.detail}"
+        if self.result:
+            line = f"{line}\n   {self.result}"
+        return line
+
+
+def snapshot_from_call(
+    *,
+    call_id: str,
+    tool_name: str,
+    arguments: Mapping[str, Any] | None = None,
+    raw_arguments: str = "",
+    status: str = "done",
+    result: str = "",
+    activity: Mapping[str, Any] | None = None,
+) -> ToolCallSnapshot:
+    label, _icon = tool_label(tool_name)
+    display_arguments = dict(arguments or {})
+    nested_activity = display_arguments.pop("activity", None)
+    parsed = parse_activity(activity if isinstance(activity, Mapping) else nested_activity)
+    detail = tool_detail(tool_name, display_arguments, raw_arguments)
+    if tool_name == "patch" and not detail:
+        detail = patch_path(display_arguments, raw_arguments, result)
+    record = ToolCallRecord(
+        call_id=call_id,
+        tool_name=tool_name,
+        arguments=display_arguments,
+        raw_arguments=raw_arguments,
+        result=result,
+        status=status,
+    )
+    return ToolCallSnapshot(
+        call_id=call_id,
+        tool_name=tool_name,
+        label=label,
+        detail=clip_text(detail, 300),
+        status=status,
+        result=clip_text(result, 260) if result else "",
+        activity_verb=parsed.verb,
+        activity_reason=parsed.reason,
+        activity_group=parsed.group,
+        duration=None,
+        path=str(display_arguments.get("path") or ""),
+        record=record if status not in LIVE_STATUSES else None,
+    )
+
+
+NESTED_GUIDE = "tool-call-summary--guide"
+
+
+NESTED_VERB = "tool-call-summary--verb"
+
+
+NESTED_ARGS = "tool-call-summary--args"
+
+
+NESTED_DETAIL = "tool-call-summary--detail"
+
+
+NESTED_VERB_FAILED = "tool-call-summary--verb-failed"
+
+
+NESTED_VERB_RUNNING = "tool-call-summary--verb-running"
+
+
+GUIDE_BRANCH = "├"
+
+
+GUIDE_LAST = "└"
+
+
+GUIDE_CONTINUE = "│"
+
+
+GUIDE_END = " "
+
+
+UNMOUNTED_NESTED_STYLE = Style()
+
+
+NESTED_WEIGHT = Style(bold=False)
+
+
+HOVER_STYLE = Style(bgcolor="#262626")
+
+
+def verb_component(status: str) -> str:
+    """Return the verb's component class: danger when failed, warning while live."""
+    if status == "failed":
+        return NESTED_VERB_FAILED
+    if status in LIVE_STATUSES:
+        return NESTED_VERB_RUNNING
+    return NESTED_VERB
+
+
+def detail_preview(content: str, limit: int) -> str:
+    """A thought's markdown as one clipped line of plain text, markers stripped."""
+    from coding_agent.tui.thinking import thinking_plain_text
+
+    return clip_text(thinking_plain_text(content), limit)
+
+
+def guide_glyphs(is_last: bool) -> tuple[str, str]:
+    """Return the guide for a row's first line and for its continuation."""
+    if is_last:
+        return GUIDE_LAST, GUIDE_END
+    return GUIDE_BRANCH, GUIDE_CONTINUE
+
+
+def append_nested_row(
+    text: Text,
+    styles: Mapping[str, Style],
+    guide: str,
+    status: str,
+    verb: str,
+    args: str,
+    *,
+    row: Style | None = None,
+) -> None:
+    """Append one row: guide, verb (coloured by status), then arguments.
+
+    ``row`` is layered over the verb and arguments: the click target and the
+    hover highlight of a row that opens its call's details.
+    """
+    row = row or Style()
+    text.append("\n")
+    text.append(guide, style=styles[NESTED_GUIDE])
+    text.append(" ", style=row)
+    text.append(verb, style=styles[verb_component(status)] + row)
+    if args:
+        text.append(f" {args}", style=styles[NESTED_ARGS] + row)
+
+
+def append_continuation(text: Text, styles: Mapping[str, Style], guide: str, content: str) -> None:
+    """Append a row's second line under the guide's continuation glyph."""
+    text.append("\n")
+    text.append(guide, style=styles[NESTED_GUIDE])
+    text.append(f" {detail_preview(content, 220)}", style=styles[NESTED_DETAIL])
+
+
+class ToolCallSummary(SelectableStatic, can_focus=True):
+    """One stretch of tool calls that share an activity, grouped at render time.
+
+    The live transcript mounts a group once and updates its rows in place:
+    ``update_call`` swaps a call's snapshot, so running → done is a text
+    change. A live group starts expanded; ``close`` folds it when the stretch
+    ends unless the reader opened it themselves.
+
+    Expanded rows start at the header's left edge behind an fx-style tree
+    guide, one line each: guide, verb, then arguments. A running command adds
+    its last output lines under its row. The ``tool-call-summary--*``
+    component classes in theme.toml colour each part.
+
+    A finished row is a click target: it opens that call's details (an
+    Update's diff, a command and its output) from the row's record. A click
+    anywhere else, or Enter, folds or unfolds the group.
+    """
+
+    COMPONENT_CLASSES = {
+        NESTED_GUIDE,
+        NESTED_VERB,
+        NESTED_ARGS,
+        NESTED_DETAIL,
+        NESTED_VERB_FAILED,
+        NESTED_VERB_RUNNING,
+    }
+
+    def __init__(
+        self,
+        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot] | None = None,
+        *,
+        expanded: bool = False,
+    ) -> None:
+        self.calls: list[ToolCallSnapshot] = []
+        self.entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
+        self.is_expanded = expanded
+        # Set when the reader toggles the group; ``close`` never folds it then.
+        self.user_expanded = False
+        # Entry index of the clickable row under the pointer.
+        self._hover: int | None = None
+        # Animates the heading while a member runs; stopped once none does.
+        self._shimmer_step = 0
+        self._shimmer_timer = None
+        self._tally = CallTally()
+        self._thoughts = 0
+        super().__init__(classes="tool-call-summary", markup=False)
+        # Restored/completed runs can contain thousands of entries. Build once
+        # rather than rescanning the growing group for every snapshot.
+        seen: set[str] = set()
+        for call in calls or ():
+            if isinstance(call, ThoughtSnapshot):
+                self.entries.append(call)
+                self._thoughts += 1
+            elif call.call_id not in seen:
+                seen.add(call.call_id)
+                self.calls.append(call)
+                self.entries.append(call)
+                self._tally.add(call.counted())
+        self.title = self._summary_title()
+        self.set_class(self._tally.failed > 0, "has-failures")
+
+    def heading(self) -> tuple[str, str]:
+        """(verb, reason) the header leads with: the model's own words for its latest step.
+
+        The rows under the header already show each call, so the header says
+        why, not what: "Searching · Find the rendering path". Calls the model
+        did not label fall back to counting the work: "Read 3 files".
+        """
+        for call in reversed(self.calls):
+            if call.activity_verb or call.activity_reason:
+                return call.activity_verb, call.activity_reason
+        return (
+            self._tally.label()
+            or explored_count_label(tool_count=0, thought_count=self._thoughts)
+        ), ""
+
+    def _refresh_rows(self, *, layout: bool) -> None:
+        if not self.is_mounted:
+            return
+        if layout:
+            self.refresh(layout=True)
+        else:
+            self._invalidate_render_cache(layout=False)
+
+    @property
+    def running(self) -> bool:
+        return self._tally.running > 0
+
+    def _summary_title(self) -> str:
+        verb, reason = self.heading()
+        title = " · ".join(part for part in (verb, reason) if part)
+        failed = self._tally.failed
+        return f"{title} · {failed} failed" if failed else title
+
+    def _note_added(self, snapshot: ToolCallSnapshot) -> None:
+        self._tally.add(snapshot.counted())
+
+    def _note_removed(self, snapshot: ToolCallSnapshot) -> None:
+        self._tally.remove(snapshot.counted())
+
+    def _mark_failures(self) -> None:
+        failed = self._tally.failed > 0
+        if self.has_class("has-failures") != failed:
+            self.set_class(failed, "has-failures")
+
+    def accepts(self, snapshot: ToolCallSnapshot) -> bool:
+        """A group folds a run of exploring calls, whatever activity the model gave them."""
+        return is_exploring(snapshot.tool_name) and all(is_exploring(call.tool_name) for call in self.calls)
+
+    def render(self) -> Text:
+        verb, reason = self.heading()
+        failed = sum(call.status == "failed" for call in self.calls)
+        text = Text()
+        verb = clip_text(verb, 60)
+        if self.running:
+            for index, character in enumerate(verb):
+                color = SHIMMER_COLORS[(index + self._shimmer_step) % len(SHIMMER_COLORS)]
+                text.append(character, style=f"bold {color}")
+        else:
+            text.append(verb, style="bold #8ab4cf")
+        if reason:
+            text.append(" · " if verb else "", style="#a2adb8")
+            text.append(clip_text(reason, 120), style="#a2adb8")
+        if failed:
+            text.append(f" · {failed} failed", style="bold #d66b73")
+        if not self.is_expanded:
+            thought = next(
+                (entry for entry in self.entries if isinstance(entry, ThoughtSnapshot)),
+                None,
+            )
+            if thought is not None and thought.content:
+                self._append_detail(text, thought.content, 96)
+            return text
+        self._append_nested_rows(text)
+        return text
+
+    def _nested_style(self, component: str) -> Style:
+        themed = self.get_component_rich_style(
+            component, partial=True, default=UNMOUNTED_NESTED_STYLE
+        )
+        return themed + NESTED_WEIGHT
+
+    def _append_detail(self, text: Text, content: str, limit: int) -> None:
+        text.append(f"\n{detail_preview(content, limit)}", style=self._nested_style(NESTED_DETAIL))
+
+    def _append_nested_rows(self, text: Text) -> None:
+        """One compact line per entry behind the guide, flush with the header."""
+        styles = {component: self._nested_style(component) for component in self.COMPONENT_CLASSES}
+        last_index = len(self.entries) - 1
+        from coding_agent.tui.thinking import thinking_plain_text
+
+        for index, entry in enumerate(self.entries):
+            guide, continuation = guide_glyphs(index == last_index)
+            if isinstance(entry, ThoughtSnapshot):
+                title = thinking_plain_text(entry.title)
+                append_nested_row(text, styles, guide, "done", title, "")
+                if entry.content:
+                    append_continuation(text, styles, continuation, entry.content)
+                continue
+            opens = entry.record is not None
+            row = Style(meta={ROW_META: index}) if opens else None
+            if opens and index == self._hover:
+                row = (row or Style()) + HOVER_STYLE
+            append_nested_row(
+                text, styles, guide, entry.status, entry.label, header_target(entry.detail), row=row
+            )
+
+    @property
+    def call_ids(self) -> list[str]:
+        return [call.call_id for call in self.calls]
+
+    @property
+    def count(self) -> int:
+        return len(self.calls)
+
+    def add_call(self, snapshot: ToolCallSnapshot, *, layout: bool = True) -> None:
+        if snapshot.call_id not in self.call_ids:
+            self.calls.append(snapshot)
+            self.entries.append(snapshot)
+            self._note_added(snapshot)
+        self.title = self._summary_title()
+        self._mark_failures()
+        self._sync_shimmer()
+        self._refresh_rows(layout=layout)
+
+    def update_call(self, snapshot: ToolCallSnapshot) -> None:
+        """Swap in a call's newer snapshot; a status change only re-renders text."""
+        index = self.call_ids.index(snapshot.call_id)
+        previous = self.calls[index]
+        self.calls[index] = snapshot
+        self.entries[self.entries.index(previous)] = snapshot
+        self._note_removed(previous)
+        self._note_added(snapshot)
+        self.title = self._summary_title()
+        self._mark_failures()
+        self._sync_shimmer()
+        # A collapsed group is one cropped line, so a status change only
+        # repaints. An open group keeps the layout it had, because a row can
+        # wrap onto another line.
+        self._refresh_rows(layout=self.is_expanded)
+
+    def on_mount(self) -> None:
+        self._sync_shimmer()
+
+    def _sync_shimmer(self) -> None:
+        """Run the heading's shimmer exactly while a member is running."""
+        if not self.is_mounted:
+            return
+        if self.running and self._shimmer_timer is None:
+            self._shimmer_timer = self.set_interval(SHIMMER_SECONDS, self._advance_shimmer)
+        elif not self.running and self._shimmer_timer is not None:
+            self._shimmer_timer.stop()
+            self._shimmer_timer = None
+
+    def _advance_shimmer(self) -> None:
+        self._shimmer_step = (self._shimmer_step + 1) % len(SHIMMER_COLORS)
+        self.refresh()
+
+    def remove_call(self, call_id: str) -> None:
+        index = self.call_ids.index(call_id)
+        removed = self.calls.pop(index)
+        self.entries.remove(removed)
+        self._note_removed(removed)
+        self.title = self._summary_title()
+        self._mark_failures()
+        self.refresh(layout=True)
+
+    def add_thought(
+        self,
+        title: str,
+        content: str = "",
+        *,
+        layout: bool = True,
+    ) -> None:
+        self.entries.append(ThoughtSnapshot(title=title, content=content))
+        self._thoughts += 1
+        self.title = self._summary_title()
+        if layout:
+            self.refresh(layout=True)
+
+    def toggle(self) -> None:
+        """The reader's expand/collapse; a group they opened stays open."""
+        self.is_expanded = not self.is_expanded
+        self.user_expanded = self.is_expanded
+        self.refresh(layout=True)
+
+    def close(self) -> None:
+        """Fold a finished live stretch unless the reader opened it."""
+        if self.is_expanded and not self.user_expanded:
+            self.is_expanded = False
+            self.refresh(layout=True)
+
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+        index = event.style.meta.get(ROW_META)
+        if isinstance(index, int) and self.open_call(index):
+            return
+        self.toggle()
+        self.app.call_after_refresh(return_composer_focus, self)
+
+    def open_call(self, index: int) -> bool:
+        """Open the details of the finished call drawn at entry ``index``."""
+        from coding_agent.tui.tool_views import ToolCallModal
+
+        if not 0 <= index < len(self.entries):
+            return False
+        entry = self.entries[index]
+        if not isinstance(entry, ToolCallSnapshot) or entry.record is None:
+            return False
+        self.app.push_screen(ToolCallModal(entry.record.widget()))
+        return True
+
+    def on_mouse_move(self, event: events.MouseMove) -> None:
+        index = event.style.meta.get(ROW_META)
+        hover = index if isinstance(index, int) else None
+        if hover != self._hover:
+            self._hover = hover
+            self.refresh()
+
+    def on_leave(self, event: events.Leave) -> None:
+        if self._hover is not None:
+            self._hover = None
+            self.refresh()
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key in {"enter", "space"}:
+            event.stop()
+            event.prevent_default()
+            self.toggle()
+
+    def snapshot_text(self) -> str:
+        return "\n\n".join(call.as_text() for call in self.calls)
+
+    def archive_text(self) -> str:
+        """Keep archived/explore transcripts as compact tool names only."""
+        return "\n".join(
+            entry.title if isinstance(entry, ThoughtSnapshot) else entry.label
+            for entry in self.entries
+        )
+
+
+class CompletedRunSummary(ToolCallSummary):
+    """A folded collection covering the work that happened before the final reply."""
+
+    def __init__(
+        self,
+        calls: Sequence[ToolCallSnapshot] | None = None,
+        *,
+        verb: str = "",
+        duration: str = "",
+        detail: str = "",
+    ) -> None:
+        self._verb = verb.strip() or choose_completion_verb()
+        self._duration = duration
+        self._detail = detail
+        super().__init__(calls)
+
+    def _summary_title(self) -> str:
+        timing = f" for {self._duration}" if self._duration else ""
+        detail = f" · {self._detail}" if self._detail else ""
+        return f"{self._verb}{timing}{detail}"
+
+    def render(self) -> Text:
+        text = Text()
+        text.append(self._verb, style="bold #8ab4cf")
+        if self._duration:
+            text.append(f" for {self._duration}", style="#a2adb8")
+        if self._detail:
+            text.append(f" · {self._detail}", style="#a2adb8")
+        if self.is_expanded:
+            self._append_nested_rows(text)
+        return text
+
+
+_FILE_TOKEN = re.compile(r"(?<!\S)([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)(?!\S)")
+
+
+_CODE_SUFFIXES = {".py", ".js", ".ts", ".json", ".md", ".toml", ".yaml", ".yml", ".sh"}
+
+
+TAB_META = "detail_view"
+
+
+class DetailTabs(Static):
+    """The drawer's view names. A click on one opens it.
+
+    Clicks are read from a plain style key rather than an ``@click`` action,
+    so Textual does not restyle the names as links.
+    """
+
+    def on_click(self, event: events.Click) -> None:
+        index = event.style.meta.get(TAB_META)
+        if isinstance(index, int) and isinstance(self.screen, ToolCallModal):
+            event.stop()
+            self.screen.action_show_view(index)
+
+
+class ToolCallModal(ModalBase[None]):
+    """A drawer with one finished tool call, opened from its transcript row.
+
+    It docks to the right at full height, so the transcript stays in view.
+    The header carries a status badge, the tool and its target, the request
+    and its facts. Below it the call's views (Diff, Split, Output, Arguments,
+    ...) switch with 1-9, Tab, or a click on their name.
+
+    The drawer is rendered once when it opens. Live calls stay in the
+    transcript and do not push updates into it, so a busy run cannot stall the
+    UI by rebuilding it on every chunk.
+    """
+
+    BINDINGS = [
+        ("slash", "focus_search", "Search"),
+        ("w", "toggle_wrap", "Wrap"),
+        ("y", "copy_detail", "Copy"),
+        Binding("tab", "cycle_view(1)", "Next view", show=False, priority=True),
+        Binding("shift+tab", "cycle_view(-1)", "Previous view", show=False, priority=True),
+        *[Binding(str(number), f"show_view({number - 1})", show=False) for number in range(1, 10)],
+    ]
+
+    # Layout only. Colours come from the active theme in ``restyle``.
+    CSS = CONTENT_MODAL_CSS + """
+    ToolCallModal { align: right top; background: rgba(0, 0, 0, 0.45); }
+    ToolCallModal #content-pane {
+        width: 76%;
+        max-width: 160;
+        height: 100%;
+        padding: 0;
+        border: none;
+    }
+    #detail-head { width: 100%; height: auto; padding: 1 2 0 2; background: transparent; }
+    ToolCallModal #content-title { width: 1fr; height: auto; padding: 0; background: transparent; }
+    ToolCallModal #modal-close { dock: none; width: auto; margin-left: 2; background: transparent; }
+    /* What was asked: the command, the path or the query. */
+    #tool-command { width: 100%; height: auto; padding: 1 2 0 2; background: transparent; }
+    #tool-meta { width: 100%; height: auto; padding: 1 2 0 2; background: transparent; }
+    #tool-jumps { height: 1; margin: 1 2 0 2; }
+    .jump-chip { width: auto; height: 1; margin-right: 2; }
+    #detail-tabs { width: 100%; height: 2; margin-top: 1; padding: 0 2; background: transparent; }
+    #tool-search { display: none; width: 100%; height: 1; margin: 1 2 0 2; }
+    ToolCallModal #content-body { padding: 1 2 1 2; background: transparent; }
+    #tool-detail { width: 100%; height: auto; background: transparent; }
+    ToolCallModal .modal-footer { height: 2; padding: 1 2 0 2; background: transparent; }
+    """
+
+    def __init__(self, tool: ToolCallWidget) -> None:
+        super().__init__()
+        self.tool = tool
+        self._wrap = False
+        self._views = tool.detail_views()
+        self._view = 0
+
+    def compose(self):  # type: ignore[no-untyped-def]
+        status = "failed" if self.tool.status == "failed" else "done"
+        with Container(id="content-pane", classes=f"modal-pane status-{status}"):
+            with Horizontal(id="detail-head"):
+                yield Static(self._title(), id="content-title", markup=False)
+                yield ModalCloseButton("Esc", id="modal-close")
+            request = self.tool.detail_request()
+            if request is not None:
+                yield Static(request, id="tool-command", markup=False)
+            facts = self._facts()
+            if facts.plain:
+                yield Static(facts, id="tool-meta", markup=False)
+            chips = self._jump_targets()
+            if chips:
+                with Horizontal(id="tool-jumps"):
+                    for path in chips:
+                        yield Static(path, classes="jump-chip", markup=False)
+            yield DetailTabs(self._tabs(), id="detail-tabs", markup=False)
+            yield Input(placeholder="Search", id="tool-search")
+            with ModalScroll(id="content-body", classes="modal-body"):
+                yield SelectableStatic(self._body(), id="tool-detail", markup=False)
+            yield Static(self._footer(), classes="modal-footer", markup=False)
+
+    def on_mount(self) -> None:
+        self._paint()
+        self.query_one(ModalScroll).focus()
+
+    def restyle(self) -> None:
+        """Repaint in the theme now in effect, after the app switches themes."""
+        self._paint()
+        self.query_one("#content-title", Static).update(self._title())
+        request = self.tool.detail_request()
+        for widget in self.query("#tool-command"):
+            if isinstance(widget, Static) and request is not None:
+                widget.update(request)
+        for widget in self.query("#tool-meta"):
+            if isinstance(widget, Static):
+                widget.update(self._facts())
+        self.query_one("#detail-tabs", Static).update(self._tabs())
+        self.query_one(".modal-footer", Static).update(self._footer())
+        self.query_one("#tool-detail", Static).update(self._body())
+
+    def _paint(self) -> None:
+        """The pane's colours from the palette: its background matches the
+        code views', and its left edge is the status colour."""
+        failed = self.tool.status == "failed"
+        pane = self.query_one("#content-pane")
+        pane.styles.background = textual_color(colour("background"))
+        pane.styles.border_left = ("outer", textual_color(colour("keyword" if failed else "string")))
+        edge = textual_color(colour("edge"))
+        self.query_one("#detail-tabs").styles.border_bottom = ("solid", edge)
+        self.query_one(".modal-footer").styles.border_top = ("solid", edge)
+        for widget in self.query("#tool-command"):
+            widget.styles.color = textual_color(colour("subtext"))
+        for widget in self.query(".jump-chip"):
+            widget.styles.color = textual_color(colour("tag"))
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id != "tool-search":
+            return
+        query = event.value.strip().lower()
+        body = self.query_one("#tool-detail", Static)
+        if not query:
+            body.update(self._body())
+            return
+        lines = self.tool.detail_plain().splitlines()
+        matches = [line for line in lines if query in line.lower()]
+        body.update(Text("\n".join(matches), style=colour("foreground")) if matches else note("No matches."))
+
+    def action_focus_search(self) -> None:
+        search = self.query_one("#tool-search", Input)
+        search.display = True
+        search.focus()
+
+    def action_toggle_wrap(self) -> None:
+        self._wrap = not self._wrap
+        self.query_one("#tool-detail", Static).update(self._body())
+
+    def action_copy_detail(self) -> None:
+        self.app.copy_to_clipboard(self.tool.detail_plain())
+        self.app.notify("Copied tool details.")
+
+    def action_show_view(self, index: int) -> None:
+        if not 0 <= index < len(self._views) or index == self._view:
+            return
+        self._view = index
+        self.query_one("#detail-tabs", Static).update(self._tabs())
+        self.query_one("#tool-detail", Static).update(self._body())
+        self.query_one(ModalScroll).scroll_home(animate=False)
+
+    def action_cycle_view(self, step: int) -> None:
+        self.action_show_view((self._view + step) % len(self._views))
+
+    @property
+    def view_name(self) -> str:
+        return self._views[self._view][0]
+
+    def _body(self) -> object:
+        _name, rows = self._views[self._view]
+        return Group(*(rows(self._wrap) or [note("No details yet.")]))
+
+    def _title(self) -> Content:
+        """A status badge, then the tool and its target."""
+        failed = self.tool.status == "failed"
+        tint = textual_color(colour("keyword" if failed else "string"))
+        badge = (" FAILED " if failed else " DONE ", f"bold {textual_color(colour('background'))} on {tint}")
+        return Content.assemble(badge, "  ", self.tool.detail_title())
+
+    def _facts(self) -> Text:
+        text = Text()
+        for index, (fact, tint) in enumerate(self.tool.detail_facts()):
+            if index:
+                text.append("   ")
+            text.append(fact, style=tint)
+        return text
+
+    def _tabs(self) -> Text:
+        """The views as tabs: the open one lit, each with its number key; a click opens it."""
+        text = Text()
+        for index, (name, _rows) in enumerate(self._views):
+            click = Style(meta={TAB_META: index})
+            if index:
+                text.append("  ")
+            if index == self._view:
+                lit = Style(color=colour("background"), bgcolor=colour("foreground"), bold=True)
+                text.append(f" {index + 1} {name} ", style=lit + click)
+            else:
+                text.append(f" {index + 1} ", style=Style(color=colour("muted")) + click)
+                text.append(f"{name} ", style=Style(color=colour("subtext")) + click)
+        return text
+
+    @staticmethod
+    def _footer() -> Text:
+        """Key hints as keycaps."""
+        text = Text()
+        for index, (key, action) in enumerate(
+            (("Tab", "view"), ("↑↓", "scroll"), ("/", "search"), ("w", "wrap"), ("y", "copy"), ("Esc", "close"))
+        ):
+            if index:
+                text.append("   ")
+            text.append(f" {key} ", style=Style(color=colour("foreground"), bgcolor=colour("overlay"), bold=True))
+            text.append(f" {action}", style=colour("muted"))
+        return text
+
+    def _jump_targets(self) -> tuple[str, ...]:
+        workspace = self.tool.workspace
+        if workspace is None:
+            return ()
+        candidates = [str(self.tool.arguments.get("path") or "")]
+        candidates.extend(_FILE_TOKEN.findall(self.tool._summary()))
+        found: list[str] = []
+        root = workspace.resolve()
+        for candidate in candidates:
+            path = Path(candidate)
+            if path.suffix.lower() not in _CODE_SUFFIXES or path.is_absolute():
+                continue
+            if (root / path).is_file() and candidate not in found:
+                found.append(candidate)
+            if len(found) == 4:
+                break
+        return tuple(found)
+
+
 IMAGE_CHIP = "[Image 1]"
-# Streamed output lines a running Bash card shows under its header; the
-# finished card's expanded body carries the result as before.
+
+
 LIVE_OUTPUT_TAIL_LINES: Final = 6
+
+
 LIVE_OUTPUT_LINE_CHARS: Final = 4096
 
 

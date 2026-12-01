@@ -16,7 +16,7 @@ from textual.worker import get_current_worker
 
 from coding_agent.tui.screens.modal import EmptyState, ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import DIFF_MODAL_CSS, SYMPHONY_COLORS
-from coding_agent.tui.tools.calls import diff_stats
+from coding_agent.tui.tool_views import diff_stats
 
 
 # Cards mount in small batches so a large diff never holds the UI loop for one

@@ -62,35 +62,23 @@ from coding_agent.tui.screens.file_selector import (
     complete_file_mention,
     file_matches,
 )
-from coding_agent.tui.tools.images import (
-    ImageAttachment,
-    build_user_content,
-    display_from_content,
-    dropped_image_paths,
-    image_summary,
-)
+from coding_agent.tui.tool_views import ImageAttachment
+from coding_agent.tui.images import build_user_content, display_from_content, dropped_image_paths, image_summary
 from coding_agent.tui.screens.modal import ContentModal
 from coding_agent.tui.screens.diff import DiffFileCard, DiffModal
-from coding_agent.tui.tools.images import ImageModal
+from coding_agent.tui.images import ImageModal
 from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.theme import themed_markdown
-from coding_agent.tui.tools.calls import (
-    BashToolWidget,
-    GenerateImageWidget,
-    PatchDiffWidget,
-    ToolCallWidget,
-    diff_stats,
-    make_tool_widget,
-)
-from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
-from coding_agent.tui.tools.modal import ToolCallModal
-from coding_agent.tui.tools.labels import header_target, tool_header_text
-from coding_agent.tui.tools.snapshots import ThoughtSnapshot
-from coding_agent.tui.transcript.messages import clip_text
+from coding_agent.tui.tool_views import BashToolWidget, GenerateImageWidget, PatchDiffWidget, ToolCallWidget, diff_stats, make_tool_widget
+from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.tool_views import ToolCallModal
+from coding_agent.tui.tools import header_target, tool_header_text
+from coding_agent.tui.tool_views import ThoughtSnapshot
+from coding_agent.tui.transcript import clip_text
 from coding_agent.tui.chrome import (
     ComposerOverlay,
     context_percent,
@@ -103,9 +91,9 @@ from coding_agent.tui.chrome import display_workspace_path, read_git_branch, top
 from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.composer import SlashMenu
 from coding_agent.tui.events import RunMetrics, UiRunState
-from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
-from coding_agent.tui.transcript.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
-from coding_agent.tui.transcript.scroll import TranscriptScroll
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.transcript import TranscriptScroll
 
 
 def _static_text(widget: Static) -> str:
@@ -604,7 +592,7 @@ def test_clicking_the_cost_opens_the_model_breakdown(tmp_path: Path) -> None:
 
 def test_topbar_artifacts_open_latest_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr("coding_agent.tui.transcript.artifact.webbrowser.open", opened.append)
+    monkeypatch.setattr("coding_agent.tui.transcript.webbrowser.open", opened.append)
 
     async def _run() -> None:
         app = CodingAgentApp(workspace=tmp_path, model_id="grok:grok-4.7")
@@ -615,7 +603,7 @@ def test_topbar_artifacts_open_latest_version(tmp_path: Path, monkeypatch: pytes
             app.add_artifact("Image", "image · v1", first)
             app.add_artifact("Updated image", "image · v2", latest)
             await pilot.pause()
-            from coding_agent.tui.transcript.artifact import ArtifactRow
+            from coding_agent.tui.transcript import ArtifactRow
 
             assert not app.query(ArtifactRow)
             topbar = app.query_one(TopBar)
@@ -1940,7 +1928,7 @@ def test_finished_assistant_does_not_reparse_markdown(
         parsed.append(str(markup))
         return original(markup, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.transcript.assistant_markdown.themed_markdown", spy)
+    monkeypatch.setattr("coding_agent.tui.transcript.themed_markdown", spy)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -2473,7 +2461,7 @@ def test_bash_header_renders_command_markup_literally(
     app = CodingAgentApp(workspace=tmp_path)
     command = (
         "uv run python - <<'PY'\n"
-        "from coding_agent.tui.tools.calls import BashToolWidget\n"
+        "from coding_agent.tui.tools import BashToolWidget\n"
         "print('[link=' + 'x' * 200)\n"
         "print('[/]')\n"
         "PY"
@@ -2486,7 +2474,7 @@ def test_bash_header_renders_command_markup_literally(
             app.update_tool("bash-1", arguments={"command": command}, status="preparing")
             await pilot.pause()
             label = str(app.query_one(".bash-tool-label").render())
-            assert label.startswith("Bash uv run python - <<'PY' from coding_agent.tui.tools.calls import")
+            assert label.startswith("Bash uv run python - <<'PY' from coding_agent.tui.tools import")
             assert "[link=" in label
 
     asyncio.run(_run())
@@ -2827,7 +2815,7 @@ def test_reasoning_title_uses_only_a_standalone_markdown_heading(
 ) -> None:
     # Duration is part of the title, but elapsed wall-clock time is irrelevant
     # to this heading-parsing assertion and can vary under CI load.
-    monkeypatch.setattr("coding_agent.tui.transcript.process.monotonic", lambda: 0.0)
+    monkeypatch.setattr("coding_agent.tui.process.monotonic", lambda: 0.0)
     thought = ReasoningWidget(content)
     thought.complete()
     assert thought.title == expected_title

@@ -8,28 +8,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
 from urllib.parse import unquote, urlparse
-
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container
 from textual.widgets import Static
-
-from core_ai.content import (
-    IMAGE_MIME_BY_SUFFIX,
-    image_part,
-    normalize_content,
-    sniff_image_media_type,
-)
+from core_ai.content import IMAGE_MIME_BY_SUFFIX, image_part, normalize_content, sniff_image_media_type
 from core_ai.image_size import image_dimensions
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import IMAGE_MODAL_CSS
+
 
 if TYPE_CHECKING:
     from core_ai.types import Content
 
 
 IMAGE_MARKER_RE = re.compile(r"\[Image (\d+)\]")
+
+
 IMAGE_EXTENSIONS = set(IMAGE_MIME_BY_SUFFIX)
+
+
 IMAGE_MIME_TYPES = IMAGE_MIME_BY_SUFFIX
 
 

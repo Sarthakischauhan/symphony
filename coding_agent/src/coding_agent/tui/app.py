@@ -34,13 +34,13 @@ from coding_agent.tui.theme import APP_CSS, PaletteVariables
 from coding_agent.tui.theme import SYMPHONY_RICH_THEME
 from coding_agent.tui.theme import theme_signature
 from coding_agent.tui.theme_surface import ThemeSurface
-from coding_agent.tui.tools.images import dropped_image_paths
-from coding_agent.tui.transcript.welcome import WelcomeSummary
-from coding_agent.tui.transcript.messages import AssistantMessage
-from coding_agent.tui.transcript.process import ReasoningWidget, RunProcess, ThinkingStatus
-from coding_agent.tui.transcript.scroll import TranscriptScroll
-from coding_agent.tui.transcript.surface import TranscriptSurface
-from coding_agent.tui.transcript.welcome import Welcome
+from coding_agent.tui.images import dropped_image_paths
+from coding_agent.tui.welcome import WelcomeSummary
+from coding_agent.tui.transcript import AssistantMessage
+from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.transcript import TranscriptScroll
+from coding_agent.tui.process import TranscriptSurface
+from coding_agent.tui.welcome import Welcome
 from core_ai import has_configured_provider
 
 if TYPE_CHECKING:
@@ -48,8 +48,8 @@ if TYPE_CHECKING:
     from coding_agent.tui.runs import SubagentRecord
     from coding_agent.tui.sink import TextualEventSink
     from coding_agent.tui.theme import ThemePalette
-    from coding_agent.tui.tools.snapshots import ToolCallSummary
-    from coding_agent.tui.tools.calls import ToolCallWidget
+    from coding_agent.tui.tool_views import ToolCallSummary
+    from coding_agent.tui.tool_views import ToolCallWidget
     from core_harness import Op
     from coding_agent.config.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
