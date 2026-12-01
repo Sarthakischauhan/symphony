@@ -133,6 +133,12 @@ def test_history_preserves_real_user_messages_mentioning_jobs():
     assert len(widgets) == 1 and isinstance(widgets[0], UserMessage)
 
 
+async def _unknown_child(child_id: str):
+    from coding_agent.child_threads import UnknownChild
+
+    raise UnknownChild(child_id)
+
+
 def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     messages, events, metadata = _fixture()
@@ -164,6 +170,7 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
                 session_costs=lambda _session_id: {},
                 session_id="parent-session",
                 harness=SimpleNamespace(model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
+                child_thread=_unknown_child,
             )
             await load_session_history(app._agent, app)
             await app.restore_subagents()
