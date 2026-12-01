@@ -22,6 +22,10 @@ import {
 import "@sarchauhan/chat/styles.css";
 import "./style.css";
 import { api, withToken } from "./api";
+import {
+  followSession,
+  type RunAccepted,
+} from "./controlPlane";
 import { ApprovalCard } from "./Approval";
 import { historical, initial, reduce, type Row, type State } from "./events";
 import {
@@ -47,17 +51,23 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-type Waiter = { id: string; baseline: number; resolve: () => void };
-
-type SessionView = SessionHistory & { owned: boolean; model: string };
+// A held session's history comes with the stream cursor to follow from and
+// the run in progress, if any.
+type SessionView = SessionHistory & {
+  owned: boolean;
+  model: string;
+  cursor: number;
+  hold: string;
+  running: string;
+};
 type CatalogModel = {
   id: string;
   label: string;
   thinkingLevels?: string[];
 };
+// core_server's GET /api/models.
 type Catalog = {
   defaultProviderId: string;
-  default: string;
   providers: {
     id: string;
     label: string;
@@ -106,16 +116,20 @@ function ModelSync({ model, catalog }: { model: string; catalog: Catalog | null 
   }, [model, catalog, registry]);
   return null;
 }
+// The model new sessions start with: the default provider's default model.
+const defaultOf = (catalog: Catalog | null) =>
+  catalog?.providers.find((p) => p.id === catalog.defaultProviderId)
+    ?.defaultModel;
 // The header's model: its provider and catalog label; an unlisted model shows its id.
 function modelParts(catalog: Catalog | null, model: string) {
   const provider = providerOf(catalog, model);
   const row = provider?.models.find((m) => m.id === model);
   return { provider: provider?.id ?? "", name: row ? row.label : model };
 }
-// The host stages PNG, JPEG, GIF and WebP images for the stdio run frame; the
+// The server stages PNG, JPEG, GIF and WebP images for the agent; the
 // composer filters picked, pasted and dropped files to these.
 const IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
-// A composer file part as the web host's prompt attachment (a data URL).
+// A composer file part as a run's image attachment (a data URL).
 type Attachment = { filename: string; media_type: string; data_url: string };
 const knows = (catalog: Catalog | null, model?: string) =>
   !!model &&
@@ -150,27 +164,24 @@ export function App() {
     showUsage: true,
     ...stored("symphony-preferences", {}),
   }));
-  const stream = useRef<EventSource | null>(null),
+  // The session event stream being read, and its close.
+  const stream = useRef<(() => void) | null>(null),
     generation = useRef(0),
+    // Runs started and not yet ended, oldest first: the first is the one a
+    // stop or an answer goes to.
+    active = useRef<string[]>([]),
+    // Each started run's settle, called when its `done` arrives.
+    waiters = useRef(new Map<string, () => void>()),
+    // Runs whose `done` arrived before their start returned.
+    ended = useRef(new Set<string>()),
+    // Frames applied since the session opened; the reducer's row ids.
+    applied = useRef(0),
     scroller = useRef<HTMLDivElement>(null),
     // Follow new output only while the reader is at the bottom.
     following = useRef(true),
     backlog = useRef<{ frame: Frame; seq: number }[]>([]);
-  // Completed runs per session, so a composer send can wait for its own run.
-  const runs = useRef<{ done: Record<string, number>; waiters: Waiter[] }>({
-    done: {},
-    waiters: [],
-  });
-  const latest = useRef({ selected, owned, sessions, model: state.model });
-  latest.current = { selected, owned, sessions, model: state.model };
-  const wake = (all = false) => {
-    const { done, waiters } = runs.current;
-    runs.current.waiters = waiters.filter((w) => {
-      const finished = all || (done[w.id] || 0) > w.baseline;
-      if (finished) w.resolve();
-      return !finished;
-    });
-  };
+  const latest = useRef({ selected, owned, sessions });
+  latest.current = { selected, owned, sessions };
   const error = (e: unknown) =>
     setState((s) => ({
       ...s,
@@ -212,13 +223,46 @@ export function App() {
     api<(SessionSummary & { owned: boolean })[]>("sessions")
       .then(setSessions)
       .catch(error);
+  const apply = (frame: Frame) => {
+    enqueue(frame, ++applied.current);
+    if (frame.type === "event" && frame.event.startsWith("artifact_")) {
+      setArtifactRevision((n) => n + 1);
+      if (frame.event === "artifact_created") setArtifactsOpen(true);
+    }
+    if (frame.type === "event" && frame.event === "run_started") refresh();
+  };
+  // Let every started run's caller go, as when the page leaves the session.
+  const settleAll = () => {
+    waiters.current.forEach((settle) => settle());
+    waiters.current.clear();
+    ended.current.clear();
+    active.current = [];
+  };
+  // A run ended: apply its end, and settle whoever started it.
+  const runEnded = (run: string, frames: Frame[]) => {
+    frames.forEach(apply);
+    refresh();
+    active.current = active.current.filter((id) => id !== run);
+    const settle = waiters.current.get(run);
+    if (settle) {
+      waiters.current.delete(run);
+      settle();
+    } else ended.current.add(run);
+  };
+  // Settles when the run's `done` arrives on the session stream.
+  const untilEnded = (run: string) =>
+    new Promise<void>((resolve) => {
+      if (ended.current.delete(run)) resolve();
+      else waiters.current.set(run, resolve);
+    });
   async function open(id: string) {
-    const current = ++generation.current;
-    stream.current?.close();
+    const opened = ++generation.current;
+    stream.current?.();
+    stream.current = null;
+    settleAll();
     backlog.current = [];
+    applied.current = 0;
     following.current = true;
-    wake(true);
-    runs.current.done[id] = 0;
     setConnected(false);
     setOwned(false);
     setSelected(id);
@@ -226,95 +270,68 @@ export function App() {
     if (!id) return setState(initial());
     try {
       const data = await api<SessionView>(`sessions/${id}`);
-      if (current !== generation.current) return;
+      if (opened !== generation.current) return;
       setState({ ...historical(data), model: data.model || "" });
       setOwned(data.owned);
-      if (data.owned) {
-        let cursor = 0;
-        const source = new EventSource(withToken(`/api/sessions/${id}/events`));
-        stream.current = source;
-        source.onopen = () => setConnected(true);
-        source.onerror = () => setConnected(false);
-        source.onmessage = (e) => {
-          if (current !== generation.current) return;
-          const seq = Number(e.lastEventId);
-          if (seq <= cursor) return;
-          if (seq !== cursor + 1) {
-            source.close();
-            error(new Error("Event gap; reopen session to recover"));
-            return;
-          }
-          cursor = seq;
-          const frame = parseFrame(JSON.parse(e.data));
-          if (!frame) return;
-          enqueue(frame, seq);
-          if (frame.type === "event" && frame.event.startsWith("artifact_")) {
-            setArtifactRevision((n) => n + 1);
-            if (frame.event === "artifact_created") setArtifactsOpen(true);
-          }
-          if (
-            frame.type === "done" ||
-            (frame.type === "event" && frame.event === "run_started")
-          )
-            refresh();
-          if (frame.type === "done") {
-            runs.current.done[id] = (runs.current.done[id] || 0) + 1;
-            wake();
-          }
-          if (frame.type === "done" && frame.status === "worker_exited") {
-            source.close();
-            setOwned(false);
-            setConnected(false);
-            wake(true);
-          }
-        };
-      }
+      setConnected(data.owned);
+      if (!data.owned) return;
+      active.current = data.running ? [data.running] : [];
+      // A held session's stream carries everything since the history was read.
+      const url = withToken(`/api/sessions/${id}/events?after=${id}:${data.hold}:${data.cursor}`);
+      stream.current = followSession(id, data.cursor, url, {
+        live: () => opened === generation.current,
+        frame: apply,
+        ended: runEnded,
+        connected: setConnected,
+        // The server no longer holds this cursor: read the session afresh.
+        lost: () => void open(id),
+      });
     } catch (e) {
       error(e);
     }
   }
-  // Start, resume, or continue the selected session with one prompt. A model
-  // picked in the composer switches the live worker through the protocol.
+  // Start, resume, or continue the selected session with one prompt. The
+  // model and effort picked in the composer apply to this run.
   async function prompt(
     text: string,
     model?: string,
     effort?: string,
     attachments: Attachment[] = [],
   ) {
-    const {
-      selected: current,
-      owned: live,
-      sessions: list,
-      model: active,
-    } = latest.current;
-    if (current && !live && list.find((s) => s.session_id === current)?.active)
+    const { selected: chosen, owned: live, sessions: list } = latest.current;
+    if (chosen && !live && list.find((s) => s.session_id === chosen)?.active)
       throw new Error(
         "This session is open in another Symphony process. Close it there to continue here.",
       );
     // Sending a prompt returns the transcript to the newest output.
     following.current = true;
-    const switching = !!model && live && model !== active;
     const choice = model ? { model } : {};
     type Opened = { session_id: string; model: string };
-    let id = current;
+    let id = chosen;
     if (!id) id = (await api<Opened>("sessions", choice)).session_id;
-    else if (!live || switching) {
-      const opened = await api<Opened>(`sessions/${id}/resume`, choice);
-      if (live) setState((s) => ({ ...s, model: opened.model }));
-    }
-    if (id !== current || !live) await open(id);
-    const baseline = runs.current.done[id] || 0;
-    await api(`sessions/${id}/prompt`, {
-      prompt: text,
+    else if (!live) await api<Opened>(`sessions/${id}/resume`, choice);
+    if (id !== chosen || !live) await open(id);
+    const request = {
+      message: text,
+      ...(model ? { model_id: model } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
-      // The host stages each image and passes its path on the stdio run frame.
-      ...(attachments.length ? { attachments } : {}),
-    });
+    };
+    // A run request has no images; a run with images goes to the session's
+    // own route, which stages them for the agent.
+    const run = attachments.length
+      ? await api<RunAccepted>(`sessions/${id}/runs`, { ...request, attachments })
+      : await api<RunAccepted>("runs", { ...request, session_id: id });
+    if (model) setState((s) => ({ ...s, model }));
     refresh();
-    return { id, baseline };
+    // Its `done` may already have arrived on the session stream.
+    if (!ended.current.has(run.run_id)) active.current.push(run.run_id);
+    return { run: run.run_id, ended: untilEnded(run.run_id) };
   }
-  const control = useRef({ prompt, error, catalog });
-  control.current = { prompt, error, catalog };
+  const stop = async (run: string) => {
+    if (run) await api(`runs/${run}/interrupt`, {}).catch(error);
+  };
+  const control = useRef({ prompt, error, catalog, stop });
+  control.current = { prompt, error, catalog, stop };
   const adapter = useMemo<ChatAdapter>(
     () => ({
       async *sendMessage(input) {
@@ -338,11 +355,11 @@ export function App() {
           .map((part) => (part.type === "text" ? part.text : ""))
           .join("\n")
           .trim();
-        let run: { id: string; baseline: number };
+        let started: { run: string; ended: Promise<void> };
         try {
           // Ignore the SDK's built-in demo registry if the catalog is missing.
           const known = knows(control.current.catalog, model);
-          run = await control.current.prompt(
+          started = await control.current.prompt(
             text,
             known ? model : undefined,
             known ? thinkingLevel : undefined,
@@ -352,20 +369,18 @@ export function App() {
           control.current.error(failure);
           throw failure;
         }
-        const finished = new Promise<void>((resolve) =>
-          runs.current.waiters.push({ ...run, resolve }),
-        );
-        wake();
         // The composer's stop button interrupts the Symphony run.
-        signal?.addEventListener(
-          "abort",
-          () => {
-            api(`sessions/${run.id}/cancel`, {}).catch(control.current.error);
-            wake(true);
-          },
-          { once: true },
+        const stopped = new Promise<void>((resolve) =>
+          signal?.addEventListener(
+            "abort",
+            () => {
+              void control.current.stop(started.run);
+              resolve();
+            },
+            { once: true },
+          ),
         );
-        await finished;
+        await Promise.race([started.ended, stopped]);
       },
     }),
     [],
@@ -379,7 +394,8 @@ export function App() {
     if (selected) void open(selected);
     return () => {
       ++generation.current;
-      stream.current?.close();
+      stream.current?.();
+      settleAll();
     };
   }, []);
   useEffect(() => {
@@ -409,7 +425,7 @@ export function App() {
       <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
         <SessionSidebar
           workspace={workspace}
-          defaultModel={catalog?.default}
+          defaultModel={defaultOf(catalog)}
           preferences={preferences}
           onPreferencesChange={setPreferences}
           sessions={sessions}
@@ -489,9 +505,7 @@ export function App() {
                     variant="outline"
                     size="sm"
                     className="pill"
-                    onClick={() =>
-                      api(`sessions/${selected}/cancel`, {}).catch(error)
-                    }
+                    onClick={() => void stop(active.current[0] ?? "")}
                   >
                     Stop run
                   </Button>
@@ -544,9 +558,9 @@ export function App() {
                     />
                   ))}
                   {pending.map((q) => {
-                    // Both widgets answer through the stdio answer frame.
+                    // Both widgets answer the run that asked.
                     const answer = async (value: string) => {
-                      await api(`sessions/${selected}/answer`, {
+                      await api(`runs/${active.current[0] ?? ""}/answer`, {
                         request_id: q.request_id,
                         value,
                       });

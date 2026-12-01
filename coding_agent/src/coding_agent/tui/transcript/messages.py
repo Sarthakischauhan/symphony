@@ -18,10 +18,9 @@ from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
-from coding_agent.tui.theme import SYMPHONY_COLORS, themed_markdown
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.transcript.assistant_markdown import DeferredMarkdown
 from coding_agent.tui.tools.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
-
-_MERMAID_FENCE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 # Accent glyph that opens every user prompt in the transcript (mock: purple `>`).
 USER_PROMPT_GLYPH = ">"
@@ -308,9 +307,8 @@ class AssistantMessage(SelectableStatic):
             self._markdown = None
             body: object = Text(content or " ")
         else:
-            prose, diagrams = render_mermaid(content or " ")
-            self._markdown = themed_markdown(prose)
-            body = Group(self._markdown, *diagrams) if diagrams else self._markdown
+            self._markdown = DeferredMarkdown(content or " ")
+            body = self._markdown
         # Finishing the stream swaps plain text for markdown. That is a new
         # visual even when the source text is the same, so it lays out.
         if streaming:
@@ -328,6 +326,11 @@ class AssistantMessage(SelectableStatic):
 
         webbrowser.open(href)
         event.stop()
+
+    @property
+    def streaming(self) -> bool:
+        """The reply is still arriving (plain text); False once it renders as markdown."""
+        return self._streaming
 
     def finish_stream(self) -> None:
         if self._streaming:
@@ -354,25 +357,6 @@ def _link_at(content: str, event: events.Click) -> str | None:
         if match.start() <= column <= match.end():
             return match.group(2) or match.group(3)
     return None
-
-
-def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
-    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown."""
-    diagrams: list[Text] = []
-
-    def draw(match: re.Match[str]) -> str:
-        source = match.group(1).strip()
-        if not source:
-            return match.group(0)
-        try:
-            from termaid import render_rich
-
-            diagrams.append(render_rich(source))
-        except Exception as exc:  # noqa: BLE001
-            diagrams.append(Text(f"Could not render diagram ({exc}).", style="#c67b82"))
-        return ""
-
-    return _MERMAID_FENCE.sub(draw, content).strip() or " ", tuple(diagrams)
 
 
 def _overlaps(start: int, end: int, occupied: Sequence[tuple[int, int]]) -> bool:

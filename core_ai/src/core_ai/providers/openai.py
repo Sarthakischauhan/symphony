@@ -4,7 +4,6 @@ import json
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
-from dotenv import load_dotenv
 
 from core_ai.content import split_text_and_images, text_from_content, to_openai_chat_content, to_openai_responses_content
 from core_ai.models import get_model
@@ -20,7 +19,6 @@ from core_ai.providers.http import (
 )
 from core_ai.types import Message, StreamEvent
 
-load_dotenv(override=True)
 
 _FORMAT_MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
 _MISSING_TOOL_OUTPUT = "No tool output was recorded for this function call."

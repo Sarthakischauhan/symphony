@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from textual import events
-from textual.containers import VerticalScroll
-from textual.geometry import Offset
 from textual.widget import Widget
 
 from coding_agent.tui.transcript.messages import (
@@ -29,6 +27,7 @@ from coding_agent.tui.transcript.process import (
     RunProcess,
     ThinkingStatus,
 )
+from coding_agent.tui.transcript.scroll import TranscriptScroll
 
 if TYPE_CHECKING:
     from coding_agent.tools.bash import Stream
@@ -38,76 +37,11 @@ if TYPE_CHECKING:
     from coding_agent.tui.tools.snapshots import ToolCallSnapshot, ToolCallSummary
 
 
-class TranscriptScroll(VerticalScroll):
-    """The transcript viewport: anchored to its newest content.
-
-    Textual keeps an anchored widget at the bottom through every layout,
-    releases the anchor when the reader scrolls up, and restores it when they
-    scroll back to the end.
-    """
-
-    def on_mount(self) -> None:
-        self.anchor()
-
-    def _wheel_leaves_tail(self, event: events.MouseScrollUp | events.MouseScrollDown) -> bool:
-        """A plain wheel tick is the reader leaving the tail, not the stream.
-
-        Pointer scrolling does not release Textual's anchor (keyboard does).
-        Worse, a follow animation sets ``scroll_target_y`` at the end before
-        ``scroll_y`` arrives. A wheel tick then computes its next target from
-        that end, so the page never moves and the next layout snaps back.
-        Stop the animation and release before the tick is applied.
-        """
-        if event.ctrl or event.shift:
-            return False
-        self.app.animator.force_stop_animation(self, "scroll_y")
-        self.app.animator.force_stop_animation(self, "scroll_x")
-        if self.is_anchored:
-            self.release_anchor()
-        return True
-
-    # Textual dispatches a handler from every class in the MRO, so Widget's own
-    # wheel handler applies the tick after these. Calling super() scrolled twice.
-    def _on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
-        self._wheel_leaves_tail(event)
-
-    def _on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
-        self._wheel_leaves_tail(event)
-
-    def anchor(self, anchor: bool = True) -> None:
-        """Follow new content with a short scroll instead of an instant jump.
-
-        A reader who already scrolled away owns the viewport. Re-anchoring
-        them (a stream paint, a composer layout) is what makes the wheel
-        look dead.
-        """
-        if anchor and self._anchored and self._anchor_released:
-            return
-        self._anchored = anchor
-        if anchor:
-            self.scroll_end(animate=True, duration=0.35, easing="out_cubic")
-
-    @property
-    def scroll_offset(self) -> Offset:
-        """Keep short transcripts top-aligned while anchored.
-
-        While anchored, Textual parks ``scroll_y`` at ``content - viewport``,
-        which is negative until the transcript fills the screen and would push
-        the first rows down to the composer.
-        """
-        offset = super().scroll_offset
-        return Offset(offset.x, max(0, offset.y))
-
-
 class TranscriptSurface:
     """TranscriptView implementation mixed into CodingAgentApp."""
 
     def _mount_transcript(self, widget: Widget) -> None:
-        transcript = self.query_one("#transcript", VerticalScroll)
-        welcome = self.query(".welcome")
-        if welcome:
-            welcome.first().remove()
-        transcript.mount(widget)
+        self.query_one("#transcript", TranscriptScroll).add_row(widget)
 
     def finalize_transcript_history(self) -> None:
         """Freeze completed message renders after restoring history."""
@@ -205,7 +139,8 @@ class TranscriptSurface:
         if tool.keep_in_transcript and not (
             self._process is not None and self._process.completed and tool.status in {"done", "failed"}
         ):
-            if not tool.is_attached:
+            # A restored card may still wait in a spacer: show it in its place.
+            if not tool.is_attached and not self.query_one("#transcript", TranscriptScroll).unpark(tool):
                 self._mount_process_item(tool)
             return
         snapshot = tool.snapshot()
@@ -334,10 +269,7 @@ class TranscriptSurface:
         """Insert older history above what is already visible, preserving scroll."""
         if not widgets:
             return
-        transcript = self.query_one("#transcript", VerticalScroll)
-        for welcome in self.query(".welcome"):
-            welcome.remove()
-        transcript.mount(*widgets, before=0)
+        self.query_one("#transcript", TranscriptScroll).prepend_rows(widgets)
 
     def action_copy_selection(self) -> None:
         """Copy the currently selected rendered transcript text to the clipboard."""
@@ -353,9 +285,9 @@ class TranscriptSurface:
             self.screen.clear_selection()
 
     def action_clear_transcript(self) -> None:
-        transcript = self.query_one("#transcript", VerticalScroll)
-        transcript.remove_children()
-        transcript.mount(Welcome(self.workspace))
+        transcript = self.query_one("#transcript", TranscriptScroll)
+        transcript.clear_rows()
+        transcript.show_welcome(Welcome(self.workspace))
         self._assistant = None
         self._thinking = None
         self._reasoning = None

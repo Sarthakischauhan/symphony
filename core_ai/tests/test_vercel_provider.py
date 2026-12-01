@@ -9,6 +9,7 @@ import pytest
 from core_ai.models import get_model, unregister_model
 from core_ai.providers.catalog import configured_provider_ids, find_provider, provider_api_key
 from core_ai.providers.defaults import build_default_registry, default_model_id
+from core_ai.providers.listing import ListedModel
 from core_ai.providers.vercel import (
     VERCEL_DEFAULT_BASE_URL,
     VERCEL_DEFAULT_GATEWAY_BASE_URL,
@@ -86,14 +87,14 @@ def test_discover_vercel_models_lists_ids() -> None:
         assert request.url.path == "/v1/models"
         return httpx.Response(
             200,
-            json={"data": [{"id": "openai/gpt-4o"}, {"id": "anthropic/claude-sonnet-5"}]},
+            json={"data": [{"id": "openai/gpt-4o"}, {"id": "anthropic/claude-sonnet-5", "context_window": 1000000}]},
         )
 
     names = discover_vercel_models(
         api_key="gw-key",
         transport=httpx.MockTransport(handler),
     )
-    assert names == ["openai/gpt-4o", "anthropic/claude-sonnet-5"]
+    assert names == [ListedModel("openai/gpt-4o"), ListedModel("anthropic/claude-sonnet-5", 1000000)]
 
 
 def test_vercel_model_ids_keeps_evaluation_models() -> None:
@@ -247,8 +248,8 @@ def test_vercel_registers_from_ai_gateway_api_key(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("AI_GATEWAY_API_KEY", "gw-key")
     monkeypatch.setenv("VERCEL_MODEL", "openai/gpt-4o")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_vercel_models",
-        lambda *args, **kwargs: ["anthropic/claude-sonnet-5"],
+        "core_ai.providers.vercel.discover_vercel_models",
+        lambda *args, **kwargs: [ListedModel("anthropic/claude-sonnet-5")],
     )
     try:
         assert configured_provider_ids() == ("vercel",)
@@ -267,7 +268,7 @@ def test_vercel_registers_from_ai_gateway_api_key(monkeypatch: pytest.MonkeyPatc
 def test_vercel_registers_from_alias_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERCEL_AI_GATEWAY_API_KEY", "alias-key")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_vercel_models",
+        "core_ai.providers.vercel.discover_vercel_models",
         lambda *args, **kwargs: [],
     )
     try:

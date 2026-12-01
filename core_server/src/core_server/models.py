@@ -95,6 +95,8 @@ class RegistryModel(BaseModel):
     id: str
     label: str
     thinking_levels: List[ThinkingLevel] = Field(alias="thinkingLevels")
+    # The model's context window in tokens; omitted when the catalog has none.
+    context_window: Optional[int] = Field(default=None, alias="contextWindow")
 
 
 class RegistryProvider(BaseModel):
@@ -140,6 +142,21 @@ class RunAccepted(BaseModel):
     events_url: str
 
 
+class AnswerRequest(BaseModel):
+    """Reply to the ``question_asked`` event with this ``request_id``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1)
+    value: str = ""
+
+
+class RunInterrupted(BaseModel):
+    """``interrupted`` is false when the run had no active turn to stop."""
+
+    interrupted: bool
+
+
 class RunStatusResponse(BaseModel):
     run_id: str
     session_id: str
@@ -151,6 +168,7 @@ class RunStatusResponse(BaseModel):
 
 
 __all__ = [
+    "AnswerRequest",
     "ControlPlaneEvent",
     "ControlPlaneEventType",
     "HarnessResult",
@@ -160,6 +178,7 @@ __all__ = [
     "RegistryProvider",
     "RunAccepted",
     "RunContext",
+    "RunInterrupted",
     "RunRequest",
     "RunStatus",
     "RunStatusResponse",

@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from coding_agent.tools.search import DEFAULT_SKIP_DIRS, is_ignored
+from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
 
 _ACTIVE_MENTION = re.compile(r"(?<!\S)@([^\s@]*)$")
 

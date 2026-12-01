@@ -18,6 +18,7 @@ import httpx
 import core_ai.providers.vercel_evaluation as _evaluation
 from core_ai.models import get_model
 from core_ai.providers.http import stream_with_retries
+from core_ai.providers.listing import ListedModel, with_context_limits
 from core_ai.providers.ollama import openai_compatible_model_ids
 from core_ai.providers.openai import OpenAIProvider, openai_compat_base_url
 from core_ai.types import Message, StreamEvent
@@ -145,8 +146,8 @@ def discover_vercel_models(
     api_key: str,
     timeout: float = DISCOVER_TIMEOUT,
     transport: Optional[httpx.BaseTransport] = None,
-) -> list[str]:
-    """List AI Gateway language and evaluation model slugs. Never raises."""
+) -> list[ListedModel]:
+    """List AI Gateway language and evaluation model slugs with their ``context_window``. Never raises."""
     chat_url = vercel_chat_base_url(base_url)
     if not chat_url or not api_key:
         return []
@@ -155,7 +156,8 @@ def discover_vercel_models(
         with httpx.Client(transport=transport, timeout=timeout) as client:
             response = client.get(f"{chat_url}/models", headers=headers)
             response.raise_for_status()
-            return vercel_model_ids(response.json())
+            payload = response.json()
+            return with_context_limits(vercel_model_ids(payload), payload)
     except (httpx.HTTPError, ValueError, OSError):
         return []
 

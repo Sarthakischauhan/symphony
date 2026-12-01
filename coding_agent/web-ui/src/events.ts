@@ -1,4 +1,4 @@
-// Translate Symphony stdio frames and journals into @sarchauhan/chat messages.
+// Translate Symphony protocol frames and journals into @sarchauhan/chat messages.
 // Backend-specific mappings stay outside the published, backend-neutral SDK.
 import {
   normalizeAgentParts,

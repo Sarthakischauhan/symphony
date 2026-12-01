@@ -229,17 +229,12 @@ def startup_update_check(
     install: Callable[[str], subprocess.CompletedProcess[str]] | None = None,
     output: Callable[[str], None] = print,
     enabled: bool | None = None,
-    install_web: Callable[[str, Path], Path] | None = None,
-    web_root: Callable[[], Path] | None = None,
     pypi_install: Callable[[], bool] = pypi_tool_install,
 ) -> UpdateDecision:
     """Run the pre-start check described by ``updates`` in the user config.
 
-    After the package updates, the matching Symphony Web bundle is installed
-    and made current. A failed bundle install keeps the old bundle and only
-    warns: the package update itself already succeeded. ``install_web`` and
-    ``web_root`` default to :mod:`coding_agent.web.bundle`, imported only once
-    an update is under way. A newer release is offered only when
+    Symphony Web ships inside the symphony-code wheel, so it updates with
+    the package. A newer release is offered only when
     ``pypi_install`` confirms a uv tool install from PyPI; ``install``
     defaults to :func:`apply_update`, looked up at call time.
     """
@@ -282,13 +277,5 @@ def startup_update_check(
         if detail:
             output(detail)
         return UpdateDecision("failed", decision.current, decision.latest, detail)
-    from coding_agent.web import bundle
-
-    try:
-        if install_web is None:
-            install_web = bundle.install
-        install_web(target, web_root() if web_root is not None else bundle.bundle_root())
-    except bundle.BundleError as exc:
-        output(f"Symphony Web {decision.latest} was not installed ({exc}); run `symphony web --update` to retry.")
     output(f"Updated symphony-code to {decision.latest}. Restart `symphony` to use it.")
     return UpdateDecision("updated", decision.current, decision.latest)

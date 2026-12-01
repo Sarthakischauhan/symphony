@@ -26,7 +26,6 @@ from coding_agent.tui.transcript.messages import (
     UserMessage,
     return_composer_focus,
 )
-from coding_agent.tui.transcript.thinking_markdown import StreamingThinkingRenderer, render_thinking
 
 
 class ThinkingStatus(Static):
@@ -494,6 +493,9 @@ class ReasoningBody(SelectableStatic):
     COMPONENT_CLASSES = {REASONING_CODE}
 
     def __init__(self) -> None:
+        # markdown-it loads with the first reasoning block, not the first paint.
+        from coding_agent.tui.transcript.thinking_markdown import StreamingThinkingRenderer
+
         self._source = ""
         self._streaming = True
         self._renderer = StreamingThinkingRenderer()
@@ -516,6 +518,8 @@ class ReasoningBody(SelectableStatic):
             if self._streaming:
                 renderable = self._renderer.render(self._source or " ", code_style=code_style)
             else:
+                from coding_agent.tui.transcript.thinking_markdown import render_thinking
+
                 renderable = render_thinking(self._source or " ", code_style=code_style, streaming=False)
             self._rendered = (*key, renderable)
         return self._rendered[3]

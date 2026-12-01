@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 from time import monotonic
-from typing import Any, Callable, Final, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Final, Mapping
 
 from rich.console import Group
 from rich.style import Style
@@ -18,7 +18,6 @@ from textual.content import Content
 from textual.message import Message
 from textual.widgets import Collapsible, Static
 
-from coding_agent.tools.bash import Stream
 from coding_agent.tools.summary import ToolSummary
 from coding_agent.tui.tools.activity import strip_activity_json, take_activity
 from coding_agent.tui.tools.images import ImageAttachment, ImageModal
@@ -52,6 +51,9 @@ from coding_agent.tui.transcript.messages import (
     clip_text,
     return_composer_focus,
 )
+
+if TYPE_CHECKING:
+    from coding_agent.tools.bash import Stream
 
 IMAGE_CHIP = "[Image 1]"
 # Streamed output lines a running Bash card shows under its header; the

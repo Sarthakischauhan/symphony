@@ -7,6 +7,7 @@ import json
 import socket
 import threading
 import time
+from importlib.metadata import version
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from core_harness.models import ControlPlaneEvent
 from fastapi.testclient import TestClient
 
 from core_server import (
+    PACKAGE_VERSION,
     RunContext,
     RunCapacityError,
     RunManager,
@@ -160,7 +162,8 @@ def test_health_reports_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.4.0"
+    assert body["version"] == version("core-server") == PACKAGE_VERSION
+    assert app.version == PACKAGE_VERSION
 
 
 def test_router_embeds_under_host_prefix_and_installs_matching_body_limit() -> None:
@@ -243,10 +246,13 @@ def test_models_lists_registry_providers_and_catalog() -> None:
 
     openai_ids = [model["id"] for model in openai["models"]]
     assert openai_ids == [model.full_id for model in list_models("openai")]
+    luna = next(model for model in list_models("openai") if model.full_id == "openai:gpt-5.6-luna")
+    assert luna.context_limit
     assert {
         "id": "openai:gpt-5.6-luna",
         "label": "GPT 5.6 Luna",
         "thinkingLevels": ["none", "low", "medium", "high", "xhigh", "max"],
+        "contextWindow": luna.context_limit,
     } in openai["models"]
     assert "anthropic" in [provider["id"] for provider in body["providers"]]
     assert "gemini" not in [provider["id"] for provider in body["providers"]]
@@ -1009,3 +1015,4 @@ def test_run_manager_serializes_work_for_one_session() -> None:
         assert started == [first.run_id, second.run_id]
 
     asyncio.run(scenario())
+

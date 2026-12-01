@@ -29,9 +29,18 @@ class RunExecutor:
         submission: RunSubmission,
         sink: EventSink,
     ) -> None:
+        await self.run(self.build(run_id, submission, sink), run_id, submission)
+
+    def build(
+        self,
+        run_id: str,
+        submission: RunSubmission,
+        sink: EventSink,
+    ) -> CoreHarness:
+        """The harness for one run, for backends that send it ops while it runs."""
         run = submission.request
         context = submission.context
-        harness = CoreHarness(
+        return CoreHarness(
             registry=self.config.registry,
             model_id=run.model_id or self.config.model_id,
             system_prompt=self.config.system_prompt,
@@ -43,11 +52,20 @@ class RunExecutor:
             agent_id=run_id,
             addons=self.config.addons_for_run(context) or None,
         )
+
+    async def run(
+        self,
+        harness: CoreHarness,
+        run_id: str,
+        submission: RunSubmission,
+    ) -> None:
+        """Run a harness from ``build`` to its terminal event."""
+        run = submission.request
         try:
             await harness.run(
                 run.message,
                 conversation=run.conversation,
-                session_id=context.session_id,
+                session_id=submission.context.session_id,
             )
         except HarnessCancelled:
             logger.info("Harness run %s cancelled", run_id)

@@ -1,21 +1,22 @@
 """FastAPI application for connection-independent harness runs."""
 
-from __future__ import annotations
-
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from importlib.metadata import PackageNotFoundError, version
+from typing import Annotated, AsyncIterator
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from core_server.catalog import is_accepted_model, model_registry_response
 from core_server.backend import InProcessRunBackend
 from core_server.config import ServerConfig
 from core_server.execution import RunExecutor
 from core_server.models import (
+    AnswerRequest,
     ModelRegistryResponse,
     RunAccepted,
+    RunInterrupted,
     RunRequest,
     RunSubmission,
     RunStatusResponse,
@@ -24,6 +25,7 @@ from core_server.request_limits import RequestSizeLimitMiddleware
 from core_server.runs import (
     RunBackend,
     RunCapacityError,
+    RunControl,
     RunManager,
     RunNotFoundError,
     RunState,
@@ -31,7 +33,11 @@ from core_server.runs import (
 )
 from core_server.sse import encode_sse
 
-PACKAGE_VERSION = "0.4.0"
+try:
+    PACKAGE_VERSION = version("core-server")
+except PackageNotFoundError:
+    # Imported from a source tree that was never installed.
+    PACKAGE_VERSION = "unknown"
 
 
 def _validate_request(run: RunRequest, config: ServerConfig) -> None:
@@ -62,6 +68,19 @@ async def _authorized_record(
     return record
 
 
+def authorized_run(config: ServerConfig, run_backend: RunBackend):
+    """The run behind ``{run_id}``, 404 when it is missing or not authorized.
+
+    A dependency so a route declares that it needs an authorized run instead of
+    taking the raw request and calling ``_authorized_record`` itself.
+    """
+
+    async def dependency(run_id: str, request: Request) -> RunState:
+        return await _authorized_record(request, config, run_backend, run_id)
+
+    return dependency
+
+
 def create_router(
     config: ServerConfig,
     *,
@@ -79,7 +98,8 @@ def create_router(
     def health() -> dict[str, object]:
         return {"ok": True, "version": PACKAGE_VERSION}
 
-    @router.get("/models", response_model=ModelRegistryResponse)
+    # A model without a known context window omits ``contextWindow``.
+    @router.get("/models", response_model=ModelRegistryResponse, response_model_exclude_none=True)
     def models() -> ModelRegistryResponse:
         return model_registry_response(config)
 
@@ -146,6 +166,34 @@ def create_router(
         await _authorized_record(request, config, run_backend, run_id)
         record = await run_backend.cancel(run_id)
         return record.response()
+
+    if isinstance(run_backend, RunControl):
+        control = run_backend
+        AuthorizedRun = Annotated[RunState, Depends(authorized_run(config, run_backend))]
+
+        @router.post(
+            "/runs/{run_id}/answer",
+            status_code=status.HTTP_204_NO_CONTENT,
+            response_class=Response,
+            responses={
+                status.HTTP_409_CONFLICT: {
+                    "description": "No open question has that request_id: it is stale or already answered",
+                },
+            },
+        )
+        async def answer_run(run_id: str, answer: AnswerRequest, authorized: AuthorizedRun) -> Response:
+            del authorized
+            if not await control.answer(run_id, answer.request_id, answer.value):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="No open question with that request_id",
+                )
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+        @router.post("/runs/{run_id}/interrupt", response_model=RunInterrupted)
+        async def interrupt_run(run_id: str, authorized: AuthorizedRun) -> RunInterrupted:
+            del authorized
+            return RunInterrupted(interrupted=await control.interrupt(run_id))
 
     return router
 

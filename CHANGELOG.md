@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+Release preparation for `core-server` 0.0.1, its first PyPI release (not uploaded yet).
+
+- `GET /health` and the OpenAPI `info.version` report the installed package version instead of a hard-coded 0.4.0.
+- An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
+- `RunManager` keeps at most `max_finished_runs` (default 1024) finished runs and drops idle session locks.
+- `core-server --version` and repeatable `--cors ORIGIN`.
+- `GET /models` reports each model's `contextWindow` when the core_ai catalog knows it.
+- A run's status comes from its root agent's terminal event only; a subagent that shares the run's sink and finishes or fails does not change it. The root is the ``agent_id`` of the first unparented ``run_started``, so an event with no sender (bash output, a slash command) cannot become the root and hide the real agent's failure.
+- `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
+
+Symphony Web on `core-server` (`symphony-code`, unreleased):
+
+- `symphony web` serves `core-server`'s run routes. Each open session runs as an in-process agent instead of a stdio worker process, and several sessions run side by side in one server. A prompt sent during a run now waits for it instead of returning HTTP 409. API errors are `{"detail": ...}`.
+- Each session holds its own lease (`claim_session`) instead of one module-global lock per process.
+- The page follows each held session's event stream (`GET /api/sessions/{id}/events`), which stays open between runs, so a background subagent's output after its parent run ends still arrives. Event ids are `<session>:<hold>:<n>`; a bare or missing cursor, or one from a previous hold, answers 410. Each run's end is a `done` event; a failed run's error reads `Type: message`. History comes from the session's saved transcript, not from replaying runs. Only events of this session count toward the in-memory saved boundary (a child that shares the sink journals elsewhere). A prompt with images answers 503 with `Retry-After` when the run queue is full, and removes its staged images. Session streams close when the server begins to stop, so Ctrl-C does not wait out the graceful timeout. A held session's view uses an in-memory stream cursor: the saved transcript covers everything through that id, and the live stream serves only later ones, so identical events are not dropped or repeated. The cursor is not written to disk; on reopen the full journal is history and numbering starts again under a new hold. The stream drops retained events on the next publish rather than only when the next run starts.
+- The web frontend ships only woff2 fonts.
+- `symphony-code` depends on `core-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed. `publish-code.yml` fails early when the `core-server` version `symphony-code` requires is not on PyPI.
+
+Boot and TUI speed (`symphony-code`, `symphony-core`, unreleased):
+
+- `symphony --version` and `symphony --help` answer before Textual, `core_ai` or the agent load. `--version` reads the installed `symphony_code-*.dist-info` name.
+- The TUI paints and focuses the prompt before it builds the agent; keys typed meanwhile wait in the composer. The first paint loads no pydantic, `core_harness`, markdown-it, Pygments or httpx: the settings model loads with the agent (the saved theme name is read from `config.json` directly), the event sink and presenter are built with the agent, and the syntax theme and reasoning markdown load on first use. The slash-command manager, voice, onboarding, plugin discovery (unless a plugin theme is selected) and the Jev addon also load on first use.
+- `core_ai` imports a provider only when `get_provider`/`build_default_registry` builds it, and every package export loads on first use (`import core_ai` no longer imports pydantic). The provider modules no longer call `load_dotenv(override=True)` at import, so library users of `symphony-core` must load their own `.env`. `symphony` (after `--version`/`--help`) and `symphony-browser` load the same file the import used to find, the nearest `.env` above `core_ai`'s providers (`core_ai/.env` in a checkout), through `core_ai.env_files`; `symphony-browser` then loads `~/.symphony/.env` without overriding the process.
+- Pillow and textual-image are no longer dependencies of `symphony-code`. Pasted-image previews show the file name, pixel size, media type and byte size, read from the PNG, JPEG, GIF or WebP header (`core_ai.image_size.image_dimensions`). Pillow stays a workspace dev dependency for `drive_tui.py`.
+- The transcript mounts only rows within one viewport height of the viewport. The rest wait unmounted in spacers that keep their height in the scroll range; shown message rows more than two viewport heights away unmount again 0.5 s after scrolling stops. Assistant markdown is parsed when a row is first shown. A late update to a restored tool card that has not been shown yet mounts it in its place, and rows that are part of a text selection are never unmounted.
+- Claude turns report how full the context window is: the Anthropic provider sends one usage event per message with prompt, output and total tokens. It used to send the output count as a second event without a total, which reset the turn's measured prompt size to 0, so the TUI meter and the Web context row showed 0 tokens used. A null input or cache count in `message_delta` keeps the `message_start` count.
+- Models listed by OpenRouter and the Vercel AI Gateway carry a context window: the one the router's listing reports (`context_length` / `context_window`), else the catalog window of the model a `creator/model` id names (provider `creator`, id `model`, exact match). Claude through either router no longer shows "context unknown".
+- `coding_agent/benchmarks/boot_bench.py` (hyperfine) and `tui_pilot_bench.py` write median/p95 JSON from an isolated temporary `HOME` with no provider or `LANGFUSE_*` keys; CI uploads them as the `symphony-bench` artifact without gating on them. `tui_render_bench.py` no longer waits with `Pilot.pause()`.
+
 ## 0.0.12
 
 Release notes for `symphony-code` 0.0.12, `symphony-harness` 0.0.11, and `symphony-core` 0.0.9.

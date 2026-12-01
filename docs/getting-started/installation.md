@@ -8,7 +8,7 @@ Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1
 | `symphony-harness` | `core_harness` | Agent loop, tools, limits, and events |
 | `symphony-code` | `coding_agent` | Coding agent and `symphony` terminal command |
 
-`core-server` and `symphony-browser` are not published. Use them from a source checkout.
+`core-server` is prepared for its first PyPI release, 0.0.1, but not uploaded yet, and `symphony-browser` is not published. Use them from a source checkout.
 
 ## Install a published package
 

@@ -66,7 +66,7 @@ from coding_agent.tui.tools import (
     build_user_content,
     display_from_content,
     dropped_image_paths,
-    textual_image,
+    image_summary,
 )
 from coding_agent.tui.screens import (
     ContentModal,
@@ -1948,7 +1948,7 @@ def test_finished_assistant_does_not_reparse_markdown(
         parsed.append(str(markup))
         return original(markup, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.transcript.messages.themed_markdown", spy)
+    monkeypatch.setattr("coding_agent.tui.transcript.assistant_markdown.themed_markdown", spy)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -3244,6 +3244,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
     reloaded_agent = SimpleNamespace(
         session_id="current-session",
         harness=SimpleNamespace(
+            child_tasks={},
             model_id="openai:reloaded-model",
             reasoning_effort=None,
             state=SimpleNamespace(context_limit=lambda _model_id: 64_000),
@@ -3275,7 +3276,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
                 session_id="current-session",
                 learning_loop=None,
                 harness=SimpleNamespace(
-                    reasoning_effort="high", shutdown_children=_no_children, submit=_no_submit
+                    child_tasks={}, reasoning_effort="high", shutdown_children=_no_children, submit=_no_submit
                 ),
                 shutdown=_no_children,
                 user_addons=no_user_addons(),
@@ -3842,16 +3843,15 @@ def test_display_from_content_rebuilds_clickable_markers() -> None:
     assert images[0].marker == "[Image 1]"
 
 
-def test_textual_image_renders_bytes() -> None:
-    from textual_image.widget import Image as TextualImage
-
-    from PIL import Image as PILImage
-
-    preview = textual_image(PNG_1X1)
-    assert isinstance(preview, TextualImage)
-    with PILImage.open(preview.image) as decoded:
-        assert decoded.size == (1, 1)
-    assert (preview.styles.max_width.value, preview.styles.max_height.value) == (88, 28)
+def test_image_summary_reads_the_png_header() -> None:
+    image = ImageAttachment(
+        marker="[Image 1]",
+        filename="shot.png",
+        media_type="image/png",
+        data=base64.b64encode(PNG_1X1).decode("ascii"),
+        path="/tmp/shot.png",
+    )
+    assert image_summary(image) == f"/tmp/shot.png\n1 × 1 px\nimage/png · {len(PNG_1X1):,} bytes"
 
 
 def test_subagent_card_opens_nested_session_screen(
@@ -4255,6 +4255,8 @@ def test_unsuccessful_run_keeps_work_visible(
 
     async def _run() -> None:
         async with app.run_test() as pilot:
+            # The presenter starts with the agent, after the first paint.
+            await pilot.pause()
             app._presenter.handle("run_started", {})
             app.set_reasoning("Work before interruption")
             app.finish_reasoning()
@@ -4563,7 +4565,7 @@ def test_tui_rejects_saved_plan_session_before_enabling_agent(tmp_path, monkeypa
     path.parent.mkdir(parents=True)
     path.write_text('{"mode": "plan"}')
     agent = SimpleNamespace(session_id=session_id, persistence=None)
-    monkeypatch.setattr("coding_agent.tui.app.build_agent", lambda **kwargs: agent)
+    monkeypatch.setattr("coding_agent.agent.build_agent", lambda **kwargs: agent)
     app = CodingAgentApp(workspace=tmp_path, session_id=session_id)
     notices = []
     app.add_notice = lambda message, *args: notices.append(message)

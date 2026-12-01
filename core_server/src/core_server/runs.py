@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, runtime_checkable
 
 from core_harness import ControlPlaneEvent, EventSink
 
@@ -87,25 +88,68 @@ class RunBackend(Protocol):
         ...
 
 
+@runtime_checkable
+class RunControl(Protocol):
+    """Optional ops on a live run, on top of ``RunBackend``.
+
+    ``create_router`` adds ``POST /runs/{id}/answer`` and ``/interrupt`` only
+    for a backend that implements this, so a ``RunBackend`` without it keeps
+    exactly the routes it had.
+    """
+
+    async def answer(self, run_id: str, request_id: str, value: str) -> bool:
+        """Answer the run's open question. False when none has ``request_id``."""
+        ...
+
+    async def interrupt(self, run_id: str) -> bool:
+        """Stop the run's active turn, or cancel it while queued. False once it has finished."""
+        ...
+
+
 class RunCapacityError(Exception):
     """Raised when a local backend has reached its configured run capacity."""
 
 
 class ManagedEventSink(EventSink):
-    """Append harness events to a run record without coupling to a client."""
+    """Append harness events to a run record without coupling to a client.
+
+    The run's status comes from its root agent's terminal event only. The
+    root agent is the ``agent_id`` of the first unparented ``run_started``;
+    a subagent's events (``parent_id`` set, or another ``agent_id``) share the
+    sink but never finish the run. An event with no sender, such as bash
+    output or a slash command's text, is never learned as the root.
+    """
 
     def __init__(self, record: RunRecord) -> None:
         super().__init__()
         self.record = record
+        self.root_agent_id: Any = None
+        self._root_known = False
         self.terminal_status: Optional[RunStatus] = None
         self.terminal_error: Optional[str] = None
+
+    def from_root(self, event_type: str, payload: dict[str, Any]) -> bool:
+        """Whether an event comes from the run's root agent.
+
+        The root is learned only from an unparented ``run_started`` that names
+        its ``agent_id``. Until then, an event with no ``agent_id`` can still
+        finish a run that never starts the root agent.
+        """
+        if payload.get("parent_id"):
+            return False
+        agent_id = payload.get("agent_id")
+        if event_type == "run_started" and agent_id is not None and not self._root_known:
+            self.root_agent_id, self._root_known = agent_id, True
+        if self._root_known:
+            return agent_id == self.root_agent_id
+        return agent_id is None
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         event = ControlPlaneEvent.typed(event_type, payload)
         async with self.record.condition:
             self.record.events.append(event)
             terminal_status = _TERMINAL_EVENTS.get(event.event_type)
-            if terminal_status is not None:
+            if self.from_root(event.event_type, event.payload) and terminal_status is not None:
                 self.terminal_status = terminal_status
                 if terminal_status == "failed":
                     self.terminal_error = str(
@@ -119,20 +163,31 @@ class RunNotFoundError(KeyError):
 
 
 class RunManager:
-    """Own run tasks, serialize sessions, and replay their emitted events."""
+    """Own run tasks, serialize sessions, and replay their emitted events.
+
+    Finished runs stay readable (status and event replay) until
+    ``max_finished_runs`` newer runs have finished; then the oldest is
+    forgotten. A session's lock is dropped once it has no queued or running
+    run. ``None`` keeps every finished run.
+    """
 
     def __init__(
         self,
         *,
         max_concurrent_runs: int | None = 64,
         max_outstanding_runs: int | None = 1024,
+        max_finished_runs: int | None = 1024,
     ) -> None:
         if max_concurrent_runs is not None and max_concurrent_runs <= 0:
             raise ValueError("max_concurrent_runs must be positive or None")
         if max_outstanding_runs is not None and max_outstanding_runs <= 0:
             raise ValueError("max_outstanding_runs must be positive or None")
+        if max_finished_runs is not None and max_finished_runs <= 0:
+            raise ValueError("max_finished_runs must be positive or None")
         self._runs: dict[str, RunRecord] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
+        self._finished: deque[str] = deque()
+        self._max_finished_runs = max_finished_runs
         self._lock = asyncio.Lock()
         self._max_outstanding_runs = max_outstanding_runs
         self._run_slots = (
@@ -180,6 +235,7 @@ class RunManager:
                 await task
             except asyncio.CancelledError:
                 pass
+            await self._finish_unstarted(record)
         return record
 
     async def events(
@@ -206,15 +262,17 @@ class RunManager:
 
     async def shutdown(self) -> None:
         async with self._lock:
-            tasks = [
-                record.task
+            active = [
+                (record, record.task)
                 for record in self._runs.values()
                 if record.task is not None and not record.task.done()
             ]
-        for task in tasks:
+        for _, task in active:
             task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if active:
+            await asyncio.gather(*(task for _, task in active), return_exceptions=True)
+        for record, _ in active:
+            await self._finish_unstarted(record)
 
     async def _execute(
         self,
@@ -239,8 +297,38 @@ class RunManager:
             record.error = str(exc) or type(exc).__name__
             record.finished_at = time.time()
         finally:
+            self._retire(record)
             async with record.condition:
                 record.condition.notify_all()
+
+    async def _finish_unstarted(self, record: RunRecord) -> None:
+        """Finish a run whose task was cancelled before its first step.
+
+        Such a task never enters ``_execute``, so nothing there marks it
+        cancelled, retires it, or wakes its event streams.
+        """
+        if record.status != "queued":
+            return
+        record.status = "cancelled"
+        record.finished_at = time.time()
+        self._retire(record)
+        async with record.condition:
+            record.condition.notify_all()
+
+    def _retire(self, record: RunRecord) -> None:
+        """Release a finished run's session lock and bound the finished runs kept.
+
+        It does not await, so it cannot interleave with ``start``.
+        """
+        session_id = record.context.session_id
+        if not any(
+            item.context.session_id == session_id and item.status in {"queued", "running"}
+            for item in self._runs.values()
+        ):
+            self._session_locks.pop(session_id, None)
+        self._finished.append(record.run_id)
+        while self._max_finished_runs is not None and len(self._finished) > self._max_finished_runs:
+            self._runs.pop(self._finished.popleft(), None)
 
     async def _execute_in_slot(
         self,
@@ -275,6 +363,7 @@ __all__ = [
     "RunManager",
     "RunBackend",
     "RunCapacityError",
+    "RunControl",
     "RunNotFoundError",
     "RunRecord",
     "parse_last_event_id",
