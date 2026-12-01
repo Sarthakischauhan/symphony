@@ -7,16 +7,16 @@ import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
-from coding_agent.config.config import ensure_spawn_settings
-from coding_agent.config.paths import symphony_dir
-from coding_agent.config.personalities import load_personalities
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.commands.catalog import EFFORT_CATALOG, EFFORTS, SLASH_COMMANDS, SlashCommand
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import installed_report
 from coding_agent.commands.performance import RunPerformance
-from coding_agent.commands.catalog import EFFORTS, SLASH_COMMANDS, EFFORT_CATALOG, SlashCommand
-from coding_agent.addons.manager.report import addons_report
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.config.paths import symphony_dir
+from coding_agent.config.personalities import load_personalities
 
 
 def catalog(

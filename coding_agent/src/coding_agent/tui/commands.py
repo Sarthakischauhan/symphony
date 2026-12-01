@@ -1,14 +1,12 @@
 """Slash-command handlers for the TUI."""
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING
 import json
 import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-from core_ai import find_provider, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
-from core_harness import estimate_text_tokens
 from textual.containers import Container
 from textual.widgets import Static
 
@@ -17,25 +15,31 @@ from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images
 from coding_agent.agent import build_agent
-from coding_agent.commands.catalog import SLASH_COMMANDS, effort_options_for_model, find_model, find_personality, model_options, model_info, model_supports_effort, personality_options
+from coding_agent.commands.catalog import (
+    SLASH_COMMANDS,
+    effort_options_for_model,
+    find_model,
+    find_personality,
+    model_info,
+    model_options,
+    model_supports_effort,
+    personality_options,
+)
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
-from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.modals import ContextModal
-from coding_agent.tui.panels import DiffModal
-from coding_agent.tui.modals import ExtensionsModal
-from coding_agent.tui.modals import LearningModal
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.startup import ProviderOnboardScreen
-from coding_agent.tui.modals import ThemeEntry, ThemePickerScreen
-from coding_agent.tui.theme import CONTENT_MODAL_CSS
-from coding_agent.tui.theme import ThemePalette, palette_for
-from coding_agent.tui.theme import selected_palette
+from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.images import ImageAttachment, image_summary
+from coding_agent.tui.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
+from coding_agent.tui.panels import DiffModal
+from coding_agent.tui.startup import ProviderOnboardScreen
+from coding_agent.tui.theme import CONTENT_MODAL_CSS, ThemePalette, palette_for, selected_palette
+from core_ai import find_provider, get_provider
+from core_harness import estimate_text_tokens
 
 if TYPE_CHECKING:
     from coding_agent.tui.app import CodingAgentApp

@@ -1,24 +1,22 @@
 """Stand-alone apps that run before the TUI: provider onboarding, the resume picker and the update prompt."""
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
-import asyncio
 
 from core_ai.content import text_from_content
 from core_ai.oauth import LoginCancelled, LoginFlow, save_token, start_login
 from core_ai.providers.catalog import PROVIDERS, ProviderSpec, configured_provider_ids, get_provider, provider_api_key
-from core_harness import COMPACTED_CONTEXT_MARK
 from rich.cells import cell_len
 from rich.console import Group
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container
-from textual.containers import Vertical
+from textual.containers import Container, Vertical
 from textual.message import Message
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
@@ -27,9 +25,15 @@ from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.base import ModalBase, ModalCloseButton, dismiss_overlay
-from coding_agent.tui.theme import ONBOARD_CSS, PROVIDER_MODAL_CSS, SYMPHONY_COLORS, PaletteVariables
-from coding_agent.tui.theme import RESUME_CSS
-from coding_agent.tui.theme import SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import (
+    ONBOARD_CSS,
+    PROVIDER_MODAL_CSS,
+    RESUME_CSS,
+    SYMPHONY_COLORS,
+    SYMPHONY_RICH_THEME,
+    PaletteVariables,
+)
+from core_harness import COMPACTED_CONTEXT_MARK
 
 
 def _provider_row(spec: ProviderSpec, configured: bool) -> Option:

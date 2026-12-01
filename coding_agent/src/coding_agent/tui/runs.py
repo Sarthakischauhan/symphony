@@ -1,38 +1,39 @@
 """App mixins for running turns: the exclusive agent-turn worker, harness event routing, and subagent child views."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
-from typing import TYPE_CHECKING
 import asyncio
 import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from rich.text import Text
 from textual import work
 from textual.binding import Binding
-from textual.widgets import Static, OptionList, Input
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
-from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.chrome import TopBar
-from coding_agent.tui.chrome import display_workspace_path
-from coding_agent.tui.chrome import running_background_tasks
-from coding_agent.tui.chrome import footer_hint, render_footer
+from coding_agent.tui.base import ModalBase
+from coding_agent.tui.chrome import (
+    SessionChrome,
+    TopBar,
+    display_workspace_path,
+    footer_hint,
+    render_footer,
+    running_background_tasks,
+)
 from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.events import UiRunState
-from coding_agent.tui.base import ModalBase
+from coding_agent.tui.process import TranscriptSurface
 from coding_agent.tui.theme import APP_CSS
 from coding_agent.tui.tool_views import BashToolHeader, ToolCallWidget
-from coding_agent.tui.transcript import UserMessage
-from coding_agent.tui.transcript import clip_text, compact_json, preview_text
-from coding_agent.tui.transcript import TranscriptScroll
-from coding_agent.tui.process import TranscriptSurface
+from coding_agent.tui.transcript import TranscriptScroll, UserMessage, clip_text, compact_json, preview_text
 
 if TYPE_CHECKING:
-    from coding_agent.tui.events import HarnessEvent
     from core_ai.types import Content
+
+    from coding_agent.tui.events import HarnessEvent
     from core_harness import HarnessResult
 
 
@@ -663,8 +664,7 @@ class SubagentSurface:
         if len(record.events) == before:
             return
         if self._pending_question_agent_id == child_id:
-            from coding_agent.tui.composer import PromptInput
-            from coding_agent.tui.composer import SlashMenu
+            from coding_agent.tui.composer import PromptInput, SlashMenu
             self._pending_question_id = None
             self._pending_question_agent_id = ""
             self._pending_question_default = ""

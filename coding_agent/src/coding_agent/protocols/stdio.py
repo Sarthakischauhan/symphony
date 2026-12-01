@@ -17,16 +17,24 @@ from typing import Any, Awaitable, Callable, Dict, Mapping, Sequence
 from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content
-from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInput
 
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
 from coding_agent.protocols import commands
-from coding_agent.protocols.requests import (PROTOCOL_VERSION, artifact_get, artifact_list,
-                                             ready_frame, select_model, session_checkpoints, session_fork,
-                                             session_history, session_list)
+from coding_agent.protocols.requests import (
+    PROTOCOL_VERSION,
+    artifact_get,
+    artifact_list,
+    ready_frame,
+    select_model,
+    session_checkpoints,
+    session_fork,
+    session_history,
+    session_list,
+)
 from coding_agent.widget_fields import EventFields
+from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInput
 
 CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
 APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested

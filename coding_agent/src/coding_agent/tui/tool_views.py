@@ -1,44 +1,58 @@
 """Richer tool views: image attachments, highlighted code, grouped call snapshots and the call-detail drawer."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from dataclasses import field
-from pathlib import Path
-from typing import Any, Mapping, Sequence
-from typing import TYPE_CHECKING
 import re
+from collections import deque
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from pathlib import Path
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Callable, Final, Mapping, Sequence
 
 from rich.console import Group
 from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.binding import Binding
-from textual.containers import Container
-from textual.containers import Horizontal
+from textual.containers import Container, Horizontal
 from textual.content import Content
-from textual.widgets import Input, Static
-
-from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import CONTENT_MODAL_CSS
-from coding_agent.tui.theme import textual_color
-from coding_agent.tui.tools import CallTally, CountedCall, is_exploring, colour, note
-from coding_agent.tui.tools import ToolCallRecord
-from coding_agent.tui.tools import choose_completion_verb, explored_count_label, parse_activity
-from coding_agent.tui.tools import header_target, patch_path, tool_detail, tool_label
-from coding_agent.tui.transcript import SelectableStatic
-from coding_agent.tui.transcript import clip_text, return_composer_focus
-from collections import deque
-from difflib import SequenceMatcher
-from time import monotonic
-from typing import Callable, Final
 from textual.message import Message
-from textual.widgets import Collapsible
+from textual.widgets import Collapsible, Input, Static
+
 from coding_agent.tools.summary import ToolSummary
-from coding_agent.tui.tools import strip_activity_json, take_activity
+from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.images import ImageAttachment, ImageModal
-from coding_agent.tui.tools import generate_image_result, read_file_detail, read_file_result, result_preview, tool_header_text
-from coding_agent.tui.tools import string_field
-from coding_agent.tui.tools import arguments_view, code_view, diff_view, lexer_for_path, split_diff_view, strip_line_numbers
+from coding_agent.tui.theme import CONTENT_MODAL_CSS, textual_color
+from coding_agent.tui.tools import (
+    CallTally,
+    CountedCall,
+    ToolCallRecord,
+    arguments_view,
+    choose_completion_verb,
+    code_view,
+    colour,
+    diff_view,
+    explored_count_label,
+    generate_image_result,
+    header_target,
+    is_exploring,
+    lexer_for_path,
+    note,
+    parse_activity,
+    patch_path,
+    read_file_detail,
+    read_file_result,
+    result_preview,
+    split_diff_view,
+    string_field,
+    strip_activity_json,
+    strip_line_numbers,
+    take_activity,
+    tool_detail,
+    tool_header_text,
+    tool_label,
+)
+from coding_agent.tui.transcript import SelectableStatic, clip_text, return_composer_focus
 
 if TYPE_CHECKING:
     from core_ai.types import Content

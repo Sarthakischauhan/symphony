@@ -1,28 +1,23 @@
 """Tool-call rows: what each tool is called, how its arguments and results read, and the widgets that show them."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from dataclasses import field
-from pathlib import Path
-from typing import Any, Mapping
-from typing import Iterable
-from typing import Optional
-from typing import TYPE_CHECKING
 import json
 import random
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 from rich.console import Group
+from rich.padding import Padding
 from rich.style import Style
+from rich.table import Table
 from rich.text import Text
 from textual.content import Content
 
 from coding_agent.tools.summary import ToolSummary
-from coding_agent.tui.transcript import clip_text
-from coding_agent.tui.transcript import compact_json
-from rich.padding import Padding
-from rich.table import Table
 from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.transcript import clip_text, compact_json
 
 if TYPE_CHECKING:
     from coding_agent.tui.tool_views import ToolCallWidget

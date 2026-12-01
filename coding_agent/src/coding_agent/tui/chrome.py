@@ -1,12 +1,10 @@
 """App chrome: the top bar, the footer status line, the composer overlay, and the terminal title."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from dataclasses import field
-from pathlib import Path
-from typing import Mapping, Optional
-from typing import TYPE_CHECKING, Any, Callable
 import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from core_ai.models.pricing import format_cost
 from rich.cells import cell_len
@@ -22,8 +20,8 @@ from coding_agent.config.personalities import project_root
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
-    from core_harness import ChildTask
     from coding_agent.tui.events import RunMetrics, UiRunState
+    from core_harness import ChildTask
 
 
 CLUSTER_GAP = " " * 4

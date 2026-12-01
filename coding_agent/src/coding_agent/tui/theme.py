@@ -6,15 +6,14 @@ Colors are Rich color strings (hex, ANSI names, color(n)); ``textual_color``
 converts them where a palette becomes CSS."""
 from __future__ import annotations
 
+import hashlib
+import re
+import tomllib
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Mapping
-from typing import TYPE_CHECKING
-import hashlib
-import re
-import tomllib
+from typing import TYPE_CHECKING, Any, Mapping
 
 from rich.color import Color as RichColor
 from rich.color import ColorParseError
@@ -22,12 +21,12 @@ from rich.style import Style
 from rich.theme import Theme
 from textual.color import Color as TextualColor
 
-from coding_agent.config.paths import DEFAULT_THEME
-from coding_agent.config.paths import THEME_FILE, user_theme_path
+from coding_agent.config.paths import DEFAULT_THEME, THEME_FILE, user_theme_path
 
 if TYPE_CHECKING:
-    from coding_agent.addons.plugins.themes import PluginTheme
     from rich.markdown import Markdown
+
+    from coding_agent.addons.plugins.themes import PluginTheme
     from coding_agent.config.config import CodingAgentConfig
 
 

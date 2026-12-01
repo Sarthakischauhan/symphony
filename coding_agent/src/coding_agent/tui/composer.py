@@ -1,34 +1,39 @@
 """The composer: the prompt editor with pastes and images, the slash and approval menus, and the app mixin that turns submissions into turns."""
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from pathlib import PurePosixPath
-from typing import Any, Mapping
-from typing import TYPE_CHECKING
-import re
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Mapping
 
 from rich.text import Text
 from textual import events
 from textual.containers import Container, Horizontal
 from textual.message import Message
-from textual.widgets import Button, OptionList, TextArea
-from textual.widgets import Static
+from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 from textual.worker import WorkerState, get_current_worker
 
-from coding_agent.commands.catalog import EffortOption, ModelOption, PersonalityOption, SlashCommand
-from coding_agent.commands.catalog import command_matches, effort_matches, effort_options_for_model, model_matches, model_supports_effort, personality_matches
+from coding_agent.commands.catalog import (
+    EffortOption,
+    ModelOption,
+    PersonalityOption,
+    SlashCommand,
+    command_matches,
+    effort_matches,
+    effort_options_for_model,
+    model_matches,
+    model_supports_effort,
+    personality_matches,
+)
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.extensions.roots import BUNDLED_SKILLS
-from coding_agent.tui.chrome import DEFAULT_HINT, ComposerOverlay
-from coding_agent.tui.panels import FileOption
-from coding_agent.tui.panels import active_file_mention, complete_file_mention
 from coding_agent.tui.base import ContentModal
+from coding_agent.tui.chrome import DEFAULT_HINT, ComposerOverlay
+from coding_agent.tui.images import ImageAttachment, ImageModal, build_user_content, dropped_image_paths
+from coding_agent.tui.panels import FileOption, active_file_mention, complete_file_mention
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.images import ImageAttachment, ImageModal, dropped_image_paths
-from coding_agent.tui.images import build_user_content
 from coding_agent.tui.transcript import UserMessage
 
 if TYPE_CHECKING:

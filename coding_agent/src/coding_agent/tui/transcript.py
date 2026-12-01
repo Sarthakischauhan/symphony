@@ -1,17 +1,14 @@
 """The conversation transcript: message rows, the scroll container and its virtual window, and the app mixin that mounts rows."""
 from __future__ import annotations
 
-from collections.abc import Mapping
-from pathlib import Path
-from typing import Any
-from typing import Sequence
-from typing import Iterable, Optional
-from typing import TYPE_CHECKING
 import json
 import re
 import webbrowser
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Iterable, Optional, Sequence
 
-from rich.console import Group
+from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
@@ -25,15 +22,12 @@ from textual.selection import Selection
 from textual.strip import Strip
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Static
-from textual.widgets import TextArea
+from textual.widgets import Static, TextArea
 
 from coding_agent.tui.base import ContentModal, ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
+from coding_agent.tui.theme import SYMPHONY_COLORS, themed_markdown
 from coding_agent.tui.welcome import Welcome
-from rich.console import Console, ConsoleOptions, RenderResult
-from coding_agent.tui.theme import themed_markdown
 
 if TYPE_CHECKING:
     pass

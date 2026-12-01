@@ -29,11 +29,16 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Mapping, 
 
 from core_ai.content import text_from_content
 from core_ai.types import Message
-from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
-from coding_agent.addons.persistence.collection import (COLLECTABLE_EVENT_TYPES, TERMINAL_EVENT_TYPES, EventKey,
-                                                       event_key, is_collected)
+from coding_agent.addons.persistence.collection import (
+    COLLECTABLE_EVENT_TYPES,
+    TERMINAL_EVENT_TYPES,
+    EventKey,
+    event_key,
+    is_collected,
+)
 from coding_agent.addons.persistence.files import archive, fsync_dir, hydrate, publish, safe_path, snapshot
+from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
 if TYPE_CHECKING:
     from coding_agent.widget_fields import EventFields

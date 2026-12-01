@@ -1,29 +1,23 @@
 """Modal screens: the shared modal base, questions, cost and usage, context, learning, extensions, artifacts and the theme picker."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-from datetime import timezone
-from pathlib import Path
-from typing import Callable
 import asyncio
 import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
 
 from core_ai.models.pricing import format_cost
 from core_ai.providers.catalog import configured_provider_ids, get_provider
 from core_ai.quota import QuotaResult, quota_service
-from core_harness import ContextReport
-from rich.console import Group
-from rich.console import RenderableType
+from rich.console import Group, RenderableType
 from rich.syntax import Syntax
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container
-from textual.containers import Horizontal
-from textual.containers import Vertical
-from textual.widgets import OptionList, Static
-from textual.widgets import TabbedContent, TabPane
+from textual.containers import Container, Horizontal, Vertical
+from textual.widgets import OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
 
 from coding_agent.addons.learning.store import LearningStore, Lesson
@@ -31,31 +25,16 @@ from coding_agent.addons.plugins.resolve import ResolvedPlugin
 from coding_agent.addons.skills.args import render_args
 from coding_agent.addons.skills.catalog import CatalogEntry, SkillCatalog
 from coding_agent.extensions.diagnostics import Diagnostic
-from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
-from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme import CONTEXT_MODAL_CSS
-from coding_agent.tui.theme import EXTENSIONS_MODAL_CSS
-from coding_agent.tui.theme import LEARNING_MODAL_CSS
-from coding_agent.tui.theme import ThemePalette
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme import (
+    CONTEXT_MODAL_CSS,
+    EXTENSIONS_MODAL_CSS,
+    LEARNING_MODAL_CSS,
+    SYMPHONY_COLORS,
+    ThemePalette,
+)
+from core_harness import ContextReport
 
 
 class CostBreakdownScreen(ModalBase[None]):

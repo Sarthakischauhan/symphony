@@ -7,23 +7,23 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from core_ai.content import text_from_content
+
 from coding_agent.addons.artifacts.store import Manifest
-from coding_agent.tui.chrome import SessionChrome, artifact_key
-from coding_agent.tui.chrome import ArtifactEntry
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
+from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
-from coding_agent.tui.tools import choose_completion_verb
-from coding_agent.tui.tool_views import ToolCallWidget
 from coding_agent.tui.images import display_from_content
 from coding_agent.tui.tool_views import (
     CompletedRunSummary,
     ThoughtSnapshot,
     ToolCallSnapshot,
     ToolCallSummary,
+    ToolCallWidget,
     snapshot_from_call,
 )
+from coding_agent.tui.tools import choose_completion_verb
 from coding_agent.tui.transcript import UserMessage
-from core_ai.content import text_from_content
 from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
 
 if TYPE_CHECKING:

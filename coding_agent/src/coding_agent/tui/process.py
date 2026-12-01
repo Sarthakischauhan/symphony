@@ -1,11 +1,12 @@
 """One run's process block: thinking, reasoning, tool groups, and the Markdown they render with."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from time import monotonic
-from typing import Any
 import random
 import time
+from dataclasses import dataclass
+from pathlib import Path
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from rich.console import RenderableType
 from rich.style import Style
@@ -16,82 +17,22 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Collapsible, Static
 
-from coding_agent.tui.transcript import ArtifactRow
-from coding_agent.tui.transcript import AssistantMessage, Notice, RunSummary, SelectableStatic, UserMessage, return_composer_focus
-from pathlib import Path
-from typing import Mapping, Optional
-from coding_agent.tui.welcome import Welcome
-from coding_agent.tui.transcript import TranscriptScroll
 from coding_agent.tui.tool_views import ToolOutcome
-
-from typing import TYPE_CHECKING
+from coding_agent.tui.transcript import (
+    ArtifactRow,
+    AssistantMessage,
+    Notice,
+    RunSummary,
+    SelectableStatic,
+    TranscriptScroll,
+    UserMessage,
+    return_composer_focus,
+)
+from coding_agent.tui.welcome import Welcome
 
 if TYPE_CHECKING:
     from coding_agent.tools.bash import Stream
-from coding_agent.tui.tool_views import ToolCallSnapshot, ToolCallSummary
-from coding_agent.tui.tool_views import ToolCallWidget
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+from coding_agent.tui.tool_views import ToolCallSnapshot, ToolCallSummary, ToolCallWidget
 
 
 class ThinkingStatus(Static):
@@ -266,8 +207,7 @@ class RunFold(Static, can_focus=True):
         self.refresh(layout=True)
 
     def render(self) -> Text:
-        from coding_agent.tui.tool_views import ToolCallWidget
-        from coding_agent.tui.tool_views import ToolCallSummary
+        from coding_agent.tui.tool_views import ToolCallSummary, ToolCallWidget
 
         # Like a group header, the fold does not list what it hides: opening it
         # shows the rows. It says how many steps are folded and whether any failed.
@@ -368,9 +308,8 @@ class RunProcess(Container):
 
     def _track_stretch(self, widget: Widget) -> None:
         """Extend the dense run with a tool row, or end it with anything else."""
-        from coding_agent.tui.tool_views import ToolCallWidget
+        from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary, ToolCallWidget
         from coding_agent.tui.tools import VISIBLE_ROWS
-        from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
 
         is_row = isinstance(widget, ToolCallWidget) or (
             isinstance(widget, ToolCallSummary) and not isinstance(widget, CompletedRunSummary)
@@ -438,11 +377,13 @@ class RunProcess(Container):
         something to open or watch after the reply.
         """
         from coding_agent.tui.runs import SubagentWidget
-        from coding_agent.tui.tool_views import BashToolWidget, GenerateImageWidget, ToolCallWidget
         from coding_agent.tui.tool_views import (
+            BashToolWidget,
             CompletedRunSummary,
+            GenerateImageWidget,
             ThoughtSnapshot,
             ToolCallSummary,
+            ToolCallWidget,
         )
         from coding_agent.tui.transcript import AssistantMessage
 
@@ -500,8 +441,7 @@ class RunProcess(Container):
         summary.add_call(snapshot)
 
     def archive_text(self) -> str:
-        from coding_agent.tui.tool_views import ToolCallWidget
-        from coding_agent.tui.tool_views import ToolCallSummary
+        from coding_agent.tui.tool_views import ToolCallSummary, ToolCallWidget
 
         chunks: list[str] = []
         for item in self.timeline_items():
@@ -886,8 +826,7 @@ class TranscriptSurface:
             self._mount_transcript(notice)
 
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
-        from coding_agent.tui.chrome import TopBar
-        from coding_agent.tui.chrome import artifact_key
+        from coding_agent.tui.chrome import TopBar, artifact_key
 
         self._session_artifacts[artifact_key(path)] = (title, detail, path)
 

@@ -8,10 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from core_harness import EventSink, HumanInteraction
-
 from coding_agent.tui.events import HarnessEvent
 from coding_agent.widget_fields import EventFields
+from core_harness import EventSink, HumanInteraction
 
 
 class TextualInteraction(HumanInteraction):

@@ -1,21 +1,20 @@
 """Full-screen panels: the diff viewer, the @-file selector and the agent dashboard."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING
 import asyncio
 import os
 import re
 import subprocess
 import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 from textual import events
 from textual.binding import Binding
 from textual.containers import Container, Horizontal
-from textual.widgets import OptionList, TextArea
-from textual.widgets import Static
+from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 

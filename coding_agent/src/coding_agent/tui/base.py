@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from typing import Generic, TypeVar
+
 from rich.console import Group
 from rich.text import Text
 from textual import events
-from textual.binding import Binding
 from textual.app import ScreenStackError
+from textual.binding import Binding
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
-from coding_agent.tui.theme import CONTENT_MODAL_CSS, SYMPHONY_COLORS
 
+from coding_agent.tui.theme import CONTENT_MODAL_CSS, SYMPHONY_COLORS
 
 ResultT = TypeVar("ResultT")
 

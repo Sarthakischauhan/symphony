@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 from core_ai.models import ModelInfo
 
 from coding_agent.addons.artifacts.store import ArtifactStore
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.active import active_session_ids
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import ensure_spawn_settings
 
 if TYPE_CHECKING:

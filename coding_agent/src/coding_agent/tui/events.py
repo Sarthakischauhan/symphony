@@ -1,25 +1,21 @@
 """Harness events to TUI: the Textual event sink, per-run UI state, and the presenter that turns events into transcript updates."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Protocol, Tuple
-from typing import Dict
-from typing import Literal
-from enum import Enum
 import json
 import re
 import time
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Mapping, Optional, Protocol, Tuple
 
 from textual.message import Message
 
 from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.commands.performance import RunPerformance
-from coding_agent.tui.tools import choose_completion_verb
 from coding_agent.tui.tool_views import ToolOutcome
-from coding_agent.tui.tools import string_field
-from coding_agent.tui.transcript import decision_text
-from coding_agent.tui.transcript import preview_text
+from coding_agent.tui.tools import choose_completion_verb, string_field
+from coding_agent.tui.transcript import decision_text, preview_text
 
 if TYPE_CHECKING:
     from coding_agent.tools.bash import Stream

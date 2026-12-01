@@ -39,6 +39,19 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 - **Events are the interface for observers:** UIs and servers consume the stream instead of scraping console output.
 - **Products own product behavior:** approvals, files, sessions, and user interaction belong in consumers/add-ons, not the generic loop.
 
+### Terminal UI layout
+
+`coding_agent/src/coding_agent/tui/` is grouped by role. Lower rows never import higher ones, and the first paint imports neither `core_harness` nor pydantic.
+
+| Module | Owns |
+| --- | --- |
+| `theme.py`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
+| `base.py`, `images.py`, `tools.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, the thinking renderer |
+| `transcript.py`, `tool_views.py`, `welcome.py` | Message rows, scrolling, tool-call widgets and drawer, the start card |
+| `process.py`, `events.py`, `sink.py` | The run process block, the event presenter and UI state, the Textual event sink |
+| `composer.py`, `chrome.py`, `modals.py`, `panels.py`, `history.py` | Prompt and menus, top bar and footer, dialogs, full-screen panels, history |
+| `runs.py`, `commands.py`, `app.py`, `startup.py` | Turn and subagent mixins, slash commands, the app that wires them, pre-TUI apps |
+
 ## symphony-core
 
 Provider integrations and shared model-stream types for Symphony agents. The package imports as `core_ai`. It does not run an agent by itself.
@@ -1106,7 +1119,7 @@ Memory injection is bounded, sanitized, labelled untrusted, and replaces the ear
 
 Session facts are markdown under `<session_id>/memories/` inside the session bundle (`~/.symphony/tui/sessions/v2/<session_id>/memories/` for the TUI, `~/.symphony/sessions/v2/<session_id>/memories/` otherwise). `MEMORY.md` is that session's record. Global preferences stay in `~/.symphony/memories/global/`, including `USER.md`. Nothing is written under the project's `.symphony/`. `/learning` separates this session's facts from global topics. Explicit tool edits may target global preferences; automatic extraction cannot select global scope or remove curated facts.
 
-See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/screens/learning.py`](../coding_agent/src/coding_agent/tui/screens/learning.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
+See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/modals.py`](../coding_agent/src/coding_agent/tui/modals.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
 
 ## Symphony Web
 

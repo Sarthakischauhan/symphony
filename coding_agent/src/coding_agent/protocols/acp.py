@@ -15,12 +15,18 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
-from core_harness import (Answer, EventSink, HarnessCancelled, HarnessLimitExceeded, HumanInteraction, Interrupt,
-                          UserInput)
-
 from coding_agent.agent import build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
+from core_harness import (
+    Answer,
+    EventSink,
+    HarnessCancelled,
+    HarnessLimitExceeded,
+    HumanInteraction,
+    Interrupt,
+    UserInput,
+)
 
 PROTOCOL_VERSION = 1
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
