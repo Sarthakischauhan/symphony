@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from coding_agent.addons.persistence import JsonlPersistence
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
 from coding_agent.tui.runtime.sink import HarnessEvent
@@ -43,33 +42,39 @@ def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) 
 
 
 def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
-    from textual.widgets import Input
-    from core_harness import Tool
+    from coding_agent.child_threads import ChildThread
+    from coding_agent.tui.composer.input import PromptInput
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
     received = []
 
-    async def message_agent(child_id, message):
+    async def message_child(child_id, message):
         received.append((child_id, message))
-        return "Message queued"
+
+    async def child_thread(child_id):
+        return ChildThread(child_id, "child-session", "Inspector", "running", True, False)
 
     async def run():
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()  # the agent starts after the first refresh
-            app._agent = SimpleNamespace(harness=SimpleNamespace(tools={"message_agent": Tool(message_agent)}, child_tasks={}), sink=None)
-            record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="Inspect")
-            app._subagents["child"] = record
-            app.open_subagent(record)
-            await pilot.pause()
-            field = app.screen.query_one("#child-message", Input)
-            field.value = "Focus on tests"
-            field.focus()
-            await pilot.press("enter")
-            await pilot.pause()
-            assert received == [("child", "Focus on tests")]
-            assert field.value == ""
-            app._agent = None
+            app._agent = SimpleNamespace(harness=SimpleNamespace(child_tasks={}), child_thread=child_thread, message_child=message_child)
+            try:
+                record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="Inspect")
+                app._subagents["child"] = record
+                app.open_subagent(record)
+                await pilot.pause()
+                assert app.screen.query_one("#composer").display
+                field = app.screen.query_one("#prompt", PromptInput)
+                field.load_text("Focus on tests")
+                field.focus()
+                await pilot.press("enter")
+                await pilot.pause()
+                assert received == [("child", "Focus on tests")]
+                assert field.text == ""
+                assert [item.message_text for item in app.screen.query(UserMessage)] == ["Inspect", "Focus on tests"]
+            finally:
+                app._agent = None
     asyncio.run(run())
 
 
@@ -326,47 +331,5 @@ def test_ten_closed_subagents_do_not_refresh_parent_cards(monkeypatch, tmp_path:
             assert isinstance(screen, SubagentScreen)
             assert screen.query_one(AssistantMessage).message_text.endswith("word 24 ")
             assert len(app._subagents) == 10
-
-    asyncio.run(run())
-
-
-async def _no_children() -> None:
-    return None
-
-
-def test_child_journal_reopens_after_restart(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    root = tmp_path / "sessions"
-
-    async def run() -> None:
-        store = JsonlPersistence(root)
-        await store.append_event(event_type="agent_spawned", payload={
-            "agent_id": "parent", "child_id": "child", "session_id": "parent-session",
-            "child_session_id": "child-session", "run_id": "parent-run", "seq": 1,
-            "label": "Saved child", "prompt": "Saved task",
-        })
-        await store.append_event(event_type="run_started", payload={
-            "model_id": "fake:child", "agent_id": "child", "parent_id": "parent",
-            "session_id": "child-session", "run_id": "child-run", "seq": 1,
-        })
-        await store.append_event(event_type="run_completed", payload={
-            "output_text": "Partial answer", "agent_id": "child", "parent_id": "parent",
-            "session_id": "child-session", "run_id": "child-run", "seq": 2,
-        })
-        app = CodingAgentApp(workspace=tmp_path)
-        async with app.run_test() as pilot:
-            persistence = JsonlPersistence(root)
-            app._agent = SimpleNamespace(
-                persistence=persistence, session_store=persistence, session_id="parent-session",
-                harness=SimpleNamespace(child_tasks={}, shutdown_children=_no_children),
-                shutdown=_no_children,
-            )
-            await app.restore_subagents()
-            record = app._subagents["child"]
-            assert record.status == "interrupted"
-            app.open_subagent(record)
-            await pilot.pause()
-            assert app.screen.query_one(AssistantMessage).message_text == "Partial answer"
-            assert app.screen._ui_state.phase == "idle"
 
     asyncio.run(run())

@@ -46,6 +46,7 @@ from coding_agent.addons.evaluation import JEV_SYSTEM_SEGMENT
 from coding_agent.addons.learning import LearningLoop, LearningStore
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+from coding_agent.child_threads import ChildThreads
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.addons.plugins import PluginSet, resolve_plugins
 from coding_agent.config.prompts import SYSTEM_PROMPT
@@ -126,7 +127,7 @@ def default_addons(
     return addons
 
 
-class CodingAgent:
+class CodingAgent(ChildThreads):
     """Workspace tools, persisted conversation, and optional post-run learning."""
 
     def __init__(

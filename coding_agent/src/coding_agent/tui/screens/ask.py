@@ -62,7 +62,8 @@ class QuestionSurface:
         if self._queued_turns:
             self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
 
-    async def _answer_question(self, answer: str) -> None:
+    async def answer_question(self, answer: str) -> None:
+        """Send ``answer`` for the pending question and return the composer to normal input."""
         request_id = self._pending_question_id
         if request_id is None:
             return

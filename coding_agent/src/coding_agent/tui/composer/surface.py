@@ -31,15 +31,35 @@ from coding_agent.tui.transcript import UserMessage
 class ComposerSurface:
     """Composer submit, slash-menu navigation, and hint updates."""
 
+    @property
+    def question_pending(self) -> bool:
+        """True while the agent waits for an answer in the composer menus."""
+        return self._pending_question_id is not None
+
+    def slash_menu(self) -> SlashMenu:
+        """Slash commands, ``@`` files, and non-approval question choices."""
+        return self.query_one("#slash-menu", SlashMenu)
+
+    def approval_menu(self) -> SlashMenu:
+        """Approval choices, shown directly above the composer."""
+        return self.query_one("#approval-menu", SlashMenu)
+
+    def on_prompt_input_commit_voice(self, event: PromptInput.CommitVoice) -> None:
+        """Enter in voice mode ends the utterance."""
+        from coding_agent.tui.composer.voice_mode import commit_voice
+
+        event.stop()
+        commit_voice(self)
+
     async def on_prompt_input_submitted(self, event: PromptInput.Submitted) -> None:
         text = event.input.expanded_value(event.input.text).strip()
         pasted_chunks = event.input.take_pasted_chunks()
         event.input.load_text("")
         if self._pending_question_id is not None:
             images = event.input.take_images()
-            approval_menu = self.query_one("#approval-menu", SlashMenu)
+            approval_menu = self.approval_menu()
             if approval_menu.display and approval_menu.selected_value:
-                await self._answer_question(approval_menu.selected_value)
+                await self.answer_question(approval_menu.selected_value)
                 if text:
                     user_content = build_user_content(text, images)
                     turn = QueuedTurn(user_content, text, pasted_chunks, images)
@@ -48,12 +68,12 @@ class ComposerSurface:
                     else:
                         self._start_turn(turn)
                 return
-            await self._answer_question(self._submitted_question_answer(text))
+            await self.answer_question(self._submitted_question_answer(text))
             return
         if not text:
             event.input.take_images()
             return
-        self.query_one("#slash-menu", SlashMenu).set_commands(())
+        self.slash_menu().set_commands(())
         if text.startswith("/"):
             event.input.take_images()
             await self._run_slash_command(text)
@@ -119,12 +139,8 @@ class ComposerSurface:
             self.add_notice("Message remains queued until the current run finishes.")
 
     def _composer_menu(self) -> SlashMenu:
-        approval_menu = self.query_one("#approval-menu", SlashMenu)
-        return (
-            approval_menu
-            if approval_menu.display
-            else self.query_one("#slash-menu", SlashMenu)
-        )
+        approval_menu = self.approval_menu()
+        return approval_menu if approval_menu.display else self.slash_menu()
 
     def _show_file_matches(self, menu: SlashMenu, query: str) -> None:
         """Filter the last finished walk now; walk again in a worker if stale.
@@ -163,7 +179,9 @@ class ComposerSurface:
             self._show_file_matches(self._composer_menu(), query)
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
-        if event.text_area.id != "prompt":
+        # Only the app's own composer drives its menus; a pushed screen's
+        # composer (the subagent screen) has none.
+        if not isinstance(event.text_area, PromptInput) or event.text_area.menus is not self:
             return
         if self._pending_question_id is not None:
             return
@@ -216,20 +234,15 @@ class ComposerSurface:
 
     def on_key(self, event: events.Key) -> None:
         """Navigate, choose, or complete the visible slash menu."""
-        prompt = self.query_one("#prompt", PromptInput)
-        if not prompt.has_focus:
+        prompt = self.focused
+        if not isinstance(prompt, PromptInput) or prompt.menus is not self:
             return
         if event.key in {"ctrl+enter", "control+enter"}:
             prompt.action_submit()
             event.prevent_default()
             event.stop()
             return
-        approval_menu = self.query_one("#approval-menu", SlashMenu)
-        menu = (
-            approval_menu
-            if approval_menu.display
-            else self.query_one("#slash-menu", SlashMenu)
-        )
+        menu = self._composer_menu()
         if not menu.display:
             return
 
@@ -239,7 +252,7 @@ class ComposerSurface:
             event.stop()
             return
         if event.key in {"tab", "enter"} and menu.selected_value:
-            self._choose_menu_option(menu, submit=event.key == "enter")
+            self.choose_menu_option(menu, submit=event.key == "enter")
             event.prevent_default()
             event.stop()
         elif event.key == "enter" and self._pending_question_id is not None:
@@ -265,22 +278,23 @@ class ComposerSurface:
                 menu._render_options()
                 self.query_one("#prompt", PromptInput).focus()
             else:
-                self._choose_menu_option(menu, submit=True)
+                self.choose_menu_option(menu, submit=True)
         event.stop()
 
     def _submitted_question_answer(self, text: str) -> str:
         """Prefer the visible approval highlight over empty prompt text / default."""
-        approval_menu = self.query_one("#approval-menu", SlashMenu)
+        approval_menu = self.approval_menu()
         if approval_menu.display and approval_menu.selected_value:
             return approval_menu.selected_value
         return text or self._pending_question_default
 
-    def _choose_menu_option(self, menu: SlashMenu, *, submit: bool) -> None:
+    def choose_menu_option(self, menu: SlashMenu, *, submit: bool) -> None:
+        """Apply the highlighted menu entry: answer a question, complete a file, or fill a command."""
         prompt = self.query_one("#prompt", PromptInput)
         if self._pending_question_id is not None and submit:
             answer = menu.selected_value
             menu.set_commands(())
-            self.call_later(self._answer_question, answer)
+            self.call_later(self.answer_question, answer)
             prompt.focus()
             return
         if menu.is_file_selector:

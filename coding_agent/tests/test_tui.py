@@ -385,7 +385,7 @@ def test_approval_keeps_composer_follow_up_and_queued_turn(
             assert app.query_one("#queued-prompt-row").display
 
             menu = app.query_one("#approval-menu", SlashMenu)
-            app._choose_menu_option(menu, submit=True)
+            app.choose_menu_option(menu, submit=True)
             await pilot.pause()
             assert prompt.value == "then run the linter"
             assert app._queued_turns
@@ -3227,7 +3227,7 @@ def test_subagent_approval_closes_nested_screen_before_prompting(
             assert app.query_one("#approval-menu", SlashMenu).display
             assert app._pending_question_id == "child-approval-2"
 
-            await app._answer_question("Deny")
+            await app.answer_question("Deny")
             assert answer.result() == "Deny"
 
     asyncio.run(_run())

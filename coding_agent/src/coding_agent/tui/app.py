@@ -151,6 +151,8 @@ class CodingAgentApp(
         # The session this window holds; another process cannot open it meanwhile.
         self._session_lease: SessionLease | None = None
         self._busy = False
+        # True while /fork or ``f`` writes a fork: busy, but with no run to cancel.
+        self._forking = False
         # Set once the agent is built; the start screen reads it.
         self.welcome_summary: WelcomeSummary | None = None
         self._escape_confirm_until = 0.0
@@ -290,7 +292,7 @@ class CodingAgentApp(
         # Approval choices sit directly above the composer, where the eye is
         # when the agent stops to ask.
         yield SlashMenu(id="approval-menu")
-        yield Composer(id="composer", voice_active=lambda: self._voice_active)
+        yield Composer(id="composer", menus=self, voice_active=lambda: self._voice_active)
         yield StatusBar(id="status")
 
     def on_mount(self) -> None:
@@ -456,6 +458,11 @@ class CodingAgentApp(
             if worker.name == "run_agent" and not worker.is_finished:
                 worker.cancel()
 
+    @property
+    def _run_cancellable(self) -> bool:
+        """Esc has a turn to cancel: busy for a run, not for a fork being written."""
+        return self._busy and not self._forking
+
     def action_cancel_run(self) -> None:
         if isinstance(self.screen, ModalBase):
             self.screen.action_close_modal()
@@ -465,7 +472,7 @@ class CodingAgentApp(
             return
         menu = self.query_one("#slash-menu", SlashMenu)
         approval_menu = self.query_one("#approval-menu", SlashMenu)
-        if not self._busy:
+        if not self._run_cancellable:
             menu.set_commands(())
             approval_menu.set_commands(())
             return
@@ -507,7 +514,7 @@ class CodingAgentApp(
             self.action_cancel_run()
             return
         if not self._voice_active:
-            if not self._busy:
+            if not self._run_cancellable:
                 self._escape_confirm_until = 0.0
                 self.action_cancel_run()
             elif time.monotonic() > self._escape_confirm_until:

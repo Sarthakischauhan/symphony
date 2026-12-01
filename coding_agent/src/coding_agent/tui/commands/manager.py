@@ -52,6 +52,9 @@ from coding_agent.commands.catalog import (
     personality_options,
 )
 
+BUSY_SWITCH_NOTICE = "Finish or cancel the current run before opening another conversation."
+
+
 class SessionModal(ModalBase[None]):
     """Durable session archive, including images saved beside the transcript."""
 
@@ -314,30 +317,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.add_notice(f"New conversation · {session_id[:8]}", "success")
 
 
-async def fork_session(app: CodingAgentApp) -> None:
-    """Copy this conversation through its latest completed turn and switch into it.
-
-    An unfinished turn is not included.
-    """
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    store = agent.persistence
-    if not isinstance(store, JsonlPersistence):
-        app.add_notice("This session cannot be forked.", "warning")
-        return
-    try:
-        new_id, _selected = await store.fork_session(agent.session_id)
-    except (OSError, ValueError) as exc:
-        message = "No completed turn to fork from yet." if "not found" in str(exc) else f"Fork failed · {exc}"
-        app.add_notice(message, "warning" if "not found" in str(exc) else "error")
-        return
-    await resume_session(app, new_id)
-    if app.session_id == new_id:
-        app.add_notice(f"Forked · {new_id[:8]}", "success")
-
-
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
     agent = app._agent
@@ -345,7 +324,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         app.add_notice(OFFLINE_HINT, "error")
         return
     if app._busy:
-        app.add_notice("Finish or cancel the current run before opening another conversation.", "warning")
+        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
     if session_id == agent.session_id:
         return
@@ -539,6 +518,8 @@ class CommandManager:
         elif command == "new":
             await start_new_session(app)
         elif command == "fork":
+            from coding_agent.tui.commands.fork import fork_session
+
             await fork_session(app)
         elif command == "model":
             select_model(app, argument) if argument else show_model_picker(app)
