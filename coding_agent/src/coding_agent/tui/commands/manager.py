@@ -6,7 +6,7 @@ import asyncio
 import json
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Callable, Iterable
+from typing import TYPE_CHECKING, Iterable
 
 from core_ai import find_provider, get_model, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
@@ -18,7 +18,6 @@ from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.commands.jev_argument import parse_jev_argument
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.addons.persistence.presentation import session_images
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
@@ -360,50 +359,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.add_notice(f"New conversation · {session_id[:8]}", "success")
 
 
-async def fork_session(app: CodingAgentApp) -> None:
-    """Copy this conversation through its latest completed turn and switch into it.
-
-    An unfinished turn is not included.
-    """
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    store = agent.persistence
-    if not isinstance(store, JsonlPersistence):
-        app.add_notice("This session cannot be forked.", "warning")
-        return
-    await fork_into(app, lambda: store.fork_session(agent.session_id))
-
-
-async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> None:
-    """Run ``fork`` (``/fork``, or ``f`` on a finished subagent) and resume the new session.
-
-    Refused while a turn runs. The app stays busy for the whole fork, so a
-    message sent meanwhile is queued instead of starting a turn, and the new
-    session is always opened once it exists.
-    """
-    if app._busy:
-        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
-        return
-    app._busy = True
-    try:
-        new_id, _selected = await fork()
-    except (ChildRunning, UnknownChild) as exc:
-        app.add_notice(str(exc), "warning")
-        return
-    except (OSError, ValueError) as exc:
-        message = "No completed turn to fork from yet." if "not found" in str(exc) else f"Fork failed · {exc}"
-        app.add_notice(message, "warning" if "not found" in str(exc) else "error")
-        return
-    finally:
-        app._busy = False
-    # No await between releasing busy and resume_session's own busy check.
-    await resume_session(app, new_id)
-    if app.session_id == new_id:
-        app.add_notice(f"Forked · {new_id[:8]}", "success")
-
-
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
     from coding_agent.addons.persistence.active import register_active
@@ -607,6 +562,8 @@ class CommandManager:
         elif command == "new":
             await start_new_session(app)
         elif command == "fork":
+            from coding_agent.tui.commands.fork import fork_session
+
             await fork_session(app)
         elif command == "model":
             select_model(app, argument) if argument else show_model_picker(app)

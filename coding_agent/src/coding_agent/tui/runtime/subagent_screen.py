@@ -198,7 +198,7 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         if agent is None or thread is None or not thread.can_fork:
             return
         # The commands module imports the TUI screens, this one included.
-        from coding_agent.tui.commands.manager import fork_into
+        from coding_agent.tui.commands.fork import fork_into
 
         app = self.app
         dismiss_overlay(self)
