@@ -1,0 +1,1380 @@
+# Developer guide
+
+## Architecture
+
+Symphony separates provider mechanics, the reusable agent loop, and products built on the loop. Keep product assumptions out of the harness so other agents and interfaces can reuse it.
+
+### Package boundaries
+
+```text
+core_ai ──► core_harness ──► coding_agent
+                         ├──► core_server
+                         └──► browser_agent
+
+All three consumers depend on both core packages.
+```
+
+- **`core_ai`** maps provider APIs to shared model, message, and stream types.
+- **`core_harness`** owns agent turns, tool dispatch, run limits, cancellation, add-on hooks, and typed events. It does not know about files, terminals, or product session layouts.
+- **`coding_agent`** supplies workspace tools, approvals, sessions, learning, and the terminal interface. It is a consumer of the harness, not the harness itself.
+- **`browser_agent`** supplies browser-specific tools and a browser session.
+- **`core_server`** exposes harness runs and events over HTTP/SSE.
+
+The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md#build-with-the-harness).
+
+### What happens during a run
+
+1. A product creates a harness with a registry, model id, tools, sink, and optional add-ons.
+2. The harness sends the conversation to the selected provider and streams normalized events.
+3. When the model requests a tool, the harness invokes registered add-on hooks and executes the callable.
+4. The result joins the conversation; the loop continues until the model finishes or a run limit, cancellation, or failure ends it.
+5. The harness emits terminal events. Products decide how to display, persist, or forward them.
+
+A product can extend the loop through [add-on hooks](#extend-the-harness). Event names and payloads are described in the [event overview](#control-plane-events-overview) and [full schema catalog](#harness-events).
+
+### Design constraints
+
+- **Providers stay replaceable:** products consume shared message and stream contracts, not vendor response objects.
+- **Tools are explicit capabilities:** a harness only receives tools its caller registers. It does not provide a sandbox or automatic approval layer.
+- **Events are the interface for observers:** UIs and servers consume the stream instead of scraping console output.
+- **Products own product behavior:** approvals, files, sessions, and user interaction belong in consumers/add-ons, not the generic loop.
+
+## symphony-core
+
+Provider integrations and shared model-stream types for Symphony agents. The package imports as `core_ai`. It does not run an agent by itself.
+
+**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
+
+### Use a configured provider
+
+```python
+from core_ai import build_default_registry, default_model_id
+
+registry = build_default_registry()
+model_id = default_model_id(registry)
+print(model_id)  # provider:model
+```
+
+A provider is registered when its credentials are available; local providers are opt-in. Set model credentials and defaults as described in the [environment reference](reference.md#environment-variables).
+
+### Public building blocks
+
+- `ModelRegistry` selects a provider from `provider:model` identifiers.
+- Provider adapters stream through the shared `Message` and `StreamEvent` contracts.
+- `build_default_registry()` discovers supported configured providers.
+- `ModelCatalog`, `ModelInfo`, `list_models()`, and `get_model()` expose the checked-in model catalog.
+
+The catalog is a checked-in snapshot. Normal builds do not refresh it or require a network connection. Maintainer refresh instructions live with [`core_ai`](../core_ai/README.md).
+
+To add tools and a model-driven run loop, continue to [symphony-harness](#symphony-harness).
+
+## symphony-harness
+
+A product-agnostic async agent loop for Python. The harness sends conversation turns to a model, runs registered tools, and emits typed events. It does not provide workspace-specific tools, a terminal UI, or a default approval policy.
+
+**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
+
+### Run a tool-enabled agent
+
+```python
+import asyncio
+from core_ai import build_default_registry, default_model_id
+from core_harness import CoreHarness, HarnessConfig, Tool
+
+def read_text(path: str) -> str:
+    """Read a UTF-8 text file."""
+    with open(path, encoding="utf-8") as file:
+        return file.read()
+
+async def main() -> None:
+    registry = build_default_registry()
+    harness = CoreHarness(
+        registry=registry,
+        model_id=default_model_id(registry),
+        system_prompt="Answer concisely. Use tools when useful.",
+        config=HarnessConfig(),
+        tools=[Tool(read_text)],
+    )
+    result = await harness.run("Summarize README.md")
+    print(result.output_text)
+
+asyncio.run(main())
+```
+
+This example deliberately exposes a read-only tool. `CoreHarness` runs the tools you register; it does not sandbox them. Add only capabilities your application is prepared to expose.
+
+### Core concepts
+
+- **Tools:** wrap sync or async Python callables with `Tool`; their annotations and docstrings define model-facing inputs.
+- **Runs:** `await harness.run(...)` returns a `HarnessResult`; supply conversation and session state when building a continuing application.
+- **Events:** an `EventSink` publishes ordered lifecycle, model, tool, and context events.
+- **Add-ons:** attach behavior at run, turn, and tool lifecycle hooks; the harness itself stays independent of product features.
+- **Limits and cancellation:** configure bounded runs and cancel the task or submit an interrupt.
+
+### Extend or inspect
+
+- [Add-on hooks](#extend-the-harness)
+- [Event overview](#control-plane-events-overview) · [full event catalog](#harness-events)
+- [Architecture](#architecture)
+- [Package API and advanced examples](../core_harness/README.md)
+
+## symphony-code
+
+The ready-to-run coding product built on `symphony-harness`. It combines workspace tools, approval prompts, persistent sessions, and a Textual terminal UI. The Python import is `coding_agent`; the TUI command is `symphony`.
+
+**Availability:** published on PyPI as version 0.0.3; version 0.0.4 is in preparation. Install with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
+
+### Run a task
+
+```sh
+uv run --package symphony-code symphony --workspace /path/to/project
+```
+
+If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
+
+### Use as a library
+
+From the repository workspace:
+
+```python
+from core_ai import build_default_registry, default_model_id
+from coding_agent import CodingAgent
+
+registry = build_default_registry()
+agent = CodingAgent(
+    registry=registry,
+    model_id=default_model_id(registry),
+    workspace=".")
+result = await agent.run("Fix the failing test")
+print(result.output_text)
+```
+
+The application manages provider setup, workspace tools, approval behavior, sessions, and UI. The reusable agent accepts a registry, model, and workspace; build other products directly on [symphony-harness](#symphony-harness).
+
+### Choose a guide
+
+- [Daily TUI use](user-guide.md#use-the-terminal-interface) · [slash commands](reference.md#slash-commands)
+- [Configuration and approvals](user-guide.md#configure-symphony-code) · [tools](user-guide.md#workspace-tools)
+- [Sessions and resume](user-guide.md#sessions) · [learning](user-guide.md#learning-and-memory)
+- [CLI reference](reference.md#command-line-reference) · [Security policy](../SECURITY.md)
+
+## core-server
+
+A FastAPI service for creating agent runs and delivering harness events over Server-Sent Events (SSE). It uses `core_harness` and can host the coding agent. Import name: `core_server`.
+
+**Availability:** prepared for its first PyPI release, 0.0.1, but not uploaded yet. Until it is on PyPI, start with the [source installation guide](user-guide.md#install-symphony).
+
+### Start locally
+
+```sh
+uv run --package core-server core-server
+```
+
+The default bind address is `127.0.0.1:8000`. See the [CLI reference](reference.md#core-server) for host, port, model, `--cors`, and `--version`. The server has no built-in authentication; do not expose it to an untrusted network without an external auth boundary. See [Security](../SECURITY.md).
+
+### Embed the application
+
+The application factory can be mounted in an existing ASGI app:
+
+```python
+from fastapi import FastAPI
+from core_server import build_config, create_app
+
+app = FastAPI()
+app.mount("/agent", create_app(build_config()))
+```
+
+Configure server model and request policy through the documented environment and application settings. The server streams the harness event contract; see [Control-plane events](#control-plane-events-overview).
+
+### Runs
+
+`POST /runs` returns `202` with the run id and its `events_url`. `GET /runs/{id}/events` replays the run's events and follows it (SSE ids are `<run_id>:<ordinal>`; resume with `Last-Event-ID` or `?after=`). `POST /runs/{id}/cancel` cancels the run's task.
+
+The built-in in-process backend is also a `RunControl`, which adds two routes for a live run:
+
+- `POST /runs/{id}/answer` with `{"request_id", "value"}` answers the `question_asked` event with that `request_id`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
+- `POST /runs/{id}/interrupt` stops the active turn through the harness `Interrupt` op, which ends the run with `run_cancelled`. A run still queued behind its session is cancelled instead. It returns `{"interrupted": false}` once the run has finished.
+
+A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).
+
+For endpoint details, session ownership, add-ons, and request policy, see the [core-server package README](../core_server/README.md).
+
+## symphony-browser
+
+A browser-use agent that combines `core_harness` with a Chromium-backed browser session. The harness coordinates model turns; browser actions are exposed as tools. Import the package as `browser_agent`.
+
+**Availability:** workspace-only and not currently published on PyPI. Install the workspace and Chromium using the [installation guide](user-guide.md#install-symphony) and commands below.
+
+### Run a task
+
+```sh
+uv run --package symphony-browser playwright install chromium
+uv run --package symphony-browser symphony-browser \
+  "Open the first article about espresso" --url https://example.com
+```
+
+Without `--url`, the agent opens a DuckDuckGo HTML search for the task. Only HTTP and HTTPS URLs are accepted. The Chromium sandbox is enabled by default; `--no-sandbox` should only be used where necessary, such as a root container.
+
+### Use the library
+
+```python
+import asyncio
+from browser_agent import BrowserAgent
+from browser_agent.session import PlaywrightBrowser
+
+async def main() -> None:
+    browser = PlaywrightBrowser()
+    await browser.start()
+    try:
+        session = await browser.open("https://example.com")
+        result = await BrowserAgent(max_steps=8).run(
+            "Open the espresso article.", session
+        )
+        print(result.status, result.output_text)
+    finally:
+        await browser.stop()
+
+asyncio.run(main())
+```
+
+The task is sent through the harness and may be included in events or an optional trace; never put credentials in it. Browser tools only expose a limited observation/action surface, but website content remains untrusted input. Read the [CLI reference](reference.md#symphony-browser) and [environment reference](reference.md#browser-agent-symphony-browser) for options and provider configuration.
+
+## Extend the harness
+
+Use an `Addon` when product behavior needs to observe or influence a harness run without adding product-specific dependencies to `core_harness`. Add-ons are invoked at run, turn, tool, and compaction boundaries.
+
+### Add an add-on
+
+Subclass `core_harness.Addon` and override only the hooks you need:
+
+| Hook | Runs when | Typical use |
+| --- | --- | --- |
+| `before_run` / `after_run` | A run starts or ends | Initialize run state or record the result |
+| `before_turn` / `after_turn` | A model/tool turn starts or ends | Inject context or observe model activity |
+| `before_tool` | Before a registered tool executes | Enforce product policy; return a deny reason to block a call |
+| `on_tool` / `on_compact` | A tool or compaction finishes | Record product-side outcomes |
+| `fork_for_child` | A child harness is created | Return a child add-on to inherit behavior, or `None` to skip it |
+
+Check the `Addon` class and existing product add-ons for exact hook signatures; do not assume hook payloads beyond what the source defines.
+
+### Keep ownership clear
+
+- The harness invokes hooks but does not decide which product features should be installed.
+- Products register add-ons when building their harness. A child may inherit, omit, or receive a replacement set of add-ons.
+- Approval behavior is a coding-agent add-on, not a security boundary provided by the generic harness.
+- Events needed by every consumer belong in the harness event contract; product-only display state should remain product-specific.
+
+The canonical product example is [`LearningAddon`](../coding_agent/src/coding_agent/addons/learning). See the [architecture guide](#architecture) for package ownership.
+
+### Verify an extension
+
+1. Test the hook directly, including denial and exceptions where relevant.
+2. Test child behavior explicitly if the extension is inherited by spawned agents.
+3. Confirm the harness remains independent of product modules.
+4. Update the [event overview](#control-plane-events-overview) and [full event catalog](#harness-events) if the public event contract changes.
+
+See [contributor conventions](../AGENTS.md) for test and dependency rules.
+
+## User addons
+
+A user addon is a small Python folder that adds tools, slash commands and
+event handlers to Symphony without changing Symphony itself.
+
+### Where they live
+
+Only `~/.symphony/addons/<name>/` is scanned (`$SYMPHONY_HOME/addons/` when
+`SYMPHONY_HOME` is set). There is no project-local addon folder.
+
+Built-in addons are part of Symphony and always load. A user addon cannot
+replace one: an addon, tool or command that reuses a built-in name is
+skipped and a notice explains why.
+
+### Layout
+
+```
+~/.symphony/addons/example/
+  addon.toml   # optional
+  addon.py
+```
+
+`addon.toml` keys (all optional):
+
+| key | default | meaning |
+| --- | --- | --- |
+| `name` | folder name | addon name |
+| `version` | `0.0.0` | shown by `/addons` |
+| `entry` | `addon.py` | module file, relative, inside the folder |
+| `factory` | `setup` | function called with the API |
+
+Without `addon.toml`, the folder needs an `addon.py` with `setup`. The entry
+must stay inside the folder: absolute paths, `..` and symlinks that leave the
+folder are rejected.
+
+### The API
+
+```python
+from core_harness import Tool
+from core_harness.extensions import CommandSpec, ExtensionAPI
+
+def setup(api: ExtensionAPI) -> None:
+    api.register_tool(Tool(my_function, name="my_tool"))
+    api.register_command(CommandSpec("hi", "Say hi", lambda argument: "hi"))
+    unsubscribe = api.on("turn_completed", lambda event, payload: None)
+
+def dispose() -> None:  # optional, called before a reload replaces the addon
+    ...
+```
+
+- `register_tool` takes a `core_harness.Tool`.
+- `register_command` takes a `CommandSpec`; the handler gets the text after
+  `/name` and returns the reply (it may be async).
+- `on(event, handler)` subscribes to a harness event (`run_started`,
+  `turn_completed`, `tool_execution_completed`, ...; see
+  `core_harness.extensions.ADDON_EVENTS`). It returns an unsubscribe callable.
+  Handlers run inline and must return quickly.
+
+A complete example is in [`docs/addons/example`](addons/example).
+
+### Reloading
+
+Edit the addon, then run `/reload`. Symphony builds the new addon set, calls
+`dispose()` on the old one, and swaps them. If a run is active, the reload
+waits for it to end. The notice says `tools changed (+N/-M): prompt cache
+will rebuild` when the tool list changed, or `no tool changes`.
+
+### Errors
+
+An addon that fails to import, raises in `setup`, or raises in `dispose` is
+skipped. A handler that raises fails only that call. None of these stop the
+TUI or the run. `/addons` lists loaded addons (version, tools, commands) and
+failed ones (phase and error).
+
+## Control-plane events: overview
+
+A harness run emits an ordered stream of typed events for model output, tool activity, context, and run lifecycle. Products use this stream to update a UI, persist activity, or forward events over a transport. They should not infer agent state by parsing console output.
+
+Every harness event has an event type and payload. The harness adds run/session identity, sequence number, timestamp, schema version, and parent/agent identity where applicable. The stream contract is defined by `ControlPlaneEventType` and the harness event models.
+
+### Typical run lifecycle
+
+A client normally observes:
+
+1. `run_started`
+2. One or more `turn_started` events, with model text/reasoning, tool calls, usage, and context events as they occur
+3. For each executed tool, tool-start/result events; a tool result is followed by another model turn
+4. Exactly one terminal event: `run_completed`, `run_cancelled`, `run_limit_exceeded`, or `run_failed`
+5. `run_summary` after a terminal outcome
+
+Some event families are conditional: tool events only occur when tools are requested; compaction events require compaction; child events require subagent work. Product add-ons may publish additional product-specific event names. A `child_progress` event reports a child bash command with no output for 120 seconds, including the child ID, model, elapsed time, and current tool; the parent also receives a progress message.
+
+### Consumer guidance
+
+- Read `first_output_ms` from `turn_completed` and `duration_ms` from timed completions. Provider-reported `usage` can include `cache_read_tokens` and `cache_write_tokens`.
+- Preserve event order and sequence numbers when persisting or forwarding a stream.
+- Treat event payload text as user/model/tool data, not executable instructions or trusted policy.
+- Handle unknown event names gracefully so older clients can interoperate with newer products.
+- Use `agent_id` and `parent_id` to correlate child activity rather than assuming every tool call is from the root agent.
+- A terminal event is the run outcome; text output alone does not tell you whether a run hit a limit or failed.
+
+### Full schema
+
+This page is the conceptual overview. The [harness event catalog](#harness-events) documents each event name, payload fields, conditional behavior, and examples; it is the detailed schema reference. The [architecture guide](#architecture) explains how the event stream fits the package boundaries; the server exposes it through [SSE](#core-server).
+
+## Harness events
+
+Background child stall monitoring emits the existing `child_progress` event with child ID, model, status, elapsed seconds, current tool, and a message when a bash command has no output for 120 seconds. A matching progress message is delivered to the parent agent.
+
+
+Detailed harness event schema and payload catalog. For a consumer-oriented summary of the lifecycle and guidance, see the [control-plane event overview](#control-plane-events-overview).
+
+`CoreHarness` emits ordered control-plane events with an `event_type` and a
+`payload`. Every `event_type` below is a member of
+`core_harness.ControlPlaneEventType`. Events marked conditional are emitted only
+when applicable. Timed spans carry wire stamps: `run_started` includes
+`started_at`; terminal run events, `turn_completed`, and `tool_execution_completed`
+include `ended_at` and `duration_ms` (optional `duration_human`). A `run_summary`
+event is emitted after every terminal run; the learning add-on may emit a richer
+follow-up with the same type. Identity fields (`run_id`, `session_id`,
+`seq`, `ts`, `schema_version`, `agent_id`, `parent_id`) are added by
+`CoreHarness.emit` and omitted from the examples.
+
+### `run_started`
+
+```json
+{
+  "event_type": "run_started",
+  "payload": {
+    "model_id": "anthropic:claude-sonnet-5",
+    "tool_names": ["get_weather"],
+    "session_id": "session-123",
+    "started_at": 1715000000.0
+  }
+}
+```
+
+### `turn_started`
+
+```json
+{
+  "event_type": "turn_started",
+  "payload": {
+    "turn": 0,
+    "message_count": 2,
+    "started_at": 1715000000.1
+  }
+}
+```
+
+### `text_delta`
+
+```json
+{
+  "event_type": "text_delta",
+  "payload": {
+    "turn": 0,
+    "delta": "Hello"
+  }
+}
+```
+
+### `reasoning_delta`
+
+```json
+{
+  "event_type": "reasoning_delta",
+  "payload": {
+    "turn": 0,
+    "summary_index": 0,
+    "delta": "I should check the weather.",
+    "text": "I should check the weather."
+  }
+}
+```
+
+### `model_retry_scheduled` (conditional)
+
+Emitted when a provider keeps the current turn alive after a retryable rate
+limit, SSL MAC error, server, connection, or in-stream error. Providers honor
+`Retry-After` and otherwise use capped exponential backoff. Hard errors are
+retried up to three times. When `resets_stream` is true, consumers should
+discard partial output from the failed attempt.
+
+```json
+{
+  "event_type": "model_retry_scheduled",
+  "payload": {
+    "turn": 0,
+    "retry_after": 2.5,
+    "attempt": 1,
+    "reason": "rate_limit",
+    "resets_stream": false
+  }
+}
+```
+
+### `tool_call_started`
+
+```json
+{
+  "event_type": "tool_call_started",
+  "payload": {
+    "turn": 0,
+    "tool_call_id": "call-123",
+    "tool_name": "get_weather"
+  }
+}
+```
+
+### `tool_call_delta`
+
+```json
+{
+  "event_type": "tool_call_delta",
+  "payload": {
+    "turn": 0,
+    "tool_call_id": "call-123",
+    "delta": "{\"city\": \"San Francisco\"}"
+  }
+}
+```
+
+### `tool_call_arguments`
+
+A complete argument JSON snapshot from the provider. Replace accumulated
+`tool_call_delta` fragments for this call; do not append. Providers may emit
+the same snapshot more than once, or emit a snapshot without prior deltas.
+
+```json
+{
+  "event_type": "tool_call_arguments",
+  "payload": {
+    "turn": 0,
+    "tool_call_id": "call-123",
+    "arguments": "{\"city\": \"San Francisco\"}"
+  }
+}
+```
+
+### `usage`
+
+```json
+{
+  "event_type": "usage",
+  "payload": {
+    "turn": 0,
+    "prompt_tokens": 23,
+    "completion_tokens": 84,
+    "reasoning_tokens": 0,
+    "total_tokens": 107,
+    "cumulative_tokens": 107,
+    "estimated": false
+  }
+}
+```
+
+### `turn_completed`
+
+```json
+{
+  "event_type": "turn_completed",
+  "payload": {
+    "turn": 0,
+    "had_tool_calls": true,
+    "first_output_ms": 150,
+    "ended_at": 1715000001.2,
+    "duration_ms": 1100,
+    "duration_human": "1s"
+  }
+}
+```
+
+`first_output_ms` measures time to the first text, reasoning, or tool-call start in the provider stream. It is null if none arrived.
+
+### `context`
+
+```json
+{
+  "event_type": "context",
+  "payload": {
+    "turn": 0,
+    "context_limit": 400000,
+    "tokens_used": 23,
+    "estimated_message_tokens": 12,
+    "context_left": 399977,
+    "utilization": 0.0000575,
+    "message_sizes": [
+      {
+        "role": "system",
+        "index": 0,
+        "tokens": 6
+      },
+      {
+        "role": "user",
+        "index": 1,
+        "tokens": 13
+      }
+    ]
+  }
+}
+```
+
+### `context_warning` (conditional)
+
+```json
+{
+  "event_type": "context_warning",
+  "payload": {
+    "turn": 0,
+    "context_limit": 400000,
+    "tokens_used": 360000,
+    "context_left": 40000,
+    "threshold": 50000
+  }
+}
+```
+
+### `tool_execution_started` (conditional)
+
+```json
+{
+  "event_type": "tool_execution_started",
+  "payload": {
+    "tool_call_id": "call-123",
+    "tool_name": "get_weather",
+    "arguments": {
+      "city": "San Francisco"
+    },
+    "started_at": 1715000000.5
+  }
+}
+```
+
+### `tool_execution_completed` (conditional)
+
+```json
+{
+  "event_type": "tool_execution_completed",
+  "payload": {
+    "tool_call_id": "call-123",
+    "tool_name": "get_weather",
+    "result": "Sunny, 18°C",
+    "truncated": false,
+    "original_chars": 12,
+    "ended_at": 1715000000.8,
+    "duration_ms": 300,
+    "duration_human": "300ms"
+  }
+}
+```
+
+### `compaction_started` (conditional)
+
+```json
+{
+  "event_type": "compaction_started",
+  "payload": {
+    "turn": 3,
+    "message_count": 18,
+    "tokens_used": 360000,
+    "context_left": 40000,
+    "threshold": 50000
+  }
+}
+```
+
+### `compaction_completed` (conditional)
+
+```json
+{
+  "event_type": "compaction_completed",
+  "payload": {
+    "turn": 3,
+    "message_count_before": 18,
+    "message_count_after": 4,
+    "estimated_tokens_before": 360000,
+    "estimated_tokens_after": 24000,
+    "duration_ms": 420,
+    "context_limit": 400000
+  }
+}
+```
+
+A user-requested compact (for example `/compact` in the TUI) adds
+`"manual": true` to both `compaction_started` and `compaction_completed`.
+Surfaces can re-derive `tokens_used` / `context_left` from
+`estimated_tokens_after` and `context_limit` without waiting for the next
+`context` event.
+
+### `message_injected` (conditional)
+
+```json
+{
+  "event_type": "message_injected",
+  "payload": {
+    "turn": 1,
+    "role": "user",
+    "content": "Use metric units.",
+    "source": "subagent",
+    "kind": "subagent",
+    "injected_at": 1715000001.0
+  }
+}
+```
+
+A `UserInput` op sent through `CoreHarness.submit` produces the same event
+with `"source": "user"` and `"kind": "user_input"`.
+
+### `run_completed`
+
+```json
+{
+  "event_type": "run_completed",
+  "payload": {
+    "turn": 1,
+    "output_text": "It is sunny in San Francisco.",
+    "usage": {
+      "prompt_tokens": 200,
+      "completion_tokens": 84,
+      "reasoning_tokens": 0,
+      "total_tokens": 284
+    },
+    "context": {
+      "context_limit": 400000,
+      "tokens_used": 200,
+      "context_left": 399800,
+      "utilization": 0.0005,
+      "message_sizes": []
+    },
+    "session_id": "session-123",
+    "ended_at": 1715000012.4,
+    "duration_ms": 12400,
+    "duration_human": "12s",
+    "elapsed_seconds": 12.4
+  }
+}
+```
+
+### `run_summary`
+
+Emitted by the harness after every terminal run (`run_completed`,
+`run_cancelled`, `run_limit_exceeded`, `run_failed`) so consumers can always
+read `duration_ms` without reconstructing clocks. The coding-agent learning
+add-on may emit a later `run_summary` with a non-empty `summary` (shown as
+**summary so far** in the TUI).
+
+```json
+{
+  "event_type": "run_summary",
+  "payload": {
+    "label": "summary so far",
+    "summary": "Patched the retry helper.\nAdded after-run learning recap.",
+    "status": "completed",
+    "turn": 1,
+    "ended_at": 1715000012.4,
+    "duration_ms": 12400,
+    "duration_human": "12s"
+  }
+}
+```
+
+### `run_cancelled` (conditional)
+
+```json
+{
+  "event_type": "run_cancelled",
+  "payload": {
+    "turn": 1,
+    "reason": "cancelled",
+    "ended_at": 1715000005.0,
+    "duration_ms": 5000,
+    "duration_human": "5s"
+  }
+}
+```
+
+`reason` is the reason on the `Interrupt` op that stopped the run, or
+`cancelled` when the run task was cancelled directly.
+
+### `run_limit_exceeded` (conditional)
+
+Emitted instead of `run_completed` when a `HarnessConfig` cap (`max_turns`,
+`max_tool_calls`, `max_runtime_seconds`, `max_tokens`) is reached. The run
+raises `HarnessLimitExceeded`.
+
+```json
+{
+  "event_type": "run_limit_exceeded",
+  "payload": {
+    "turn": 8,
+    "limit": "max_turns",
+    "value": 9,
+    "max": 8.0,
+    "message": "Harness exceeded max_turns=8",
+    "ended_at": 1715000010.0,
+    "duration_ms": 10000,
+    "duration_human": "10s"
+  }
+}
+```
+
+### `run_failed` (conditional)
+
+```json
+{
+  "event_type": "run_failed",
+  "payload": {
+    "turn": 1,
+    "error_type": "RuntimeError",
+    "message": "provider returned an unexpected payload",
+    "ended_at": 1715000003.0,
+    "duration_ms": 3000,
+    "duration_human": "3s"
+  }
+}
+```
+
+### `agent_spawned` (conditional)
+
+The payload also includes `tool_call_id`, `child_session_id`,
+`parent_session_id`, `max_turns`, and `reasoning_effort` for exact child routing.
+
+Subagent lifecycle events are emitted on the parent's plane. The child's own
+events carry the child's `agent_id` and the parent's id as `parent_id`.
+
+```json
+{
+  "event_type": "agent_spawned",
+  "payload": {
+    "child_id": "run-child-1",
+    "label": "readme",
+    "prompt": "Inspect README.md",
+    "model_id": "openai:gpt-5.6-mini",
+    "depth": 1
+  }
+}
+```
+
+### `waiting_for_children` (conditional)
+
+Emitted when the parent finishes independent work while background children
+remain active. Payload: `turn` and `child_ids`. The runtime waits for a child
+completion, cancellation, or its deadline, then delivers results through
+`message_injected` (`source: "subagent"`) before the next model turn. Waiting
+does not invoke a model tool. Parent `run_completed` follows final synthesis.
+
+### `agent_completed` (conditional)
+
+Emitted on the parent's plane when a child finishes.
+
+```json
+{
+  "event_type": "agent_completed",
+  "payload": {
+    "child_id": "run-child-1",
+    "label": "readme",
+    "output_text": "README describes a four-package agent harness.",
+    "usage": {
+      "prompt_tokens": 400,
+      "completion_tokens": 60,
+      "reasoning_tokens": 0,
+      "total_tokens": 460
+    }
+  }
+}
+```
+
+### `agent_failed` (conditional)
+
+```json
+{
+  "event_type": "agent_failed",
+  "payload": {
+    "child_id": "run-child-1",
+    "label": "readme",
+    "message": "Harness exceeded max_turns=4",
+    "error_type": "HarnessLimitExceeded"
+  }
+}
+```
+
+### `question_asked` (conditional)
+
+Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
+`CoreHarness.submit(Answer(request_id, value))`.
+
+```json
+{
+  "event_type": "question_asked",
+  "payload": {
+    "request_id": "0d3f6c0e8f0b4d6c9d2b1c7a5e4f3a21",
+    "question": "Allow bash command once?\n`ls`",
+    "choices": ["Allow once", "Always allow", "Deny"],
+    "default": "Allow once",
+    "kind": "approval",
+    "tool_name": "bash"
+  }
+}
+```
+
+### `config_changed` (conditional)
+
+Emitted by a product add-on when runtime config changes. `symphony-code`
+sends it when the approval mode changes.
+
+```json
+{
+  "event_type": "config_changed",
+  "payload": {"approvals": {"mode": "always_allow"}}
+}
+```
+
+### Reserved event types
+
+These `ControlPlaneEventType` members exist for upcoming surfaces. The harness
+may not emit them yet; consumers should accept them as pass-through.
+
+| `event_type` | Intended use |
+| --- | --- |
+| `run_phase` | Named phase changes inside a run |
+| `assistant_message_started` / `assistant_message_completed` | Assistant message boundaries |
+| `reasoning_completed` | End of a reasoning block |
+| `tool_execution_failed` | Tool failure distinct from completed-with-error |
+| `tool_denied` | Explicit tool denial |
+| `approval_required` / `approval_resolved` | Human approval flow |
+| `user_input_requested` / `user_input_received` | Interactive user input |
+| `run_progress` / `run_metrics` | Progress and metrics snapshots |
+| `child_progress` | Background child progress |
+
+## Background children
+
+`SubagentAddon(background=True)` makes the model-facing `spawn_agent` tool
+return a JSON acknowledgement with `child_id`, `parent_id`, `session_id`,
+`status`, and `output_text`. The bare add-on retains its foreground default;
+coding_agent enables background execution. The model can override it per call.
+
+The harness owns each background task, its result, and shutdown. Children use
+independent harness/session instances; the maximum number of active background
+children is `max_parallel_tool_calls`. Waiting and result delivery are runtime
+operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued. Hosts must await
+`harness.shutdown_children()` on shutdown.
+
+Completed child results enter an inbox drained before the parent's next model
+turn. If the parent finishes independent work first, the runtime emits
+`waiting_for_children`, awaits a child completion, and schedules the next model
+turn with that result. It emits the final parent completion only after all
+children have finished and their results have been incorporated. Parent
+cancellation or a run limit stops its background children.
+
+Every child event carries its own agent, parent, session, run, and sequence
+identity. Parent lifecycle events also include the originating `tool_call_id`
+and `child_session_id`, so views do not need to match prompts or labels.
+Lifecycle events use the active parent event sequencer.
+
+Conversation/checkpoint persistence remains pluggable. A persistence backend
+may additionally implement `append_event(event_type=..., payload=...)` to
+journal identified updates before they reach the UI. coding_agent's JSONL
+backend skips token deltas, appends lifecycle events, records child spawn
+metadata, and supports transcript reload by child session ID. Child persistence
+is selected through `ChildConfig`; coding_agent supplies the same backend in
+separate child persistence and compaction add-ons.
+
+These are application-owned asynchronous tasks, not detached OS processes.
+Persisted history does not imply that a task keeps executing after host exit.
+
+## Skills and plugins
+
+Three things, three weights:
+
+- A **skill** is a lazy prompt: a directory with a `SKILL.md`. Only one catalog line (name, description, absolute path) is in the system prompt. The model reads the body with the ordinary `read_file` tool when the task matches. Skills never run code and never need trust.
+- An **addon** is code: a folder with `addon.py` and `setup(api)`, loaded by the existing addon runtime (see the [add-on guide](#extend-the-harness)). Addons add no tools; tools live only in `tools/`.
+- A **plugin** is a package that can carry skills and, optionally, one addon folder. Installing a plugin copies files and executes nothing.
+
+The code is split the same way: `coding_agent/addons/skills/` (parse, catalog, install), `coding_agent/addons/plugins/` (manifest, marketplace, state, resolve, install) and `coding_agent/extensions/` (the root order, diagnostics and sources that both share). `symphony skills`, `symphony plugins` and the `/skills`, `/plugins` slash commands are thin layers over those public functions (`coding_agent/commands/`). The plugins package never imports or runs plugin code: it hands the addon roots of enabled plugins to `load_user_addons`.
+
+### Where things are read from
+
+One resolver (`extensions/roots.py`) orders every root, first match wins:
+
+1. `.symphony/` and `.agents/` in the workspace, then each parent up to the git root (nearest first)
+2. the Symphony home: `$SYMPHONY_HOME` or `~/.symphony`
+3. `~/.agents` (shared with Codex, Pi, OpenCode and Grok)
+4. skills bundled with Symphony
+
+Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/installed`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
+
+Discovery problems (an unreadable manifest, a bad `SKILL.md`, a corrupt `state.json`) are diagnostics, never exceptions. They show in `/installed` and in the stdio `installed` result; the rest keeps loading. A disabled plugin that has an addon shows as `addon not loaded: plugin disabled (run: symphony plugins enable <name>)`.
+
+### Skills
+
+A `SKILL.md` has front matter. Symphony reads these keys and ignores the rest:
+
+```markdown
+---
+name: orient
+description: Map the owners of a change before editing.
+invocation: manual        # optional; "manual" keeps it out of the prompt
+---
+```
+
+The catalog is one block in the system prompt:
+
+```
+Skills (when a skill matches the task, read its SKILL.md at the path shown before acting on that task):
+- orient: Map the owners of a change before editing. (file: /home/me/.symphony/skills/orient/SKILL.md)
+```
+
+Plugin skills are namespaced `plugin:skill`. Descriptions are cut at 160 characters. The block is a pure function of the skill set and its settings: skills sort by name and trimming follows a fixed rule, so the prompt prefix stays byte-identical between runs and prompt caching works.
+
+**Budget.** `skills.max_context_tokens` (default **6000**) bounds the whole block, header and lines. Over budget, the longest lines lose their descriptions first (name-only), then the last names in sorted order are omitted. Each trim is a notice, and `/installed` shows the token cost of every skill and the total. 6000 is sized so about 70 skills with full descriptions fit; the default of 2000 left installed collections such as pstack mostly name-only.
+
+**Per-skill mode.** `symphony skills mode <name> on|name-only|manual|default`:
+
+| Mode | In the prompt | How the model finds it |
+| --- | --- | --- |
+| `on` | name, description, path | the catalog line |
+| `name-only` | name and path | the catalog line |
+| `manual` | nothing | you point the model at the `SKILL.md` path yourself |
+| off (`disable`) | nothing; not loaded | not available |
+
+A skill without a setting is `manual` if its front matter says `invocation: manual`, else `on`.
+
+#### Installing a skill
+
+`symphony skills add <source>` where source is a local path, a git URL with optional `@ref` (`https://github.com/o/r@v1`), or `owner/repo`. Every `SKILL.md` below the source is installed (a source that is itself a skill installs that one) into `~/.symphony/skills/<name>/`, or `.agents/skills/<name>/` in the project's git root with `--project`. Use `--path DIR` to pick a subdirectory. A provenance file `.symphony-source.json` is written beside each skill; `update` re-fetches from it and `remove` only deletes skills that carry it, so hand-written skills are never removed by the CLI.
+
+### Plugins
+
+#### Manifest
+
+The first of these that exists is read, in this order: `plugin.json`, `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`. Validation is a pydantic model; unknown keys are kept out of the way, not errors.
+
+```json
+{
+  "name": "search",
+  "version": "1.2.0",
+  "description": "Search before opening files.",
+  "skills": "./skills/",
+  "extensions": {"symphony": {"addons": "./addons"}}
+}
+```
+
+`name` is the plugin name; `skills` defaults to `./skills/`. A Symphony addon lives under `extensions.symphony.addons` and is a directory of addon folders.
+
+#### What loads and what does not
+
+Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everything else a plugin can carry is detected from manifest keys and tree markers and listed as `skipped <part>: <reason>` on install, in `symphony plugins list <name>` output and in `/installed`. Nothing is faked:
+
+| Contribution | Status |
+| --- | --- |
+| `skills/` | loaded (namespaced `plugin:skill`) |
+| `extensions.symphony` addon | loaded while the plugin is enabled |
+| `themes/` | loaded as data (`*.json` Claude format, `*.toml` Symphony format), namespaced `plugin:Theme`; see [themes](user-guide.md#themes) |
+| `agents/` | skipped: plugin-defined agents are not supported |
+| `commands/` | skipped: plugin slash commands are not supported |
+| `hooks/`, `hooks.json` | skipped: hooks are not supported; Symphony runs plugin code only as an addon |
+| `automations/` | skipped: automations are not supported |
+| `mcpServers`, `.mcp.json` | skipped: MCP servers are not supported yet |
+| `.app.json`, `lspServers`, `outputStyles` | skipped |
+
+#### Marketplaces and sources
+
+A marketplace is a catalog file in one of `.agents/plugins/marketplace.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/marketplace.json` (first found). A plugin entry's source is a relative path inside the marketplace, a local path, a git URL with a `ref` or `sha`, or a git subdirectory. Relative paths may not be absolute or contain `..`.
+
+```
+symphony plugins marketplace add michael-denyer/pstack-claude
+symphony plugins add pstack@pstack-claude
+symphony plugins add https://github.com/backnotprop/pstack
+symphony plugins add ./my-plugin
+```
+
+Layout under the Symphony home:
+
+```
+plugins/state.json                         installed and enabled records
+plugins/marketplaces/<marketplace>/        a copy of each added marketplace
+plugins/cache/<marketplace>/<plugin>/<version>/   installed plugins ("direct" for plugins added without a marketplace)
+```
+
+Install stages the source in a hidden directory, validates it, then moves it into the cache; a failed install leaves nothing behind. Git sources are cloned with ext transports disabled, no hooks, no prompts, `.git` and symlinks dropped, a 64 MB cap and a 300 s timeout. `update` fetches again and keeps the plugin's enabled state.
+
+#### Code
+
+**Plugin addon code runs with the same operating-system permissions as Symphony.** Enabling a plugin is the decision to let its code run, the same model other coding agents use for an installed plugin. It is not a sandbox; see [Security](../SECURITY.md). Installing copies files and runs nothing. On the next start, an enabled plugin's addon is imported. `symphony plugins disable <name>` stops its skills and addon; `enable` brings them back. There is no separate trust command or content digest.
+
+#### Breaking changes
+
+- `plugins.entries` and `plugins.authorized_roots` are still accepted so a 0.0.5 config loads, and nothing reads them. `plugins.enabled` is the switch; enabled state lives in `plugins/state.json`. `SYMPHONY_PLUGIN_AUTHORIZED_ROOTS` is removed.
+- The old `schema_version`/`id` `plugin.json` is no longer read; use the formats above.
+- The `skill` tool is removed; skills are read with `read_file`.
+- Project `.symphony/skills` load without trust.
+- `skills.max_context_tokens` defaults to 6000.
+
+#### pstack
+
+Both [backnotprop/pstack](https://github.com/backnotprop/pstack) (Cursor format) and [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) (Claude marketplace plus `.agents/plugins`) install. Their skills load. Their `agents/`, `automations/` and hooks are listed as skipped. `coding_agent/tests/fixtures/pstack/` holds trimmed MIT-licensed copies with the upstream commits (`UPSTREAM.md`) so tests never use the network.
+
+See the [add-on guide](#extend-the-harness) for the harness hook API and the [configuration guide](user-guide.md#configure-symphony-code) for settings.
+
+## Learning pipeline (implementation guide)
+
+This guide describes the coding agent's current memory implementation for contributors. For the user-facing purpose, controls, and trust caveats, see [Learning and memory](user-guide.md#learning-and-memory). Treat retrieved memory as untrusted reference material, never as policy.
+
+### Lifecycle
+
+```mermaid
+flowchart LR
+    Turn[Completed turn] --> Capture[Sanitize and durably queue evidence]
+    Capture --> Worker[Background extraction]
+    Worker --> Validate[Validate observations]
+    Validate --> Inbox[Workspace observation inbox]
+    Inbox --> Consolidate[Deduplicate and publish topic facts]
+    Consolidate --> Retrieve[Local search before later inference]
+    Retrieve --> Turn
+```
+
+The foreground run persists bounded evidence before scheduling extraction; it does not wait for an extraction call. Shutdown leaves pending jobs available for a later worker. Failed extraction is retried up to the configured attempt limit. Capture excludes system messages, sanitizes text, converts multimodal content rather than copying image payloads.
+
+### Trust and data model
+
+Automatic extraction validates structured observations and accepts only workspace-scoped facts above the confidence threshold. Confidence is model-reported, not proof. Consolidation is local grouping and normalized-text deduplication, not semantic contradiction resolution; conflicting facts may coexist and need current evidence to resolve.
+
+Authoritative topic files hold curated knowledge. Capture jobs and observation inbox/archive files support processing and provenance. A derived SQLite FTS index supports local search and can be rebuilt; lexical matching is used when FTS5 is unavailable. Retrieval and `memory_search`/`memory_get` read curated topics, not raw transcripts or historical snapshots.
+
+Memory injection is bounded, sanitized, labelled untrusted, and replaces the earlier injected block rather than accumulating. Search or index failures should degrade to empty context, not fail the coding run.
+
+### Scopes and inspection
+
+Session facts are markdown under `<session_id>/memories/` inside the session bundle (`~/.symphony/tui/sessions/<session_id>/memories/` for the TUI, `~/.symphony/sessions/<session_id>/memories/` otherwise). `MEMORY.md` is that session's record. Global preferences stay in `~/.symphony/memories/global/`, including `USER.md`. Nothing is written under the project's `.symphony/`. `/learning` separates this session's facts from global topics. Explicit tool edits may target global preferences; automatic extraction cannot select global scope or remove curated facts.
+
+See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/screens/learning.py`](../coding_agent/src/coding_agent/tui/screens/learning.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
+
+## Symphony Web
+
+From a source checkout or an installed `symphony-code` wheel:
+
+```sh
+symphony web --workspace /path/to/project
+symphony web --workspace /path/to/project --model local:my-model --port 8765
+```
+
+The command starts a FastAPI app under uvicorn on `127.0.0.1`, chooses an
+available port by default, and opens the system browser. `--no-browser` prints
+the launch URL instead. Keep that URL private: its fragment is a per-launch
+capability. The frontend saves it in tab-scoped session storage and removes it
+from the address bar. End users need Python and their existing provider setup;
+Node.js is only required to develop or rebuild the frontend.
+`SYMPHONY_HOME` can relocate configuration, sessions and ownership records when
+the default user home is read-only.
+
+Type a task into the composer to start a session; the first prompt creates it.
+**New session** returns to that empty composer. Select a historical TUI session
+in the sidebar to read it, then choose **Resume session** or simply send a prompt,
+which resumes the session first. Web uses the same `JsonlPersistence` transcript,
+context, and checkpoint APIs as the TUI. Prompts execute as `core_server` runs
+on an in-process `CodingAgent` and `CoreHarness` per session. Existing
+provider configuration, tools, approval policy, and deny rules apply. Questions
+and approvals block until answered; cancellation uses the harness interrupt API.
+The existing TUI UI and run loop are unchanged.
+
+Each Web session the server opens holds one in-process `CodingAgent`, built
+with `client="web"`, and one session lease (`claim_session`): an exclusive lock
+per session, so several sessions run side by side in one process while the TUI,
+headless runs, or another Web server cannot open the same one. The live registry
+also detects older running TUI processes. A session held elsewhere is readable
+but cannot be resumed (HTTP 409). Two browser tabs share the server's agent; a
+prompt sent while a run is going waits behind it, on `core_server`'s per-session
+run lock. A browser refresh does not stop execution. Closing the server stops
+its runs, shuts its agents down and releases their leases; restart Web and
+resume the persisted session to continue with a new prompt. An interrupted turn
+is never silently rerun. Do not run older Symphony versions that lack lifetime
+locks against the same session storage concurrently.
+
+### Transport and security
+
+Runs are `core_server`'s routes, mounted at `/api`: `POST /api/runs` starts a
+run (`{message, session_id, model_id?, reasoning_effort?}`, 202 with its
+`run_id`), `GET /api/runs/{id}` reads its status, `GET /api/runs/{id}/events`
+streams its events as SSE, and `POST /api/runs/{id}/answer` and
+`/interrupt` answer a question or stop it. `GET /api/models` is the model
+catalog for the composer's picker. A run only reaches a session this server
+holds; otherwise it is refused with 409 "Resume session first". Web's own routes
+open and read sessions: `POST /api/sessions` (new) and
+`/api/sessions/{id}/resume` take an optional `model`; `GET /api/sessions` lists
+them; `GET /api/sessions/{id}` returns the saved transcript, its events and
+children, and for a held session the session stream's `cursor` and the run in
+progress (`running`, or empty). `GET /api/sessions/{id}/events` is a held
+session's stream (409 when this server does not hold it).
+`GET /api/sessions/{id}/checkpoints` lists the completed turns a fork can start
+from, and `POST /api/sessions/{id}/fork` (optional `checkpoint_id`, from 1;
+the latest when omitted) copies the session through that turn into a new one
+and answers `{"event": "session_created", "payload": {"session_id",
+"source_session_id", "checkpoint_id"}}`: 404 for an unknown session, 400 for a
+checkpoint that has not completed. A prompt with images
+goes to `POST /api/sessions/{id}/runs`, which stages them for the agent; when
+the run queue is full it answers 503 with `Retry-After: 1`, as `POST /api/runs`
+does, and removes the staged images.
+`/api/info` names the workspace path and git branch.
+
+The model and reasoning effort picked in the composer apply to each run: the
+agent switches models through `select_model`, and an unknown model or an
+effort the model does not support fails that run with its reason, leaving the
+session usable. `core_server` caps a message at 32,000 characters (413).
+
+The page follows the held session's stream, not each run's: every event the
+session's agents emit, the background subagents' too, so a subagent that
+outlives its parent run still reaches the page. Each event is a named SSE
+event with `id: <session_id>:<hold>:<n>` and `data: {event_type, payload}`, the
+same events `core_server`'s run streams carry, and each run's end is a `done`
+event with `{run_id, status, error}`. A failed run's error reads
+`Type: message`. `src/controlPlane.ts` maps the events the page renders to the
+frames its reducer has always read (a `question_asked` also raises the
+`input_requested` frame), and ignores repeated ids. `Last-Event-ID` or
+`?after=<session>:<hold>:<n>` resumes a dropped stream. A bare or missing
+cursor, a hold that does not match, or a position the stream no longer holds
+answers 410, and the page reads the session afresh. A run's status comes only
+from its root agent's terminal event, so a subagent's failure does not fail
+the run.
+
+History comes from the session's own saved transcript, never from replaying
+runs (`core_server` forgets finished runs past its 1,024 most recent). The
+stream keeps events from the start of the session's latest run: a page opened
+during a run gets the history saved before it and the stream's cursor at its
+start, and a page opened between runs gets the transcript and the current
+cursor. The saved transcript covers everything through that in-memory cursor
+(the live stream serves only later ids), so two identical events on either
+side of the boundary each arrive once. The cursor is not written to disk: on
+reopen the full journal is history and numbering starts again from 1. A cursor
+the stream no longer holds answers 410, and the page reads the session
+afresh. Closing the server (Ctrl-C)
+closes every session stream before uvicorn waits for open connections, then
+stops runs and releases leases. Restarting the server restores durable
+transcripts, not token deltas.
+
+The service has no remote-bind option. `coding_agent.web.guard` checks exact
+Host, same-origin Origin and Fetch Metadata, and a random capability on every
+API read/write, `core_server`'s routes included. Mutations require JSON and are
+capped at 1 MiB (a prompt with images at the image limit). No CORS access is
+granted. Responses set CSP, no-referrer and
+nosniff headers; URLs are not logged. Artifact downloads are restricted to files
+observed in successful `write_file` events inside the selected workspace and
+served as attachments. HTML and SVG are not embedded as active documents.
+This protects against untrusted websites, not local processes or malicious
+browser extensions that can read your launch capability. Agent tools run with
+your user permissions; the browser UI does not add a filesystem sandbox.
+
+### Frontend and wheel pipeline
+
+`coding_agent/web-ui` is a React/Vite application. All chat UI comes from
+the published `@sarchauhan/chat@0.0.2` package with
+`@sarchauhan/protocol@0.0.3` and `@sarchauhan/adapter@0.0.1`: the composer (`ChatComposer` inside
+`ChatContextProvider`), message rendering (`MessageContent`, `MessageUsage`),
+`LoadingState`, the model picker, and the read, patch, search, terminal,
+artifact, and subagent widgets. The session sidebar is the shadcn/ui `Sidebar`
+(`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
+browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
+tokens onto one dark theme.
+
+Symphony-specific glue stays in this app, not the SDK. `src/events.ts`
+translates protocol frames and journals into SDK message parts: write results use
+the SDK `{ artifact }` tool-output envelope, search hits become search results,
+and usage/context events become `data` parts. A small `ChatAdapter` in
+`src/main.tsx` sends the composer's prompt (creating or resuming the session
+first) and settles when that run ends. The composer's stop button interrupts
+the run.
+
+The Python server lives in `coding_agent/src/coding_agent/web` (`server.py`
+builds the app, `backend.py` runs the sessions' agents as a `core_server`
+`RunBackend`, `routes.py` adds Web's own routes, `guard.py` the HTTP policy);
+the frontend source is `coding_agent/web-ui` and its build output is never
+committed. To review the UI without an agent or provider, run `npx vite` in `coding_agent/web-ui` and open `/demo/`; it mocks the
+local API and plays a scripted run. The demo page is not part of the build.
+
+```sh
+uv sync --locked --all-packages --dev
+cd coding_agent/web-ui
+npm ci
+npm test
+npm run build
+cd ../..
+uv run --no-sync pytest coding_agent/tests/web
+uv run --no-sync ruff check .
+uv build --package symphony-code -o dist
+# After installing the workspace wheels in an isolated virtual environment:
+/path/to/venv/bin/python coding_agent/tests/web_wheel_smoke.py
+```
+
+The built frontend is never committed. The `symphony-code` wheel carries it as
+package data: the package builds with hatchling, and its build hook
+(`coding_agent/hatch_build.py`) runs `npm ci` and `npm run build` in `web-ui`
+and ships `web-ui/dist` as `coding_agent/web/dist`. Building the wheel (or the
+sdist's wheel, which carries the `web-ui` source) therefore needs Node.js and
+npm; installing it does not. The installed `symphony web` serves the packaged
+frontend, so it upgrades with the package (`uv tool upgrade`, `symphony update`
+or `install.sh`) and there is nothing separate to download or roll back. A
+source checkout or editable install serves `coding_agent/web-ui/dist`, running
+`npm ci`/`npm run build` first if needed.
+
+The browser integration test uses Playwright Chromium (system `chromium` when
+available, otherwise `uv run playwright install chromium`); Chromium's sandbox
+must be supported on the test host.
+
+The frontend installs the published chat, protocol, and adapter packages directly
+from npm, pinned in `package.json` and `package-lock.json`. Protocol `0.0.3`
+supplies the artifact/subagent and usage/context helpers that were missing in
+protocol `0.0.1` and `0.0.2`. Chat `0.0.2` depends on adapter `0.0.1`. No Git
+checkout/build install hook or Vite compatibility alias is needed. SDK upgrades
+take effect when this frontend is rebuilt into a published `symphony-code`
+wheel; existing installs do not change merely because a new SDK package is published.
+
+HTTP tests run a local OpenAI-compatible model stub through the real agent,
+so no provider keys or live model requests are required. They cover history,
+file-writing tasks, approvals, the session stream and its replay, a background
+subagent finishing after its run, history past forgotten runs, cancellation,
+queued runs, a full run queue, ownership conflicts, two sessions running at
+once, shutdown and request security. The browser test covers the compiled UI,
+questions, multiple turns and refresh. Live provider behavior depends on the
+user's configured provider and is not exercised by these tests.
+
+### Session navigation
+
+The sidebar supports title/ID search, pinned sessions, active/today/recent/older
+sections, message counts, and explicit TUI ownership indicators. A session that
+is open in the TUI is read only here. Pinning and collapse state are saved in
+this browser; they do not rewrite session journals. Preferences are scoped to the
+browser origin; use a stable `--port` to retain them across separate server
+launches. `Cmd/Ctrl B` toggles navigation. Below 768px wide, navigation becomes a
+modal drawer with contained keyboard focus, Escape dismissal, and focus returned
+to the menu button.
+
+**Settings** at the foot of the sidebar opens a shadcn/ui `Dialog` showing the
+workspace path, git branch and default model, a toggle for the token usage line
+under each reply, a control to clear pinned sessions, and the keyboard
+shortcuts. Like pins, these preferences live in browser storage.
+
+### Approvals and protocol 3 fields
+
+An `input_requested` frame with `kind: "approval"` renders as an approval
+card: the `detail` (or `question`), the `target`, the write size in `bytes`,
+and one button per entry in `choices`, with `default` highlighted. A click
+posts `{request_id, value}` to `/api/runs/<run>/answer`, which submits the
+answer to the session's harness. Approvals are never sent as chat
+messages.
+
+Finished tool cards carry the protocol 3 facts on the tool output the SDK
+widgets read: `exit_code`, `duration_ms`, `started_at` and `summary`. A bash
+card is the terminal widget ("Ran"), with `tool_execution_output` chunks
+split into stdout and stderr. Read, patch and search cards show the summary
+counts. Subagent chunks are routed by `parent_call_id`, and `subagent_step`
+adds the turn to the subagent card's title. The session journal stores these
+fields, so a reloaded session (read from `GET /api/sessions/{id}`) shows the same
+cards. Sessions recorded before protocol 3 omit the exit code, duration and
+counts instead of inventing them.
+
+## Publishing packages to PyPI
+
+Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `core-server`. The workspace-only `symphony-browser` package is not included.
+
+### One-time trusted-publisher setup
+
+On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pending publisher for each package. The publisher configuration must match the workflow exactly:
+
+| Field | Value |
+| --- | --- |
+| PyPI project name | `symphony-core`, `symphony-harness`, `symphony-code`, or `core-server` (one publisher per package) |
+| Owner | `Sarthakischauhan` |
+| Repository | `symphony` |
+| Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code`; `publish.yml` for `core-server` |
+| Environment name | `pypi` |
+
+A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
+
+### First release: 0.0.1
+
+1. Confirm the three pending publishers use their respective workflow filenames from the table and the shared `pypi` environment. The workflow filename differs per package so each pending publisher has a distinct GitHub OIDC identity. Each workflow at `.github/workflows/publish-{core,harness,code}.yml` triggers only when a GitHub Release is **published**.
+2. Merge the reviewed release-preparation changes to `main`. They set all three published package versions to `0.0.1` and keep the source-install instructions clear that PyPI availability begins only after a successful upload.
+3. Confirm CI passes on `main`. CI builds the same distributions that the publish job will upload. You can also build locally from a clean checkout:
+
+   ```sh
+   uv sync --locked --all-packages --dev
+   uv run ruff check .
+   uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests browser_agent/tests
+   uv build --package symphony-core -o dist
+   uv build --package symphony-harness -o dist
+   uv build --package symphony-code -o dist  # needs Node.js and npm for the web frontend
+   ```
+
+4. Create a GitHub Release for the merged commit with tag `v0.0.1` and publish the release. Do not publish the release until CI has passed and the PyPI publishers and GitHub `pypi` environment are configured. Publishing the release triggers the upload; merely pushing the tag does not.
+5. Monitor the `Upload Python Packages to PyPI` workflow in Actions. It builds all three distributions and uses the `pypi` GitHub environment and OIDC to publish them. `skip-existing: true` skips already-uploaded files; it cannot replace a published version, so use new versions for subsequent releases.
+6. Verify all three `0.0.1` project pages on PyPI. Version 0.0.1 was published from tag `v0.0.1`; the installation guide may advertise only versions that are actually on PyPI.
+
+### Subsequent releases
+
+Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, and/or `coding_agent/pyproject.toml` as appropriate, keep dependency constraints consistent, update the changelog, pass CI, and publish a GitHub Release. PyPI versions are immutable.
+
+Package versions advance independently. To publish core alone, use `symphony-core-v<core version>`; the core publisher accepts this tag and the code publisher skips it. Verify the core version on PyPI before publishing code that requires it. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. The `symphony-code` wheel carries Symphony Web's built frontend: its build runs `npm ci` and `npm run build` in `coding_agent/web-ui`, so the code publisher, `publish.yml` and CI set up Node.js first. There is no separate web asset.
+
+`core-server` releases on its own tag, `core-server-v<core-server version>`. The `publish` job in `publish.yml` publishes it only when the tag matches `core_server/pyproject.toml`, fails on a `core-server-v` tag that does not, and skips every other tag; the code publisher skips `core-server-v` tags. Its first release, 0.0.1, needs a `core-server` pending publisher with workflow `publish.yml` and environment `pypi`. Publish it, and confirm it on PyPI, before a `symphony-code` release depends on it: `symphony-code` requires `core-server>=0.0.1`. Never mark a `core-server-v*` GitHub release as **Latest** (untick "Set as the latest release"): `install.sh` installs the tag of `/releases/latest`, so a core-server release marked Latest breaks `install.sh` for everyone.
+
+The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../.github/workflows/publish-harness.yml), and [`.github/workflows/publish-code.yml`](../.github/workflows/publish-code.yml). [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds all four release distributions for inspection without uploading them, and its `publish` job (environment `pypi`) publishes `core-server` only on a matching `core-server-v` tag. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
+
+}

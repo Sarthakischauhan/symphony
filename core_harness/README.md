@@ -2,7 +2,7 @@
 
 A product-agnostic async agent loop for Python: model turns, callable tools, operational limits, and a typed event stream. Import it as `core_harness`.
 
-**Availability:** version 0.0.1 is on PyPI: `pip install symphony-harness`. Import name: `core_harness`. Development still uses the repository workspace; see the [installation guide](../docs/getting-started/installation.md).
+**Availability:** version 0.0.1 is on PyPI: `pip install symphony-harness`. Import name: `core_harness`. Development still uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
 
 ## Minimal example
 
@@ -34,8 +34,8 @@ asyncio.run(main())
 
 ## Build with the harness
 
-- [Harness guide](../docs/packages/symphony-harness.md): tools, runs, subagents, limits, and context.
-- [Extend the harness](../docs/developer-guide/extending.md): add-on hooks and child behavior.
-- [Event overview](../docs/developer-guide/events.md) and [detailed event catalog](docs/events.md).
-- [Background child lifecycle](docs/background-children.md).
-- [Architecture](../docs/developer-guide/architecture.md).
+- [Harness guide](../docs/developer-guide.md#symphony-harness): tools, runs, subagents, limits, and context.
+- [Extend the harness](../docs/developer-guide.md#extend-the-harness): add-on hooks and child behavior.
+- [Event overview](../docs/developer-guide.md#control-plane-events-overview) and [detailed event catalog](../docs/developer-guide.md#harness-events).
+- [Background child lifecycle](../docs/developer-guide.md#background-children).
+- [Architecture](../docs/developer-guide.md#architecture).

@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/getting-started/installation.md">Install</a> ·
-  <a href="docs/getting-started/quickstart.md">Quickstart</a> ·
+  <a href="docs/user-guide.md#install-symphony">Install</a> ·
+  <a href="docs/user-guide.md#your-first-coding-task">Quickstart</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -75,7 +75,7 @@ curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/inst
 less install.sh && sh install.sh
 ```
 If you'd rather use pip, run `pip install symphony-code`.
-The [installation guide](docs/getting-started/installation.md) covers every option.
+The [installation guide](docs/user-guide.md#install-symphony) covers every option.
 
 ### 2. Launch it in a project
 
@@ -93,7 +93,7 @@ Create hello.py with a greet() function and a test, then run the test.
 ```
 
 Watch the tool calls, answer any approval prompts, and look at the diff. The
-[quickstart](docs/getting-started/quickstart.md) walks through a first session.
+[quickstart](docs/user-guide.md#your-first-coding-task) walks through a first session.
 
 ## A note on safety
 
@@ -110,11 +110,11 @@ have nothing to do with code. Each layer is published on its own:
 
 | Package | Import | What it gives you |
 | --- | --- | --- |
-| [`symphony-core`](docs/packages/symphony-core.md) | `core_ai` | Provider adapters and one model-neutral streaming API |
-| [`symphony-harness`](docs/packages/symphony-harness.md) | `core_harness` | The agent runtime: tool calling, subagents, context compaction, session persistence, run limits, add-on hooks, typed events |
-| [`symphony-code`](docs/packages/symphony-code.md) | `coding_agent` | The coding agent, its workspace tools, sessions, and terminal UI |
-| [`symphony-browser`](docs/packages/symphony-browser.md) | `browser_agent` | A browser-use agent *(source only)* |
-| [`core-server`](docs/packages/core-server.md) | `core_server` | Harness runs and events over HTTP/SSE *(source only)* |
+| [`symphony-core`](docs/developer-guide.md#symphony-core) | `core_ai` | Provider adapters and one model-neutral streaming API |
+| [`symphony-harness`](docs/developer-guide.md#symphony-harness) | `core_harness` | The agent runtime: tool calling, subagents, context compaction, session persistence, run limits, add-on hooks, typed events |
+| [`symphony-code`](docs/developer-guide.md#symphony-code) | `coding_agent` | The coding agent, its workspace tools, sessions, and terminal UI |
+| [`symphony-browser`](docs/developer-guide.md#symphony-browser) | `browser_agent` | A browser-use agent *(source only)* |
+| [`core-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE *(source only)* |
 
 A tool-using agent in a few lines:
 
@@ -145,9 +145,9 @@ asyncio.run(main())
 
 The harness has no product-specific logic. It runs the tools you register and
 emits a typed event stream for UIs and servers to consume. See the
-[architecture](docs/developer-guide/architecture.md),
-[extension hooks](docs/developer-guide/extending.md), and
-[event reference](docs/developer-guide/events.md).
+[architecture](docs/developer-guide.md#architecture),
+[extension hooks](docs/developer-guide.md#extend-the-harness), and
+[event reference](docs/developer-guide.md#control-plane-events-overview).
 
 ## Contributing
 

@@ -11,7 +11,7 @@ symphony --workspace /path/to/project
 
 To run the current `main` branch instead of the published release, clone the repository, run `uv sync`, then `uv run --package symphony-code symphony --workspace /path/to/project`.
 
-`symphony`, `symphony-code`, and `coding-agent-tui` are aliases for the same terminal application. Configure a provider on first launch, or set credentials beforehand. See the [installation guide](../docs/getting-started/installation.md) and [quickstart](../docs/getting-started/quickstart.md).
+`symphony`, `symphony-code`, and `coding-agent-tui` are aliases for the same terminal application. Configure a provider on first launch, or set credentials beforehand. See the [installation guide](../docs/user-guide.md#install-symphony) and [quickstart](../docs/user-guide.md#your-first-coding-task).
 
 ## Use the library
 
@@ -32,11 +32,11 @@ print(result.output_text)
 
 ## Next steps
 
-- [Terminal UI and controls](../docs/user-guide/tui.md)
-- [Configuration and approvals](../docs/user-guide/configuration.md)
-- [Tools and workspace access](../docs/user-guide/tools.md)
-- [Sessions and resume](../docs/user-guide/sessions.md)
-- [Package API guide](../docs/packages/symphony-code.md)
+- [Terminal UI and controls](../docs/user-guide.md#use-the-terminal-interface)
+- [Configuration and approvals](../docs/user-guide.md#configure-symphony-code)
+- [Tools and workspace access](../docs/user-guide.md#workspace-tools)
+- [Sessions and resume](../docs/user-guide.md#sessions)
+- [Package API guide](../docs/developer-guide.md#symphony-code)
 
 **Safety:** tools run with the current user's permissions; approval prompts do not sandbox commands or restrict paths. Read the [security policy](../SECURITY.md) before use.
 
@@ -44,4 +44,4 @@ print(result.output_text)
 
 Run `symphony web --workspace /path/to/project` to launch Symphony Web. Installed
 wheels include the React frontend; Node.js is not needed by end users. See the
-[Web guide](../docs/developer-guide/web.md) for development and security details.
+[Web guide](../docs/developer-guide.md#symphony-web) for development and security details.

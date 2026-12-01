@@ -13,8 +13,8 @@ The default bind address is `127.0.0.1:8000`. `core-server --version` prints the
 
 ## Continue
 
-- [Server guide](../docs/packages/core-server.md): endpoints, run lifecycle, sessions, and request policy.
+- [Server guide](../docs/developer-guide.md#core-server): endpoints, run lifecycle, sessions, and request policy.
 - [`openapi.json`](openapi.json): the HTTP API. Regenerate it with `uv run python core_server/scripts/generate_openapi.py`; CI fails when it is stale.
-- [CLI reference](../docs/reference/cli.md#core-server)
-- [Harness events](../docs/developer-guide/events.md)
-- [Source installation](../docs/getting-started/installation.md)
+- [CLI reference](../docs/reference.md#core-server)
+- [Harness events](../docs/developer-guide.md#control-plane-events-overview)
+- [Source installation](../docs/user-guide.md#install-symphony)

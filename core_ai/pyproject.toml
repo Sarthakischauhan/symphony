@@ -19,7 +19,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"
-Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/packages/symphony-core.md"
+Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-core"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/core_ai"
 
 [build-system]

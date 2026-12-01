@@ -38,7 +38,7 @@ def setup(api: ExtensionAPI) -> None:
 
 ## Workflow
 
-1. Inspect the installed addon guide, nearby examples, and actual API definitions before writing code. The repository documentation at `docs/addons/README.md` and `docs/addons/example/` is a reference when available; the installed `core_harness.extensions` API is authoritative for compatibility.
+1. Inspect the installed addon guide, nearby examples, and actual API definitions before writing code. The repository documentation at `docs/developer-guide.md` (User addons) and `docs/addons/example/` is a reference when available; the installed `core_harness.extensions` API is authoritative for compatibility.
 2. Clarify the addon’s purpose, inputs, outputs, permissions, and side effects. Prefer the smallest capability that solves the request.
 3. When the addon calls a third-party library or external API, look up its current documentation with the `web_search` tool before writing code against it. Do not guess endpoints, parameters, or auth schemes. See "Researching external APIs" below.
 4. Create or edit only the requested addon under the resolved user addon root. Do not edit Symphony's built-in source, global settings, or unrelated workspace files to implement a user addon.

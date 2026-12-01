@@ -16,7 +16,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"
-Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/packages/symphony-harness.md"
+Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-harness"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/core_harness"
 
 [tool.uv.sources]

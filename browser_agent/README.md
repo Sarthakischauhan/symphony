@@ -2,7 +2,7 @@
 
 A browser-use agent built on Symphony's Python harness. It opens a page in Chromium, exposes browser actions as tools, and returns the model's final response. Import it as `browser_agent`.
 
-**Availability:** workspace package only; it is not currently published on PyPI. See the [source installation guide](../docs/getting-started/installation.md).
+**Availability:** workspace package only; it is not currently published on PyPI. See the [source installation guide](../docs/user-guide.md#install-symphony).
 
 ## Run it from the workspace
 
@@ -16,4 +16,4 @@ The default search opens DuckDuckGo. Only HTTP and HTTPS URLs are accepted. Do n
 
 ## Build with the library
 
-See the [browser agent guide](../docs/packages/symphony-browser.md) for a library example, tool behavior, and limitations. The [CLI reference](../docs/reference/cli.md#symphony-browser) lists command options.
+See the [browser agent guide](../docs/developer-guide.md#symphony-browser) for a library example, tool behavior, and limitations. The [CLI reference](../docs/reference.md#symphony-browser) lists command options.

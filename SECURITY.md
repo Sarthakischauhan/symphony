@@ -19,10 +19,10 @@ Symphony runs model-directed actions using the permissions of the process runnin
 - Unattended runs automatically approve actions (subject to configured deny rules), cannot ask a person for input, and do not provide containment. Use a disposable container or VM if the workspace or host matters. Deny patterns reduce accidental actions; they are not a defense against a determined model.
 - `core-server` has no built-in authentication. Do not expose it to an untrusted network without adding and configuring an authentication boundary.
 - Provider credentials may be read from the process environment and `.env` files. Subscription tokens are stored under `~/.symphony/oauth/` with restrictive file permissions. Keep credentials out of version control and prompts.
-- Session archives include conversation transcripts, tool results, images, and related run data. Treat them as private data; see [Sessions](docs/user-guide/sessions.md).
+- Session archives include conversation transcripts, tool results, images, and related run data. Treat them as private data; see [Sessions](docs/user-guide.md#sessions).
 - Browser agent prompts may be included in event streams and traces. Never put credentials in a browser task. Password-like page fields are masked, but this does not make arbitrary website content trustworthy.
 
-See the [configuration guide](docs/user-guide/configuration.md) and [CLI reference](docs/reference/cli.md#symphony-run-headless-coding-run) for product behavior. Reports about ways to bypass trust controls are in scope and welcome.
+See the [configuration guide](docs/user-guide.md#configure-symphony-code) and [CLI reference](docs/reference.md#symphony-run-headless-coding-run) for product behavior. Reports about ways to bypass trust controls are in scope and welcome.
 
 ## Symphony Web
 
@@ -39,4 +39,4 @@ opens takes a kernel lifetime lock shared with the TUI and headless runs;
 historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
-served as attachments. See [the Web guide](docs/developer-guide/web.md).
+served as attachments. See [the Web guide](docs/developer-guide.md#symphony-web).
