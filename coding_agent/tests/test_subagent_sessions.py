@@ -8,9 +8,9 @@ import pytest
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome.footer import ComposerOverlay
-from coding_agent.tui.runtime.sink import HarnessEvent
-from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentTasksScreen
+from coding_agent.tui.chrome import ComposerOverlay
+from coding_agent.tui.events import HarnessEvent
+from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentTasksScreen
 from coding_agent.tui.tools.calls import BashToolWidget, ToolCallWidget
 from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
 from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage

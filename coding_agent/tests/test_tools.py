@@ -21,7 +21,7 @@ from coding_agent.tools.search import SearchTool
 from coding_agent.tools.write_file import WriteFileArgs, WriteFileTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.config.config import ApprovalConfig, ReadFileConfig
-from coding_agent.tui.runtime.sink import TextualEventSink
+from coding_agent.tui.sink import TextualEventSink
 from coding_agent.tui.tools.calls import GenerateImageWidget
 from coding_agent.tui.tools.calls import ReadFileWidget
 from coding_agent.tui.tools.calls import ToolCallWidget

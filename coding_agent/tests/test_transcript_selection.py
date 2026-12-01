@@ -8,7 +8,7 @@ from textual.app import App
 from textual.containers import VerticalScroll
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen
+from coding_agent.tui.runs import SubagentRecord, SubagentScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.transcript.messages import AssistantMessage, SelectableStatic, UserMessage
 from coding_agent.tui.transcript.surface import TranscriptSurface

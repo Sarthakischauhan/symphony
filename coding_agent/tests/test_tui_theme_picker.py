@@ -16,7 +16,7 @@ from coding_agent.commands.installed import saved_config
 from coding_agent.commands.themes_cli import choose_theme
 from coding_agent.config.paths import user_theme_path
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.screens.theme_picker import ThemePickerScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from coding_agent.tui.theme import publish_theme

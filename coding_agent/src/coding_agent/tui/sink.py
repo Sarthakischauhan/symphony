@@ -1,41 +1,17 @@
-"""Textual sink for harness events.
+"""The Textual event sink: harness events become app messages, questions wait for the composer.
 
-This is not a second control-plane product. It implements the harness
-``EventSink`` so the UI can observe the same events ``CoreHarness``
-emits. Cancel is a TUI action: it dismisses questions and cancels the
-run worker. The harness does not poll this object for cancel.
+Loaded with the agent, not at first paint, because it subclasses core_harness types.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional
 
-from textual.message import Message
+from core_harness import EventSink, HumanInteraction
 
-from core_harness import EventSink, ControlPlaneEventType, HumanInteraction
-
+from coding_agent.tui.events import HarnessEvent
 from coding_agent.widget_fields import EventFields
-
-
-class HarnessEvent(Message):
-    """Posted onto the Textual app when the harness emits an event."""
-
-    def __init__(
-        self,
-        event_type: Union[str, ControlPlaneEventType],
-        payload: Dict[str, Any],
-    ) -> None:
-        super().__init__()
-        if isinstance(event_type, ControlPlaneEventType):
-            self.event_type = event_type.value
-        else:
-            self.event_type = event_type
-        self.payload = payload
-
-
-# Back-compat alias used by older tests / imports.
-ControlPlaneEvent = HarnessEvent
 
 
 class TextualInteraction(HumanInteraction):

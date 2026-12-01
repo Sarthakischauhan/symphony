@@ -2,7 +2,7 @@
 
 from typing import Any, Mapping
 
-from core_harness import TERMINAL_RUN_EVENTS
+from coding_agent.addons.persistence.collection import TERMINAL_EVENT_TYPES as TERMINAL_RUN_EVENTS
 
 _TIMED_EVENTS = {
     **dict.fromkeys(TERMINAL_RUN_EVENTS, "Run"),

@@ -8,8 +8,8 @@ from core_ai import ModelRegistry, get_model
 from core_ai.providers.anthropic import AnthropicProvider
 from core_harness import CoreHarness, HarnessConfig
 
-from coding_agent.tui.chrome.footer import footer_segments
-from coding_agent.tui.runtime.state import UiRunState
+from coding_agent.tui.chrome import footer_segments
+from coding_agent.tui.events import UiRunState
 
 MODEL = "claude-sonnet-5"
 # Anthropic splits a message's usage: the prompt in message_start, the output in message_delta.

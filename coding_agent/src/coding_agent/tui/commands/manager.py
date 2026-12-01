@@ -22,7 +22,7 @@ from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from textual.containers import Container
 from textual.widgets import Static
 
-from coding_agent.tui.chrome.session import SessionChrome
+from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.commands.theme import select_theme, show_theme_picker
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import CONTENT_MODAL_CSS

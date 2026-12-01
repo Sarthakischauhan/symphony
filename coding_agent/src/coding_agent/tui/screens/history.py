@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from coding_agent.addons.artifacts.store import Manifest
-from coding_agent.tui.chrome.session import SessionChrome, artifact_key
-from coding_agent.tui.chrome.session import ArtifactEntry
+from coding_agent.tui.chrome import SessionChrome, artifact_key
+from coding_agent.tui.chrome import ArtifactEntry
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
-from coding_agent.tui.runtime.events import _duration
+from coding_agent.tui.events import _duration
 from coding_agent.tui.tools.activity import choose_completion_verb
 from coding_agent.tui.tools.calls import ToolCallWidget
 from coding_agent.tui.tools.images import display_from_content

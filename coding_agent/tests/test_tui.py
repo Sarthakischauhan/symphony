@@ -40,7 +40,7 @@ from coding_agent.agent import CodingAgent
 from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.config.config import CodingAgentConfig, LearningConfig, ApprovalConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome.session import SessionChrome
+from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.composer.input import QueuedTurn
 from coding_agent.commands.catalog import (
     EFFORT_CATALOG,
@@ -54,7 +54,8 @@ from coding_agent.commands.catalog import (
     model_supports_effort,
     personality_matches,
 )
-from coding_agent.tui.runtime.sink import ControlPlaneEvent, TextualEventSink
+from coding_agent.tui.events import ControlPlaneEvent
+from coding_agent.tui.sink import TextualEventSink
 from coding_agent.tui.screens.file_selector import (
     WorkspaceFileIndex,
     active_file_mention,
@@ -71,7 +72,7 @@ from coding_agent.tui.tools.images import (
 from coding_agent.tui.screens.modal import ContentModal
 from coding_agent.tui.screens.diff import DiffFileCard, DiffModal
 from coding_agent.tui.tools.images import ImageModal
-from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
@@ -90,18 +91,18 @@ from coding_agent.tui.tools.modal import ToolCallModal
 from coding_agent.tui.tools.labels import header_target, tool_header_text
 from coding_agent.tui.tools.snapshots import ThoughtSnapshot
 from coding_agent.tui.transcript.messages import clip_text
-from coding_agent.tui.chrome.footer import (
+from coding_agent.tui.chrome import (
     ComposerOverlay,
     context_percent,
     footer_hint,
     footer_segments,
     render_footer,
 )
-from coding_agent.tui.chrome.topbar import TopBar
-from coding_agent.tui.chrome.topbar import display_workspace_path, read_git_branch, topbar_text
+from coding_agent.tui.chrome import TopBar
+from coding_agent.tui.chrome import display_workspace_path, read_git_branch, topbar_text
 from coding_agent.tui.composer.input import PromptInput
 from coding_agent.tui.composer.slash_menu import SlashMenu
-from coding_agent.tui.runtime.state import RunMetrics, UiRunState
+from coding_agent.tui.events import RunMetrics, UiRunState
 from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
 from coding_agent.tui.transcript.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
 from coding_agent.tui.transcript.scroll import TranscriptScroll

@@ -371,7 +371,7 @@ class RunProcess(Container):
         Subagents, generated images and background jobs stay: each is still
         something to open or watch after the reply.
         """
-        from coding_agent.tui.runtime.subagent import SubagentWidget
+        from coding_agent.tui.runs import SubagentWidget
         from coding_agent.tui.tools.calls import BashToolWidget, GenerateImageWidget, ToolCallWidget
         from coding_agent.tui.tools.snapshots import (
             CompletedRunSummary,

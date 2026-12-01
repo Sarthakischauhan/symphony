@@ -17,19 +17,19 @@ from textual.timer import Timer
 
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.addons.persistence.active import SessionLease, claim_session
-from coding_agent.tui.chrome.footer import ComposerOverlay, StatusBar
-from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome import ComposerOverlay, StatusBar
+from coding_agent.tui.chrome import TopBar
 from coding_agent.commands.catalog import model_options
 from coding_agent.tui.composer.input import Composer, PromptInput, QueuedPrompt, QueuedTurn
 from coding_agent.tui.composer.slash_menu import SlashMenu
 from coding_agent.tui.composer.surface import ComposerSurface
-from coding_agent.tui.runtime.state import UiRunState
-from coding_agent.tui.runtime.subagent import SubagentSurface
-from coding_agent.tui.runtime.turn import TurnSurface
+from coding_agent.tui.events import UiRunState
+from coding_agent.tui.runs import SubagentSurface
+from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.ask import QuestionSurface
 from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.terminal_title import TerminalTitleSurface
+from coding_agent.tui.chrome import TerminalTitleSurface
 from coding_agent.tui.theme import APP_CSS, PaletteVariables
 from coding_agent.tui.theme import SYMPHONY_RICH_THEME
 from coding_agent.tui.theme import theme_signature
@@ -44,9 +44,9 @@ from coding_agent.tui.transcript.welcome import Welcome
 from core_ai import has_configured_provider
 
 if TYPE_CHECKING:
-    from coding_agent.tui.runtime.events import EventPresenter
-    from coding_agent.tui.runtime.subagent import SubagentRecord
-    from coding_agent.tui.runtime.sink import TextualEventSink
+    from coding_agent.tui.events import EventPresenter
+    from coding_agent.tui.runs import SubagentRecord
+    from coding_agent.tui.sink import TextualEventSink
     from coding_agent.tui.theme import ThemePalette
     from coding_agent.tui.tools.snapshots import ToolCallSummary
     from coding_agent.tui.tools.calls import ToolCallWidget
@@ -193,7 +193,7 @@ class CodingAgentApp(
     @cached_property
     def sink(self) -> TextualEventSink:
         """The agent's event sink, bound to this app. core_harness loads here, with the agent."""
-        from coding_agent.tui.runtime.sink import TextualEventSink
+        from coding_agent.tui.sink import TextualEventSink
 
         sink = TextualEventSink(workspace=self.workspace)
         sink.bind(self)
@@ -286,7 +286,7 @@ class CodingAgentApp(
         topbar = self.query_one("#topbar", TopBar)
         from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
-        from coding_agent.tui.runtime.events import EventPresenter
+        from coding_agent.tui.events import EventPresenter
 
         self._presenter = EventPresenter(
             state=self._ui_state,
@@ -450,7 +450,7 @@ class CodingAgentApp(
         approval_menu.set_commands(())
         self._cancel_active_run("user_cancel")
         if not already:
-            from coding_agent.tui.chrome.footer import update_banner
+            from coding_agent.tui.chrome import update_banner
 
             banner = update_banner("cancelling")
             if banner is not None:

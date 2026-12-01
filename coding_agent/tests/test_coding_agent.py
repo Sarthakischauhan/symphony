@@ -52,7 +52,7 @@ def test_coding_agent_registers_spawn_agent_on_default_tools(tmp_path: Path) -> 
 
 
 def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
-    from coding_agent.tui.runtime.sink import TextualEventSink
+    from coding_agent.tui.sink import TextualEventSink
 
     plane = TextualEventSink(workspace=tmp_path)
     agent = CodingAgent(
@@ -78,7 +78,7 @@ def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
 
 
 def test_coding_agent_child_stays_autonomous_if_parent_already_allows(tmp_path: Path) -> None:
-    from coding_agent.tui.runtime.sink import TextualEventSink
+    from coding_agent.tui.sink import TextualEventSink
 
     plane = TextualEventSink(workspace=tmp_path)
     agent = CodingAgent(

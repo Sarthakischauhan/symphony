@@ -29,7 +29,7 @@ from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.protocols.requests import artifact_get, artifact_list
 from coding_agent.tools.save_artifact import SaveArtifactArgs, SaveArtifactTool
-from coding_agent.tui.chrome.session import SessionChrome
+from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.transcript import artifact as artifact_row
 

@@ -8,8 +8,8 @@ from typing import Any, Mapping, Optional
 import pytest
 
 
-from coding_agent.tui.runtime.events import EventPresenter
-from coding_agent.tui.runtime.state import UiRunState
+from coding_agent.tui.events import EventPresenter
+from coding_agent.tui.events import UiRunState
 
 
 class RecordingView:
@@ -165,7 +165,7 @@ def test_completed_metrics_reset_and_use_monotonic_time_without_timestamps(monke
     assert "↑~100" in view.finished_process[-1]
 
     clock = iter([10.0, 15.9])
-    monkeypatch.setattr("coding_agent.tui.runtime.events.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("coding_agent.tui.events.time.monotonic", lambda: next(clock))
     presenter.handle("run_started", {})
     presenter.handle("turn_started", {"turn": 0})
     presenter.handle("model_retry_scheduled", {"attempt": 2, "retry_after": 1})
