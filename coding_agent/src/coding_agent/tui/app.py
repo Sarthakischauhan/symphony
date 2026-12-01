@@ -274,7 +274,7 @@ class CodingAgentApp(
         # Approval choices sit directly above the composer, where the eye is
         # when the agent stops to ask.
         yield SlashMenu(id="approval-menu")
-        yield Composer(id="composer", voice_active=lambda: self._voice_active)
+        yield Composer(id="composer", menus=self, voice_active=lambda: self._voice_active)
         yield StatusBar(id="status")
 
     def on_mount(self) -> None:

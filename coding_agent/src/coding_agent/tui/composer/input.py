@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Optional, Protocol
 
 from textual import events
 from textual.containers import Container, Horizontal
@@ -16,6 +16,9 @@ from coding_agent.tui.screens.modal import ContentModal
 from core_ai.types import Content
 from coding_agent.tui.tools.images import ImageAttachment, ImageModal, dropped_image_paths
 from coding_agent.tui.transcript import UserMessage
+
+if TYPE_CHECKING:
+    from coding_agent.tui.composer.slash_menu import SlashMenu
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,24 @@ class QueuedTurn:
     voice: bool = False
 
 
+class PromptMenus(Protocol):
+    """The slash and question menus a prompt drives, owned by the main app.
+
+    A prompt with no menus (the subagent screen) only edits and submits.
+    """
+
+    @property
+    def question_pending(self) -> bool: ...
+
+    def slash_menu(self) -> SlashMenu: ...
+
+    def approval_menu(self) -> SlashMenu: ...
+
+    def choose_menu_option(self, menu: SlashMenu, *, submit: bool) -> None: ...
+
+    async def answer_question(self, answer: str) -> None: ...
+
+
 class PromptInput(TextArea):
     """Multiline prompt editor with compact handling for large pastes and images."""
 
@@ -37,9 +58,14 @@ class PromptInput(TextArea):
             self.input = text_area
             super().__init__()
 
+    class CommitVoice(Message):
+        """Enter while voice mode listens: commit the utterance, do not submit."""
+
     COMPACT_PASTE_AFTER = UserMessage.COMPACT_PASTE_AFTER
 
-    def __init__(self, *args: Any, voice_active: Callable[[], bool], **kwargs: Any) -> None:
+    def __init__(self, *args: Any, menus: Optional[PromptMenus],
+                 voice_active: Callable[[], bool], **kwargs: Any) -> None:
+        self.menus = menus
         self._voice_active = voice_active
         self._pasted_chunks: list[tuple[str, str]] = []
         self._images: list[ImageAttachment] = []
@@ -68,10 +94,20 @@ class PromptInput(TextArea):
 
     def on_key(self, event: events.Key) -> None:
         """Submit on Enter; preserve Shift+Enter for inserting a newline."""
-        from coding_agent.tui.composer.slash_menu import SlashMenu
-
-        menu = self.app.query_one("#slash-menu", SlashMenu)
-        pending = self.app._pending_question_id is not None
+        if event.key == "shift+enter":
+            self.insert("\n")
+            event.prevent_default()
+            event.stop()
+            return
+        menus = self.menus
+        if menus is None:
+            if event.key == "enter" and self.submit_on_enter:
+                self.action_submit()
+                event.prevent_default()
+                event.stop()
+            return
+        menu = menus.slash_menu()
+        pending = menus.question_pending
         if pending and menu.display and menu._multi_select and event.key == "space" and not self.value:
             choice = menu.selected_value
             if choice in menu._selected_questions:
@@ -79,11 +115,6 @@ class PromptInput(TextArea):
             elif choice:
                 menu._selected_questions.add(choice)
             menu._render_options()
-            event.prevent_default()
-            event.stop()
-            return
-        if event.key == "shift+enter":
-            self.insert("\n")
             event.prevent_default()
             event.stop()
             return
@@ -99,30 +130,26 @@ class PromptInput(TextArea):
 
             answer = json.dumps([choice for choice in menu._questions if choice in menu._selected_questions], ensure_ascii=False) if menu._selected_questions else ""
             if answer:
-                self.app.call_later(self.app._answer_question, answer)
+                self.call_later(menus.answer_question, answer)
             event.prevent_default()
             event.stop()
             return
         # Voice mode is listening. Enter commits the utterance; it must not
         # submit the partial transcript as a typed turn.
         if self._voice_active():
-            from coding_agent.tui.composer.voice_mode import commit_voice
-
-            commit_voice(self.app)
+            self.post_message(self.CommitVoice())
             event.prevent_default()
             event.stop()
             return
-        approval_menu = self.app.query_one("#approval-menu", SlashMenu)
+        approval_menu = menus.approval_menu()
         if approval_menu.display and approval_menu.selected_value:
-            self.app._choose_menu_option(approval_menu, submit=True)
+            menus.choose_menu_option(approval_menu, submit=True)
+        elif menu.display and menu.selected_value:
+            menus.choose_menu_option(menu, submit=True)
+        elif self.submit_on_enter:
+            self.action_submit()
         else:
-            menu = self.app.query_one("#slash-menu", SlashMenu)
-            if menu.display and menu.selected_value:
-                self.app._choose_menu_option(menu, submit=True)
-            elif self.submit_on_enter:
-                self.action_submit()
-            else:
-                return
+            return
         event.prevent_default()
         event.stop()
 
@@ -238,10 +265,16 @@ class QueuedPrompt(Container):
 
 
 class Composer(Container):
-    """Borderless prompt under a thin separator, for composing messages."""
+    """Borderless prompt under a thin separator, for composing messages.
 
-    def __init__(self, *, voice_active: Callable[[], bool], **kwargs: Any) -> None:
+    ``menus`` is the app on the main screen; ``None`` where there are no
+    slash or question menus (the subagent screen).
+    """
+
+    def __init__(self, *, menus: Optional[PromptMenus], voice_active: Callable[[], bool],
+                 **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._menus = menus
         self._voice_active = voice_active
 
     def compose(self):  # type: ignore[no-untyped-def]
@@ -251,5 +284,6 @@ class Composer(Container):
                 id="prompt",
                 soft_wrap=True,
                 show_line_numbers=False,
+                menus=self._menus,
                 voice_active=self._voice_active,
             )
