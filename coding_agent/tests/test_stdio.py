@@ -311,6 +311,35 @@ def test_session_list_and_history_frames(monkeypatch, tmp_path):
     assert frames[4] == {"type": "error", "message": "session/list requires request_id"}
 
 
+def test_session_fork_protocol(monkeypatch, tmp_path):
+    from core_harness import Checkpoint
+
+    store = _web_store(tmp_path)
+    for sid in ("web-1", "zeron-1"):
+        asyncio.run(store.save_checkpoint(checkpoint=Checkpoint(session_id=sid, turn=0, status="completed")))
+    agent = SimpleNamespace(session_id="web-1", persistence=store, harness=SimpleNamespace(model_id="m"))
+    frames, _ = _serve(monkeypatch, agent, [
+        {"type": "session/checkpoints", "request_id": "points"},
+        {"type": "session/fork", "request_id": "bad", "checkpoint_id": True},
+        {"type": "session/fork", "request_id": "missing", "checkpoint_id": 2},
+        {"type": "session/fork", "request_id": "foreign", "session_id": "zeron-1"},
+        {"type": "session/fork", "request_id": "traversal", "session_id": "../escape"},
+        {"type": "session/fork", "request_id": "ok", "checkpoint_id": 1},
+        {"type": "session/list", "request_id": "list"},
+    ])
+    assert "session_fork" in frames[0]["capabilities"]
+    assert frames[1]["checkpoints"] == [{"checkpoint_id": 1, "message_count": 1}]
+    assert [f["request_id"] for f in frames if f["type"] == "error"] == ["bad", "missing", "foreign", "traversal"]
+    event = frames[6]
+    new_id = event["payload"]["session_id"]
+    assert event == {"type": "event", "event": "session_created", "request_id": "ok", "payload": {
+        "session_id": new_id, "source_session_id": "web-1", "checkpoint_id": 1,
+    }}
+    assert agent.session_id == "web-1"
+    assert {item["session_id"] for item in frames[7]["sessions"]} == {"web-1", new_id}
+    assert asyncio.run(store.load_conversation(session_id=new_id))[0].content == "Web task"
+
+
 def test_model_command_switches_the_live_harness(monkeypatch, tmp_path):
     from coding_agent.protocols.stdio import requests
 

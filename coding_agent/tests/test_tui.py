@@ -29,6 +29,7 @@ from core_ai.types import Message, StreamEvent
 from coding_agent.addons.persistence import JsonlPersistence
 from coding_agent.addons.persistence.jsonl import SessionSummary
 from coding_agent.tui.screens import ContextModal
+from coding_agent.tui.theme import PaletteVariables
 from core_harness import HarnessResult
 from core_harness.context import (
     COMPACTED_CONTEXT_MARK,
@@ -3668,7 +3669,7 @@ def test_context_modal_shows_breakdown_and_extensions() -> None:
         context_limit=128_000,
     )
 
-    class Host(App):
+    class Host(PaletteVariables, App):
         def on_mount(self) -> None:
             self.push_screen(ContextModal(report, skills=("review",), skill_tokens=1, plugins=("example",),
                                           tool_tokens=40, tool_count=2))

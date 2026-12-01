@@ -13,7 +13,7 @@ from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from coding_agent.tui.theme import CONTENT_MODAL_CSS
+from coding_agent.tui.theme import CONTENT_MODAL_CSS, SYMPHONY_COLORS
 
 ResultT = TypeVar("ResultT")
 
@@ -88,8 +88,8 @@ def _numbered_text(content: str) -> Text:
     width = max(2, len(str(len(lines))))
     rendered = Text(no_wrap=True, overflow="crop")
     for number, line in enumerate(lines, start=1):
-        rendered.append(f"{number:>{width}} │ ", style="#687e8b")
-        rendered.append(line, style="#d0d0d0")
+        rendered.append(f"{number:>{width}} │ ", style=SYMPHONY_COLORS["muted"])
+        rendered.append(line, style=SYMPHONY_COLORS["foreground"])
         if number != len(lines):
             rendered.append("\n")
     return rendered
@@ -122,9 +122,9 @@ class EmptyState(Static):
     def __init__(self, title: str, detail: str, **kwargs: object) -> None:
         super().__init__(
             Group(
-                Text("◇", style="bold #738794"),
-                Text(title, style="bold #c8c8c8"),
-                Text(detail, style="#6f6f6f"),
+                Text("◇", style="bold " + SYMPHONY_COLORS["muted"]),
+                Text(title, style="bold " + SYMPHONY_COLORS["foreground"]),
+                Text(detail, style=SYMPHONY_COLORS["muted_dim"]),
             ),
             classes="empty-state",
             **kwargs,

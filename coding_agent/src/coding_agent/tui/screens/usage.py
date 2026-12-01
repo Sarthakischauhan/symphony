@@ -11,6 +11,7 @@ from textual.containers import Container
 from textual.widgets import Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.providers.catalog import configured_provider_ids, get_provider
 from core_ai.quota import QuotaResult, quota_service
 
@@ -38,10 +39,10 @@ def _reset_label(reset: datetime, now: datetime) -> str:
 class UsageScreen(ModalBase[None]):
     CSS = """
     UsageScreen { align: center middle; background: #000000 60%; }
-    #usage-pane { width: 80%; max-width: 90; height: 75%; border: round #484F58; background: #0A0A0A; padding: 1 2; }
+    #usage-pane { width: 80%; max-width: 90; height: 75%; border: round $palette-panel-edge-focus; background: $palette-background; padding: 1 2; }
     #usage-title { height: 2; text-style: bold; }
     #usage-body { height: 1fr; }
-    #usage-hint { height: 1; color: #737373; }
+    #usage-hint { height: 1; color: $palette-muted; }
     """
     BINDINGS = [*ModalBase.BINDINGS, Binding("r", "refresh_usage", "Refresh", show=False, priority=True)]
 
@@ -81,18 +82,18 @@ class UsageScreen(ModalBase[None]):
                 text.append("\n\n")
             text.append(get_provider(result.provider).label, style="bold")
             if result.message:
-                text.append(f"\n  {result.message}", style="#737373")
+                text.append(f"\n  {result.message}", style=SYMPHONY_COLORS["muted"])
             for window in result.windows:
                 label = _window_label(window.label)
-                color = "#b49ad8" if "5 hours" in label.lower() else "#c7b66e" if "7 days" in label.lower() or "weekly" in label.lower() else "#738794"
+                color = SYMPHONY_COLORS["accent"] if "5 hours" in label.lower() else SYMPHONY_COLORS["type"] if "7 days" in label.lower() or "weekly" in label.lower() else SYMPHONY_COLORS["attribute"]
                 if any(item in label.lower() for item in ("hour", "day", "week", "other")):
                     filled = round(max(0, min(window.used_percent, 100)) * 22 / 100)
                     text.append(f"\n\n{label}\n")
                     text.append("█" * filled, style=color)
-                    text.append("░" * (22 - filled), style="#484f58")
+                    text.append("░" * (22 - filled), style=SYMPHONY_COLORS["panel_edge_focus"])
                     text.append(f"  {window.used_percent:g}% used")
                 else:
                     text.append(f"\n{label}: ${window.used_percent:g}")
                 if window.resets_at:
-                    text.append(f" · {_reset_label(window.resets_at, now)}", style="#737373")
+                    text.append(f" · {_reset_label(window.resets_at, now)}", style=SYMPHONY_COLORS["muted"])
         return text

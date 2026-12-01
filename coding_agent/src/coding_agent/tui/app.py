@@ -34,7 +34,7 @@ from coding_agent.tui.screens.ask import QuestionSurface
 from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.terminal_title import TerminalTitleSurface
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME
+from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME, PaletteVariables
 from coding_agent.tui.theme.load import theme_signature
 from coding_agent.tui.theme.surface import ThemeSurface
 from coding_agent.tui.tools.images import dropped_image_paths
@@ -95,6 +95,7 @@ class CodingAgentApp(
     TurnSurface,
     TerminalTitleSurface,
     ThemeSurface,
+    PaletteVariables,
     App[None],
 ):
     """Full-screen chat transcript backed by core_harness events."""

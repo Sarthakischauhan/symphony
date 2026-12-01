@@ -23,7 +23,7 @@ def _write(frame: Mapping[str, Any]) -> None:
 PROTOCOL_VERSION = 4
 CAPABILITIES = [
     "runs", "resume", "interrupt", "input", "steer", "models", "images", "subagents", "commands",
-    "sessions", "model_switch", "widget_fields", "artifacts",
+    "sessions", "session_fork", "model_switch", "widget_fields", "artifacts",
 ]
 # Approval fields lifted from the question's metadata onto input_requested.
 APPROVAL_FIELDS = ("target", "detail", "bytes")

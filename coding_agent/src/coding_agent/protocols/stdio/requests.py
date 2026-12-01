@@ -88,6 +88,23 @@ async def session_list(agent: CodingAgent, request_id: str) -> Frame:
     return {"type": "sessions", "request_id": request_id, "sessions": await session_summaries(_store(agent))}
 
 
+async def session_checkpoints(agent: CodingAgent, request_id: str, session_id: str) -> Frame:
+    return {
+        "type": "session_checkpoints", "request_id": request_id, "session_id": session_id,
+        "checkpoints": await _store(agent).list_fork_checkpoints(session_id),
+    }
+
+
+async def session_fork(
+    agent: CodingAgent, request_id: str, session_id: str, checkpoint_id: int | None,
+) -> Frame:
+    new_id, selected = await _store(agent).fork_session(session_id, checkpoint_id)
+    return {
+        "type": "event", "event": "session_created", "request_id": request_id,
+        "payload": {"session_id": new_id, "source_session_id": session_id, "checkpoint_id": selected},
+    }
+
+
 async def session_history(agent: CodingAgent, request_id: str, session_id: str) -> Frame:
     return {
         "type": "session_history",

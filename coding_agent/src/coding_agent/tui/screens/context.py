@@ -7,16 +7,17 @@ from textual.containers import Container, Horizontal
 from textual.widgets import Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import CONTEXT_MODAL_CSS
+from coding_agent.tui.theme import CONTEXT_MODAL_CSS, SYMPHONY_COLORS
 from core_harness.context import ContextReport
 
-_ROLE_COLORS = {
-    "system": "#738794",
-    "user": "#8eafc2",
-    "assistant": "#c7b66e",
-    "tool": "#79a985",
-    "skills": "#b38bc4",
-    "schemas": "#d99a63",
+# Palette tokens, so the bars follow the theme in effect when the modal opens.
+_ROLE_TOKENS = {
+    "system": "comment",
+    "user": "attribute",
+    "assistant": "type",
+    "tool": "string",
+    "skills": "accent",
+    "schemas": "number",
 }
 
 
@@ -60,10 +61,10 @@ class ContextModal(ModalBase[None]):
         used = self.report.stored_tokens + self.tool_tokens
         limit = self.report.context_limit
         text = Text()
-        text.append(f"~{used:,}", style="bold #e4e8e7")
+        text.append(f"~{used:,}", style="bold " + SYMPHONY_COLORS["foreground"])
         if limit:
-            text.append(f" / {limit:,} tokens", style="#818f94")
-            text.append(f"   ·   {used / limit * 100:.1f}%\n\n", style="bold #c7b66e")
+            text.append(f" / {limit:,} tokens", style=SYMPHONY_COLORS["muted"])
+            text.append(f"   ·   {used / limit * 100:.1f}%\n\n", style="bold " + SYMPHONY_COLORS["type"])
             boundaries: list[tuple[int, str]] = []
             total = 0
             for role, _label, tokens in categories:
@@ -72,29 +73,29 @@ class ContextModal(ModalBase[None]):
                     boundaries.append((min(100, round(total * 100 / limit)), role))
             for cell in range(100):
                 role = next((role for boundary, role in boundaries if cell < boundary), None)
-                text.append("■ " if role else "□ ", style=_ROLE_COLORS.get(role or "", "#444444"))
+                text.append("■ " if role else "□ ", style=SYMPHONY_COLORS[_ROLE_TOKENS.get(role or "", "punctuation")])
                 if cell % 10 == 9:
                     text.append("\n")
             text.append("\n")
         else:
-            text.append(" tokens   ·   limit unknown\n\n", style="#818f94")
+            text.append(" tokens   ·   limit unknown\n\n", style=SYMPHONY_COLORS["muted"])
         for role, label, tokens in categories:
             if tokens:
                 share = f"  ·  {tokens / limit * 100:.1f}%" if limit else ""
-                text.append("■ ", style=_ROLE_COLORS.get(role, "#bdbdbd"))
-                text.append(f"{label:<14} ~{tokens:,}{share}\n", style="#bdbdbd")
+                text.append("■ ", style=SYMPHONY_COLORS[_ROLE_TOKENS.get(role, "subtext")])
+                text.append(f"{label:<14} ~{tokens:,}{share}\n", style=SYMPHONY_COLORS["subtext"])
         if limit:
             remaining = max(limit - used, 0)
-            text.append(f"□ Remaining       ~{remaining:,}  ·  {remaining / limit * 100:.1f}%\n", style="#777777")
-        text.append(f"\nSkills  ·  {len(self.skills)} listed\n", style="bold #b38bc4")
+            text.append(f"□ Remaining       ~{remaining:,}  ·  {remaining / limit * 100:.1f}%\n", style=SYMPHONY_COLORS["muted"])
+        text.append(f"\nSkills  ·  {len(self.skills)} listed\n", style="bold " + SYMPHONY_COLORS["accent"])
         for skill in self.skills:
-            text.append(f"  ■ {skill}\n", style="#b38bc4")
+            text.append(f"  ■ {skill}\n", style=SYMPHONY_COLORS["accent"])
         if not self.skills:
-            text.append("  None listed\n", style="#818f94")
-        text.append(f"\nPlugins  ·  {len(self.plugins)} enabled\n", style="bold #79a985")
+            text.append("  None listed\n", style=SYMPHONY_COLORS["muted"])
+        text.append(f"\nPlugins  ·  {len(self.plugins)} enabled\n", style="bold " + SYMPHONY_COLORS["string"])
         for plugin in self.plugins:
-            text.append(f"  □ {plugin}  ·  token cost unavailable\n", style="#79a985")
+            text.append(f"  □ {plugin}  ·  token cost unavailable\n", style=SYMPHONY_COLORS["string"])
         if not self.plugins:
-            text.append("  None enabled\n", style="#818f94")
-        text.append(f"\n{self.tool_count} tool schemas  ·  estimated usage", style="#68777b")
+            text.append("  None enabled\n", style=SYMPHONY_COLORS["muted"])
+        text.append(f"\n{self.tool_count} tool schemas  ·  estimated usage", style=SYMPHONY_COLORS["muted_dim"])
         return text

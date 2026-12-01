@@ -314,6 +314,30 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.add_notice(f"New conversation · {session_id[:8]}", "success")
 
 
+async def fork_session(app: CodingAgentApp) -> None:
+    """Copy this conversation through its latest completed turn and switch into it.
+
+    An unfinished turn is not included.
+    """
+    agent = app._agent
+    if agent is None:
+        app.add_notice(OFFLINE_HINT, "error")
+        return
+    store = agent.persistence
+    if not isinstance(store, JsonlPersistence):
+        app.add_notice("This session cannot be forked.", "warning")
+        return
+    try:
+        new_id, _selected = await store.fork_session(agent.session_id)
+    except (OSError, ValueError) as exc:
+        message = "No completed turn to fork from yet." if "not found" in str(exc) else f"Fork failed · {exc}"
+        app.add_notice(message, "warning" if "not found" in str(exc) else "error")
+        return
+    await resume_session(app, new_id)
+    if app.session_id == new_id:
+        app.add_notice(f"Forked · {new_id[:8]}", "success")
+
+
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
     agent = app._agent
@@ -514,6 +538,8 @@ class CommandManager:
             app.add_notice(OFFLINE_HINT, "error")
         elif command == "new":
             await start_new_session(app)
+        elif command == "fork":
+            await fork_session(app)
         elif command == "model":
             select_model(app, argument) if argument else show_model_picker(app)
         elif command == "personality":

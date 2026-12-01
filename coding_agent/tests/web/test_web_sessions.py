@@ -184,3 +184,41 @@ def test_an_open_session_stream_does_not_delay_shutdown(web):
     assert elapsed < SHUTDOWN_GRACE_SECONDS, f"shutdown waited {elapsed:.2f}s"
     holder.join(timeout=2)
     assert not holder.is_alive()
+
+
+@pytest.mark.slow
+def test_a_session_forks_at_a_completed_turn_and_the_fork_runs_on_its_own(web):
+    sid = open_session(web)
+    assert status_of(web, start(web, sid, "Say hello"))["status"] == "completed"
+    path = f"/api/sessions/{sid}"
+    history = request(web, path)[1]["messages"]
+    status, points = request(web, f"{path}/checkpoints")
+    assert status == 200 and len(points["checkpoints"]) == 1
+    status, event = request(web, f"{path}/fork", {"checkpoint_id": 1})
+    assert status == 200 and event["event"] == "session_created"
+    fork_id = event["payload"]["session_id"]
+    assert fork_id != sid and event["payload"]["source_session_id"] == sid
+    assert event["payload"]["checkpoint_id"] == 1
+    fork_path = f"/api/sessions/{fork_id}"
+    assert request(web, fork_path)[1]["messages"] == history
+    assert request(web, f"{fork_path}/resume", {})[0] == 200
+    assert status_of(web, start(web, fork_id, "Try the alternative"))["status"] == "completed"
+    fork_messages = request(web, fork_path)[1]["messages"]
+    assert fork_messages[: len(history)] == history
+    assert any(m["content"] == "Try the alternative" for m in fork_messages)
+    assert request(web, path)[1]["messages"] == history
+
+
+@pytest.mark.slow
+def test_a_fork_needs_a_known_session_and_a_completed_checkpoint(web):
+    sid = open_session(web)
+    path = f"/api/sessions/{sid}"
+    for bad in (0, -1, True, "1"):
+        assert request(web, f"{path}/fork", {"checkpoint_id": bad})[0] == 422
+    # Nothing is saved before the first turn, so there is nothing to fork yet.
+    assert request(web, f"{path}/fork", {})[0] == 404
+    assert status_of(web, start(web, sid, "Say hello"))["status"] == "completed"
+    assert request(web, f"{path}/fork", {"checkpoint_id": 5})[0] == 400
+    unknown = f"/api/sessions/{uuid.uuid4()}"
+    assert request(web, f"{unknown}/fork", {})[0] == 404
+    assert request(web, f"{unknown}/checkpoints")[0] == 404

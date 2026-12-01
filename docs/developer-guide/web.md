@@ -53,7 +53,13 @@ open and read sessions: `POST /api/sessions` (new) and
 them; `GET /api/sessions/{id}` returns the saved transcript, its events and
 children, and for a held session the session stream's `cursor` and the run in
 progress (`running`, or empty). `GET /api/sessions/{id}/events` is a held
-session's stream (409 when this server does not hold it). A prompt with images
+session's stream (409 when this server does not hold it).
+`GET /api/sessions/{id}/checkpoints` lists the completed turns a fork can start
+from, and `POST /api/sessions/{id}/fork` (optional `checkpoint_id`, from 1;
+the latest when omitted) copies the session through that turn into a new one
+and answers `{"event": "session_created", "payload": {"session_id",
+"source_session_id", "checkpoint_id"}}`: 404 for an unknown session, 400 for a
+checkpoint that has not completed. A prompt with images
 goes to `POST /api/sessions/{id}/runs`, which stages them for the agent; when
 the run queue is full it answers 503 with `Retry-After: 1`, as `POST /api/runs`
 does, and removes the staged images.

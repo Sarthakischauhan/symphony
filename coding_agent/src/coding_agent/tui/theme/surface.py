@@ -72,6 +72,8 @@ class ThemeSurface:
             del sources[key]
         self.stylesheet.add_source(document.app_css, is_default_css=True)
         self._applied_css = document.app_css
+        # Screen CSS names the palette as $palette-* variables; give them the new colors.
+        self.stylesheet.set_variables(self.get_css_variables())
         self.stylesheet.reparse()
         for screen in self.screen_stack:
             self.stylesheet.update(screen)

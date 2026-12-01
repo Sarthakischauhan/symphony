@@ -15,7 +15,9 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -24,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Mapping, 
 
 from coding_agent.addons.persistence.artifacts import (
     append_bytes,
+    fsync_dir,
     publish,
     refresh_snapshot,
     safe_path,
@@ -1261,6 +1264,79 @@ class JsonlPersistence:
             for _, summary in sorted(summaries, key=lambda item: item[0], reverse=True)
             if summary.session_id not in child_ids
         ]
+
+    def _fork_source(self, session_id: str) -> tuple[Path, List[Dict[str, Any]]]:
+        """Read a published journal without migrating or repairing the source."""
+        from coding_agent.addons.persistence.compatibility import validate_session_workflow
+
+        directory = self.session_dir(session_id)
+        path = self._path(session_id)
+        if not path.is_file():
+            raise ValueError("session not found")
+        with self._session_lock(session_id):
+            metadata = self._require_version(session_id) or {}
+            if (metadata.get("client") or "") != self.client:
+                raise ValueError("session not found")
+            validate_session_workflow(directory, session_id)
+            return directory, self._load_transcript(path)
+
+    @staticmethod
+    def _fork_points(entries: List[Dict[str, Any]]) -> Iterator[tuple[int, int]]:
+        count = 0
+        for index, entry in enumerate(entries):
+            if JsonlPersistence._message_payload_from_entry(entry) is not None:
+                count += 1
+            elif entry.get("type") == "checkpoint" and entry.get("status") == "completed":
+                yield index, count
+
+    async def list_fork_checkpoints(self, session_id: str) -> list[dict[str, int]]:
+        return await asyncio.to_thread(self._list_fork_checkpoints, session_id)
+
+    def _list_fork_checkpoints(self, session_id: str) -> list[dict[str, int]]:
+        with self._lock:
+            _, entries = self._fork_source(session_id)
+        return [{"checkpoint_id": number, "message_count": count}
+                for number, (_, count) in enumerate(self._fork_points(entries), 1)]
+
+    async def fork_session(self, session_id: str, checkpoint_id: int | None = None) -> tuple[str, int]:
+        """Create a new session from the journal prefix ending at a completed turn."""
+        if checkpoint_id is not None and (type(checkpoint_id) is not int or checkpoint_id < 1):
+            raise ValueError("checkpoint_id must be a positive integer")
+        return await self._durable_thread(self._fork_session, session_id, checkpoint_id)
+
+    def _fork_session(self, session_id: str, checkpoint_id: int | None) -> tuple[str, int]:
+        with self._lock:
+            source, entries = self._fork_source(session_id)
+        points = list(self._fork_points(entries))
+        selected = checkpoint_id if checkpoint_id is not None else len(points)
+        if not 1 <= selected <= len(points):
+            raise ValueError("completed checkpoint not found")
+
+        new_id = str(uuid.uuid4())
+        lineage = {"source_session_id": session_id, "checkpoint_id": selected}
+        header = {**self._header(new_id), "forked_from": lineage}
+        prefix = [header]
+        for entry in entries[: points[selected - 1][0] + 1]:
+            if entry.get("type") in {"compaction", "compacted"} or self._message_payload_from_entry(entry) is not None:
+                prefix.append(entry)
+            elif entry.get("type") == "checkpoint" and entry.get("status") == "completed":
+                # Retain earlier branch points, not the source's spend, jobs, or run IDs.
+                metadata = entry.get("metadata") or {}
+                checkpoint = Checkpoint(session_id=new_id, turn=entry["turn"], status="completed",
+                                        metadata={"goal": metadata["goal"]} if metadata.get("goal") else {})
+                prefix.append({"type": "checkpoint", "version": 1, **checkpoint.model_dump(exclude={"messages"})})
+
+        # Publish the entire bundle at once; readers never see a partial fork.
+        with tempfile.TemporaryDirectory(prefix=".fork-", dir=self.root) as temporary:
+            staged = Path(temporary) / "bundle"
+            copied = [archive(hydrate(entry, source), staged) for entry in prefix]
+            created = header["created_at"]
+            snapshot(staged / "metadata.json", {"version": 1, "session_id": new_id, "client": self.client,
+                                               "created_at": created, "updated_at": created, "forked_from": lineage})
+            publish(staged / "transcript.jsonl", self._encode(copied))
+            os.rename(staged, self.session_dir(new_id))
+            fsync_dir(self.root)
+        return new_id, selected
 
     async def save_checkpoint(self, *, checkpoint: Checkpoint) -> None:
         # Capture live agent state on its owning event-loop thread.

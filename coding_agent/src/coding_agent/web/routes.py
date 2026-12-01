@@ -4,8 +4,9 @@ core_server serves ``/api/models``, ``/api/runs`` (start a text prompt), and
 each run's status, events, answer, interrupt and cancel. These routes add what
 a coding session needs on top: the session list and history, opening a
 session, the session's event stream (every event its agent emits, between runs
-too), workspace info, artifacts, and starting a run with images (a run request
-has no attachment field, and images need a larger body limit).
+too), forking a session at a completed turn, workspace info, artifacts, and
+starting a run with images (a run request has no attachment field, and images
+need a larger body limit).
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from core_server.catalog import is_accepted_model
 from core_server.sse import encode_sse
 from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from coding_agent.addons.artifacts import ArtifactStore
 from coding_agent.protocols.stdio.requests import git_branch, session_records, session_summaries
@@ -63,6 +64,14 @@ class OpenedSession(BaseModel):
 
     session_id: str
     model: str
+
+
+class ForkSession(BaseModel):
+    """Fork at ``checkpoint_id`` (a completed turn, from 1); the latest one when omitted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    checkpoint_id: Optional[StrictInt] = Field(default=None, ge=1)
 
 
 class Attachment(BaseModel):
@@ -209,6 +218,29 @@ def create_web_router(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    @router.get("/api/sessions/{session_id}/checkpoints")
+    async def session_checkpoints(session_id: uuid.UUID) -> dict[str, object]:
+        """The completed turns a fork can start from, as the stdio ``session/checkpoints`` reply."""
+        try:
+            checkpoints = await backend.store.list_fork_checkpoints(str(session_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"checkpoints": checkpoints}
+
+    @router.post("/api/sessions/{session_id}/fork")
+    async def fork_session(session_id: uuid.UUID, body: ForkSession) -> dict[str, object]:
+        """Copy the session through a completed turn into a new one; the stdio ``session_created`` event."""
+        sid = str(session_id)
+        try:
+            new_id, selected = await backend.store.fork_session(sid, body.checkpoint_id)
+        except ValueError as exc:
+            missing = str(exc) == "session not found"
+            raise HTTPException(status_code=404 if missing else 400, detail=str(exc)) from exc
+        return {
+            "event": "session_created",
+            "payload": {"session_id": new_id, "source_session_id": sid, "checkpoint_id": selected},
+        }
 
     @router.get("/api/sessions/{session_id}/artifacts")
     def session_artifacts(session_id: uuid.UUID) -> dict[str, object]:
