@@ -65,7 +65,6 @@ def docker_argv(
     max_turns: int | None = None,
     timeout: float | None = None,
     personality: str = "direct",
-    jev: bool = False,
     image: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> list[str]:
@@ -103,8 +102,6 @@ def docker_argv(
         argv.extend(["--max-turns", str(max_turns)])
     if timeout is not None:
         argv.extend(["--timeout", str(timeout)])
-    if jev:
-        argv.append("--jev")
     return argv
 
 

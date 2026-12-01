@@ -13,7 +13,7 @@ from core_ai.content import text_from_content
 from core_harness import EventSink
 
 from coding_agent import CodingAgent
-from coding_agent.config import BashConfig, CodingAgentConfig, LangfuseConfig, LearningConfig, ToolsConfig
+from coding_agent.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
 from coding_agent.tools import BashJobs, BashTool
 from scripted_registry import ScriptedRegistry
 
@@ -29,7 +29,6 @@ def test_background_job_outlives_foreground_cap_and_wakes_the_loop_once(tmp_path
     sink = EventSink()
     config = CodingAgentConfig(
         learning=LearningConfig(enabled=False),
-        langfuse=LangfuseConfig(enabled=False),
         tools=ToolsConfig(bash=BashConfig(default_timeout_seconds=1, max_timeout_seconds=1)),
         unattended=True,
     )

@@ -26,23 +26,17 @@ from core_harness.context import ContextReport, build_context_report, estimate_p
 
 from coding_agent.addons import (
     ApprovalAddon,
-    JevAddon,
     LearningAddon,
     SessionMemoryAddon,
     ai_compaction_from_config,
-    jev_from_config,
-    langfuse_from_config,
 )
 from coding_agent.config import (
     CompactionConfig,
-    EvaluationConfig,
-    LangfuseConfig,
     SettingsSource,
     ensure_spawn_settings,
     resolve_coding_agent_config,
 )
 from coding_agent.addons.artifacts import ArtifactsAddon, ArtifactStore
-from coding_agent.addons.evaluation import JEV_SYSTEM_SEGMENT
 from coding_agent.addons.learning import LearningLoop, LearningStore
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
@@ -92,20 +86,10 @@ def default_addons(
     compaction: Optional[CompactionConfig] = None,
     spawn_configure: Any = None,
     include_subagent: bool = True,
-    langfuse: Optional[LangfuseConfig] = None,
-    evaluation: Optional[EvaluationConfig] = None,
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
 ) -> list:
-    """Product defaults: persistence, AI compaction, spawn_agent, Langfuse, Jev, learning.
-
-    Compaction is always ``AiCompactionAddon`` (``InferenceCompactor``); the
-    harness template compactor is not mounted by coding_agent. Langfuse is
-    mounted when enabled in config; the add-on stays silent without keys.
-    Jev critic mode mounts only when ``evaluation.enabled`` is true.
-    Learning mounts only when a ``LearningLoop`` is passed; omit it so children
-    skip (matches ``LearningAddon.fork_for_child`` → ``None``).
-    """
+    """Persistence, AI compaction, spawn_agent and (when a loop is given) learning."""
     compaction = compaction or CompactionConfig()
     addons: list = [
         PersistenceAddon(persistence),
@@ -113,14 +97,6 @@ def default_addons(
     ]
     if include_subagent:
         addons.append(SubagentAddon(configure=spawn_configure, background=True))
-    langfuse_addon = langfuse_from_config(langfuse or LangfuseConfig())
-    if langfuse_addon is not None:
-        addons.append(langfuse_addon)
-    jev_addon = jev_from_config(
-        evaluation or EvaluationConfig(),
-    )
-    if jev_addon is not None:
-        addons.append(jev_addon)
     if learning is not None:
         addons.append(LearningAddon(learning, should_review=should_review))
     return addons
@@ -201,8 +177,6 @@ class CodingAgent:
             compaction=self.config.compaction,
             spawn_configure=self._spawn_child_config if include_subagent else None,
             include_subagent=include_subagent,
-            langfuse=self.config.langfuse,
-            evaluation=self.config.evaluation,
             learning=self.learning_loop,
         )
         self.approval = ApprovalAddon(
@@ -334,8 +308,7 @@ class CodingAgent:
             tool_names=child_profile.tools if child_profile else None,
             max_turns=turns,
             sink=self.sink,
-            # addon_factory replaces fork_for_child. Omit learning (and Jev):
-            # LearningAddon.fork_for_child returns None — children skip observe.
+            # Children skip learning: only the parent observes runs.
             addon_factory=self._child_addons,
         )
 
@@ -364,7 +337,6 @@ class CodingAgent:
         addons = default_addons(
             persistence=self.persistence, harness_config=parent.config,
             compaction=self.config.compaction, include_subagent=False,
-            langfuse=self.config.langfuse,
         )
         addons.append(SessionMemoryAddon(
             lambda session_id: LearningStore(
@@ -427,9 +399,6 @@ class CodingAgent:
                         tool.learning_store = self.learning_store
         task_text = text_from_content(user_input)
         self.apply_system_prompt()
-        jev_addon = self.harness.find_addon(JevAddon)
-        if jev_addon is not None:
-            jev_addon.follow_ups = 0
 
         if not self.goal:
             goal = getattr(self.persistence, "checkpoint_goal", None)
@@ -452,35 +421,20 @@ class CodingAgent:
                 except Exception:
                     pass
             raise
-        follow_up = self._jev_follow_up()
-        if follow_up:
-            result = await self.harness.run(
-                follow_up,
-                conversation=result.messages,
-                session_id=session_id or self.session_id,
-            )
         return result
 
     def _checkpoint_metadata(self) -> dict[str, Any]:
         """Goal (first prompt) and live background jobs."""
         return {"goal": self.goal, "background_jobs": self.bash_jobs.running()}
 
-    def _jev_follow_up(self) -> Optional[str]:
-        addon = self.harness.find_addon(JevAddon)
-        if addon is None:
-            return None
-        prompt = addon.consume_follow_up()
-        return prompt if isinstance(prompt, str) and prompt.strip() else None
-
     def apply_system_prompt(self) -> None:
-        """Recompose ``harness.system_prompt`` from base, Jev, and personality."""
+        """Recompose ``harness.system_prompt`` from base, project, skills and personality."""
         skills = self.skills.catalog.text if self.config.skills.enabled else ""
         self.harness.system_prompt = compose_system_prompt(
             self.base_system_prompt,
             self.config.personality,
             project=_project_instructions(self.workspace),
             skills=skills,
-            jev=JEV_SYSTEM_SEGMENT if self.config.evaluation.enabled else "",
         )
 
     async def wait_for_learning(self) -> None:
@@ -560,7 +514,6 @@ def build_agent(
     model_id: Optional[str] = None,
     session_id: Optional[str] = None,
     enable_learning: Optional[bool] = None,
-    enable_jev: Optional[bool] = None,
     config: Optional[SettingsSource] = None,
     client: str = "",
     profile_name: Optional[str] = None,
@@ -573,8 +526,6 @@ def build_agent(
     overrides: dict[str, Any] = {}
     if enable_learning is not None:
         overrides["learning"] = {"enabled": enable_learning}
-    if enable_jev is not None:
-        overrides["evaluation"] = {"enabled": enable_jev}
     resolved = ensure_spawn_settings(
         workspace,
         config=loaded,

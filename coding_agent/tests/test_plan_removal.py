@@ -8,7 +8,7 @@ import pytest
 
 from coding_agent import CodingAgent
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.config import CodingAgentConfig, LangfuseConfig, LearningConfig
+from coding_agent.config import CodingAgentConfig, LearningConfig
 from scripted_registry import ScriptedRegistry
 
 
@@ -19,7 +19,6 @@ def test_agent_has_one_workflow_and_keeps_approval_gate(tmp_path: Path) -> None:
         workspace=tmp_path,
         config=CodingAgentConfig(
             learning=LearningConfig(enabled=False),
-            langfuse=LangfuseConfig(enabled=False),
         ),
     )
     assert not {"enter_plan_mode", "exit_plan_mode"} & agent.harness.tools.keys()
@@ -51,7 +50,6 @@ def test_direct_run_rejects_legacy_mode_before_provider_call(tmp_path: Path, mod
         workspace=tmp_path,
         config=CodingAgentConfig(
             learning=LearningConfig(enabled=False),
-            langfuse=LangfuseConfig(enabled=False),
         ),
     )
     directory = agent.persistence.session_dir(agent.session_id)

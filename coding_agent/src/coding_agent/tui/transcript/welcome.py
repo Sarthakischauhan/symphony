@@ -55,7 +55,6 @@ TIPS: tuple[tuple[str, str], ...] = (
     ("ctrl+b", "shows live agents and their CPU, memory and disk"),
     ("/compact", "frees context and keeps recent messages"),
     ("shift+enter", "adds a new line without sending"),
-    ("ctrl+a", "starts voice mode"),
     ("/theme", "previews color themes live"),
     ("/installed", "lists the skills and plugins in use"),
     ("symphony doctor", "finds and fixes setup problems"),

@@ -51,7 +51,6 @@ from coding_agent.tui.transcript import (
 from core_ai import has_configured_provider
 
 if TYPE_CHECKING:
-    from coding_agent.addons.voice import VoiceAddon
     from coding_agent.tui.runtime import EventPresenter, SubagentRecord, TextualEventSink
     from coding_agent.tui.theme.plugin_palette import ThemePalette
     from coding_agent.tui.tools import ToolCallSummary, ToolCallWidget
@@ -59,8 +58,6 @@ if TYPE_CHECKING:
     from coding_agent.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
     from coding_agent.tui.commands.manager import CommandManager
-    from coding_agent.tui.composer.voice import VoiceCapture, VoiceTranscriber
-    from coding_agent.tui.composer.voice_mode import VoiceSession
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -111,8 +108,7 @@ class CodingAgentApp(
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+l", "clear_transcript", "Clear", show=False),
         Binding("ctrl+y", "copy_selection", "Copy selection", show=False),
-        Binding("ctrl+a", "voice", "Voice", show=False, priority=True),
-        Binding("escape", "cancel_voice", "Leave voice", show=False, priority=True),
+        Binding("escape", "escape", "Cancel", show=False, priority=True),
         Binding("escape", "cancel_run", "Cancel", show=True, priority=True),
         Binding("ctrl+x", "cancel_run", "Cancel", show=False, priority=True),
     ]
@@ -126,7 +122,6 @@ class CodingAgentApp(
         model_id: Optional[str] = None,
         session_id: Optional[str] = None,
         enable_learning: Optional[bool] = None,
-        enable_jev: Optional[bool] = None,
         unattended: bool = False,
         profile_name: Optional[str] = None,
     ) -> None:
@@ -137,13 +132,9 @@ class CodingAgentApp(
         self.session_id = session_id
         self._resumed = session_id is not None
         self.enable_learning = enable_learning
-        self.enable_jev = enable_jev
-        self.jev_rule = ""
         overrides: dict[str, Any] = {}
         if enable_learning is not None:
             overrides["learning"] = {"enabled": enable_learning}
-        if enable_jev is not None:
-            overrides["evaluation"] = {"enabled": enable_jev}
         if unattended:
             overrides["unattended"] = True
         self._config_overrides = overrides or None
@@ -195,16 +186,6 @@ class CodingAgentApp(
         self._theme_timer = None
         self._palette: ThemePalette | None = None
         self._applied_css = APP_CSS
-        self._voice_active = False
-        self._voice_finish = False
-        self._voice_text = ""
-        self._voice_parts: list[str] = []
-        self._voice_border_light = True
-        self._voice_timer: Optional[Timer] = None
-        self._voice_addon: Optional[VoiceAddon] = None
-        self._voice_session: Optional[VoiceSession] = None
-        self._voice_capture: Optional[VoiceCapture] = None
-        self._voice_transcriber: Optional[VoiceTranscriber] = None
 
     @cached_property
     def config(self) -> CodingAgentConfig:
@@ -290,7 +271,7 @@ class CodingAgentApp(
         # Approval choices sit directly above the composer, where the eye is
         # when the agent stops to ask.
         yield SlashMenu(id="approval-menu")
-        yield Composer(id="composer", voice_active=lambda: self._voice_active)
+        yield Composer(id="composer")
         yield StatusBar(id="status")
 
     def on_mount(self) -> None:
@@ -317,8 +298,6 @@ class CodingAgentApp(
             set_status=self._set_status,
             workspace=str(self.workspace),
             schedule_flush=self._schedule_stream_flush,
-            speak=self.feed_voice,
-            jev_decision=self.jev_decision,
             saved_costs=self.saved_costs,
         )
         # Outside the try: a broken config.json is not an offline provider.
@@ -330,7 +309,6 @@ class CodingAgentApp(
                 model_id=self.model_id,
                 session_id=self.session_id,
                 enable_learning=self.enable_learning,
-                enable_jev=self.enable_jev,
                 config=config,
                 client="tui",
                 profile_name=self.profile_name,
@@ -494,32 +472,14 @@ class CodingAgentApp(
             self._agent.learning_loop.cancel()
         self.exit()
 
-    def action_voice(self) -> None:
-        """Start voice mode, or finish it. Ctrl+A and ``/voice`` both land here."""
-        from coding_agent.tui.composer.voice_mode import toggle_voice
-
-        toggle_voice(self)
-
-    def action_cancel_voice(self) -> None:
-        """Escape leaves voice mode. When voice is off, cancel the run instead."""
-        if isinstance(self.screen, ModalScreen):
-            self._escape_confirm_until = 0.0
-            self.action_cancel_run()
+    def action_escape(self) -> None:
+        """Close a modal or menu at once; a running turn needs a second Esc within 3s."""
+        if self._busy and not isinstance(self.screen, ModalScreen) and time.monotonic() > self._escape_confirm_until:
+            self._escape_confirm_until = time.monotonic() + 3.0
+            self.add_update("Press Esc again to cancel the run", "Esc again within 3 seconds")
             return
-        if not self._voice_active:
-            if not self._busy:
-                self._escape_confirm_until = 0.0
-                self.action_cancel_run()
-            elif time.monotonic() > self._escape_confirm_until:
-                self._escape_confirm_until = time.monotonic() + 3.0
-                self.add_update("Press Esc again to cancel the run", "Esc again within 3 seconds")
-            else:
-                self._escape_confirm_until = 0.0
-                self.action_cancel_run()
-            return
-        from coding_agent.tui.composer.voice_mode import stop_voice
-
-        stop_voice(self, reason="toggled")
+        self._escape_confirm_until = 0.0
+        self.action_cancel_run()
 
     def action_dashboard(self) -> None:
         from coding_agent.tui.screens.dashboard import AgentDashboard
@@ -549,14 +509,6 @@ class CodingAgentApp(
             held.release()
 
     async def on_unmount(self) -> None:
-        from coding_agent.tui.composer.voice_mode import close_voice_addon
-
-        if self._voice_session is not None:
-            # A listen() still running in a thread worker would hold the mic.
-            self._voice_session.capture.close()
-        # Exiting: give the audio threads a bounded moment to release the
-        # devices instead of leaving them to interpreter shutdown.
-        close_voice_addon(self, timeout=2.0)
         if self._session_lease is not None:
             self._session_lease.release()
             self._session_lease = None
@@ -574,7 +526,6 @@ def run_tui(
     model_id: Optional[str] = None,
     session_id: Optional[str] = None,
     enable_learning: Optional[bool] = None,
-    enable_jev: Optional[bool] = None,
     unattended: bool = False,
     profile_name: Optional[str] = None,
 ) -> None:
@@ -591,7 +542,6 @@ def run_tui(
         model_id=model_id,
         session_id=session_id,
         enable_learning=enable_learning,
-        enable_jev=enable_jev,
         unattended=unattended,
         profile_name=profile_name,
     ).run()

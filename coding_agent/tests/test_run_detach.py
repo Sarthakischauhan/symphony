@@ -53,7 +53,7 @@ def test_detach_returns_fast_and_child_keeps_running(
     workspace.mkdir()
     (Path(os.environ["HOME"]) / ".symphony").mkdir(exist_ok=True)
     (Path(os.environ["HOME"]) / ".symphony" / "config.json").write_text(
-        json.dumps({"learning": {"enabled": False}, "langfuse": {"enabled": False}}), encoding="utf-8"
+        json.dumps({"learning": {"enabled": False}}), encoding="utf-8"
     )
 
     started = time.monotonic()

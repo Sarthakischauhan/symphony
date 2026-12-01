@@ -12,7 +12,6 @@ import pytest
 
 from coding_agent.bench.cli import build_parser, run_bench
 from coding_agent.bench.patch import git_head, workspace_diff, write_workspace_patch
-from coding_agent.tui.__main__ import build_parser as tui_parser
 
 
 def _git(workspace: Path, *args: str) -> None:
@@ -47,24 +46,14 @@ def test_workspace_diff_includes_tracked_and_untracked(tmp_path: Path) -> None:
     assert dest.read_text(encoding="utf-8") == diff
 
 
-def test_bench_parser_pins_personality_and_defaults_jev_off() -> None:
+def test_bench_parser_pins_personality() -> None:
     parser = build_parser({"model": "fake:test", "max_turns": 3, "timeout_sec": 12, "personality": "precise"})
     args = parser.parse_args(["--instruction", "task.md"])
     assert args.personality == "precise"
-    assert args.enable_jev is False
     assert args.max_turns == 3
     assert args.timeout == 12
     with pytest.raises(SystemExit):
         parser.parse_args(["--personality", "warm"])
-    enabled = parser.parse_args(["--jev"])
-    assert enabled.enable_jev is True
-
-
-def test_tui_parser_is_unchanged_when_bench_is_a_subcommand() -> None:
-    args = tui_parser().parse_args(["--jev"])
-    assert args.enable_jev is True
-    omitted = tui_parser().parse_args([])
-    assert omitted.enable_jev is None
 
 
 def test_run_bench_writes_patch_and_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,7 +87,6 @@ def test_run_bench_writes_patch_and_result(tmp_path: Path, monkeypatch: pytest.M
         max_turns=4,
         timeout=30.0,
         personality="precise",
-        enable_jev=False,
     )
     assert run_bench(args) == 0
     result = json.loads((workspace / "result.json").read_text(encoding="utf-8"))
@@ -110,7 +98,6 @@ def test_run_bench_writes_patch_and_result(tmp_path: Path, monkeypatch: pytest.M
     assert config.personality == "precise"
     assert config.approvals.mode == "always_allow"
     assert config.learning.enabled is False
-    assert config.evaluation.enabled is False
     assert config.harness.max_turns == 4
 
 
@@ -150,7 +137,6 @@ def test_run_bench_reuses_coding_agent(tmp_path: Path, monkeypatch: pytest.Monke
         max_turns=2,
         timeout=30.0,
         personality="direct",
-        enable_jev=False,
     )
     assert run_bench(args) == 0
     assert len(seen) == 1
@@ -174,7 +160,6 @@ def test_run_bench_missing_provider_is_not_ok(tmp_path: Path, monkeypatch: pytes
         max_turns=1,
         timeout=5.0,
         personality="direct",
-        enable_jev=False,
     )
     assert run_bench(args) == 1
     result = json.loads((workspace / "result.json").read_text(encoding="utf-8"))
@@ -219,7 +204,6 @@ def test_harbor_docker_argv_mounts_testbed(tmp_path: Path, monkeypatch: pytest.M
     assert argv[argv.index("--instruction") + 1] == "/instruction.md"
     assert "anthropic:claude-sonnet-5" in argv
     assert "--personality" in argv
-    assert "--jev" not in argv
     assert "-e" in argv
     assert symphony_model("anthropic/claude-sonnet-5") == "anthropic:claude-sonnet-5"
     (workspace / "workspace.patch").write_text("diff", encoding="utf-8")

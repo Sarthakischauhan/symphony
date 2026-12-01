@@ -8,10 +8,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Protocol, Tuple
 
-from coding_agent.addons.evaluation.policy import PolicyDecision
-from coding_agent.addons.evaluation.state import bound_text
 from coding_agent.addons.persistence.collection import is_collected
-from coding_agent.addons.voice.summary import SpokenSummaryStream, split_spoken_summary
 from coding_agent.commands.performance import RunPerformance
 from coding_agent.tools.bash import Stream
 from coding_agent.tui.runtime.state import UiRunState
@@ -23,8 +20,6 @@ from coding_agent.tui.transcript.messages import preview_text
 
 StatusFn = Callable[[str], None]
 ScheduleFlush = Callable[[Callable[[], None]], None]
-SpeakText = Callable[[str], None]
-JevDecisionSource = Callable[[], Optional[PolicyDecision]]
 SavedCosts = Callable[[str], dict[str, float]]
 ChromeSnapshot = Tuple[Any, ...]
 
@@ -32,19 +27,6 @@ ChromeSnapshot = Tuple[Any, ...]
 _BUFFERED_PAINT_EVENT_TYPES = frozenset(
     {"text_delta", "reasoning_delta", "tool_call_delta", "tool_call_arguments"}
 )
-_TOASTABLE_JEV_ACTIONS = frozenset({"replan", "retry", "review", "gather", "ask"})
-_JEV_TOAST_REASON_LIMIT = 120
-
-
-def jev_recommendation_update(decision: Optional[PolicyDecision]) -> Optional[str]:
-    """ComposerOverlay text for a user-facing Jev decision, else None."""
-    if decision is None:
-        return None
-    action = decision.action
-    if action not in _TOASTABLE_JEV_ACTIONS:
-        return None
-    reason = bound_text(decision.reason, _JEV_TOAST_REASON_LIMIT)
-    return f"Jev → {action}: {reason}" if reason else f"Jev → {action}"
 
 
 def _clean_reasoning(text: str) -> str:
@@ -104,14 +86,6 @@ def _compaction_notice(payload: Mapping[str, Any]) -> str:
     if isinstance(tokens_before, int) and isinstance(tokens_after, int):
         text += f" · ~{tokens_before:,} → ~{tokens_after:,} tokens"
     return text
-
-
-def _no_speech(text: str) -> None:
-    """Default for a view with no voice add-on: nothing is spoken."""
-
-
-def _no_jev_decision() -> Optional[PolicyDecision]:
-    return None
 
 
 def _no_saved_costs(session_id: str) -> dict[str, float]:
@@ -181,15 +155,11 @@ class EventPresenter:
         set_status: StatusFn,
         workspace: str = "",
         schedule_flush: Optional[ScheduleFlush] = None,
-        speak: SpeakText = _no_speech,
-        jev_decision: JevDecisionSource = _no_jev_decision,
         saved_costs: SavedCosts = _no_saved_costs,
         compaction_update: Optional[Callable[[str], None]] = None,
     ) -> None:
         self.state = state
         self.view = view
-        self._speak = speak
-        self._jev_decision = jev_decision
         self._saved_costs = saved_costs
         # Where compaction progress shows. The app uses its composer banner; a
         # composer-less view passes a transcript notice instead.
@@ -198,7 +168,6 @@ class EventPresenter:
         self.workspace = workspace
         self._schedule_flush = schedule_flush
         self._assistant_open = False
-        self._spoken = SpokenSummaryStream()
         self._tool_names: dict[str, str] = {}
         self._tool_argument_chunks: dict[str, list[str]] = {}
         self._tool_argument_tails: dict[str, str] = {}
@@ -500,8 +469,6 @@ class EventPresenter:
         if final_output:
             # Install the authoritative final response while the process is
             # still open; finish_assistant() then freezes it as Markdown.
-            # A voice run's spoken section is dictated, never shown.
-            final_output, _spoken = split_spoken_summary(final_output)
             self.view.set_assistant(final_output)
         self.view.finish_assistant()
         self.view.set_thinking(completed)
@@ -511,9 +478,6 @@ class EventPresenter:
             duration=str(payload.get("duration") or ""),
         )
         self._assistant_open = False
-        toast = jev_recommendation_update(self._jev_decision())
-        if toast:
-            self.view.add_update(toast)
 
     def _on_run_summary(self, payload: Mapping[str, Any]) -> None:
         summary = str(payload.get("summary") or "").strip()
@@ -586,7 +550,6 @@ class EventPresenter:
             self._finish_reasoning()
             self._reasoning_parts.clear()
             self.state.stream_text = ""
-            self._spoken = SpokenSummaryStream()
             self.state.reasoning_text = ""
             if self._assistant_open:
                 self.view.set_assistant("")
@@ -620,12 +583,9 @@ class EventPresenter:
         is_new = not self._assistant_open
         if is_new:
             self.state.stream_text = ""
-            self._spoken = SpokenSummaryStream()
         self.state.append_text(delta)
         self._assistant_open = True
-        visible = self._spoken.visible(self.state.stream_text)
-        self._buffer_assistant(visible, new=is_new)
-        self._speak(self.state.stream_text)
+        self._buffer_assistant(self.state.stream_text, new=is_new)
 
     def _on_reasoning_delta(self, payload: Mapping[str, Any]) -> None:
         delta = str(payload.get("delta") or "")

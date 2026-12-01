@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     )
     from coding_agent.tui.screens.history import load_session_history
     from coding_agent.tui.screens.learning import LearningCard, LearningModal
-    from coding_agent.tui.screens.langfuse import LangfuseSetupScreen
     from coding_agent.tui.screens.modal import (
         ContentModal,
         EmptyState,
@@ -47,7 +46,6 @@ _EXPORTS = {
     "ImageModal": ("coding_agent.tui.tools.images", "ImageModal"),
     "LearningCard": ("coding_agent.tui.screens.learning", "LearningCard"),
     "LearningModal": ("coding_agent.tui.screens.learning", "LearningModal"),
-    "LangfuseSetupScreen": ("coding_agent.tui.screens.langfuse", "LangfuseSetupScreen"),
     "ModalBase": ("coding_agent.tui.screens.modal", "ModalBase"),
     "ModalCloseButton": ("coding_agent.tui.screens.modal", "ModalCloseButton"),
     "ModalScroll": ("coding_agent.tui.screens.modal", "ModalScroll"),
@@ -75,7 +73,6 @@ __all__ = [
     "ImageModal",
     "LearningCard",
     "LearningModal",
-    "LangfuseSetupScreen",
     "ModalBase",
     "ModalCloseButton",
     "ModalScroll",

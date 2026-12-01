@@ -10,7 +10,7 @@ from core_ai.content import text_from_content
 
 from coding_agent import CodingAgent
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.config import ApprovalConfig, CodingAgentConfig, LangfuseConfig, LearningConfig
+from coding_agent.config import ApprovalConfig, CodingAgentConfig, LearningConfig
 from coding_agent.config import ensure_spawn_settings, spawn_settings_path
 from scripted_registry import ScriptedRegistry, first_user_text
 
@@ -34,7 +34,6 @@ class NoHumanSink(EventSink):
 def _config(**updates) -> CodingAgentConfig:
     return CodingAgentConfig(
         learning=LearningConfig(enabled=False),
-        langfuse=LangfuseConfig(enabled=False),
         approvals=ApprovalConfig(deny=["rm -rf *"]),
         **updates,
     )

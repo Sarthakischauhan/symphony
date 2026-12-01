@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,7 +28,6 @@ class QueuedTurn:
     text: str
     pasted_chunks: tuple[str, ...]
     images: tuple[ImageAttachment, ...]
-    voice: bool = False
 
 
 class PromptInput(TextArea):
@@ -41,8 +40,7 @@ class PromptInput(TextArea):
 
     COMPACT_PASTE_AFTER = UserMessage.COMPACT_PASTE_AFTER
 
-    def __init__(self, *args: Any, voice_active: Callable[[], bool], **kwargs: Any) -> None:
-        self._voice_active = voice_active
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._pasted_chunks: list[tuple[str, str]] = []
         self._images: list[ImageAttachment] = []
         self._image_seq = 0
@@ -102,15 +100,6 @@ class PromptInput(TextArea):
             answer = json.dumps([choice for choice in menu._questions if choice in menu._selected_questions], ensure_ascii=False) if menu._selected_questions else ""
             if answer:
                 self.app.call_later(self.app._answer_question, answer)
-            event.prevent_default()
-            event.stop()
-            return
-        # Voice mode is listening. Enter commits the utterance; it must not
-        # submit the partial transcript as a typed turn.
-        if self._voice_active():
-            from coding_agent.tui.composer.voice_mode import commit_voice
-
-            commit_voice(self.app)
             event.prevent_default()
             event.stop()
             return
@@ -242,10 +231,6 @@ class QueuedPrompt(Container):
 class Composer(Container):
     """Borderless prompt under a thin separator, for composing messages."""
 
-    def __init__(self, *, voice_active: Callable[[], bool], **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._voice_active = voice_active
-
     def compose(self):  # type: ignore[no-untyped-def]
         with Horizontal(id="composer-row"):
             yield PromptInput(
@@ -253,5 +238,4 @@ class Composer(Container):
                 id="prompt",
                 soft_wrap=True,
                 show_line_numbers=False,
-                voice_active=self._voice_active,
             )

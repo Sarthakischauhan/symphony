@@ -728,15 +728,6 @@ composer = '''
     color: $foreground;
 }
 
-/* Voice mode preserves the composer's dimensions and focus behavior. */
-#composer.voice-light, #composer.voice-light:focus-within {
-    border: round #D7C4FB;
-}
-
-#composer.voice-dark, #composer.voice-dark:focus-within {
-    border: round #A371F7;
-}
-
 /* The approval card sits above the composer, flush with its edges. An amber
    border and the tool's name on it mark it as a request, not output. */
 #approval-menu.permission-menu {

@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from coding_agent.config import ensure_spawn_settings, symphony_dir
-from coding_agent.commands.jev_argument import parse_jev_argument
 from coding_agent.config.personalities import load_personalities
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.artifacts import publish, safe_path
@@ -30,12 +29,9 @@ def catalog(
             for item in load_personalities()
         ],
         "effort": [{"value": item.id, "label": item.label, "description": item.description} for item in EFFORT_CATALOG],
-        "jev": [{"value": value, "label": value.title(), "description": description} for value, description in
-                [("on", "Enable the finish rule"), ("off", "Disable the finish rule"), ("toggle", "Toggle the finish rule")]],
     }
     descriptions = {
         "provider": "Show provider setup instructions",
-        "langfuse": "Show telemetry setup instructions",
         "clear": "Show how to clear the transcript in Zeron",
         "quit": "Show how to exit Zeron",
         "dashboard": "List active Symphony agents",
@@ -184,15 +180,6 @@ async def execute(agent: Any, value: str) -> str:
         agent.config = ensure_spawn_settings(agent.workspace, overrides={"personality": argument})
         agent.apply_system_prompt()
         return f"Personality: {choices[argument].name}."
-    if command == "jev":
-        change = parse_jev_argument(agent.config.evaluation.enabled, argument)
-        enabled = change.enabled
-        settings: dict[str, Any] = {"enabled": enabled}
-        if change.rule is not None:
-            settings["rule"] = change.rule
-        agent.config = ensure_spawn_settings(agent.workspace, overrides={"evaluation": settings})
-        agent.apply_system_prompt()
-        return f"Jev {'enabled' if enabled else 'disabled'} for the next turn."
     if command == "model":
         models = [item.full_id for item in agent.registry.models() if item.provider in agent.registry.namespaces()]
         if argument:
@@ -234,16 +221,12 @@ async def execute(agent: Any, value: str) -> str:
         return addons_report(agent.user_addons.surface, agent.user_addons.hook_failures)
     if command == "provider":
         return "Configure a provider with its API key in Symphony's environment, then use /model."
-    if command == "langfuse":
-        return "Configure Langfuse credentials in Symphony's .env, then restart the session to initialize telemetry."
     if command == "new":
         return "Use Zeron's /zeron:new to open a fresh conversation."
     if command == "clear":
         return "Use Zeron's conversation controls to clear the visible transcript."
     if command == "quit":
         return "Close the Zeron window to exit."
-    if command == "voice":
-        return "Voice mode listens in the Symphony TUI. Press ctrl+a or type /voice there."
     reply = await agent.user_addons.run_command(command, argument)
     if reply is not None:
         return reply

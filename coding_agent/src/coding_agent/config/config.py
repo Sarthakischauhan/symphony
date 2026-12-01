@@ -164,36 +164,6 @@ class CompactionConfig(BaseModel):
     max_transcript_chars: int = Field(default=24_000, ge=1)
 
 
-class LangfuseConfig(BaseModel):
-    """Optional Langfuse tracing. Credentials stay in the environment, not this file."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = True
-    sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
-    max_payload_chars: int = Field(default=32_000, ge=1)
-
-
-class EvaluationConfig(BaseModel):
-    """Optional Jev critic mode. Off by default; never switches the chat model."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    rule: str = ""
-    honour_follow_up: bool = False
-    provider: str = "vercel"
-    model: str = "typesafe-ai/jev"
-    on_error: Literal["fail-open"] = "fail-open"
-    request_max_chars: int = Field(default=2_000, ge=1)
-    brief_max_chars: int = Field(default=2_000, ge=1)
-    plan_max_chars: int = Field(default=2_000, ge=1)
-    observations_max_chars: int = Field(default=2_000, ge=1)
-    last_tool_results_max_chars: int = Field(default=2_000, ge=1)
-    final_max_chars: int = Field(default=4_000, ge=1)
-    files_modified_max: int = Field(default=40, ge=1)
-
-
 def default_coding_agent_harness() -> HarnessConfig:
     """Product harness settings. Engine field defaults fill the rest."""
     return HarnessConfig(
@@ -231,8 +201,6 @@ class CodingAgentConfig(BaseModel):
     compaction: CompactionConfig = Field(default_factory=CompactionConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
-    langfuse: LangfuseConfig = Field(default_factory=LangfuseConfig)
-    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     last_model: str | None = None
     # Default "direct" inserts that catalog segment. null = stock prompt only.
@@ -380,8 +348,6 @@ __all__ = [
     "BashConfig",
     "CodingAgentConfig",
     "CompactionConfig",
-    "EvaluationConfig",
-    "LangfuseConfig",
     "LEARNING_MIN_OUTPUT_TOKENS",
     "LearningConfig",
     "PluginsConfig",

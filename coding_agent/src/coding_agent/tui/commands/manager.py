@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -12,16 +11,13 @@ from core_ai import find_provider, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from core_harness.context import estimate_text_tokens
 from coding_agent.agent import build_agent
-from coding_agent.addons.evaluation.addon import JevAddon
 from coding_agent.addons.manager import addons_report, tool_change_notice
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
-from coding_agent.commands.jev_argument import parse_jev_argument
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images
 from coding_agent.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
-from coding_agent.addons.langfuse import ensure_langfuse_installed
 from textual.containers import Container
 from textual.widgets import Static
 
@@ -34,7 +30,6 @@ from coding_agent.tui.screens import (
     ContextModal,
     DiffModal,
     ExtensionsModal,
-    LangfuseSetupScreen,
     LearningModal,
     ProviderOnboardScreen,
 )
@@ -77,59 +72,6 @@ class SessionModal(ModalBase[None]):
                         yield Static("Image is unavailable.")
             yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")
 
-
-def open_langfuse_setup(app: CodingAgentApp) -> None:
-    """Install the optional SDK if needed, then collect Langfuse credentials."""
-    app.run_worker(_open_langfuse_setup(app), exclusive=False)
-
-
-async def _open_langfuse_setup(app: CodingAgentApp) -> None:
-    result = await asyncio.to_thread(ensure_langfuse_installed)
-    if result.installed and not result.already_present:
-        app.add_notice("Langfuse SDK installed.", "success")
-    elif not result.installed:
-        app.add_notice(result.message, "error")
-    app.push_screen(LangfuseSetupScreen(), lambda saved: _on_langfuse_saved(app, saved))
-
-
-def _on_langfuse_saved(app: CodingAgentApp, saved: bool | None) -> None:
-    app.query_one("#prompt").focus()
-    if not saved:
-        return
-    app.run_worker(_finish_langfuse_setup(app), exclusive=False)
-
-
-async def _finish_langfuse_setup(app: CodingAgentApp) -> None:
-    """Re-check the optional SDK, then reload so the add-on can attach."""
-    app.add_notice("Langfuse saved · installing SDK if needed…")
-    result = await asyncio.to_thread(ensure_langfuse_installed)
-    if result.installed:
-        notice = (
-            "Langfuse saved · reloading configuration."
-            if result.already_present
-            else "Langfuse SDK installed · reloading configuration."
-        )
-        app.add_notice(notice, "success")
-    else:
-        app.add_notice(f"Langfuse keys saved, but tracing is off · {result.message}", "error")
-    await reload_project(app)
-
-
-def toggle_jev(app: CodingAgentApp, argument: str = "") -> None:
-    """Enable or disable critic mode without switching the chat model."""
-    current = app.config.evaluation.enabled
-    change = parse_jev_argument(current, argument)
-    enabled, rule = change.enabled, change.rule
-    app.enable_jev = enabled
-    settings = {"enabled": enabled}
-    if rule is not None:
-        app.jev_rule = rule
-    app.config = ensure_spawn_settings(app.workspace, overrides={"evaluation": settings})
-    app.run_worker(reload_project(app), exclusive=False)
-    if enabled:
-        app.add_notice("Jev finish check on" + (f" · rule: {rule}" if rule else "") + ".", "success")
-    else:
-        app.add_notice("Jev critic mode off.", "success")
 
 
 # --- model_switcher.py ---
@@ -244,7 +186,6 @@ async def reload_project(app: CodingAgentApp) -> None:
             model_id=app.model_id,
             session_id=session_id,
             enable_learning=app.enable_learning,
-            enable_jev=app.enable_jev,
             config=reloaded_config,
             client="tui",
             profile_name=app.profile_name,
@@ -252,10 +193,6 @@ async def reload_project(app: CodingAgentApp) -> None:
         from coding_agent.protocols.stdio.commands import load_state
 
         load_state(reloaded_agent)
-        session_rule = app.jev_rule
-        jev_addon = reloaded_agent.harness.find_addon(JevAddon)
-        if jev_addon is not None:
-            jev_addon.config.rule = session_rule
         reloaded_model = reloaded_agent.harness.model_id
         reloaded_info = model_info(reloaded_model)
         reloaded_agent.harness.reasoning_effort = (
@@ -506,10 +443,6 @@ class CommandManager:
                 select_effort(app, argument)
             else:
                 show_effort_picker(app)
-        elif command == "voice":
-            from coding_agent.tui.composer.voice_mode import toggle_voice
-
-            toggle_voice(app)
         elif command == "addons":
             if app._agent is None:
                 app.add_notice(OFFLINE_HINT, "error")
@@ -525,10 +458,6 @@ class CommandManager:
             await reload_project(app)
         elif command in {"login", "provider"}:
             open_provider_onboard(app, argument)
-        elif command == "langfuse":
-            open_langfuse_setup(app)
-        elif command == "jev":
-            toggle_jev(app, argument)
         elif command == "theme":
             select_theme(app, argument) if argument else show_theme_picker(app)
         elif command in COMMANDS:

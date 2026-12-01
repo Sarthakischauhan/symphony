@@ -2869,16 +2869,13 @@ def test_addon_slash_command_points_the_model_at_the_authoring_skill(
 
 def test_slash_command_discovery_and_model_resolution() -> None:
     assert [command.name for command in command_matches("/mo")] == ["model"]
-    assert "langfuse" in [command.name for command in SLASH_COMMANDS]
     assert "personality" in [command.name for command in SLASH_COMMANDS]
-    assert "jev" in [command.name for command in SLASH_COMMANDS]
     assert "diff" in [command.name for command in SLASH_COMMANDS]
     assert "learning" in [command.name for command in SLASH_COMMANDS]
     assert not {"plan", "plans", "mode"} & {command.name for command in SLASH_COMMANDS}
     assert "effort" in [command.name for command in SLASH_COMMANDS]
     assert "context" in [command.name for command in SLASH_COMMANDS]
     assert "dashboard" in [command.name for command in SLASH_COMMANDS]
-    assert "voice" in [command.name for command in SLASH_COMMANDS]
     assert "addon" in [command.name for command in SLASH_COMMANDS]
     assert [command.name for command in command_matches("/add")] == ["addon", "addons"]
     assert [command.name for command in command_matches("/dash")] == ["dashboard"]

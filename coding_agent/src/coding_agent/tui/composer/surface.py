@@ -88,9 +88,6 @@ class ComposerSurface:
         self.set_thinking("Thinking…")
         self._busy = True
         self._set_status("")
-        # The harness reads this once, on the run that is about to start.
-        if self._agent is not None:
-            self._agent.harness.reply_aloud = bool(turn.voice)
         # Let the submitted message paint before checkpoint and prompt setup.
         self.call_after_refresh(self.run_agent, turn.content)
 

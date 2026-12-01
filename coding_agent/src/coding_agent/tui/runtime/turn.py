@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from textual import work
 
@@ -18,7 +18,6 @@ from coding_agent.tui.chrome import (
 from coding_agent.tui.composer.input import PromptInput
 
 if TYPE_CHECKING:
-    from coding_agent.addons.evaluation.policy import PolicyDecision
     from coding_agent.tui.runtime.sink import HarnessEvent
     from core_ai.types import Content
     from core_harness import HarnessResult
@@ -129,26 +128,12 @@ class TurnSurface:
 
         self.run_worker(_persist, exclusive=False, group="collect_run_events")
 
-    def jev_decision(self) -> Optional[PolicyDecision]:
-        """The Jev critic's last decision on the live agent, if one is mounted."""
-        if self._agent is None:
-            return None
-        from coding_agent.addons.evaluation.addon import JevAddon
-
-        addon = self._agent.harness.find_addon(JevAddon)
-        return addon.last_decision if addon is not None else None
-
     def saved_costs(self, session_id: str) -> dict[str, float]:
         """Per-model cost saved for ``session_id``, or for the live session when it is empty."""
         if self._agent is None:
             return {}
         session_id = session_id or self._agent.session_id
         return self._agent.session_costs(session_id) if session_id else {}
-
-    def feed_voice(self, text: str) -> None:
-        from coding_agent.tui.composer.voice_mode import feed_voice
-
-        feed_voice(self, text)
 
     def on_harness_event(self, message: HarnessEvent) -> None:
         payload = message.payload or {}
@@ -246,14 +231,6 @@ class TurnSurface:
                 self._pending_question_id = None
                 self._pending_question_default = ""
             self.sink.reset_cancel()
-            if self._voice_addon is not None and self._voice_addon.armed:
-                # Failed/cancelled runs do not reach the harness after_run hook.
-                from coding_agent.tui.composer.voice_mode import close_voice_addon
-
-                close_voice_addon(self)
-            if self._voice_active:
-                # The composer is hidden. Leave focus alone until voice mode ends.
-                return
             prompt = self.query_one("#prompt", PromptInput)
             if not child_question_pending:
                 prompt.submit_on_enter = True

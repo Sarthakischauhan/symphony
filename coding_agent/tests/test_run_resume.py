@@ -45,7 +45,6 @@ def _settings(workspace: Path) -> None:
         workspace,
         overrides={
             "learning": {"enabled": False},
-            "langfuse": {"enabled": False},
             "harness": {
                 "context_limits": {"fake:test-model": 400},
                 "context_compact_ratio": 0.05,

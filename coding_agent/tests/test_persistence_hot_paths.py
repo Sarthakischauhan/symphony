@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import random
 import shutil
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
@@ -23,9 +21,6 @@ from core_harness.context import COMPACTED_CONTEXT_MARK
 import coding_agent.addons.persistence.artifacts as artifacts
 import coding_agent.addons.persistence.jsonl as jsonl
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.voice.summary import SpokenSummaryStream, split_spoken_summary
-from coding_agent.tui.runtime.events import EventPresenter, TranscriptView
-from coding_agent.tui.runtime.state import UiRunState
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sessions" / "recorded-session"
 SESSION = "recorded-session"
@@ -330,56 +325,3 @@ def test_another_writer_invalidates_the_cached_journal(tmp_path: Path) -> None:
     assert [entry["seq"] for entry in entries] == [1, 2, 3, 4, 5]
 
 
-# --- streamed spoken-summary split ---------------------------------------------
-
-_PIECES = [
-    "Hello ", "world. ", "## Spoken summary", "## spoken SUMMARY", "## Spo", "\n", "  ",
-    "\n\n", "## ", "##", "#", " Spoken", " summary", "ΣΑΣ ", "İ", "é", "…",
-    "```\ncode\n```", "done.", "\t",
-]
-
-
-def test_streamed_split_matches_the_whole_text_split_at_every_delta() -> None:
-    rng = random.Random(20261011)
-    for _ in range(3000):
-        blob = "".join(rng.choice(_PIECES) for _ in range(rng.randint(1, 25)))
-        stream = SpokenSummaryStream()
-        text = ""
-        index = 0
-        while index < len(blob):
-            size = rng.randint(1, 6)
-            text += blob[index:index + size]
-            index += size
-            assert stream.visible(text) == split_spoken_summary(text)[0], repr(text)
-
-
-def test_streamed_split_starts_over_when_the_reply_restarts() -> None:
-    stream = SpokenSummaryStream()
-    assert stream.visible("Long answer.\n\n## Spoken summary\nSay this.") == "Long answer."
-    assert stream.visible("Retry") == "Retry"
-    assert stream.visible("Retry\n## Spo") == "Retry"
-
-
-def _painted(view: Mock) -> list[str]:
-    return [call.args[0] for call in view.set_assistant.call_args_list]
-
-
-def test_presenter_paints_what_the_whole_text_split_would() -> None:
-    reply = "Renamed the helper.\n\n## Spo" + "ken summary\nI renamed it."
-    view = Mock(spec=TranscriptView)
-    presenter = EventPresenter(state=UiRunState(), view=view, set_status=lambda _text: None)
-    expected = []
-    text = ""
-    for start in range(0, len(reply), 3):
-        delta = reply[start:start + 3]
-        text += delta
-        presenter.handle("text_delta", {"delta": delta})
-        presenter.flush_stream_paints()
-        expected.append(split_spoken_summary(text)[0])
-    assert _painted(view)[-1] == "Renamed the helper."
-    assert set(_painted(view)) <= set(expected)
-
-    presenter.handle("model_retry_scheduled", {"resets_stream": True, "retry_after": 1})
-    presenter.handle("text_delta", {"delta": "Fresh"})
-    presenter.flush_stream_paints()
-    assert _painted(view)[-1] == "Fresh"

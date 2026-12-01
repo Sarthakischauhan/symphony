@@ -41,8 +41,8 @@ uv run --package symphony-code symphony bench \
   --personality direct
 ```
 
-`--personality` is `direct` or `precise` only (no picker). `--jev` is off by
-default. `--instruction -` (or omitted) reads stdin.
+`--personality` is `direct` or `precise` only (no picker).
+`--instruction -` (or omitted) reads stdin.
 
 Pinned model and timeouts: [`config.toml`](config.toml).
 

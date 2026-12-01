@@ -320,7 +320,7 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
     from core_ai.types import Message, StreamEvent
 
     from coding_agent import CodingAgent
-    from coding_agent.config import CodingAgentConfig, LangfuseConfig, LearningConfig
+    from coding_agent.config import CodingAgentConfig, LearningConfig
 
     (tmp_path / "a.py").write_text("".join(f"line {n}\n" for n in range(1, 61)), encoding="utf-8")
     activity = '"activity": {"verb": "Reading", "reason": "Check the numbered lines."}'
@@ -374,7 +374,7 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
         workspace=tmp_path,
         sink=sink,
         config=CodingAgentConfig(
-            learning=LearningConfig(enabled=False), langfuse=LangfuseConfig(enabled=False), unattended=True
+            learning=LearningConfig(enabled=False), unattended=True
         ),
     )
     # What the stdio server, the TUI and the session store each do.
