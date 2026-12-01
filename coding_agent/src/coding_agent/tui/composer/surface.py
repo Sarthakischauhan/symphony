@@ -34,15 +34,19 @@ class ComposerSurface:
 
     @property
     def question_pending(self) -> bool:
+        """True while the agent waits for an answer in the composer menus."""
         return self._pending_question_id is not None
 
     def slash_menu(self) -> SlashMenu:
+        """Slash commands, ``@`` files, and non-approval question choices."""
         return self.query_one("#slash-menu", SlashMenu)
 
     def approval_menu(self) -> SlashMenu:
+        """Approval choices, shown directly above the composer."""
         return self.query_one("#approval-menu", SlashMenu)
 
     def on_prompt_input_commit_voice(self, event: PromptInput.CommitVoice) -> None:
+        """Enter in voice mode ends the utterance."""
         from coding_agent.tui.composer.voice_mode import commit_voice
 
         event.stop()
@@ -284,6 +288,7 @@ class ComposerSurface:
         return text or self._pending_question_default
 
     def choose_menu_option(self, menu: SlashMenu, *, submit: bool) -> None:
+        """Apply the highlighted menu entry: answer a question, complete a file, or fill a command."""
         prompt = self.query_one("#prompt", PromptInput)
         if self._pending_question_id is not None and submit:
             answer = menu.selected_value
