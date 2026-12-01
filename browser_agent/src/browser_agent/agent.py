@@ -8,7 +8,7 @@ from core_ai.providers.catalog import MissingProviderCredentials
 from core_ai.providers.defaults import build_default_registry, default_model_id
 from core_ai.registry import ModelRegistry
 from core_harness import CoreHarness, EventSink, HarnessConfig
-from core_harness.errors import HarnessLimitExceeded
+from core_harness import HarnessLimitExceeded
 
 from browser_agent.models import BrowserRunResult, RunStatus
 from browser_agent.prompts import SYSTEM_PROMPT

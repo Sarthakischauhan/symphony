@@ -99,7 +99,7 @@ def test_model_list_request_includes_provider_and_context(monkeypatch):
 
 
 def test_command_catalog_is_the_tui_catalog(monkeypatch):
-    from coding_agent.tui.commands.catalog import SLASH_COMMANDS
+    from coding_agent.commands.catalog import SLASH_COMMANDS
 
     frames = []
     monkeypatch.setattr(stdio, "write_frame", frames.append)
@@ -135,7 +135,7 @@ def test_slash_command_does_not_call_the_model(monkeypatch):
 
 
 def test_protocol_catalog_includes_dynamic_argument_choices(monkeypatch, tmp_path):
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.protocols import commands
     monkeypatch.setattr(commands, "load_personalities", lambda: [
         SimpleNamespace(id="custom", name="Custom personality", description="Workspace choice")
     ])
@@ -150,7 +150,7 @@ def test_protocol_catalog_includes_dynamic_argument_choices(monkeypatch, tmp_pat
 
 
 def test_personality_command_accepts_whitespace_and_applies_prompt(monkeypatch, tmp_path):
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.protocols import commands
     applied = []
     monkeypatch.setattr(commands, "load_personalities", lambda: [
         SimpleNamespace(id="precise", name="Precise", description="Careful")
@@ -183,7 +183,7 @@ def test_command_attachments_are_rejected_without_inference(monkeypatch):
 
 
 def test_reload_refreshes_live_agent_configuration(monkeypatch, tmp_path):
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.protocols import commands
     import coding_agent.config.credentials as credentials
     called = []
     monkeypatch.setattr(credentials, "load_provider_env", lambda workspace, **kwargs: called.append("env"))
@@ -224,7 +224,7 @@ def test_answer_and_steer_commands_become_harness_ops(monkeypatch):
 
 @pytest.mark.parametrize("command", ["/plan", "/plans", "/mode", "/mode plan"])
 def test_removed_plan_commands_are_unknown(command):
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.protocols import commands
     agent = SimpleNamespace(user_addons=SimpleNamespace(run_command=AsyncMock(return_value=None)))
     with pytest.raises(ValueError, match="Unknown command"):
         asyncio.run(commands.execute(agent, command))
@@ -255,7 +255,7 @@ def test_ready_carries_workspace_branch_and_client(monkeypatch, tmp_path):
 
 
 def test_cli_client_flag_reaches_serve(monkeypatch):
-    from coding_agent.protocols.stdio import server
+    from coding_agent.protocols import stdio as server
 
     calls = []
 
@@ -274,7 +274,7 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
 
 
 def _web_store(tmp_path):
-    from coding_agent.addons.persistence import JsonlPersistence
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
     from core_ai.types import Message
 
     store = JsonlPersistence(tmp_path / "sessions")
@@ -341,7 +341,7 @@ def test_session_fork_protocol(monkeypatch, tmp_path):
 
 
 def test_model_command_switches_the_live_harness(monkeypatch, tmp_path):
-    from coding_agent.protocols.stdio import requests
+    from coding_agent.protocols import requests
 
     class Registry:
         def namespaces(self):
@@ -461,8 +461,8 @@ def test_tool_execution_started_frame_carries_started_at(monkeypatch):
 
 
 def test_perf_reports_the_latest_journaled_run(tmp_path):
-    from coding_agent.addons.persistence import JsonlPersistence
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.protocols import commands
 
     async def scenario():
         store = JsonlPersistence(tmp_path / "sessions")

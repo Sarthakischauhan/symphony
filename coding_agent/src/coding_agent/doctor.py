@@ -190,7 +190,8 @@ def check_home(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_config(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.config import DEFAULT_THEME, CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config, spawn_settings_path
+    from coding_agent.config.paths import DEFAULT_THEME, spawn_settings_path
+    from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config
 
     path = spawn_settings_path(ctx.workspace)
     if not path.exists():
@@ -210,7 +211,7 @@ def check_config(ctx: DoctorContext) -> Iterable[Finding]:
 
     if config.theme.casefold() == DEFAULT_THEME:
         return
-    from coding_agent.addons.plugins import find_theme
+    from coding_agent.addons.plugins.themes import find_theme
     from coding_agent.commands.themes_cli import available_themes
 
     try:
@@ -230,7 +231,7 @@ def check_user_theme(ctx: DoctorContext) -> Iterable[Finding]:
         return
     try:
         # The theme parser lives in the TUI package; import it only when there is a file to check.
-        from coding_agent.tui.theme.load import load_theme
+        from coding_agent.tui.theme import load_theme
 
         load_theme(path)
     except Exception as exc:  # noqa: BLE001
@@ -361,18 +362,8 @@ def _old_temps(directory: Path, pattern: str) -> list[Path]:
 
 
 def check_session_store(ctx: DoctorContext) -> Iterable[Finding]:
-    legacy = ctx.workspace / ".sessions"
-    if legacy.is_dir() and not legacy.is_symlink():
-        def migrate() -> str:
-            from coding_agent.addons.persistence.jsonl import sessions_dir
-
-            sessions_dir(ctx.workspace)
-            return "Moved old sessions into the Symphony home"
-
-        yield Finding("Sessions", "warn", f"{_display(legacy)} holds sessions from an older release",
-                      fix=Fix("move them into the Symphony home", migrate))
     temps = []
-    for directory in (ctx.home / "sessions", ctx.home / "tui" / "sessions"):
+    for directory in (ctx.home / "sessions" / "v2", ctx.home / "tui" / "sessions" / "v2"):
         if directory.is_dir():
             temps += _old_temps(directory, "*.tmp") + _old_temps(directory, "*/*.tmp")
     if temps:
@@ -520,7 +511,7 @@ def main(argv: Sequence[str] | None = None, *, stdin=None, console=None) -> int:
     arguments = build_parser().parse_args(argv)
     if arguments.fix and arguments.check:
         build_parser().error("--fix and --check cannot be combined")
-    from coding_agent.config import symphony_dir
+    from coding_agent.config.paths import symphony_dir
 
     console = console or Console(highlight=False)
     stdin = stdin or sys.stdin

@@ -47,13 +47,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable post-run learning / reflection",
     )
     parser.add_argument(
-        "--jev",
-        dest="enable_jev",
-        action="store_true",
-        default=None,
-        help="Enable Jev critic mode (findings only; does not switch the chat model)",
-    )
-    parser.add_argument(
         "--unattended",
         action="store_true",
         help="No human in the loop: auto-approve (deny rules still apply) and auto-answer ask_user",
@@ -85,10 +78,10 @@ def main() -> None:
     if args.resume:
         import asyncio
 
-        from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
-        from coding_agent.tui.screens.resume import ResumeApp, load_session_options
+        from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+        from coding_agent.tui.startup import ResumeApp, load_session_options
 
-        persistence = JsonlPersistence(sessions_dir(workspace, client="tui"))
+        persistence = JsonlPersistence(sessions_dir(client="tui"))
         sessions = asyncio.run(load_session_options(persistence))
         if not sessions:
             parser.error("no saved sessions found")
@@ -102,7 +95,6 @@ def main() -> None:
         model_id=args.model,
         session_id=session_id,
         enable_learning=args.enable_learning,
-        enable_jev=args.enable_jev,
         unattended=args.unattended,
         profile_name=args.profile,
     )

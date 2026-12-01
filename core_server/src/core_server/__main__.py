@@ -1,4 +1,4 @@
-"""python -m core_server"""
+"""``core-server`` / ``python -m core_server``: serve the default app with uvicorn."""
 
 from __future__ import annotations
 
@@ -18,29 +18,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--model", default=None, help="Model id (default: OPENAI_MODEL)")
-    parser.add_argument(
-        "--system-prompt",
-        default=None,
-        help="Override the default system prompt",
-    )
-    parser.add_argument(
-        "--cors",
-        action="append",
-        default=[],
-        metavar="ORIGIN",
-        help="Allowed CORS origin (repeat for multiple origins; default: none)",
-    )
+    parser.add_argument("--system-prompt", default=None, help="Override the default system prompt")
+    parser.add_argument("--cors", action="append", default=[], metavar="ORIGIN",
+                        help="Allowed CORS origin (repeat for multiple origins; default: none)")
     args = parser.parse_args(argv)
     if "*" in args.cors:
-        parser.error(
-            "--cors '*' would let any website start runs, and core-server has no authentication; "
-            "pass each allowed origin instead"
-        )
+        parser.error("--cors '*' would let any website start runs, and core-server has no authentication; "
+                     "pass each allowed origin instead")
     load_dotenv(override=True)
-    kwargs = {}
-    if args.system_prompt is not None:
-        kwargs["system_prompt"] = args.system_prompt
-    config = build_config(model_id=args.model, cors_origins=args.cors, **kwargs)
+    prompt = {} if args.system_prompt is None else {"system_prompt": args.system_prompt}
+    config = build_config(model_id=args.model, cors_origins=args.cors, **prompt)
     uvicorn.run(create_app(config), host=args.host, port=args.port)
 
 

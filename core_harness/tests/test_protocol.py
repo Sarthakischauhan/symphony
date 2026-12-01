@@ -20,7 +20,7 @@ from core_harness import (
     NullPersistence,
     Tool,
 )
-from core_harness.addons.persistence import Checkpoint, PersistenceAddon
+from core_harness import Checkpoint, PersistenceAddon
 
 
 IDENTITY_KEYS = ("run_id", "session_id", "agent_id", "parent_id", "seq", "ts", "schema_version")

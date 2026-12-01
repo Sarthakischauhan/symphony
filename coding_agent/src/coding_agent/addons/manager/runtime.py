@@ -11,7 +11,7 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable, Collection, Mapping
 
-from core_harness.extensions import AddonFailure, dispatch_event, dispose_addons
+from core_harness import AddonFailure, dispatch_event, dispose_addons
 
 from coding_agent.addons.manager.bridge import AddonSurface, build_surface
 from coding_agent.addons.manager.discovery import load_user_addons

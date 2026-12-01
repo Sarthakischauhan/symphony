@@ -22,14 +22,14 @@ from typing import Optional
 from collections.abc import AsyncIterator
 
 from core_server import RunAccepted, RunCapacityError, RunRequest, RunSubmission, ServerConfig, ThinkingLevel
-from core_server.catalog import is_accepted_model
-from core_server.sse import encode_sse
+from core_server.config import is_accepted_model
+from core_server import encode_sse
 from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from coding_agent.addons.artifacts import ArtifactStore
-from coding_agent.protocols.stdio.requests import git_branch, session_records, session_summaries
+from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.protocols.requests import git_branch, session_records, session_summaries
 from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, run_context
 from coding_agent.web.stream import StreamGone, parse_cursor
 from coding_agent.web.guard import ARTIFACT_ROUTE, MAX_ATTACHMENTS, MAX_IMAGE_BYTES

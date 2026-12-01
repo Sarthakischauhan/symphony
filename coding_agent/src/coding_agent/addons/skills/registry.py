@@ -13,7 +13,7 @@ from typing import Iterable
 
 from coding_agent.addons.skills.frontmatter import SKILL_NAME, read_front_matter
 from coding_agent.addons.skills.models import Skill, SkillSource
-from coding_agent.extensions import Diagnostic
+from coding_agent.extensions.diagnostics import Diagnostic
 
 logger = logging.getLogger(__name__)
 MAX_SKILL_FILE_BYTES = 128_000

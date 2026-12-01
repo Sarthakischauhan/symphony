@@ -4,7 +4,7 @@ Copy this folder to ~/.symphony/addons/example/ and run /reload.
 """
 
 from core_harness import Tool
-from core_harness.extensions import CommandSpec, ExtensionAPI
+from core_harness import CommandSpec, ExtensionAPI
 
 turns_seen = 0
 

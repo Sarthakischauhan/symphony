@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from core_ai.types import Message
-from core_harness.addons.subagent.background import ChildTask
+from core_harness import ChildTask
 
 from coding_agent.tools.bash import decode_capped, stop_process_group
 

@@ -58,7 +58,7 @@ def addon_plugin_tree(root: Path, name: str = "coded") -> Path:
     addon = root / "addons" / "hello"
     addon.mkdir(parents=True)
     (addon / "addon.py").write_text(
-        "from core_harness.extensions import CommandSpec\n\n"
+        "from core_harness import CommandSpec\n\n"
         "def setup(api):\n"
         "    api.register_command(CommandSpec('hello', 'say hello', lambda argument: 'hello ' + argument))\n",
         encoding="utf-8",

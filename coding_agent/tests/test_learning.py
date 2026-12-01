@@ -10,19 +10,14 @@ import pytest
 
 from core_ai.types import Message, StreamEvent
 from core_harness import HarnessResult, EventSink
-from core_harness.models import UsageTotals
+from core_harness import UsageTotals
 
 from coding_agent import CodingAgent
 from coding_agent.agent import default_addons
-from coding_agent.config import LEARNING_MIN_OUTPUT_TOKENS, CodingAgentConfig, LearningConfig
-from coding_agent.addons.learning import (
-    MEMORY_CONTEXT_PREFIX,
-    LearningAddon,
-    LearningLoop,
-    LearningStore,
-    strip_memory_context,
-    two_line_summary,
-)
+from coding_agent.config.config import LEARNING_MIN_OUTPUT_TOKENS, CodingAgentConfig, LearningConfig
+from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
+from coding_agent.addons.learning.addon import LearningAddon, strip_memory_context
+from coding_agent.addons.learning.loop import LearningLoop, two_line_summary
 from coding_agent.addons.learning.addon import LEARNING_IDLE_DELAY_SECONDS
 
 
@@ -404,7 +399,7 @@ def test_learning_store_renders_markdown(tmp_path: Path) -> None:
     store = LearningStore(tmp_path)
     assert "No lessons stored yet" in store.to_markdown()
 
-    from coding_agent.addons.learning import Lesson
+    from coding_agent.addons.learning.store import Lesson
 
     store.append(
         Lesson(
@@ -483,7 +478,7 @@ def test_learning_does_not_import_loop_internals() -> None:
 
     import coding_agent.addons.learning as learning_pkg
 
-    banned = {"core_harness.loop", "core_harness.turn_runner"}
+    banned = {"core_harness.harness"}
     root = Path(learning_pkg.__file__).resolve().parent
     offenders: list[str] = []
     for path in root.rglob("*.py"):
@@ -495,14 +490,14 @@ def test_learning_does_not_import_loop_internals() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 modules.append(node.module)
             for module in modules:
-                if module in banned or module.startswith("core_harness.loop."):
+                if module in banned:
                     offenders.append(f"{path.name}: {module}")
     assert offenders == []
 
 
 def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> None:
     from core_harness import HarnessConfig
-    from coding_agent.addons.persistence import JsonlPersistence
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
     store = LearningStore(tmp_path)
     loop = LearningLoop(store, registry=ReviewRegistry(), model_id="test:model")
@@ -520,7 +515,7 @@ def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> 
 
 def test_default_addons_omit_learning_unless_loop_passed(tmp_path: Path) -> None:
     from core_harness import HarnessConfig
-    from coding_agent.addons.persistence import JsonlPersistence
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
     addons = default_addons(
         persistence=JsonlPersistence(tmp_path / "sessions"),

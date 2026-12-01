@@ -1,8 +1,8 @@
 import asyncio
 
 from core_ai.types import StreamEvent
-from core_harness.loop.stream import dispatch_stream_event
-from core_harness.models import StreamedTurn, UsageTotals
+from core_harness import UsageTotals
+from core_harness.harness import StreamedTurn, dispatch_stream_event
 
 
 def test_reasoning_summaries_restart_after_text_and_tool_calls() -> None:

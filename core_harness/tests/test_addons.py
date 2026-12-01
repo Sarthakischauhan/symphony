@@ -381,4 +381,4 @@ def test_find_addon_returns_first_instance_of_kind_or_none() -> None:
     assert isinstance(harness.find_addon(Other), Other)
     assert harness.find_addon(SubagentAddon) is None
     with pytest.raises(RuntimeError, match="spawn requires a registered SubagentAddon"):
-        harness._subagent_addon()
+        asyncio.run(harness.spawn("go"))

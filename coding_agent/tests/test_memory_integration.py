@@ -9,9 +9,9 @@ from coding_agent.agent import CodingAgent
 from coding_agent.addons.learning.addon import LearningAddon
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.persistence import JsonlPersistence
-from coding_agent.protocols.stdio.commands import execute
-from coding_agent.tools import build_tools
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.protocols.commands import execute
+from coding_agent.tools.toolset import build_tools
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool
 from addon_fakes import no_user_addons
 

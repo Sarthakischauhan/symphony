@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from textual.app import App, ComposeResult
 
-from coding_agent.tui.transcript.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
+from coding_agent.tui.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
 
 RECENT = tuple(
     RecentSession(f"session-{index}", f"Conversation number {index}", f"{index + 1}h ago") for index in range(5)
@@ -183,7 +183,7 @@ class _App:
 
 
 def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
-    from coding_agent.tui.commands.manager import resume_session
+    from coding_agent.tui.commands import resume_session
 
     app = _App(tmp_path)
     asyncio.run(resume_session(app, "older"))
@@ -196,7 +196,7 @@ def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
 
 
 def test_resume_leaves_everything_alone_when_another_window_owns_it(tmp_path: Path) -> None:
-    from coding_agent.tui.commands.manager import resume_session
+    from coding_agent.tui.commands import resume_session
 
     app = _App(tmp_path, refuse=True)
     asyncio.run(resume_session(app, "older"))
@@ -208,7 +208,7 @@ def test_resume_leaves_everything_alone_when_another_window_owns_it(tmp_path: Pa
 
 
 def test_resume_waits_for_a_running_turn(tmp_path: Path) -> None:
-    from coding_agent.tui.commands.manager import resume_session
+    from coding_agent.tui.commands import resume_session
 
     app = _App(tmp_path, busy=True)
     asyncio.run(resume_session(app, "older"))

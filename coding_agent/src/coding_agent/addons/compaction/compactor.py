@@ -7,7 +7,7 @@ from typing import Callable, List, Optional, Union
 
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message
-from core_harness.addons.compaction import (
+from core_harness import (
     KeepDropPlan,
     plan_keep_drop,
 )

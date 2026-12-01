@@ -3,9 +3,11 @@ import asyncio
 from unittest.mock import Mock
 
 from core_ai.types import Message
-from core_harness.context import COMPACTED_CONTEXT_MARK
+from core_harness import COMPACTED_CONTEXT_MARK
 
-from coding_agent.addons.learning import LearningAddon, LearningLoop, LearningStore, MEMORY_CONTEXT_PREFIX
+from coding_agent.addons.learning.addon import LearningAddon
+from coding_agent.addons.learning.loop import LearningLoop
+from coding_agent.addons.learning.store import LearningStore, MEMORY_CONTEXT_PREFIX
 from coding_agent.addons.learning.addon import SessionMemoryAddon, inject_memory
 
 

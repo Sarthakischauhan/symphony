@@ -12,15 +12,12 @@ from rich.segment import Segment
 from rich.style import Style
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tools import ToolCallSummary
-from coding_agent.tui.tools.snapshots import ThoughtSnapshot, ToolCallSnapshot
-from coding_agent.tui.transcript import ReasoningWidget, UserMessage
-from coding_agent.tui.transcript.process import ReasoningBody
-from coding_agent.tui.transcript.thinking_markdown import (
-    close_dangling_markers,
-    render_thinking,
-    thinking_plain_text,
-)
+from coding_agent.tui.tool_views import ToolCallSummary
+from coding_agent.tui.tool_views import ThoughtSnapshot, ToolCallSnapshot
+from coding_agent.tui.process import ReasoningWidget
+from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.process import ReasoningBody
+from coding_agent.tui.thinking import close_dangling_markers, render_thinking, thinking_plain_text
 
 SIZE = (100, 30)
 THOUGHT = (
@@ -112,7 +109,7 @@ def test_markdown_links_keep_their_target() -> None:
     from rich.style import Style
     from rich.text import Text
 
-    from coding_agent.tui.transcript.thinking_markdown import PARSER, append_inline
+    from coding_agent.tui.thinking import PARSER, append_inline
 
     text = Text()
     root = SyntaxTreeNode(PARSER.parse("[docs](https://example.com/docs) and plain"))

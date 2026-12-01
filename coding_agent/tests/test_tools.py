@@ -13,21 +13,18 @@ from coding_agent.tools.ask_user import AskUserFailed, AskUserTool
 from coding_agent.tools.bash import CommandFailed
 
 
-from coding_agent.tools import (
-    BashTool,
-    GenerateImageTool,
-    PatchTool,
-    ReadFileTool,
-    SearchTool,
-    WriteFileArgs,
-    WriteFileTool,
-    build_tools,
-)
-from coding_agent.config import ApprovalConfig, ReadFileConfig
-from coding_agent.tui.runtime import TextualEventSink
-from coding_agent.tui.tools import GenerateImageWidget
-from coding_agent.tui.tools import ReadFileWidget
-from coding_agent.tui.tools import ToolCallWidget
+from coding_agent.tools.bash import BashTool
+from coding_agent.tools.generate_image import GenerateImageTool
+from coding_agent.tools.patch import PatchTool
+from coding_agent.tools.read_file import ReadFileTool
+from coding_agent.tools.search import SearchTool
+from coding_agent.tools.write_file import WriteFileArgs, WriteFileTool
+from coding_agent.tools.toolset import build_tools
+from coding_agent.config.config import ApprovalConfig, ReadFileConfig
+from coding_agent.tui.sink import TextualEventSink
+from coding_agent.tui.tool_views import GenerateImageWidget
+from coding_agent.tui.tool_views import ReadFileWidget
+from coding_agent.tui.tool_views import ToolCallWidget
 
 
 
@@ -291,8 +288,8 @@ def test_a_tool_call_without_verb_and_reason_is_rejected(tmp_path: Path) -> None
     assert "activity" in schema["required"]
     assert schema["properties"]["activity"]["required"] == ["verb", "reason"]
 
-    from core_harness.loop.tools import _require_activity
-    from core_harness.models import ToolCall
+    from core_harness.harness import _require_activity
+    from core_harness import ToolCall
 
     def call(arguments: dict) -> str | None:
         return _require_activity(ToolCall(id="c", name="bash", arguments=arguments), tool)

@@ -1,6 +1,6 @@
 # Project status and roadmap
 
-This file is the maintainer's snapshot of what exists and what remains. It is not an installation guide: run Symphony from the repository workspace using the [installation guide](docs/getting-started/installation.md). Package release availability is stated in the package guides and should be checked there before installing.
+This file is the maintainer's snapshot of what exists and what remains. It is not an installation guide: run Symphony from the repository workspace using the [installation guide](docs/user-guide.md#install-symphony). Package release availability is stated in the package guides and should be checked there before installing.
 
 ## Current system
 
@@ -24,7 +24,7 @@ Symphony is a Python workspace with replaceable model providers, a reusable agen
 - Make tool capabilities and trust boundaries explicit; approval is not sandboxing.
 - Document shipped behavior separately from proposals and backlog.
 
-See [Architecture](docs/developer-guide/architecture.md), [Security](SECURITY.md), and [Contributing](AGENTS.md) for maintained guidance.
+See [Architecture](docs/developer-guide.md#architecture), [Security](SECURITY.md), and [Contributing](AGENTS.md) for maintained guidance.
 
 ## Backlog
 

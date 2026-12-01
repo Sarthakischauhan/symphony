@@ -15,9 +15,9 @@ import pytest
 
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.composer import SlashMenu
-from coding_agent.tui.screens import DiffModal
-from coding_agent.tui.screens.diff import DiffFileCard
-from coding_agent.tui.screens import file_selector
+from coding_agent.tui.panels import DiffModal
+from coding_agent.tui.panels import DiffFileCard
+from coding_agent.tui import panels as file_selector
 
 DIFF = (
     "diff --git a/src/app.py b/src/app.py\n"
@@ -55,7 +55,7 @@ def test_diff_runs_git_in_a_worker_and_paints_a_loading_state(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     git = Blocked(DIFF)
-    monkeypatch.setattr("coding_agent.tui.screens.diff.read_workspace_diff", git)
+    monkeypatch.setattr("coding_agent.tui.panels.read_workspace_diff", git)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -84,7 +84,7 @@ def test_diff_closed_while_git_runs_drops_the_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     git = Blocked(DIFF)
-    monkeypatch.setattr("coding_agent.tui.screens.diff.read_workspace_diff", git)
+    monkeypatch.setattr("coding_agent.tui.panels.read_workspace_diff", git)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -105,7 +105,7 @@ def test_diff_closed_while_git_runs_drops_the_result(
 
 def test_clean_tree_still_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
-        "coding_agent.tui.screens.diff.read_workspace_diff", lambda _workspace: "No local changes found."
+        "coding_agent.tui.panels.read_workspace_diff", lambda _workspace: "No local changes found."
     )
     app = CodingAgentApp(workspace=tmp_path)
 

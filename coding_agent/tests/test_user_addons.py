@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from coding_agent import CodingAgent
-from coding_agent.addons.manager import user_addons_root
-from coding_agent.protocols.stdio import commands as stdio_commands
+from coding_agent.addons.manager.discovery import user_addons_root
+from coding_agent.protocols import commands as stdio_commands
 
 from scripted_registry import ScriptedRegistry
 
@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 ADDON = """
 from core_harness import Tool
-from core_harness.extensions import CommandSpec
+from core_harness import CommandSpec
 
 def setup(api):
     for tool in {tools!r}:
@@ -174,8 +174,8 @@ def test_tui_reload_is_queued_while_busy_then_disposes_and_reports(
     new_registry.namespaces = lambda: ()  # type: ignore[attr-defined]
     new_agent = _agent(workspace, new_registry)
     log.write_text("", encoding="utf-8")
-    monkeypatch.setattr("coding_agent.tui.commands.manager.load_provider_env", lambda _workspace: None)
-    monkeypatch.setattr("coding_agent.tui.commands.manager.build_agent", lambda **_kwargs: new_agent)
+    monkeypatch.setattr("coding_agent.tui.commands.load_provider_env", lambda _workspace: None)
+    monkeypatch.setattr("coding_agent.tui.commands.build_agent", lambda **_kwargs: new_agent)
     app = CodingAgentApp(workspace=workspace)
     notices: list[str] = []
 

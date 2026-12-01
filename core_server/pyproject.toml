@@ -19,7 +19,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"
-Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/packages/core-server.md"
+Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#core-server"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/core_server"
 
 [project.scripts]

@@ -7,12 +7,12 @@ from gated_child import GatedChildRegistry, gated_agent, spawn_child
 
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
-from coding_agent.tui.commands.fork import QUEUED_AFTER_FORK_NOTICE, fork_session
-from coding_agent.tui.commands.manager import BUSY_SWITCH_NOTICE
+from coding_agent.tui.commands import QUEUED_AFTER_FORK_NOTICE, fork_session
+from coding_agent.tui.commands import BUSY_SWITCH_NOTICE
 from coding_agent.tui.composer import Composer, PromptInput
-from coding_agent.tui.runtime.subagent import SubagentScreen
+from coding_agent.tui.subagents import SubagentScreen
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript.messages import Notice
+from coding_agent.tui.transcript import Notice
 
 
 async def _open_gated_child(app: CodingAgentApp, pilot, tmp_path: Path, registry: GatedChildRegistry):

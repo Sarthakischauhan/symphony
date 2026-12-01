@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.addons.persistence import sessions_dir
+from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.run.cli import build_parser, main
 
 # Loaded by the detached child through PYTHONPATH: swaps in a slow scripted provider.
@@ -53,7 +53,7 @@ def test_detach_returns_fast_and_child_keeps_running(
     workspace.mkdir()
     (Path(os.environ["HOME"]) / ".symphony").mkdir(exist_ok=True)
     (Path(os.environ["HOME"]) / ".symphony" / "config.json").write_text(
-        json.dumps({"learning": {"enabled": False}, "langfuse": {"enabled": False}}), encoding="utf-8"
+        json.dumps({"learning": {"enabled": False}}), encoding="utf-8"
     )
 
     started = time.monotonic()
@@ -68,7 +68,7 @@ def test_detach_returns_fast_and_child_keeps_running(
         assert f"pid {pid}" in out and info["session_id"] == session_id
         assert "--detach" not in info["argv"] and info["argv"][-2:] == ["--session-id", session_id]
         os.kill(pid, 0)  # alive
-        session = sessions_dir() / session_id / "transcript.jsonl"
+        session = sessions_dir() / session_id / "events.jsonl"
         assert _wait_for(session.exists), Path(info["log"]).read_text(encoding="utf-8")
         size = session.stat().st_size
         assert _wait_for(lambda: session.stat().st_size > size), Path(info["log"]).read_text(encoding="utf-8")

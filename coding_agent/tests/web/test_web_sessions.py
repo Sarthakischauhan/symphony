@@ -9,7 +9,7 @@ import uuid
 import pytest
 from core_server import RunManager
 
-from coding_agent.addons.persistence import active_session_ids
+from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.web import backend
 from coding_agent.web.backend import CodingAgentBackend
 from web_harness import PNG, ended, open_session, request, session_cursor, session_events, start, status_of

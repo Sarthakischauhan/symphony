@@ -12,9 +12,9 @@ from textual.widgets import Static
 from coding_agent import CodingAgent, cli
 from coding_agent.commands import plugins_cli, skills_cli
 from coding_agent.commands.cli_support import Context
-from coding_agent.protocols.stdio import commands as stdio_commands
+from coding_agent.protocols import commands as stdio_commands
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.screens.extensions import ExtensionsModal
+from coding_agent.tui.modals import ExtensionsModal
 from extension_fixtures import claude_marketplace, plugin_tree, write_skill
 from scripted_registry import ScriptedRegistry
 

@@ -2,7 +2,7 @@
 
 Provider integrations and model-neutral streaming types for Symphony agents. Python import: `core_ai`.
 
-**Availability:** version 0.0.1 is on PyPI: `pip install symphony-core`. Import name: `core_ai`. Development still uses the repository workspace; see the [installation guide](../docs/getting-started/installation.md).
+**Availability:** version 0.0.1 is on PyPI: `pip install symphony-core`. Import name: `core_ai`. Development still uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
 
 ## Minimal example
 
@@ -14,7 +14,7 @@ model_id = default_model_id(registry)
 print(model_id)  # provider:model
 ```
 
-The registry includes supported cloud providers for which credentials are configured. Ollama and generic local OpenAI-compatible providers are opt-in. See the [provider/environment reference](../docs/reference/environment.md).
+The registry includes supported cloud providers for which credentials are configured. Ollama and generic local OpenAI-compatible providers are opt-in. See the [provider/environment reference](../docs/reference.md#environment-variables).
 
 ## What the package provides
 
@@ -23,7 +23,7 @@ The registry includes supported cloud providers for which credentials are config
 - Provider-independent `Message` and `StreamEvent` types, including streamed text and tool calls.
 - A checked-in generated catalog of supported tool-calling models; ordinary installation/build does not refresh it.
 
-For public interfaces and streaming behavior, see the [symphony-core guide](../docs/packages/symphony-core.md). To build an agent that uses these providers, continue to [symphony-harness](../docs/packages/symphony-harness.md).
+For public interfaces and streaming behavior, see the [symphony-core guide](../docs/developer-guide.md#symphony-core). To build an agent that uses these providers, continue to [symphony-harness](../docs/developer-guide.md#symphony-harness).
 
 ## Maintainer: refresh the checked-in catalog
 

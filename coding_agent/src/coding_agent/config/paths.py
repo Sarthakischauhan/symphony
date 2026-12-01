@@ -1,7 +1,7 @@
 """Where Symphony keeps its settings, and the one setting the TUI paints with.
 
 Plain stdlib, so the TUI can find the theme for its first paint without
-loading the settings model (pydantic and ``core_harness.config``).
+loading the settings model (pydantic and ``core_harness``).
 """
 
 from __future__ import annotations

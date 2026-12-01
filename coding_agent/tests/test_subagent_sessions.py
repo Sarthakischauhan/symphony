@@ -8,11 +8,12 @@ import pytest
 
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
-from coding_agent.tui.runtime.sink import HarnessEvent
-from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentTasksScreen
-from coding_agent.tui.tools import BashToolWidget, CompletedRunSummary, ToolCallSummary, ToolCallWidget
+from coding_agent.tui.events import HarnessEvent
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentTasksScreen
+from coding_agent.tui.tool_views import BashToolWidget, ToolCallWidget
+from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript.messages import Notice
+from coding_agent.tui.transcript import Notice
 
 
 def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) -> None:
@@ -43,7 +44,7 @@ def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) 
 
 def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
     from coding_agent.child_threads import ChildThread
-    from coding_agent.tui.composer.input import PromptInput
+    from coding_agent.tui.composer import PromptInput
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)

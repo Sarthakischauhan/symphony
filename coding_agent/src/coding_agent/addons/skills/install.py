@@ -19,8 +19,9 @@ from pydantic import BaseModel, ConfigDict
 
 from coding_agent.addons.skills.models import SkillSource
 from coding_agent.addons.skills.registry import parse_skill, skill_directories
-from coding_agent.config import CodingAgentConfig, SkillSetting, ensure_spawn_settings, symphony_dir
-from coding_agent.extensions import project_root
+from coding_agent.config.config import CodingAgentConfig, SkillSetting, ensure_spawn_settings
+from coding_agent.config.paths import symphony_dir
+from coding_agent.extensions.roots import project_root
 from coding_agent.extensions.source import Source, parse_source, stage
 
 PROVENANCE = ".symphony-source.json"

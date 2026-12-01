@@ -12,7 +12,7 @@ import pytest
 from importlib.metadata import Distribution
 
 from coding_agent import updates
-from coding_agent.config import CodingAgentConfig, ensure_spawn_settings
+from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.updates import (
     UpdateDecision,
     check_for_update,

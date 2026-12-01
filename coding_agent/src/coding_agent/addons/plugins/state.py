@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from coding_agent.config import symphony_dir
+from coding_agent.config.paths import symphony_dir
 from coding_agent.extensions.source import Source
 
 STATE_VERSION = 1

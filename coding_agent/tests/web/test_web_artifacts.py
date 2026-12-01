@@ -5,8 +5,9 @@ import uuid
 
 import pytest
 
-from coding_agent.addons.artifacts import ArtifactStore, snapshot_path
-from coding_agent.addons.persistence import sessions_dir
+from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.capture import snapshot_path
+from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.web.routes import Attachment, stage_attachments
 from web_harness import PNG, events, open_session, request, start, status_of
 
@@ -62,7 +63,7 @@ def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     (site / "index.html").write_text("<script>document.title='x'</script>")
     (site / "app.css").write_text("body{}")
     sid = str(uuid.uuid4())
-    saved = ArtifactStore(sessions_dir(tmp_path, client="web")).save(sid, snapshot_path(site, tmp_path), "c1")
+    saved = ArtifactStore(sessions_dir(client="web")).save(sid, snapshot_path(site, tmp_path), "c1")
     assert saved is not None
     root = web.artifact_base
     base = f"{root}/{sid}/{saved.manifest.id}"

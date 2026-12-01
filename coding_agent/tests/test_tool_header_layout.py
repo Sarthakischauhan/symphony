@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tools.calls import BashToolWidget, PatchDiffWidget
+from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget
 
 
 def _lines(label) -> list[str]:

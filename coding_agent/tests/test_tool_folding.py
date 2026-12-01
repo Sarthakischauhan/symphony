@@ -14,12 +14,12 @@ from pathlib import Path
 import pytest
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tools.calls import BashToolWidget, PatchDiffWidget, ToolCallWidget
-from coding_agent.tui.tools.kinds import VISIBLE_ROWS
-from coding_agent.tui.tools.modal import ToolCallModal
-from coding_agent.tui.tools.records import ToolCallRecord
-from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary, snapshot_from_call
-from coding_agent.tui.transcript.process import RunFold
+from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ToolCallWidget
+from coding_agent.tui.tools import VISIBLE_ROWS
+from coding_agent.tui.tool_views import ToolCallModal
+from coding_agent.tui.tools import ToolCallRecord
+from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary, snapshot_from_call
+from coding_agent.tui.process import RunFold
 
 
 def _app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodingAgentApp:
@@ -233,7 +233,7 @@ def test_details_show_the_request_once_with_status_facts(monkeypatch: pytest.Mon
 def test_diff_gutter_counts_file_lines_from_the_hunk() -> None:
     from rich.console import Console
 
-    from coding_agent.tui.tools.code_view import diff_view
+    from coding_agent.tui.tool_views import diff_view
 
     console = Console(width=60, record=True, color_system=None)
     console.print(diff_view(["@@ -40,2 +40,3 @@", " keep", "-old", "+new", "+newer"]))
@@ -244,7 +244,7 @@ def test_diff_gutter_counts_file_lines_from_the_hunk() -> None:
 def test_split_view_pairs_each_removed_line_with_its_replacement() -> None:
     from rich.console import Console
 
-    from coding_agent.tui.tools.code_view import split_diff_view
+    from coding_agent.tui.tool_views import split_diff_view
 
     console = Console(width=70, record=True, color_system=None)
     console.print(split_diff_view(["@@ -40,3 +40,4 @@", " keep", "-old one", "+new one", "+new two", " tail"]))
@@ -259,7 +259,7 @@ def test_split_view_pairs_each_removed_line_with_its_replacement() -> None:
 
 def test_read_numbers_come_off_so_the_gutter_is_the_only_count() -> None:
     from coding_agent.tools.read_file import numbered_text
-    from coding_agent.tui.tools.code_view import lexer_for_path, strip_line_numbers
+    from coding_agent.tui.tool_views import lexer_for_path, strip_line_numbers
 
     text = numbered_text(["import os\n", "x = 1|2\n"], 40) + "\n<output truncated at 9 bytes; read again with offset=42 to continue>"
     assert strip_line_numbers(text) == (
@@ -313,8 +313,8 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
     from rich.console import Console
 
     from coding_agent.tui.theme import SYMPHONY_COLORS
-    from coding_agent.tui.theme.base_palettes import base_palette
-    from coding_agent.tui.theme.plugin_palette import ThemePalette
+    from coding_agent.tui.theme import base_palette
+    from coding_agent.tui.theme import ThemePalette
     from textual.color import Color
 
     app = _app(monkeypatch, tmp_path)

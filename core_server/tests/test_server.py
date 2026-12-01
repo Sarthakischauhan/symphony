@@ -18,7 +18,7 @@ from core_ai.models import list_models
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
 from core_harness import Addon, NullPersistence, Tool
-from core_harness.models import ControlPlaneEvent
+from core_harness import ControlPlaneEvent
 from fastapi.testclient import TestClient
 
 from core_server import (

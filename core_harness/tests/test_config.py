@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from core_harness import CoreHarness, HarnessConfig, load_harness_config
-from core_harness.config import DEFAULT_SUBAGENT_SYSTEM_PROMPT
+from core_harness import DEFAULT_SUBAGENT_SYSTEM_PROMPT
 
 
 def test_load_harness_config_requires_a_file(tmp_path: Path) -> None:
@@ -61,10 +61,10 @@ def test_load_harness_config_ignores_removed_context_settings(tmp_path: Path) ->
 def test_removed_context_settings_log_a_deprecation_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"max_turns": 3, "tool_output_dir": "/tmp/x", "compaction_keep_recent": 10}), encoding="utf-8")
-    with caplog.at_level(logging.WARNING, logger="core_harness.config"):
+    with caplog.at_level(logging.WARNING, logger="core_harness.types"):
         config = load_harness_config(path)
     assert config.max_turns == 3
-    messages = [record.getMessage() for record in caplog.records if record.name == "core_harness.config"]
+    messages = [record.getMessage() for record in caplog.records if record.name == "core_harness.types"]
     assert len(messages) == 1
     assert "compaction_keep_recent, tool_output_dir" in messages[0]
 
@@ -72,9 +72,9 @@ def test_removed_context_settings_log_a_deprecation_warning(tmp_path: Path, capl
 def test_current_settings_do_not_log_a_deprecation_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"max_turns": 3}), encoding="utf-8")
-    with caplog.at_level(logging.WARNING, logger="core_harness.config"):
+    with caplog.at_level(logging.WARNING, logger="core_harness.types"):
         load_harness_config(path)
-    assert not [record for record in caplog.records if record.name == "core_harness.config"]
+    assert not [record for record in caplog.records if record.name == "core_harness.types"]
 
 
 def test_load_harness_config_reads_nested_harness_section(tmp_path: Path) -> None:

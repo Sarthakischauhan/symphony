@@ -12,9 +12,9 @@ from typing import Any, Optional
 
 from core_ai.types import Content
 from core_harness import CoreHarness, UserInput
-from core_harness.addons.subagent.background import ChildTask
+from core_harness.subagents import ChildTask
 
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 @dataclass(frozen=True)

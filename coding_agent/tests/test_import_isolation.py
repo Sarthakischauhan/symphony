@@ -1,7 +1,6 @@
 """Headless layers must not load the Textual TUI.
 
-The stdio server, Symphony Web and the voice add-on run without a terminal UI
-(Zeron hosts the server; the add-on is a harness hook), and the ``symphony``
+The stdio server and Symphony Web run without a terminal UI, and the ``symphony``
 entry point must reach them without importing the TUI first. Each check runs in a fresh
 interpreter, because this test process has usually imported the TUI already.
 """
@@ -15,16 +14,13 @@ import sys
 import pytest
 
 HEADLESS_MODULES = (
-    "coding_agent.protocols.stdio.server",
-    "coding_agent.protocols.stdio.commands",
+    "coding_agent.protocols.stdio",
+    "coding_agent.protocols.commands",
     "coding_agent.web.server",
     "coding_agent.web.backend",
     "coding_agent.cli",
     "coding_agent.commands.themes_cli",
     "coding_agent.doctor",
-    "coding_agent.addons.voice.addon",
-    "coding_agent.addons.voice.speak",
-    "coding_agent.addons.voice.stream",
 )
 
 
@@ -49,18 +45,6 @@ def _loaded_after_import(module: str) -> list[str]:
 @pytest.mark.parametrize("module", HEADLESS_MODULES)
 def test_headless_module_does_not_load_textual_or_the_tui(module: str) -> None:
     assert _loaded_after_import(module) == []
-
-
-def test_stdio_server_and_voice_addon_together_leave_textual_unloaded() -> None:
-    script = (
-        "import sys\n"
-        "import coding_agent.protocols.stdio.server, coding_agent.addons.voice.addon\n"
-        "print('textual' in sys.modules)\n"
-    )
-    done = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True
-    )
-    assert done.stdout.strip() == "False"
 
 
 @pytest.mark.parametrize("command", ["web", "stdio", "acp", "bench", "run", "doctor"])
@@ -121,19 +105,6 @@ def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True
     )
     assert done.stdout.strip() == ""
-
-
-def test_old_import_paths_hand_back_the_moved_objects() -> None:
-    from coding_agent.addons.voice import credentials
-    from coding_agent.commands import catalog
-    from coding_agent.tui.commands import catalog as old_catalog
-    from coding_agent.tui.composer import voice as tui_voice
-
-    assert old_catalog.SLASH_COMMANDS is catalog.SLASH_COMMANDS
-    assert old_catalog.EFFORTS is catalog.EFFORTS
-    assert old_catalog.command_matches is catalog.command_matches
-    assert tui_voice.grok_voice_credentials is credentials.grok_voice_credentials
-    assert tui_voice.UnavailableVoice is credentials.UnavailableVoice
 
 
 # Loaded with the agent or on first use, never for the TUI's first paint.

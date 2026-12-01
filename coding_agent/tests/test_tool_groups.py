@@ -7,15 +7,10 @@ import asyncio
 import pytest
 from textual.app import App
 
-from coding_agent.tui.tools.activity import COMPLETION_VERBS
-from coding_agent.tui.tools.kinds import CountedCall, counted_label
-from coding_agent.tui.tools.calls import (
-    LIVE_OUTPUT_TAIL_LINES,
-    BashToolWidget,
-    ToolCallWidget,
-    make_tool_widget,
-)
-from coding_agent.tui.tools.snapshots import (
+from coding_agent.tui.tools import COMPLETION_VERBS
+from coding_agent.tui.tools import CountedCall, counted_label
+from coding_agent.tui.tool_views import LIVE_OUTPUT_TAIL_LINES, BashToolWidget, ToolCallWidget, make_tool_widget
+from coding_agent.tui.tool_views import (
     CompletedRunSummary,
     ThoughtSnapshot,
     ToolCallSnapshot,
@@ -23,7 +18,7 @@ from coding_agent.tui.tools.snapshots import (
     snapshot_from_call,
     verb_component,
 )
-from coding_agent.tui.transcript.messages import AssistantMessage
+from coding_agent.tui.transcript import AssistantMessage
 
 
 def _call(call_id: str, label: str = "Read", status: str = "done", **fields: str) -> ToolCallSnapshot:

@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 
 from core_ai import build_default_registry
-from coding_agent.addons.learning import LearningLoop, LearningStore
+from coding_agent.addons.learning.loop import LearningLoop
+from coding_agent.addons.learning.store import LearningStore
 
 # Labels are deliberately simple, inspect the printed facts alongside the scores.
 CASES = [

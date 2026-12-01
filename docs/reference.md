@@ -1,0 +1,585 @@
+# Reference
+
+## Command-line reference
+
+Use the [source installation guide](user-guide.md#install-symphony) before running these workspace commands. For the common interactive workflow, start with the [quickstart](user-guide.md#your-first-coding-task).
+
+### `symphony` terminal UI
+
+The default command opens Symphony Code. `symphony-code` and `coding-agent-tui` are aliases.
+
+```sh
+uv run --package symphony-code symphony [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--workspace PATH` | Choose the project working directory (default: current directory) |
+| `--model ID` | Select a `provider:model` id; overrides the profile model |
+| `--profile NAME` | Load a named agent profile (also supported by `symphony run`) |
+| `--resume` | Choose a saved session |
+| `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
+| `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
+| `--no-learning` | Disable automatic learning for this process (learning is on by default) |
+
+Daily controls are in the [TUI guide](user-guide.md#use-the-terminal-interface); interactive commands are in the [slash-command reference](#slash-commands).
+
+### `symphony run`: headless coding run
+
+`symphony run` requires `--unattended`: it automatically handles approval prompts and human questions. Read the [security warning](../SECURITY.md) before using it.
+
+```sh
+uv run --package symphony-code symphony run --unattended "Fix the failing test" \
+  --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
+```
+
+`--detach` starts a background process and prints its pid, log path, and session id. Stop it with `kill <pid>`; it is not managed by a daemon service. Sessions are persisted like TUI sessions.
+
+### `symphony skills` and `symphony plugins`
+
+Manage skills and plugins without starting the TUI. A source is a local path, a git URL with an optional `@ref` (`https://github.com/o/r@v1`), `owner/repo` (GitHub), or for plugins `plugin@marketplace`. Installing copies files; it never runs plugin code. Exit code 0 on success, 1 on any error. The same commands exist as `/skills` and `/plugins` in the TUI and stdio.
+
+```sh
+symphony skills add owner/repo [--project] [--path DIR]
+symphony skills list | remove NAME | enable NAME | disable NAME | update [NAME]
+symphony skills mode NAME on|name-only|manual|default
+
+symphony plugins add SOURCE [--path DIR]
+symphony plugins list | remove NAME | enable NAME | disable NAME | update [NAME]
+symphony plugins marketplace add SOURCE | list | update [NAME] | remove NAME
+```
+
+| Command | What it does |
+| --- | --- |
+| `skills add` | Install every `SKILL.md` under the source into `~/.symphony/skills/<name>`, or `.agents/skills/<name>` in the project with `--project` |
+| `skills mode` | Set one skill's catalog mode; see [configuration](user-guide.md#skills-and-plugins) |
+| `skills list` | Name, mode, token cost, origin and path of each skill, plus the catalog total against `skills.max_context_tokens` |
+| `plugins add` | Install into `plugins/cache/<marketplace>/<plugin>/<version>/` and print the skills added and every unsupported part skipped |
+| `plugins enable` / `disable` | Load or stop a plugin's skills and addon. Enabling a plugin lets its addon code run |
+| `plugins marketplace add` | Register a catalog (`.agents/plugins`, `.claude-plugin` or `.cursor-plugin` `marketplace.json`) |
+| `update` | Fetch again from the recorded source and keep the plugin's enabled state |
+
+Details and what loads: [skills and plugins](developer-guide.md#skills-and-plugins).
+
+### `symphony themes`
+
+List the themes your plugins provide and choose one. Choosing saves `theme` in `config.json`; Symphony applies it at the next start, or at once with `/theme`. See [themes](user-guide.md#themes).
+
+```sh
+symphony themes list
+symphony themes use NAME|default
+```
+
+### `symphony doctor`
+
+Check the Symphony install and repair what can be repaired. It never loads plugin, skill or addon code.
+
+```sh
+symphony doctor [--fix | --check] [--offline] [--workspace PATH]
+```
+
+It reports one line per check: ✓ fine, · worth knowing, ! warning, ✗ broken. In a terminal it then offers to apply every available fix. Without a terminal it only reports, and `--fix` applies the fixes without asking. `--check` only reports. `--offline` skips the PyPI update check. Exit code 1 means something is still broken.
+
+| Check | What a fix does |
+| --- | --- |
+| Install | Offers the newer PyPI release with `uv tool install` (the same step as `symphony update`); names TLS certificate failures |
+| Home | Creates `~/.symphony` (or `SYMPHONY_HOME`) when it is missing |
+| Config | Renames a `config.json` that does not load to `config.json.broken-<time>` and writes defaults; resets a theme no enabled plugin provides |
+| Theme | Renames a `~/.symphony/theme.toml` that does not load, so the built-in theme applies |
+| Sign-in | Renames an unreadable OAuth token; an expired one that cannot refresh asks you to run `/login` |
+| Secrets | Restricts `~/.symphony/.env` and OAuth tokens to your user (`chmod 600`) |
+| Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, and tidies unused lock files once they pile up |
+
+It also reports, without changing anything, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
+
+### Other commands
+
+#### `symphony bench`
+
+Headless benchmark run. It writes `workspace.patch` and `result.json`; exit 0 means the agent finished, not that an external grader accepted the result.
+
+```sh
+uv run --package symphony-code symphony bench \
+  --workspace /testbed --instruction instruction.md
+```
+
+Set options with `--model`, `--max-turns`, `--timeout`, and `--personality`. Defaults may come from `bench/config.toml`. The [bench README](../bench/README.md) describes the Harbor adapter.
+
+#### `symphony-browser`
+
+Run a browser task in Chromium. Without `--url`, it searches DuckDuckGo HTML for the task; otherwise it opens the supplied HTTP(S) URL.
+
+```sh
+uv run --package symphony-browser playwright install chromium
+uv run --package symphony-browser symphony-browser \
+  "Find the first espresso article" --url https://example.com
+```
+
+Use `--model`, `--max-steps`, `--headed`, `--no-sandbox`, or `--trace PATH` as needed. Never put secrets in the task: it may appear in events and traces. The browser agent has no general website trust boundary; treat page content as untrusted input. See the [browser guide](developer-guide.md#symphony-browser).
+
+#### `core-server`
+
+```sh
+uv run --package core-server core-server [--host HOST] [--port PORT] \
+  [--model PROVIDER:MODEL] [--system-prompt TEXT] [--cors ORIGIN ...] [--version]
+```
+
+It binds to `127.0.0.1:8000` by default. Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](developer-guide.md#core-server) before exposing it.
+
+### Protocol hosts
+
+These commands expose agent protocols over stdio for editor or process integrations. stdout is protocol data; do not mix application logs into it.
+
+#### `symphony stdio`
+
+```sh
+symphony stdio --workspace /path/to/project [--session-id ID] \
+  [--model PROVIDER:MODEL] [--unattended]
+```
+
+A host sends JSONL `run` frames and receives `ready`, event, input-request, and `done` frames. Answer requests by id; use `interrupt` to cancel and `steer` to inject user input. The transport owns one active turn at a time. A `model/list` request returns models for configured providers. Run frames may include up to eight absolute image attachments. The [stdio protocol guide](../coding_agent/src/coding_agent/protocols/stdio/README.md) documents the frame contract.
+
+#### `symphony acp`
+
+```sh
+symphony acp [--model PROVIDER:MODEL] [--unattended]
+```
+
+Starts the [Agent Client Protocol](https://agentclientprotocol.com) host (protocol version 1). It accepts new sessions and prompts, streams session updates, requests permission, and supports cancellation. It does not restore earlier sessions or accept image prompts. See the [ACP implementation guide](../coding_agent/src/coding_agent/protocols/acp/README.md) for mappings and limits.
+
+### Repository checks
+
+From the repository root, run `uv sync`, `uv run pytest`, and `uv run ruff check .`. See [AGENTS.md](../AGENTS.md) for development conventions.
+
+### Symphony Web
+
+`symphony web [--workspace PATH] [--model PROVIDER:MODEL] [--port PORT] [--no-browser]`
+starts the local browser interface using the existing coding agent and TUI session
+storage. See the [Web guide](developer-guide.md#symphony-web) for operation, security,
+and frontend/wheel build instructions.
+
+## Slash commands
+
+Type `/` in the Symphony Code composer to discover commands. Select a suggestion with Tab or Enter. Commands not relevant to your current session or provider may not be available.
+
+| Command | Action |
+| --- | --- |
+| `/model [id]` | List configured models or switch the active model |
+| `/login [name]` | Add or switch provider credentials (`/provider` remains an alias) |
+| `/perf` | View the latest observed run’s latency and prompt-cache usage |
+| `/usage` | View provider-reported subscription usage; press R to refresh |
+| `/effort [level]` | Set model reasoning effort when supported |
+| `/personality [id]` | Choose a prompt personality |
+| `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
+| `/installed` | View installed skills (state and token cost) and plugins (enabled state, skipped parts, notices) |
+| `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen |
+| `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
+| `/compact` | Summarize older conversation context |
+| `/context` | Inspect context usage |
+| `/status` | Show session and model information |
+| `/session` | Inspect session images, compactions, memory, and recorded events |
+| `/learning` | Browse curated memory topics and pending captures |
+| `/dashboard` | Show active Symphony agents |
+| `/diff` | Inspect the workspace diff |
+| `/new` | Start a fresh conversation |
+| `/fork` | Copy this conversation through its latest completed turn into a new session |
+| `/reload` | Reload provider environment, registry and user addons ([guide](developer-guide.md#user-addons)) |
+| `/addons` | List loaded and failed user addons |
+| `/clear` | Clear the visible transcript |
+| `/help` | Show available commands |
+| `/quit` | Exit the application (`/exit` also works) |
+
+`/skills` and `/plugins` take the same arguments as `symphony skills` and `symphony plugins` and reload the running session after a change (they are unavailable while a turn is running). The installed command and TUI keyboard controls are documented in the [CLI reference](#command-line-reference) and [TUI guide](user-guide.md#use-the-terminal-interface).
+
+## Environment variables
+
+Use first-run onboarding or `/login` to add a model provider without editing a shell profile. This page is the detailed reference for provider credentials, model selection, local endpoints, and optional integrations. For a first setup, see [Quickstart](user-guide.md#your-first-coding-task).
+
+### Credential precedence
+
+Keys can live in `.env`. First-run onboarding and `/login` write
+`~/.symphony/.env`. ChatGPT, Claude, and xAI subscription logins write
+`~/.symphony/oauth/<provider>.json` (mode `0600`). Load order for keys is
+process environment, then workspace `.env` if present, then
+`~/.symphony/.env`. `/reload` in the TUI reloads those files, re-reads
+OAuth tokens, and rebuilds the registry.
+
+By default, an API key in the environment wins over a stored subscription token
+for the same provider. Choosing **Sign in with …** in `/login` records the
+subscription choice and makes it win; choosing **API key** records the reverse.
+The setting is stored as `SYMPHONY_<PROVIDER>_AUTH` in `~/.symphony/.env`.
+
+You can also select explicitly with `SYMPHONY_OPENAI_AUTH=oauth` (or `key`),
+and similarly for Anthropic or Grok.
+
+### User data paths
+
+| Variable | Role |
+| --- | --- |
+| `SYMPHONY_HOME` | User-wide data and config directory used instead of `~/.symphony` (config, `.env`, OAuth tokens, sessions). The process home is not changed. |
+| `SYMPHONY_NO_UPDATE_CHECK` | Set to `1` to skip the startup PyPI version check for that process. |
+| `SYMPHONY_BENCH_CONFIG` | Path to the `symphony-bench` config TOML. Checked before `/opt/symphony/bench/config.toml` and the repo's `bench/config.toml`. |
+
+
+### Provider credentials
+
+| Variable | Provider |
+| --- | --- |
+| `OPENAI_API_KEY` | OpenAI (platform key). Alternatively sign in with ChatGPT via `/login`. |
+| `ANTHROPIC_API_KEY` | Anthropic. Alternatively paste a `claude setup-token` via `/login`. |
+| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Gemini |
+| `XAI_API_KEY` | Grok (console API key at `api.x.ai`). Alternatively sign in with xAI via `/login` (CLI chat proxy). |
+| `OPENROUTER_API_KEY` | OpenRouter |
+| `AI_GATEWAY_API_KEY` or `VERCEL_AI_GATEWAY_API_KEY` | Vercel AI Gateway (OpenAI-compatible chat) |
+
+### Subscription login
+
+`/login` (and first-run onboarding) offers **Sign in with …** for
+OpenAI, Anthropic, and Grok:
+
+| Provider | What to do |
+| --- | --- |
+| OpenAI | Browser PKCE against ChatGPT. Symphony listens on `http://localhost:1455/auth/callback`. If the tab does not bounce back, paste that localhost URL. Tokens call `https://chatgpt.com/backend-api/codex`. |
+| Anthropic | Preferred: run `claude setup-token` (Claude Code) and paste the token. Alternative: open the shown Claude authorize URL and paste the `code#state` from the redirect. |
+| Grok | RFC 8628 device login. Open the shown URL, enter the user code, wait. Subscription traffic goes to `https://cli-chat-proxy.grok.com/v1`. An `XAI_API_KEY` still uses the console API at `https://api.x.ai/v1`. |
+
+Gemini, OpenRouter, Vercel AI Gateway, Ollama, and local servers stay API-key /
+endpoint based.
+
+`/usage` shows provider-reported usage. OpenAI and Anthropic use their subscription
+login. OpenRouter and Vercel use their API key and return spend or credit values,
+not quota percentages. Gemini, Grok, Ollama, and local providers do not expose an
+account usage endpoint to the configured credential. It fetches asynchronously,
+caches results for 60 seconds, and accepts R to refresh. Usage is not estimated
+from local tokens.
+
+### Local providers
+
+Ollama and generic OpenAI-compatible servers (LM Studio, vLLM, llama.cpp,
+SGLang) are **opt-in**. Symphony does not probe `localhost` on startup.
+
+| Variable | Role |
+| --- | --- |
+| `OLLAMA_ENABLED=1` | Register Ollama at `http://localhost:11434/v1` |
+| `OLLAMA_BASE_URL` | OpenAI-compatible Ollama URL (implies opt-in) |
+| `OLLAMA_HOST` | Native Ollama host, e.g. `127.0.0.1:11434` (implies opt-in) |
+| `OLLAMA_API_KEY` | Optional; dummy `ollama` is used when unset |
+| `LOCAL_BASE_URL` | Required to register a local OpenAI-compatible server |
+| `LOCAL_API_KEY` | Optional; dummy `local` is used when unset |
+
+`/login ollama` writes `OLLAMA_BASE_URL` (blank submit uses the default).
+`/login local` asks for the base URL.
+
+Pulled models are discovered at registry build (`/api/tags` for Ollama,
+`/v1/models` for local) and registered into the runtime catalog so `/model`
+can list them. They are not added to the checked-in models.dev snapshot.
+
+### Model selection
+
+| Variable | Role |
+| --- | --- |
+| `SYMPHONY_MODEL` | Highest-priority `provider:model` override |
+| `OPENAI_MODEL` | OpenAI default when that provider is registered |
+| `ANTHROPIC_MODEL` | Anthropic default |
+| `GEMINI_MODEL` | Gemini default |
+| `GROK_MODEL` or `XAI_MODEL` | Grok default |
+| `OPENROUTER_MODEL` | OpenRouter default (`provider/model` slug, e.g. `openai/gpt-4o`) |
+| `VERCEL_MODEL` or `AI_GATEWAY_MODEL` | Vercel AI Gateway default (`provider/model` slug) |
+| `OLLAMA_MODEL` | Ollama default when that provider is registered |
+| `LOCAL_MODEL` | Local default when that provider is registered |
+
+### Base URLs
+
+| Variable | Role |
+| --- | --- |
+| `OPENAI_BASE_URL` | Compatible OpenAI-style endpoints |
+| `ANTHROPIC_BASE_URL` | Anthropic-compatible endpoints |
+| `GEMINI_BASE_URL` | Gemini-compatible endpoints |
+| `XAI_BASE_URL` | xAI-compatible endpoints |
+| `OPENROUTER_BASE_URL` | OpenRouter OpenAI-compatible endpoint |
+| `AI_GATEWAY_BASE_URL` | Vercel AI Gateway OpenAI-compatible endpoint |
+| `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint |
+| `LOCAL_BASE_URL` | Local OpenAI-compatible endpoint |
+
+### Web search (optional)
+
+| Variable | Role |
+| --- | --- |
+| `EXA_API_KEY` | Sent to Exa by the `web_search` tool. Unset, the tool uses Exa's free, rate-limited keyless access. Set, searches use (and are billed to) that Exa account. |
+
+### Browser agent (`symphony-browser`)
+
+The browser agent uses the same chat provider as `symphony`. Set a
+provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`, and the
+other catalog keys) or `SYMPHONY_MODEL`. `--model provider:model` overrides
+the resolved id. With no configured provider the command exits before
+launching Chromium.
+
+In a source checkout the command first loads `core_ai/.env` (the nearest
+`.env` above the provider modules) over the process environment, as
+`symphony` does. It then loads `~/.symphony/.env` without overriding
+process variables.
+The Chromium sandbox is on by default; `--no-sandbox` turns it off for root or
+container runs only.
+
+The goal is the harness prompt. It is emitted in `run_started` and written to
+`--trace`, so it must not contain credentials. Fields the page marks secret
+(`type=password` or a credential `autocomplete`) never leave the browser: the
+snapshot carries `***` when filled and `""` when empty. Fields caught only by
+their name (password / PIN / OTP / card) are masked to `***` before the model
+sees them.
+
+### Catalog generation (maintainers)
+
+These only affect `core_ai/scripts/generate_models.py` and the opt-in build
+refresh. A normal install or build never reads them and never contacts
+models.dev.
+
+| Variable | Role |
+| --- | --- |
+| `CORE_AI_GENERATE_STRICT` | `1`: the script fails instead of keeping the old snapshot when models.dev is unreachable |
+| `CORE_AI_MODELS_DEV` | `0`: the script skips the network and rewrites from the existing snapshot |
+| `MODELS_DEV_URL` | Mirror or test endpoint instead of `https://models.dev/api.json` |
+| `CORE_AI_REFRESH_CATALOG` | `1` at build time: the Hatch hook refreshes the catalog (strict). Unset by default |
+
+## stdio protocol
+
+`symphony stdio` is the versioned JSONL boundary for desktop and other external
+hosts. The coding agent owns execution and persisted checkpoints. A host sends
+one `run` per prompt. The protocol decides what that means.
+
+The `ready` frame carries `session_id`, `model`, `workspace`, `branch`,
+`client`, `protocol_version` (currently `4`) and `capabilities`. Protocol 2
+advertised `runs`, `resume`, `interrupt`, `input`, `steer`, `models`, `images`,
+`subagents`, and `commands`; protocol 3 adds `sessions`, `model_switch` and
+`widget_fields`; protocol 4 adds `artifacts`. A host sends `run`, `answer`, `interrupt`, or `steer`
+commands, or a request with a `request_id` (below), and reads `event`,
+`input_requested`, `error`, `done`, and reply frames. `answer`, `interrupt`,
+and `steer` are passed to `CoreHarness.submit` as `Answer`, `Interrupt`, and
+`UserInput` operations. `{"type":"steer","prompt":"..."}` adds a user message
+to the active run before its next model call and is an error when no run is
+active. A `run` that arrives while `harness.run` is active is the same
+injection: the text is queued and `message_injected` reports it. Hosts do not
+detect that themselves. A slash command, an image attachment, or a `run` whose
+task is not inside the harness is still rejected with `a run is already active`.
+
+A question arrives as the ordinary `question_asked` event, the same as in
+every other host, followed by the protocol 2 `input_requested` frame with the
+same `request_id`. Reply to either with one `answer` command.
+Unknown control-plane events can be ignored without losing the terminal
+`done` frame. A later version must change the version number when it changes
+required frame semantics.
+
+After `ready`, send `{"type":"model/list","request_id":"catalog-1"}` on stdin.
+Symphony responds with a `models` frame carrying the same `request_id`. Each
+row has a qualified
+`id` (`provider:model`), display `label`, `provider`, `description`,
+`context_limit` (tokens, or null), and `reasoning_levels`. The default ID is
+also returned as `default`; hosts should keep the qualified ID when selecting
+a model. The provider is the API route, so gateway models identify the gateway
+even when its upstream model has another vendor.
+
+### Requests
+
+Each request carries a `request_id` and gets exactly one reply frame with the
+same `request_id`, or an `error` frame with it.
+
+| Request | Reply | Capability |
+| --- | --- | --- |
+| `{"type":"model/list"}` | `models`: `models` rows and `default` | `models` |
+| `{"type":"command/list"}` | `commands`: the slash-command catalog | `commands` |
+| `{"type":"session/list"}` | `sessions`: this client's parent sessions, newest first, each with `session_id`, `updated_at`, `message_count`, `first_message`, `client`, `active` | `sessions` |
+| `{"type":"session/history","session_id":"..."}` | `session_history`: `session_id`, `messages` (the transcript; assistant `tool_calls` are `{id, type: "function", function: {name, arguments}}` with `arguments` a JSON string), `events` (`[event, payload]` journal pairs) and `children` | `sessions` |
+| `{"type":"model","model":"provider:model"}` | `model_selected`: `model`, `context_limit`; an error during an active run | `model_switch` |
+| `{"type":"artifacts_list","session_id":"..."}` | `artifacts`: `session_id`, `artifacts` (manifests in creation order); `session_id` defaults to this worker's session | `artifacts` |
+| `{"type":"artifacts_get","session_id":"...","artifact_id":"..."}` | `artifact`: `session_id`, `artifact` (the manifest), `path` (absolute path of the entry file), `files` (the latest version's files, relative to its folder) | `artifacts` |
+
+#### Fork a session
+
+With the `session_fork` capability, send `session/checkpoints` to list eligible
+branch points or `session/fork` to copy the conversation from its start through
+one completed checkpoint. Both requests take a `request_id` and an optional
+`session_id` (defaults to the worker's current session). Checkpoint discovery
+returns a `session_checkpoints` reply with `checkpoints`, ordered oldest first;
+each row has a one-based `checkpoint_id` and a transcript `message_count`.
+
+```json
+{"type":"session/fork","request_id":"f1","session_id":"source","checkpoint_id":2}
+```
+
+Omit `checkpoint_id` to use the latest completed checkpoint. After publishing the
+new session, the agent replies:
+
+```json
+{"type":"event","event":"session_created","request_id":"f1","payload":{"session_id":"new-id","source_session_id":"source","checkpoint_id":2}}
+```
+
+The client can open a worker with `--session-id` set to the returned ID. The
+original worker stays on its session, even if it is still working. The fork
+preserves messages, archived images, and compacted model context, but does not
+copy active tasks, approvals, artifacts, or workspace files.
+
+### Subagents
+
+Subagents use the ordinary `event` envelope: the parent emits
+`agent_spawned` with `child_id` and `tool_call_id`; child events carry that
+`child_id` as `agent_id`; the parent emits `agent_completed` or `agent_failed`
+with `child_id` when it settles. Hosts can route child traffic into a nested
+view using the spawning tool call ID.
+
+### Protocol 3: widget fields
+
+`ready` reports `"protocol_version": 3` and the `widget_fields` capability. Every
+protocol 2 key is unchanged; hosts that ignore unknown keys keep working.
+The stdio server and the TUI add these fields through one shared
+`coding_agent.widget_fields.EventFields`. `parent_call_id` is the
+`tool_call_id` of the `spawn_agent` call that started the emitting subagent,
+and `null` for top-level events.
+
+| Event | Added fields |
+| --- | --- |
+| `tool_execution_started` | `call_id`, `parent_call_id` (`started_at` was already present) |
+| `tool_execution_output` | `call_id`, `stream` (`"stdout"` or `"stderr"`), `parent_call_id` (from the call's `tool_execution_started`) |
+| `tool_execution_completed` | `call_id`, `exit_code`, `summary`, `search_results`, `parent_call_id` (`status`, `result` and `duration_ms` were already present) |
+| `question_asked` (approval) | `target`, `detail`, `bytes` (`tool_call_id`, `choices`, `default` were already present) |
+| `question_asked` (`ask_user`) | `tool_call_id`: the asking call |
+| `input_requested` (approval) | top-level `target`, `detail`, `bytes` (also kept in `metadata`) |
+| `agent_spawned` | `parent_call_id` (same value as `tool_call_id`) |
+| `subagent_step` (new, derived) | `session_id` (the parent session), `agent_id`, `parent_id`, `parent_call_id`, `turn`, `started_at`; follows each subagent `turn_started` |
+
+- `exit_code` is the bash process's exit status; it is `null` for other tools,
+  background jobs, and timeouts. A non-zero exit is `status: "error"` and the
+  result starts with `exit=N`, but consumers should read `exit_code`.
+- `summary` is `{lines, matches, added, removed, start_line}`, each an
+  integer or `null`: `lines` for bash and read_file, `matches` for search,
+  `lines` and `added` for write_file, `added`, `removed` and `start_line` for
+  patch, and `start_line` for read_file too. Failed non-bash calls report all
+  `null`.
+- `start_line` is recorded per call by the tool, never parsed from `result`.
+  For patch it is the 1-based line, in the file as it was before the edit,
+  where `old_str` first matched. For read_file it is the number of the first
+  line of a text read (its `offset`); each result line is that number plus its
+  index, right-aligned to one width, then `|`. It is `null` for image reads
+  and reads that returned no lines.
+- `search_results` (search only, else `null`) lists the search tool's results
+  in order: `{path, line, text}`, where `line` is `null` and `text` is empty
+  in files mode. `summary.matches` is its length.
+- Answer a question or an approval with the `answer` command:
+  `{"type":"answer","request_id":"...","value":"<one of choices>"}`.
+- `bytes` is the UTF-8 size of a write_file `content` or patch `new_str`, else `null`.
+- The session journal stores the same fields: `build_agent` gives the
+  JSONL store its own `EventFields`, approval questions are emitted through
+  the harness so they are journaled, and `subagent_step` is journaled in the
+  parent session. `session/history` events and resumed sessions therefore
+  carry `call_id`, `parent_call_id`, `duration_ms`, `exit_code`, `summary`,
+  `search_results`,
+  the approval `target`/`detail`/`bytes`, and `subagent_step`.
+- `tool_execution_output` chunks are live only. Bash emits them on the sink,
+  outside `CoreHarness.emit`, so they are not stamped or journaled; the
+  completed event's `result` is the stored output. Journaling `stream` per
+  chunk needs a core change: route chunks through `CoreHarness.emit` (or hand
+  tools a stamped emit).
+- Sessions recorded before protocol 3 lack these fields. Clients render those
+  calls without the facts; they do not derive them from `result` text.
+
+### Protocol 4: artifacts
+
+`ready` reports `"protocol_version": 4` and the `artifacts` capability. Every
+protocol 3 frame is unchanged. Symphony keeps the html, csv, json and image
+files a run produces as versioned session artifacts, under
+`$SYMPHONY_HOME/sessions/v2/<session_id>/artifacts/` (TUI sessions:
+`$SYMPHONY_HOME/tui/sessions/v2/<session_id>/artifacts/`):
+
+```
+artifacts/index.json                    {"artifacts": [manifest, ...]}
+artifacts/<artifact_id>/manifest.json   the latest version's manifest
+artifacts/<artifact_id>/v<N>/...        the files of version N
+```
+
+Files are written to a temporary name and renamed, so readers never see a
+partial version.
+
+A manifest has:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | 16 hex characters, derived from `kind` and `source`, so rewriting a file versions one artifact |
+| `kind` | `"html"`, `"csv"`, `"json"` or `"image"` |
+| `title` | Display name: the `save_artifact` title, else the file or folder name |
+| `created_at`, `updated_at` | ISO 8601 UTC times of the first and the latest version |
+| `version` | Latest version number, from 1 |
+| `tool_call_id` | The call that produced the latest version |
+| `source` | The workspace path it came from (relative inside the workspace), or `<tool_call_id>#image-<n>` for an image a tool returned inline |
+| `entry` | The file to open, relative to the artifact folder, e.g. `v2/index.html` |
+| `mime` | The entry's media type: `text/html`, `text/csv`, `application/json`, or `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/svg+xml` |
+| `sha256` | The entry file's sha256; for a website folder, the sha256 of its sorted `path\0sha256\n` file list |
+| `size` | Bytes in the version (all files of a website) |
+
+Capture (the `artifacts` add-on, after each successful tool call):
+
+- `write_file`, `patch` and `generate_image` writing `.html`, `.csv`,
+  `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`. CSV must be
+  UTF-8 and JSON must parse. `index.html` in a folder below the workspace
+  keeps that whole folder (a website with its assets), and writing any file
+  inside that folder versions the site again; any other `.html` is a
+  single-file artifact.
+- Not auto-captured: `package.json`, `package-lock.json`,
+  `npm-shrinkwrap.json`, `tsconfig*.json`, `*.config.json`, lockfiles
+  (`*.lock`, `*.lockb`, `*-lock.json`, `*-lock.yaml`, `*.lock.json`), anything
+  under `node_modules`, `.git`, `dist` or `build`, and a `patch` to an html or
+  json file that git tracks (`git ls-files --error-unmatch` in the file's
+  repository) unless it is part of a website folder.
+- `save_artifact` with `path`, `kind` (one of the four; anything else is
+  rejected) and an optional `title`, for files the agent did not write with
+  the tools above, such as a command's output or a website folder.
+- An image another tool returns inline (not `read_file`).
+
+Content whose sha256 matches the latest version stores nothing and emits
+nothing. Otherwise the parent session's harness emits, in the ordinary
+`event` envelope and the journal:
+
+| Event | Payload |
+| --- | --- |
+| `artifact_created` | the manifest plus `path`, the absolute path of the entry file (`version` is 1) |
+| `artifact_updated` | the same, for a new version of an existing artifact |
+
+The event payloads also carry the usual stamped keys (`run_id`,
+`session_id`, `seq`, `ts`, `agent_id`, `parent_id`). Artifacts produced by a
+subagent are stored in, and emitted by, the parent session.
+
+## Agent Client Protocol host
+
+`symphony acp [--model PROVIDER:MODEL] [--unattended]` speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) (version 1) as
+JSON-RPC 2.0 over stdio, one message per line. Editors and other ACP clients
+start it as a child process. Standard output carries protocol messages only;
+diagnostics go to standard error.
+
+The host is a translator. It owns no agent logic: the same event stream and
+the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
+
+### What is implemented
+
+| ACP | Symphony |
+| --- | --- |
+| `initialize` | Returns protocol version 1, `agentInfo`, and capabilities. |
+| `session/new` (`cwd`) | Builds a coding agent for that workspace. The reply's `sessionId` is the Symphony session id. One process can hold several sessions. |
+| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, or `max_tokens`. |
+| `session/cancel` | `Interrupt("user_cancel")`. |
+| `session/update` | Sent for `text_delta` (`agent_message_chunk`), `reasoning_delta` (`agent_thought_chunk`), tool events (`tool_call`, `tool_call_update`), `context` (`usage_update`), and injected user input (`user_message_chunk`). |
+| `session/request_permission` | Sent for a `question_asked` event that has choices, such as an approval. The selected option is returned to the run as an `Answer`. |
+| `_symphony/steer` (`sessionId`, `prompt`) | Extension. `UserInput`: adds a user message before the run's next model call. Replies `{"accepted": bool}`. Advertised under `agentCapabilities._meta.symphony.steer`. |
+
+### Limits
+
+- `session/load` is not implemented (`loadSession` is `false`). Start a new
+  session instead.
+- Prompts are flattened to text. `text`, `resource_link`, and text
+  `resource` blocks are read; images and audio are not.
+- `mcpServers` in `session/new` is ignored.
+- Only the root agent is narrated. A subagent appears as the parent's
+  `spawn_agent` tool call.
+- A question without choices (a free-text `ask_user`) cannot be expressed as
+  a permission request, so it takes its default answer.
+- A cancelled or malformed permission outcome denies an approval.
+- Config options and slash commands are not exposed.

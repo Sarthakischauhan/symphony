@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Codebase reduction (breaking for anyone importing internals):
+
+- Removed: voice mode (`/voice`, Ctrl+A), Langfuse tracing (`/langfuse`, the `langfuse` extra) and the Jev critic (`/jev`, `--jev`, `jev_decision`). Saved configs with `langfuse` or `evaluation` keys still load.
+- `core_harness` is eight modules; import everything public from `core_harness` itself. `core_server` is `config`, `runs` and `app`; `openapi.json` is unchanged.
+- `coding_agent` subpackage `__init__` files no longer re-export; import from the defining module. The stdio and ACP hosts are `coding_agent.protocols.stdio` and `.acp`; shared slash commands and session requests are `coding_agent.protocols.commands` and `.requests`.
+- Sessions use format v2: `~/.symphony/sessions/v2/<id>/` holds `messages.jsonl`, `events.jsonl` and `session.json`. Sessions from earlier releases are no longer read or migrated, and the legacy `~/.symphony/protocols` state is ignored.
+- Docs are three guides: `docs/user-guide.md`, `docs/reference.md` and `docs/developer-guide.md`.
+
 Release preparation for `core-server` 0.0.1, its first PyPI release (not uploaded yet).
 
 - `GET /health` and the OpenAPI `info.version` report the installed package version instead of a hard-coded 0.4.0.
@@ -233,7 +241,7 @@ by `symphony web --update`, once.
   capability token kept in the URL fragment. The frontend is not in the wheel:
   each GitHub release carries `web-<version>.tar.gz` and its `.sha256`, which
   `install.sh`, the self-update, and `symphony web --update` install under
-  `~/.symphony/web/`. See the [Web guide](docs/developer-guide/web.md).
+  `~/.symphony/web/`. See the [Web guide](docs/developer-guide.md#symphony-web).
 - `symphony web` serves the web bundle for the installed `symphony-code`
   release. A first run, or a run after `uv tool upgrade`, downloads and
   switches to the matching `web-<version>.tar.gz` before starting; the old
@@ -408,7 +416,7 @@ This section records historical release behavior, including features since remov
 The 0.1.0 project release included distributions named `symphony-core`,
 `symphony-harness`, and `symphony-code`. This history does not guarantee that
 the packages are currently installable from PyPI; check the current
-[installation guide](docs/getting-started/installation.md). `core-server` was
+[installation guide](docs/user-guide.md#install-symphony). `core-server` was
 kept in the workspace and was not part of that release.
 
 ### symphony-core

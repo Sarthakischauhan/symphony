@@ -15,52 +15,52 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.timer import Timer
 
-from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.addons.persistence.active import SessionLease, claim_session
-from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TopBar
 from coding_agent.commands.catalog import model_options
+from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
+from coding_agent.config.paths import DEFAULT_THEME, saved_theme
+from coding_agent.tui.base import ModalBase
+from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TerminalTitleSurface, TopBar
 from coding_agent.tui.composer import (
     Composer,
+    ComposerSurface,
     PromptInput,
+    QuestionSurface,
     QueuedPrompt,
     QueuedTurn,
     SlashMenu,
 )
-from coding_agent.tui.composer.surface import ComposerSurface
-from coding_agent.tui.runtime.state import UiRunState
-from coding_agent.tui.runtime.subagent import SubagentSurface
-from coding_agent.tui.runtime.turn import TurnSurface
-from coding_agent.tui.screens.ask import QuestionSurface
-from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
-from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.terminal_title import TerminalTitleSurface
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME, PaletteVariables
-from coding_agent.tui.theme.load import theme_signature
-from coding_agent.tui.theme.surface import ThemeSurface
-from coding_agent.tui.tools.images import dropped_image_paths
-from coding_agent.tui.transcript.welcome import WelcomeSummary
-from coding_agent.tui.transcript import (
-    AssistantMessage,
-    ReasoningWidget,
-    RunProcess,
-    ThinkingStatus,
-    TranscriptScroll,
-    TranscriptSurface,
-    Welcome,
+from coding_agent.tui.events import UiRunState
+from coding_agent.tui.images import dropped_image_paths
+from coding_agent.tui.panels import WorkspaceFileIndex
+from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus, TranscriptSurface
+from coding_agent.tui.subagents import SubagentSurface
+from coding_agent.tui.runs import TurnSurface
+from coding_agent.tui.theme import (
+    APP_CSS,
+    SYMPHONY_RICH_THEME,
+    PaletteVariables,
+    ThemeConfigError,
+    effective_palette,
+    load_active_theme,
+    publish_theme,
+    selected_palette,
+    theme_signature,
 )
+from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll
+from coding_agent.tui.welcome import Welcome, WelcomeSummary
 from core_ai import has_configured_provider
 
 if TYPE_CHECKING:
-    from coding_agent.addons.voice import VoiceAddon
-    from coding_agent.tui.runtime import EventPresenter, SubagentRecord, TextualEventSink
-    from coding_agent.tui.theme.plugin_palette import ThemePalette
-    from coding_agent.tui.tools import ToolCallSummary, ToolCallWidget
-    from core_harness import Op
-    from coding_agent.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
-    from coding_agent.tui.commands.manager import CommandManager
-    from coding_agent.tui.composer.voice import VoiceCapture, VoiceTranscriber
-    from coding_agent.tui.composer.voice_mode import VoiceSession
+    from coding_agent.config.config import CodingAgentConfig
+    from coding_agent.tui.commands import CommandManager
+    from coding_agent.tui.events import EventPresenter
+    from coding_agent.tui.subagents import SubagentRecord
+    from coding_agent.tui.sink import TextualEventSink
+    from coding_agent.tui.theme import ThemeDocument, ThemePalette
+    from coding_agent.tui.tool_views import ToolCallSummary, ToolCallWidget
+    from core_harness import Op
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -87,6 +87,79 @@ _IMAGE_DROP_SUFFIXES = (
 )
 
 
+class ThemeSurface:
+    """Applies the saved theme, ``/theme`` choices and theme.toml edits to the running app."""
+
+    def _restore_selected_theme(self) -> None:
+        """Apply the theme saved in config. One that no longer exists falls back to the default with a notice."""
+        if saved_theme() == DEFAULT_THEME:
+            return
+        try:
+            palette = selected_palette(self.config, self.workspace)
+        except ValueError as exc:
+            self.add_notice(f"Theme {self.config.theme!r} is unavailable ({exc}); using the default.", "warning")
+            return
+        if palette is not None:
+            self.show_theme(palette)
+
+    def show_theme(self, palette: ThemePalette | None) -> None:
+        """Repaint the TUI with a plugin theme's palette (None is Symphony's default).
+
+        The user's own theme.toml still wins, so this may change nothing on screen.
+        Text already in the transcript keeps the colors it was written with.
+        """
+        self._palette = palette
+        self._apply_document(load_active_theme(palette))
+        self._theme_signature = theme_signature()
+
+    def _reload_theme_if_changed(self) -> None:
+        """Repaint when ~/.symphony/theme.toml (or the packaged fallback) changes.
+
+        A half-written or invalid file is ignored so a save in progress does
+        not blank the running session. The previous theme stays up.
+        """
+        signature = theme_signature()
+        if signature is None or signature == self._theme_signature:
+            return
+        try:
+            document = load_active_theme(self._palette)
+        except (OSError, ThemeConfigError):
+            return
+        self._apply_document(document)
+        self._theme_signature = signature
+
+    def _apply_document(self, document: ThemeDocument) -> None:
+        publish_theme(document)
+        # ANSI themes hand their terminal colors to the terminal; others convert them to RGB.
+        palette = effective_palette(self._palette)
+        self.ansi_color = palette is not None and palette.ansi
+        # A console copies a theme's styles when it is pushed, so push the updated one again.
+        self.console.pop_theme()
+        self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
+        # reparse() rereads whatever is already stored. Replace the app's source
+        # first, or an edit to the CSS body never reaches the widgets. Widget and
+        # screen sources stay: an open picker keeps its own styles.
+        sources = self.stylesheet.source
+        for key in [key for key, source in sources.items() if source.content == self._applied_css]:
+            del sources[key]
+        self.stylesheet.add_source(document.app_css, is_default_css=True)
+        self._applied_css = document.app_css
+        # Screen CSS names the palette as $palette-* variables; give them the new colors.
+        self.stylesheet.set_variables(self.get_css_variables())
+        self.stylesheet.reparse()
+        for screen in self.screen_stack:
+            self.stylesheet.update(screen)
+            # Code views bake their colours in when built, so rebuild an open drawer.
+            from coding_agent.tui.tool_views import ToolCallModal
+
+            if isinstance(screen, ToolCallModal):
+                screen.restyle()
+        self.refresh(repaint=True, layout=True)
+        for topbar in self.query(TopBar):
+            topbar.refresh_theme()
+        self._set_status("")
+
+
 class CodingAgentApp(
     TranscriptSurface,
     SubagentSurface,
@@ -111,8 +184,7 @@ class CodingAgentApp(
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+l", "clear_transcript", "Clear", show=False),
         Binding("ctrl+y", "copy_selection", "Copy selection", show=False),
-        Binding("ctrl+a", "voice", "Voice", show=False, priority=True),
-        Binding("escape", "cancel_voice", "Leave voice", show=False, priority=True),
+        Binding("escape", "escape", "Cancel", show=False, priority=True),
         Binding("escape", "cancel_run", "Cancel", show=True, priority=True),
         Binding("ctrl+x", "cancel_run", "Cancel", show=False, priority=True),
     ]
@@ -126,7 +198,6 @@ class CodingAgentApp(
         model_id: Optional[str] = None,
         session_id: Optional[str] = None,
         enable_learning: Optional[bool] = None,
-        enable_jev: Optional[bool] = None,
         unattended: bool = False,
         profile_name: Optional[str] = None,
     ) -> None:
@@ -137,13 +208,9 @@ class CodingAgentApp(
         self.session_id = session_id
         self._resumed = session_id is not None
         self.enable_learning = enable_learning
-        self.enable_jev = enable_jev
-        self.jev_rule = ""
         overrides: dict[str, Any] = {}
         if enable_learning is not None:
             overrides["learning"] = {"enabled": enable_learning}
-        if enable_jev is not None:
-            overrides["evaluation"] = {"enabled": enable_jev}
         if unattended:
             overrides["unattended"] = True
         self._config_overrides = overrides or None
@@ -197,28 +264,18 @@ class CodingAgentApp(
         self._theme_timer = None
         self._palette: ThemePalette | None = None
         self._applied_css = APP_CSS
-        self._voice_active = False
-        self._voice_finish = False
-        self._voice_text = ""
-        self._voice_parts: list[str] = []
-        self._voice_border_light = True
-        self._voice_timer: Optional[Timer] = None
-        self._voice_addon: Optional[VoiceAddon] = None
-        self._voice_session: Optional[VoiceSession] = None
-        self._voice_capture: Optional[VoiceCapture] = None
-        self._voice_transcriber: Optional[VoiceTranscriber] = None
 
     @cached_property
     def config(self) -> CodingAgentConfig:
         """Saved settings with this launch's overrides. pydantic loads here, after the first paint."""
-        from coding_agent.config import ensure_spawn_settings
+        from coding_agent.config.config import ensure_spawn_settings
 
         return ensure_spawn_settings(self.workspace, overrides=self._config_overrides)
 
     @cached_property
     def sink(self) -> TextualEventSink:
         """The agent's event sink, bound to this app. core_harness loads here, with the agent."""
-        from coding_agent.tui.runtime.sink import TextualEventSink
+        from coding_agent.tui.sink import TextualEventSink
 
         sink = TextualEventSink(workspace=self.workspace)
         sink.bind(self)
@@ -227,7 +284,7 @@ class CodingAgentApp(
     @cached_property
     def _command_manager(self) -> CommandManager:
         """Slash-command handlers, loaded with their screens on the first command."""
-        from coding_agent.tui.commands.manager import CommandManager
+        from coding_agent.tui.commands import CommandManager
 
         return CommandManager(self)
 
@@ -292,7 +349,7 @@ class CodingAgentApp(
         # Approval choices sit directly above the composer, where the eye is
         # when the agent stops to ask.
         yield SlashMenu(id="approval-menu")
-        yield Composer(id="composer", menus=self, voice_active=lambda: self._voice_active)
+        yield Composer(id="composer", menus=self)
         yield StatusBar(id="status")
 
     def on_mount(self) -> None:
@@ -311,7 +368,7 @@ class CodingAgentApp(
         topbar = self.query_one("#topbar", TopBar)
         from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
-        from coding_agent.tui.runtime.events import EventPresenter
+        from coding_agent.tui.events import EventPresenter
 
         self._presenter = EventPresenter(
             state=self._ui_state,
@@ -319,8 +376,6 @@ class CodingAgentApp(
             set_status=self._set_status,
             workspace=str(self.workspace),
             schedule_flush=self._schedule_stream_flush,
-            speak=self.feed_voice,
-            jev_decision=self.jev_decision,
             saved_costs=self.saved_costs,
         )
         # Outside the try: a broken config.json is not an offline provider.
@@ -332,12 +387,11 @@ class CodingAgentApp(
                 model_id=self.model_id,
                 session_id=self.session_id,
                 enable_learning=self.enable_learning,
-                enable_jev=self.enable_jev,
                 config=config,
                 client="tui",
                 profile_name=self.profile_name,
             )
-            from coding_agent.protocols.stdio.commands import load_state
+            from coding_agent.protocols.commands import load_state
 
             load_state(self._agent)
             self.sink.fields.bind(self._agent)
@@ -385,7 +439,6 @@ class CodingAgentApp(
 
     async def _refresh_model_catalog(self) -> None:
         import httpx
-
         from core_ai.models.discovery import refresh_models
 
         agent = self._agent
@@ -400,7 +453,7 @@ class CodingAgentApp(
 
     def on_welcome_resume_requested(self, message: Welcome.ResumeRequested) -> None:
         message.stop()
-        from coding_agent.tui.commands.manager import resume_session
+        from coding_agent.tui.commands import resume_session
 
         self.run_worker(resume_session(self, message.session_id), exclusive=True, group="resume-session")
 
@@ -410,7 +463,7 @@ class CodingAgentApp(
 
     def show_cost_breakdown(self) -> None:
         """Open the per-model spend for this session, from a click on the cost."""
-        from coding_agent.tui.screens.cost import CostBreakdownScreen
+        from coding_agent.tui.modals import CostBreakdownScreen
 
         costs = self._ui_state.metrics.model_costs
         if not costs:
@@ -419,14 +472,14 @@ class CodingAgentApp(
 
     def show_artifacts(self) -> None:
         """Open the latest version of each session artifact in a list."""
-        from coding_agent.tui.screens.artifacts import ArtifactsScreen
+        from coding_agent.tui.transcript import ArtifactsScreen
 
         if self._session_artifacts:
             self.push_screen(ArtifactsScreen(list(self._session_artifacts.values())))
 
     def show_model_picker(self) -> None:
         """Open the same model list as ``/model``, from a click on the model name."""
-        from coding_agent.tui.commands.manager import show_model_picker
+        from coding_agent.tui.commands import show_model_picker
 
         if self._agent is None:
             self.add_notice(OFFLINE_HINT, "error")
@@ -483,7 +536,7 @@ class CodingAgentApp(
         approval_menu.set_commands(())
         self._cancel_active_run("user_cancel")
         if not already:
-            from coding_agent.tui.chrome.footer import update_banner
+            from coding_agent.tui.chrome import update_banner
 
             banner = update_banner("cancelling")
             if banner is not None:
@@ -501,35 +554,18 @@ class CodingAgentApp(
             self._agent.learning_loop.cancel()
         self.exit()
 
-    def action_voice(self) -> None:
-        """Start voice mode, or finish it. Ctrl+A and ``/voice`` both land here."""
-        from coding_agent.tui.composer.voice_mode import toggle_voice
-
-        toggle_voice(self)
-
-    def action_cancel_voice(self) -> None:
-        """Escape leaves voice mode. When voice is off, cancel the run instead."""
-        if isinstance(self.screen, ModalScreen):
-            self._escape_confirm_until = 0.0
-            self.action_cancel_run()
+    def action_escape(self) -> None:
+        """Close a modal or menu at once; a running turn needs a second Esc within 3s."""
+        if self._run_cancellable and not isinstance(self.screen, ModalScreen) \
+                and time.monotonic() > self._escape_confirm_until:
+            self._escape_confirm_until = time.monotonic() + 3.0
+            self.add_update("Press Esc again to cancel the run", "Esc again within 3 seconds")
             return
-        if not self._voice_active:
-            if not self._run_cancellable:
-                self._escape_confirm_until = 0.0
-                self.action_cancel_run()
-            elif time.monotonic() > self._escape_confirm_until:
-                self._escape_confirm_until = time.monotonic() + 3.0
-                self.add_update("Press Esc again to cancel the run", "Esc again within 3 seconds")
-            else:
-                self._escape_confirm_until = 0.0
-                self.action_cancel_run()
-            return
-        from coding_agent.tui.composer.voice_mode import stop_voice
-
-        stop_voice(self, reason="toggled")
+        self._escape_confirm_until = 0.0
+        self.action_cancel_run()
 
     def action_dashboard(self) -> None:
-        from coding_agent.tui.screens.dashboard import AgentDashboard
+        from coding_agent.tui.panels import AgentDashboard
 
         self.push_screen(AgentDashboard(
             self._agent.harness if self._agent is not None else None,
@@ -556,14 +592,6 @@ class CodingAgentApp(
             held.release()
 
     async def on_unmount(self) -> None:
-        from coding_agent.tui.composer.voice_mode import close_voice_addon
-
-        if self._voice_session is not None:
-            # A listen() still running in a thread worker would hold the mic.
-            self._voice_session.capture.close()
-        # Exiting: give the audio threads a bounded moment to release the
-        # devices instead of leaving them to interpreter shutdown.
-        close_voice_addon(self, timeout=2.0)
         if self._session_lease is not None:
             self._session_lease.release()
             self._session_lease = None
@@ -581,7 +609,6 @@ def run_tui(
     model_id: Optional[str] = None,
     session_id: Optional[str] = None,
     enable_learning: Optional[bool] = None,
-    enable_jev: Optional[bool] = None,
     unattended: bool = False,
     profile_name: Optional[str] = None,
 ) -> None:
@@ -589,7 +616,7 @@ def run_tui(
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
     if not has_configured_provider():
-        from coding_agent.tui.screens.onboard import OnboardApp
+        from coding_agent.tui.startup import OnboardApp
 
         OnboardApp(workspace).run()
         load_provider_env(workspace)
@@ -598,7 +625,6 @@ def run_tui(
         model_id=model_id,
         session_id=session_id,
         enable_learning=enable_learning,
-        enable_jev=enable_jev,
         unattended=unattended,
         profile_name=profile_name,
     ).run()

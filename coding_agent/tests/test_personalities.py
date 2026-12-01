@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from coding_agent.agent import CodingAgent
-from coding_agent.config import (
+from coding_agent.config.config import (
     CodingAgentConfig,
     LearningConfig,
     ensure_spawn_settings,
@@ -20,12 +20,12 @@ from coding_agent.config.personalities import (
     get,
     load_personalities,
 )
-from coding_agent.tui.commands.catalog import (
+from coding_agent.commands.catalog import (
     find_personality,
     personality_matches,
     personality_options,
 )
-from coding_agent.tui.commands.manager import select_personality
+from coding_agent.tui.commands import select_personality
 from core_ai import ModelRegistry
 
 

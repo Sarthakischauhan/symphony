@@ -1,0 +1,563 @@
+# User guide
+
+## Install Symphony
+
+Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1**, and `symphony-code` **0.0.3**, are published on PyPI:
+
+| PyPI package | Import | What it is |
+| --- | --- | --- |
+| `symphony-core` | `core_ai` | Model providers and streaming types |
+| `symphony-harness` | `core_harness` | Agent loop, tools, limits, and events |
+| `symphony-code` | `coding_agent` | Coding agent and `symphony` terminal command |
+
+`core-server` is prepared for its first PyPI release, 0.0.1, but not uploaded yet, and `symphony-browser` is not published. Use them from a source checkout.
+
+### Install a published package
+
+```sh
+python -m pip install symphony-code
+symphony --workspace /path/to/project
+```
+
+`symphony-code` depends on `symphony-core` and `symphony-harness`, so that one install includes them. Install a library on its own when you do not want the coding agent:
+
+```sh
+python -m pip install symphony-core
+python -m pip install symphony-harness
+```
+
+`symphony`, `symphony-code`, and `coding-agent-tui` launch the same terminal application.
+
+### Install with uv
+
+Install [uv](https://docs.astral.sh/uv/) first. To put the coding agent on your PATH:
+
+```sh
+uv tool install symphony-code
+symphony --workspace /path/to/project
+```
+
+Upgrade later with `uv tool upgrade symphony-code`. Run it once without installing the tool with `uvx symphony-code --workspace /path/to/project`.
+
+To depend on a package from a project:
+
+```sh
+uv add symphony-code
+uv add symphony-core
+uv add symphony-harness
+```
+
+`uv add symphony-code` pulls in `symphony-core` and `symphony-harness`. Use the two library commands only when the project does not need the coding agent.
+
+You also need credentials for a supported model provider. The first launch can guide that setup. See the [quickstart](#your-first-coding-task) and the [environment reference](reference.md#environment-variables).
+
+**Safety:** workspace tools and shell commands run with your user permissions. Approval prompts are not a sandbox. Read [SECURITY.md](../SECURITY.md) before using Symphony with an untrusted workspace or unattended.
+
+### Work from source
+
+Contributors, and anyone using `core-server` or `symphony-browser`, clone the workspace:
+
+```sh
+git clone https://github.com/Sarthakischauhan/symphony.git
+cd symphony
+uv sync
+uv run --package symphony-code symphony --workspace /path/to/project
+```
+
+The current directory is the default workspace. Check the checkout with `uv run pytest`. The published packages match their corresponding releases; `main` can contain newer changes that are not on PyPI yet.
+
+## Your first coding task
+
+This walkthrough takes you to a change you can inspect on disk. If Symphony is not installed yet, follow [Install Symphony](#install-symphony) first. A source checkout is optional.
+
+### 1. Start in the project you want to edit
+
+From the Symphony repository, launch it with your target workspace:
+
+```sh
+uv run --package symphony-code symphony --workspace /path/to/project
+```
+
+On first launch, add a provider when prompted, or set an API key before starting. For example:
+
+```sh
+export OPENAI_API_KEY=sk-...
+uv run --package symphony-code symphony --workspace /path/to/project
+```
+
+Keys entered during onboarding are stored under `~/.symphony`; see [provider configuration](#configure-symphony-code) before changing how credentials are stored.
+
+### 2. Ask for a checkable change
+
+Try a small task with an obvious result:
+
+```text
+Create hello.py with a greet() function and a test, then run the test.
+```
+
+Read the proposed actions. Symphony may ask before running shell commands or overwriting files. Inspect the resulting diff and test output yourself; a model's completion message is not proof that a task is correct.
+
+### 3. Use the controls
+
+- Type `/` to discover slash commands; `/model` selects a model.
+- Type `@` at the end of a workspace-path mention to get file suggestions.
+- Press `Esc` or `Ctrl+X` to cancel an active run.
+- Press `Ctrl+B` to open the agent dashboard; `Ctrl+G` opens subagent sessions.
+
+The [TUI guide](#use-the-terminal-interface) explains the transcript and keyboard controls. The [tool guide](#workspace-tools) describes what the agent can do in your workspace.
+
+### 4. Continue later
+
+Start the session picker with:
+
+```sh
+uv run --package symphony-code symphony --resume
+```
+
+Session storage and recovery options are explained in [Sessions](#sessions).
+
+## Use the terminal interface
+
+Symphony Code presents your task, model response, tool activity, and approval requests in one terminal conversation. Launch it from the repository workspace with `uv run --package symphony-code symphony`; use `--workspace PATH` to choose the project. See [Quickstart](#your-first-coding-task) for the first run.
+
+### The start screen
+
+Before the first message, a card at the top shows whether the workspace has an `AGENTS.md`, how many skills and plugins loaded, and the active personality. Beside or below it are your five most recent conversations. Click one to reopen it in place. A tip under the card changes every few seconds. A `art = [...]` list in `.symphony/dashboard.toml` replaces the logo. The card drops recent rows and padding to fit short terminals.
+
+### The conversation
+
+Type a request in the composer and press Enter. While a run is active, the transcript shows model output and tool activity; approval or question prompts appear when interaction is needed. Review changes in your project—the transcript is a record of activity, not a substitute for checking the result.
+
+### Tool activity
+
+Tool calls show up the way Grok Build's scrollback shows them:
+
+- **Reading and searching fold.** A run of reads and searches becomes one row that counts what happened, such as `Read 3 files, Searched 2 patterns`. The verbs are present tense while a call is still running. Click the row, or press Enter on it, to list the calls; click a finished call to open its details.
+- **Every other call keeps its own row**, such as `Update app.py +9 -0` or `Bash uv run pytest`. A running command shows its last output lines under the row. Click a finished row, or press Enter, to open its diff or output in place. Double-click it, or press `o`, to open the details drawer on the right: switch views with `1`–`9` or Tab (an edit has Diff, Split and Arguments; a command has Output, Command and Arguments), with search, wrap, and copy. Code in the drawer is highlighted in the theme's colors, and a read is numbered from the line it started at.
+- **Long runs trim themselves.** Past 10 rows in a row, the older ones fold behind a row that counts them, such as `Edited 8 files, Ran 3 commands`. Click it to show them again.
+
+Reads and edits count distinct files, so six edits to one file read `Edited 1 file`. When the run finishes, its work folds into a single summary above the final reply; subagents, generated images, and background jobs stay where they are.
+
+### Controls
+
+| Action | Control |
+| --- | --- |
+| Open the slash-command menu | Type `/` |
+| Get workspace-path suggestions | Type `@` at the end of a path mention |
+| Cancel an active run | `Esc` or `Ctrl+X` |
+| Open subagent sessions | `Ctrl+G` |
+| Open the agent dashboard | `Ctrl+B` |
+
+You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
+
+### Continue a conversation
+
+Use `/new` to start a fresh session. Click a recent conversation on the start screen to reopen it, or launch with `--resume` to choose any saved session. A conversation open in another Symphony window cannot be reopened until that window moves on. Session storage and recovery behavior are documented in [Sessions](#sessions).
+
+### Commands and configuration
+
+Type `/` to discover commands, or consult the [slash-command reference](reference.md#slash-commands). Change colors with `/theme` ([themes](#themes)). Change provider credentials and approval defaults in [Configuration](#configure-symphony-code).
+
+## Configure Symphony Code
+
+### Agent profiles
+
+Select a named profile with `symphony --profile reviewer` or `symphony run --unattended --profile reviewer "Review the changes"`. Profiles live at `.symphony/agents/NAME.yaml` (or `.yml`) in the workspace, or under `~/.symphony/agents/`; a project profile takes precedence. `SYMPHONY_HOME` overrides the user directory. Names contain only letters, numbers, `_`, and `-`.
+
+```yaml
+name: reviewer
+model: anthropic:claude-sonnet-4-6
+instructions: |
+  Review changes for correctness and missing tests.
+tools:
+  - read_file
+  - search
+```
+
+To use a profile for a delegated task, ask the main agent to use that profile when spawning a child. Child profiles may only select tools already available to the parent, and cannot change approval rules. The parent can select a model from the configured providers' model catalog; an explicit choice overrides the profile model, and otherwise the child inherits the parent model. Catalog entries do not guarantee availability on your account. While a child is running, `Ctrl+G` opens its transcript, where you can send guidance from the same composer as the main conversation. A finished child takes no more messages from you: press `f` on its screen to fork its conversation into a new one, which opens the way `/fork` does. The parent can use `message_agent` (which can still continue a completed child) to message a child or list its children with an empty child ID. Children remain available for reuse during the current process only.
+
+All fields are optional; if supplied, `name` must match the filename. `model` is a default, overridden by `--model`. `instructions` supplement the base prompt. `tools` is an exact allowlist of registered tools, including addon tools, `spawn_agent`, and `message_agent`; omit it to keep the normal tool set. Unknown tools and fields are errors. An allowlist is not a sandbox: tools such as `bash` can perform arbitrary actions with your permissions. Profiles do not change approvals or child-agent security policy. Profiles are selected explicitly and are not saved with a session; select the same profile when resuming. `--resume --continue` does not accept a profile.
+
+
+Set up a model provider, choose defaults, and decide how the coding agent asks before acting. For workspace setup, start with the [quickstart](#your-first-coding-task); the complete environment-variable list is in the [environment reference](reference.md#environment-variables).
+
+### Providers and models
+
+On first launch, Symphony can help configure a provider. In the TUI, use `/login` to add or change credentials and `/model` to choose a model. API keys can also be set in the process environment or `.env` files. Do not commit credentials. Provider priority, subscription login, local providers, and model overrides are documented in the [environment reference](reference.md#environment-variables).
+
+The TUI refreshes model metadata from the public [models.dev catalog](https://models.dev/) in a background subprocess at startup for configured OpenAI, Anthropic, Gemini and Grok providers. Fetching and parsing do not run on the UI event loop. No provider credentials are sent to models.dev. If the refresh fails, the bundled catalog remains available. A listing does not guarantee that your API key, subscription, endpoint or account has access to that model; the provider determines access and may reject a request.
+
+### Settings file
+
+Coding-agent settings are stored in the user-wide `~/.symphony/config.json` file, or in the directory selected by `SYMPHONY_HOME`. The same settings apply across projects; workspace paths do not select a separate config file. First launch creates the file with defaults. You can edit it directly, but keep valid JSON and use the documented schema.
+
+Configuration is loaded and maintained as a complete settings file. The TUI creates `~/.symphony/config.json` with defaults on first launch; edit that file to customize settings. For example, to require a prompt before bash commands:
+
+```json
+{
+  "approvals": {
+    "mode": "ask",
+    "require_for_bash": true
+  }
+}
+```
+
+Known settings are validated. Unrecognized settings are ignored when the file is loaded and removed the next time Symphony refreshes it, including settings added by a newer version. Keep a backup if you switch between versions and want to preserve those settings.
+
+### Updates
+
+Before the TUI starts, an installed `symphony-code` release is compared with the latest release on PyPI. Only a uv tool install of the PyPI release (what `install.sh` or `uv tool install symphony-code` sets up, as `uv tool list` reports it) is ever upgraded, with `uv tool install --upgrade`. A run from a source checkout, a local `file://` install (editable or not), a git install, and a pip install are never replaced; upgrade a pip install with pip yourself. When the versions differ, Symphony opens a screen with **Update now** and **Not now**. Set `updates.auto` to install the newer release without that screen:
+
+```json
+{
+  "updates": {
+    "enabled": true,
+    "auto": false
+  }
+}
+```
+
+`updates.enabled: false` skips the check. `SYMPHONY_NO_UPDATE_CHECK=1` skips it for one process. An unattended command updates only when `auto` is already true; otherwise it keeps the installed version instead of prompting. Run `symphony update` to update explicitly without reading the config. After a successful update, restart `symphony`. A failed download or install leaves the current version running.
+
+Older Symphony releases can reject settings written by a newer release, including `theme`. If that older release does not support `symphony update`, upgrade it directly with `uv tool install --upgrade symphony-code`. This preserves the config file. Removing an unrecognized setting is also possible, but loses that setting.
+
+### Tool approvals
+
+By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, and web searches. The coding-agent approval add-on—not the generic harness—implements these prompts. Deny rules are checked first and block a matching tool call; otherwise allow patterns skip a prompt. `approvals.deny` applies in every mode; `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session and is not necessarily a persistent config edit.
+
+Patterns match the bash command or the file path. A web search is matched as `web_search:<query>`, so a bash rule such as `git *` never applies to a search. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt.
+
+**Approvals are not a sandbox.** Bash and workspace tools execute with the current user's permissions; absolute paths are available. A bare `CoreHarness` has no approval policy. Review [Security](../SECURITY.md) before changing defaults or running unattended.
+
+### Unattended runs
+
+The headless `symphony run` command requires `--unattended` to acknowledge automatic approvals. Deny rules still apply, but they are not a containment mechanism. Use a disposable environment for tasks you cannot trust. See the [CLI reference](reference.md#symphony-run-headless-coding-run).
+
+### Theme
+
+`theme` in `config.json` is `"default"` or the name of a plugin theme such as `"dracula:Dracula"`. Set it with `/theme` or `symphony themes use`; see [themes](#themes).
+
+### Skills and plugins
+
+Skills are prompt files the model reads when they match the task; plugins package skills and addon code. Install and manage both from the shell or from the TUI with `symphony skills ...` / `/skills ...` and `symphony plugins ...` / `/plugins ...`; see the [plugin guide](#plugins), the [CLI reference](reference.md#command-line-reference), and the [developer guide](developer-guide.md#skills-and-plugins). Plugin state (installed, enabled) is kept in `plugins/state.json` under the Symphony home, not in `config.json`.
+
+The `skills` and `plugins` sections of `config.json`:
+
+```json
+{
+  "skills": {
+    "enabled": true,
+    "max_skills": 100,
+    "max_context_tokens": 6000,
+    "roots": [],
+    "settings": {"orient": "name-only", "deploy": "manual"},
+    "disabled": ["noisy-skill"]
+  },
+  "plugins": {"enabled": true}
+}
+```
+
+- `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/installed` shows each skill's token cost and what was trimmed.
+- `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed; point the model at its `SKILL.md` path yourself). `symphony skills mode` edits it.
+- `disabled` skills are not loaded. `symphony skills disable` edits it.
+- `plugins.enabled: false` turns every plugin off.
+
+`plugins.entries` and `plugins.authorized_roots` are still accepted so a config written by 0.0.5 loads, but nothing reads them. `plugins.enabled` is the switch. Install plugins with `symphony plugins add`; enabled state is kept in `plugins/state.json`. Plugin addon code runs with your permissions while the plugin is enabled. Disable it with `symphony plugins disable <name>`.
+
+### Context
+
+The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
+
+## Sessions
+
+Symphony Code saves conversations so you can inspect or continue work later. Sessions can include messages, tool activity, images, checkpoints, and compaction data; treat the archive as private project data.
+
+### Resume a session
+
+From the repository workspace, open the session picker:
+
+```sh
+uv run --package symphony-code symphony --resume
+```
+
+You can also use `/new` in the TUI to begin a fresh conversation. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
+
+### Fork a conversation
+
+In the terminal UI, run `/fork`. In Symphony Web, choose **Fork
+session**. Either one copies the conversation through its latest completed turn
+and opens that copy as a separate session. A turn that is still running is not
+included. You can send a new prompt there without changing the original transcript.
+
+Forking copies the conversation, not the Git worktree. Files on disk stay as they
+are, and running jobs and subagents stay with the original. The [stdio
+protocol](reference.md#fork-a-session)
+exposes the same operation to other clients.
+
+### Where data lives
+
+By default, user-level data is stored below `~/.symphony/`; set `SYMPHONY_HOME` to use another home directory. Keep session archives out of version control and restrict access: they can contain prompts, private code, tool output, and image attachments.
+
+Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sessions: `~/.symphony/tui/sessions/v2/`):
+
+| File | Holds |
+| --- | --- |
+| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
+| `events.jsonl` | The event journal used to redraw history (never token deltas) |
+| `session.json` | Client, title, message count, latest checkpoint, costs and fork lineage |
+| `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
+
+Sessions saved by releases before this format live outside `v2/` and are not opened; delete them when you no longer need them. Do not edit active session files by hand.
+
+### Use sessions in an application
+
+The generic harness exposes conversation state and a session identifier, but persistent session storage is a product concern. See the [harness guide](developer-guide.md#symphony-harness) for continuing runs and the [event reference](developer-guide.md#control-plane-events-overview) for run lifecycle events.
+
+## Workspace tools
+
+Symphony Code gives the model a set of tools for working in the selected workspace. Tools are capabilities: if one can read files or execute commands, the agent can use that capability as part of a task. Review actions and results; this is not a sandbox.
+
+### Available tools
+
+| Tool | Use |
+| --- | --- |
+| `read_file` | Read a workspace file |
+| `write_file` | Create or replace a file |
+| `patch` | Apply a targeted text change |
+| `search` | Find files and matching text |
+| `web_search` | Look up documentation and other pages on the web |
+| `bash` | Run a shell command |
+| `generate_image` | Create an image asset |
+| `save_artifact` | Keep an html, csv, json or image file (or a website folder) as a session artifact |
+| `ask_user` | Request human input when the interface supports it |
+| `spawn_agent` | Delegate a bounded task to a child agent |
+
+The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
+
+### Questions
+
+`ask_user` can ask one question or up to four independent questions in sequence.
+Options can include descriptions, and questions can allow multiple selections.
+In the TUI, use ↑/↓ and Enter to choose; for multiple selections, use Space to
+mark choices and Enter to submit. Type a custom answer and press Enter instead
+when the options do not fit. Other hosts receive one question event at a time;
+for a multi-select question, an answer may be a JSON array of labels or a custom
+text answer. In unattended mode the tool does not wait for input.
+
+### Paths and shell commands
+
+Relative paths use the chosen workspace as their base, but absolute paths and `~` paths are allowed. Bash runs with the permissions of the Symphony process. The workspace setting is **not a path jail**. Do not ask Symphony to inspect secrets or run a command you would not run yourself.
+
+Interactive approval prompts can ask before selected operations. A harness used outside Symphony Code does not automatically provide those prompts. Read the [security policy](../SECURITY.md) before using unattended runs or untrusted workspaces.
+
+### Artifacts
+
+The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`) that the agent writes with `write_file`, `patch` or `generate_image` are kept as **artifacts** of the session, in `~/.symphony/sessions/v2/<session>/artifacts/` (TUI sessions: `~/.symphony/tui/sessions/v2/...`; `SYMPHONY_HOME` moves both). A folder below the workspace with an `index.html` is kept as one website, with its stylesheets, scripts and images. Each change that alters the content adds a version (`v1`, `v2`, ...); rewriting identical content adds nothing. Project plumbing is skipped: package manifests, `tsconfig*.json` and `*.config.json`, lockfiles, anything under `node_modules`, `.git`, `dist` or `build`, and patches to html or json files your git repository already tracks (outside a website folder). Files made another way, such as a command's output, are kept with `save_artifact`, which takes the path, the kind (`html`, `csv`, `json` or `image`) and an optional title.
+
+- **TUI:** each new artifact or version adds an `Artifact: <title>` row with its path. Click it to open the file with your system's default app.
+- **Symphony Web:** the **Artifacts** button lists the session's artifacts and previews them: a website in a sandboxed frame (its scripts run, but cannot reach Symphony or your session), a CSV as a table, JSON as a collapsible tree and images in a viewer.
+- **stdio hosts:** see `artifact_created`, `artifact_updated`, `artifacts_list` and `artifacts_get` in the [stdio protocol](reference.md#stdio-protocol).
+
+### Web search
+
+`web_search` needs no account or API key. It sends the query to [Exa](https://exa.ai)'s hosted search endpoint and returns titles, URLs, and text excerpts from the top results.
+
+- **The query leaves your machine.** Symphony asks before each search and shows the exact query. See [tool approvals](#tool-approvals) to change that.
+- **Results are untrusted web content.** They go into the model's context like any other tool output, so a page can try to steer the model. Review what the agent does after a search.
+- **Keyless use is rate limited.** When the limit is hit the tool returns an error and the agent can retry. Set `EXA_API_KEY` in your environment or `.env` to use your own Exa account instead; usage is then billed by Exa to that account.
+- **Turn it off** with `"tools": {"web_search": {"enabled": false}}` in `~/.symphony/config.json`. The tool is then not offered to the model at all.
+
+The tool searches only. It does not fetch arbitrary URLs.
+
+### Add a tool to your agent
+
+For a custom harness application, wrap an explicit Python callable with `core_harness.Tool` and register it on the harness. See the [harness guide](developer-guide.md#symphony-harness) and [extension guide](developer-guide.md#extend-the-harness).
+
+## Themes
+
+Plugins can ship color themes. Symphony reads them as data; installing a theme never runs code.
+
+### Use a theme from the Claude marketplace
+
+[claude-themes](https://github.com/matcra587/claude-themes) publishes Dracula, Nord, Gruvbox and others as plugins:
+
+```sh
+symphony plugins marketplace add matcra587/claude-themes
+symphony plugins add dracula@claude-themes
+symphony themes list
+symphony themes use dracula
+```
+
+Inside Symphony, `/theme` opens a picker. Moving the highlight previews each theme on the whole screen. Enter keeps it and Esc puts the old one back. `/theme dracula` switches without the picker.
+
+The choice is saved as `theme` in `config.json` (`"default"` unless you change it) and is applied the next time Symphony starts. Names are `<plugin>:<Theme Name>`, such as `dracula:Dracula (ANSI)`. A bare name works when only one plugin has it.
+
+`~/.symphony/theme.toml` (or `$SYMPHONY_HOME/theme.toml`) still wins. If that file exists, it replaces the chosen theme completely and the picker says so.
+
+### What a plugin provides
+
+A plugin's `themes/` directory holds one file per theme:
+
+- `*.json` in the Claude theme format: a `base` (`dark`, `light`, `dark-ansi`, `light-ansi`, or a daltonized variant) and an `overrides` map of Claude color slots.
+- `*.toml` in Symphony's own shape: an optional `name` and `base`, and a `[colors]` table with the same keys as `theme.toml`.
+
+A file that cannot be read is listed by `symphony plugins list` and skipped; the other themes still load.
+
+### How Claude slots map to Symphony colors
+
+| Claude slot | Symphony color |
+| --- | --- |
+| `text` | `foreground` |
+| `subtle` | `muted` |
+| `inactive` | `muted_dim` |
+| `promptBorder` | `edge` |
+| `claude` | `accent` |
+| `success` | `string` |
+| `error` | `keyword`, `type_keywords` |
+| `warning` | `number` |
+| `diffAdded`, `diffRemoved` | `diff_added`, `diff_removed` |
+| `selectionBg` | `overlay` |
+| `userMessageBackground` | `surface` |
+| `clawd_background` | `background` |
+
+Claude's own `background` slot is not used: in Claude it colors background-task labels, not the screen. A slot the theme leaves unset, or sets to something that is not a color, keeps the value from the palette of its `base`. Colors may be `#rrggbb`, `rgb(r,g,b)`, `ansi:<name>` or `ansi256(n)`.
+
+### ANSI themes
+
+A theme whose base ends in `-ansi` uses your terminal's own palette, so it looks like your terminal's colors. It leaves the terminal background alone, and code is highlighted with the terminal's ANSI colors. Other themes derive code colors from their own palette: Claude has no syntax colors, so Symphony borrows the theme's subagent hues.
+
+### Limits
+
+A theme recolors the top bar, composer, footer, transcript and code, as well as diff lines, transcript selection and the tool details drawer. An open drawer follows a theme switch. Text already in the transcript keeps the colors it was written with. Some dialogs and other Rich-rendered elements still use fixed colors and do not follow the theme. Claude themes do not define every Symphony or syntax color, so missing colors are derived from available slots or the base palette rather than being an exact one-to-one match.
+
+## Plugins
+
+A plugin is a directory Symphony can install on your machine. It can add skills, which are instructions the model reads, and one addon, which is Python code Symphony loads. Installing copies the files. It does not run them. The addon runs later, while the plugin is enabled, with your user permissions.
+
+### Install a plugin
+
+From a shell, in any directory:
+
+```sh
+symphony plugins add ./my-plugin
+symphony plugins add owner/repo
+symphony plugins add https://github.com/owner/repo@v1
+```
+
+A source can be a local path, `owner/repo` on GitHub, or a git URL. Add `@ref` to the URL to select a branch, tag, or commit. If the plugin is inside a subdirectory of that source, add `--path DIR`.
+
+To install from a marketplace, first add the catalog, then name the plugin:
+
+```sh
+symphony plugins marketplace add owner/marketplace-repo
+symphony plugins add plugin-name@marketplace-name
+```
+
+The same commands work inside Symphony as `/plugins add ...`. After installing or enabling a plugin in a running session, start a new session so the agent reloads it.
+
+### Where it is stored
+
+`symphony plugins add` copies the plugin into the Symphony home (`~/.symphony`, or `$SYMPHONY_HOME` if that is set):
+
+```text
+~/.symphony/plugins/state.json
+~/.symphony/plugins/marketplaces/<marketplace>/
+~/.symphony/plugins/cache/<marketplace>/<plugin>/<version>/
+```
+
+`state.json` records what is installed and whether each plugin is enabled. Marketplace catalogs are copied under `marketplaces/`. The plugin files themselves are under `cache/`. Plugins installed without a marketplace use `direct` as the marketplace name.
+
+A plugin checked into a project is not copied. Symphony finds it in `.symphony/plugins/<name>/` or `.agents/plugins/<name>/` in the workspace, then in parent directories up to the git root. It also looks in `~/.symphony/plugins/` and `~/.agents/plugins/` for plugins kept there by hand. The first plugin with a given name wins.
+
+### Turn a plugin on or off
+
+A newly installed plugin is enabled. While it is enabled, Symphony loads its skills and its addon. Disable it to stop both:
+
+```sh
+symphony plugins list
+symphony plugins disable my-plugin
+symphony plugins enable my-plugin
+symphony plugins update my-plugin
+symphony plugins remove my-plugin
+```
+
+`update` fetches the recorded source again and keeps the enabled state. `remove` deletes a plugin installed with `plugins add`; it does not delete a plugin that lives in your project. `plugins.enabled: false` in `~/.symphony/config.json` turns every plugin off.
+
+### What a plugin looks like
+
+Symphony reads the first manifest it finds, in this order: `plugin.json`, `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, or `.cursor-plugin/plugin.json`.
+
+```text
+my-plugin/
+├── plugin.json
+├── skills/
+│   └── review/
+│       └── SKILL.md
+└── addons/
+    └── review_notes/
+        └── addon.py
+```
+
+```json
+{
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "description": "Review notes for the current change.",
+  "skills": "./skills/",
+  "extensions": {"symphony": {"addons": "./addons"}}
+}
+```
+
+`name` is required. It starts with a letter or number and then contains at most 63 more letters, numbers, dots, underscores, or hyphens. `skills` defaults to `./skills/` and must stay inside the plugin. `extensions.symphony.addons` points at the addon directory and defaults to `addons`.
+
+A skill is a `SKILL.md` file:
+
+```markdown
+---
+name: review
+description: Review the current diff before finishing.
+---
+
+Read the diff and report bugs before making any further edits.
+```
+
+Symphony puts the skill's name, description, and path in the prompt. The model reads the rest of the file with `read_file` when the task matches. A plugin skill is named `my-plugin:review`.
+
+An addon is a directory under the declared addon root. It contains `addon.py` with a `setup(api)` function. See [Extending the harness](developer-guide.md#extend-the-harness) for the addon API. An addon runs with your permissions; enabling the plugin is the decision to allow that. Symphony does not sandbox it.
+
+### Themes
+
+A `themes/` directory holds color themes: `*.json` in the Claude theme format, or `*.toml` in Symphony's `theme.toml` shape. They are named `my-plugin:Theme Name` and chosen with `/theme` or `symphony themes use`. See [Themes](#themes).
+
+### What else is ignored
+
+Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. `symphony plugins list` and `/installed` show each skipped part and why. The plugin's skills and Symphony addon still load.
+
+### Make one locally
+
+Create the tree above, then run:
+
+```sh
+symphony plugins add /absolute/path/to/my-plugin
+symphony plugins list
+```
+
+The list shows the plugin's version, enabled state, scope, skill count, path, and anything Symphony skipped. Disable it with `symphony plugins disable my-plugin` if you do not want its code loaded.
+
+## Learning and memory
+
+Symphony Code retains selected lessons between tasks, then uses relevant memory as context in later runs. Learning is on by default. It is agent behavior, not part of the generic harness, and it is not a source of trusted instructions. Turn it off with `--no-learning` or `"learning": {"enabled": false, "max_lessons": 200}` in `~/.symphony/config.json`. A file that only stores `"enabled": false` is the old default and is turned back on at launch.
+
+### What to expect
+
+The learning add-on can capture run evidence, prepare and consolidate candidate lessons, and retrieve relevant memory for a later task. It asks the current agent model to prioritize user preferences, corrections, and decisions not readily recoverable from the repository, and to skip temporary status and facts already in source or documentation. Extraction is selective and model-generated, so it can still miss useful facts or retain stale ones. Stored material is reference data: check it when it matters and do not treat it as policy. Memory scopes and settings are controlled by the coding agent configuration.
+
+The `/learning` command opens the learning interface. Session facts are markdown files in that session's `memories/` directory (`MEMORY.md`). Preferences that apply across sessions stay in `~/.symphony/memories/global/`. Use `/learning` to inspect those files rather than assuming every past conversation is automatically searched or replayed.
+
+### Privacy and controls
+
+Learning data may summarize project work or preferences. Review storage before sharing a machine or workspace. See [Sessions](#sessions) for conversation archive privacy and [Security](../SECURITY.md) for the memory trust boundary.
+
+### Implementation details
+
+The [learning-flow guide](developer-guide.md#learning-pipeline-implementation-guide) describes capture, consolidation, scopes, retrieval, and implementation ownership for developers. For other persistent context behavior, see [configuration](#configure-symphony-code).

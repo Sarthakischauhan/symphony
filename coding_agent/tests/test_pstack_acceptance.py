@@ -19,7 +19,7 @@ from coding_agent import CodingAgent
 from coding_agent.commands.cli_support import Context
 from coding_agent.commands.plugins_cli import run as plugins
 from coding_agent.extensions import source as sources
-from coding_agent.protocols.stdio import commands as stdio_commands
+from coding_agent.protocols import commands as stdio_commands
 from extension_fixtures import PSTACK, commit_all
 from scripted_registry import ScriptedRegistry
 

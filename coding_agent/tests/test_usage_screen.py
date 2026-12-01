@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from textual.widgets import Static
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.screens.usage import UsageScreen
+from coding_agent.tui.modals import UsageScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.quota import QuotaResult, QuotaWindow
 
@@ -60,8 +60,8 @@ def test_usage_opens_without_blocking_and_refreshes(monkeypatch, tmp_path: Path)
         await gate.wait()
         return QuotaResult(provider, (QuotaWindow("Weekly", 42),))
 
-    monkeypatch.setattr("coding_agent.tui.screens.usage.configured_provider_ids", lambda: ("openai",))
-    monkeypatch.setattr("coding_agent.tui.screens.usage.quota_service.get", fetch)
+    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai",))
+    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run():

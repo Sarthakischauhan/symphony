@@ -157,7 +157,7 @@ def test_observation_validation_and_sanitization():
 @run_async
 async def test_schedule_compatibility_has_no_debounce_and_emits_recap(tmp_path):
     from core_harness import HarnessResult
-    from core_harness.models import UsageTotals
+    from core_harness import UsageTotals
 
     store = DiskQueue(tmp_path / "jobs.json")
     registry = Registry(payload={"observations": [], "transcript_summary": "Done.\nVerified."})

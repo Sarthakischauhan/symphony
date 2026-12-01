@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_COLORS, themed_markdown
-from coding_agent.tui.theme.load import (
+from coding_agent.tui.theme import APP_CSS, SYMPHONY_COLORS
+from coding_agent.tui.theme import themed_markdown
+from coding_agent.tui.theme import (
     OPTIONAL_COLOR_KEYS,
     SYMPHONY_COLOR_KEYS,
     ThemeConfigError,
@@ -79,8 +80,6 @@ def test_composed_surfaces_include_section_markers() -> None:
     assert ".tool-call {" in theme.tools_css
     assert "#composer {" in theme.composer_css
     assert "#composer-overlay {" in theme.composer_css
-    assert "#composer.voice-light" in theme.composer_css
-    assert "#composer.voice-dark" in theme.composer_css
     assert "#prompt .text-area--cursor {" in theme.composer_css
     assert "ResumeApp {" in theme.resume_css
     assert "OnboardApp {" in theme.onboard_css
@@ -148,8 +147,8 @@ def test_theme_without_spacing_table_declares_no_spacing_variables() -> None:
 
 
 def test_apply_theme_updates_the_shared_color_dict() -> None:
-    from coding_agent.tui.theme.load import SYMPHONY_COLORS as shared
-    from coding_agent.tui.theme.load import apply_theme
+    from coding_agent.tui.theme import SYMPHONY_COLORS as shared
+    from coding_agent.tui.theme import apply_theme
 
     original = dict(shared)
     edited = load_theme(packaged_theme_path())
@@ -165,7 +164,7 @@ def test_apply_theme_updates_the_shared_color_dict() -> None:
 
 
 def test_theme_signature_changes_when_the_file_is_rewritten(tmp_path: Path) -> None:
-    from coding_agent.tui.theme.load import theme_signature
+    from coding_agent.tui.theme import theme_signature
 
     theme = tmp_path / "theme.toml"
     theme.write_text(packaged_theme_path().read_text(encoding="utf-8"), encoding="utf-8")
@@ -179,7 +178,7 @@ def test_theme_signature_changes_when_the_file_is_rewritten(tmp_path: Path) -> N
 
 
 def test_theme_signature_detects_same_size_rewrite_in_the_same_tick(tmp_path: Path) -> None:
-    from coding_agent.tui.theme.load import theme_signature
+    from coding_agent.tui.theme import theme_signature
 
     theme = tmp_path / "theme.toml"
     original = packaged_theme_path().read_text(encoding="utf-8")
@@ -200,7 +199,7 @@ def test_theme_signature_detects_same_size_rewrite_in_the_same_tick(tmp_path: Pa
 
 
 def test_theme_signature_is_stable_for_an_untouched_file_and_changes_on_touch(tmp_path: Path) -> None:
-    from coding_agent.tui.theme.load import theme_signature
+    from coding_agent.tui.theme import theme_signature
 
     theme = tmp_path / "theme.toml"
     theme.write_text(packaged_theme_path().read_text(encoding="utf-8"), encoding="utf-8")
@@ -212,7 +211,7 @@ def test_theme_signature_is_stable_for_an_untouched_file_and_changes_on_touch(tm
 
 
 def test_theme_signature_is_none_for_a_missing_file(tmp_path: Path) -> None:
-    from coding_agent.tui.theme.load import theme_signature
+    from coding_agent.tui.theme import theme_signature
 
     assert theme_signature(tmp_path / "missing.toml") is None
 

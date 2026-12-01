@@ -12,7 +12,7 @@ from core_ai.types import Message, StreamEvent
 from core_harness import EventSink
 
 from coding_agent import CodingAgent
-from coding_agent.config import CodingAgentConfig, LearningConfig
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
 
 CHILD_PROMPT = "Child task"
 

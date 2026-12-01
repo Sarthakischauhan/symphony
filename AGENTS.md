@@ -18,7 +18,7 @@ differ by layer on purpose; use the right one for the context you are in:
 `symphony-core`, `symphony-harness`, and `symphony-code` 0.0.1 are on PyPI.
 `core-server` is prepared for 0.0.1 but not uploaded, and
 `symphony-browser` is not published. See the
-[installation guide](docs/getting-started/installation.md). Do not document a
+[installation guide](docs/user-guide.md#install-symphony). Do not document a
 newer PyPI release until it has actually been uploaded.
 
 Dependency direction is strictly `core_ai` → `core_harness` → `coding_agent` /
@@ -29,7 +29,7 @@ about files, shells, TUIs, or session files belongs in `coding_agent`, not
 ## Commands
 
 ```sh
-uv sync                    # install all workspace packages + dev tools (locked)
+uv sync --all-packages     # install all workspace packages + dev tools (locked)
 uv run pytest              # every suite; or pass a package's tests/ dir
 uv run ruff check .        # lint; CI runs exactly this
 uv run pytest -m "not slow" -n auto   # fast parallel subset; CI runs everything
@@ -52,8 +52,11 @@ subject, or rebase onto the base branch.
   a sandbox.
 - UIs consume control-plane events; they never scrape stdout. If you add or
   rename a harness event, update `ControlPlaneEventType` in
-  `core_harness/src/core_harness/models.py` **and** both event docs
-  (`docs/developer-guide/events.md`, `core_harness/docs/events.md`).
+  `core_harness/src/core_harness/types.py` **and** the event catalog in
+  `docs/developer-guide.md`.
+- Import what you use from the module that defines it. Package `__init__`
+  files stay empty (only `core_harness`, `core_server` and the top-level
+  `coding_agent` export a public API).
 - `core_ai/src/core_ai/models/generated.py` is a generated snapshot. Do not
   edit it by hand and do not make anything regenerate it on install or build.
   Refresh it deliberately with `cd core_ai && uv run python scripts/generate_models.py`

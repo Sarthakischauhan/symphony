@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 from pathlib import Path
 
-from core_harness.tools import current_tool_call_id
+from core_harness import current_tool_call_id
 from pydantic import ConfigDict, Field
 
 from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool

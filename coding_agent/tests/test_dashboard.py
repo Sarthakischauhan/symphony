@@ -9,9 +9,9 @@ from textual.app import App
 
 from coding_agent.addons.persistence.active import ActiveSession
 from coding_agent.resources.usage import AgentUsage
-from coding_agent.tui.screens.dashboard import AgentDashboard
+from coding_agent.tui.panels import AgentDashboard
 from coding_agent.tui.theme import PaletteVariables
-from core_harness.addons.subagent.background import ChildTask
+from core_harness import ChildTask
 
 
 class Host(PaletteVariables, App[None]):
@@ -21,7 +21,7 @@ class Host(PaletteVariables, App[None]):
 
 def test_dashboard_lists_agents_and_closes(monkeypatch) -> None:
     monkeypatch.setattr(
-        "coding_agent.tui.screens.dashboard.list_active",
+        "coding_agent.tui.panels.list_active",
         lambda: [
             ActiveSession(
                 session_id="abcdef123456",
@@ -33,7 +33,7 @@ def test_dashboard_lists_agents_and_closes(monkeypatch) -> None:
         ],
     )
     monkeypatch.setattr(
-        "coding_agent.tui.screens.dashboard.sample_usage",
+        "coding_agent.tui.panels.sample_usage",
         lambda pid, **_kwargs: (
             AgentUsage(pid=pid, alive=True, cpu_percent=4, rss_bytes=1024, disk_bytes=2048),
             1.0,
@@ -57,7 +57,7 @@ def test_dashboard_lists_agents_and_closes(monkeypatch) -> None:
 
 
 def test_dashboard_lists_only_live_background_tasks(monkeypatch) -> None:
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
 
     async def _run() -> None:
         running = asyncio.create_task(asyncio.sleep(30))
@@ -91,7 +91,7 @@ def test_dashboard_lists_only_live_background_tasks(monkeypatch) -> None:
 
 
 def test_dashboard_empty_state(monkeypatch) -> None:
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
 
     async def _run() -> None:
         app = Host()

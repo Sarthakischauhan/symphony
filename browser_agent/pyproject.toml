@@ -20,7 +20,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"
-Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/packages/symphony-browser.md"
+Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-browser"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/browser_agent"
 
 [project.scripts]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core_harness.extensions import AddonFailure
+from core_harness import AddonFailure
 
 from coding_agent.addons.manager.bridge import AddonSurface
 

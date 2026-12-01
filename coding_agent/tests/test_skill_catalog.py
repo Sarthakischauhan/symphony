@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from coding_agent.addons.skills import Skill, build_catalog, discover_skills
+from coding_agent.addons.skills.models import Skill
+from coding_agent.addons.skills.catalog import build_catalog
+from coding_agent.addons.skills.discovery import discover_skills
 from coding_agent.addons.skills.catalog import CATALOG_HEADER
 from coding_agent.addons.skills.models import CATALOG_DESCRIPTION_CHARS
 from coding_agent.agent import CodingAgent
-from coding_agent.config import SkillsConfig
+from coding_agent.config.config import SkillsConfig
 
 
 def _skill(root: Path, name: str, description: str = "Do it.", extra: str = "") -> Skill:

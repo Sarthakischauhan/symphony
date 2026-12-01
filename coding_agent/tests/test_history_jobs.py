@@ -9,9 +9,10 @@ import pytest
 
 from core_ai.types import Message
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.runtime.subagent import SubagentWidget
-from coding_agent.tui.screens.history import _history_widgets, load_session_history
-from coding_agent.tui.tools import BashToolWidget, CompletedRunSummary
+from coding_agent.tui.subagents import SubagentWidget
+from coding_agent.tui.history import _history_widgets, load_session_history
+from coding_agent.tui.tool_views import BashToolWidget
+from coding_agent.tui.tool_views import CompletedRunSummary
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
 
 

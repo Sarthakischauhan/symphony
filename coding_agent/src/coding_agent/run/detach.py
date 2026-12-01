@@ -9,14 +9,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
-from coding_agent.addons.persistence.artifacts import publish
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.addons.persistence.files import publish
 
 
 def detach(run_argv: list[str], workspace: Path) -> int:
     """Re-exec ``run`` minus ``--detach`` with a pre-generated session id; write ``<sid>/run.json``."""
     session_id = str(uuid.uuid4())
-    root = JsonlPersistence(sessions_dir(workspace)).session_dir(session_id)
+    root = JsonlPersistence(sessions_dir()).session_dir(session_id)
     root.mkdir(parents=True, exist_ok=True)
     log_path = root / "run.log"
     command = [sys.executable, "-m", "coding_agent.cli", "run", *run_argv, "--session-id", session_id]

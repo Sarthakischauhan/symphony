@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from coding_agent.addons.artifacts import ArtifactKind, snapshot_path
+from coding_agent.addons.artifacts.kinds import ArtifactKind
+from coding_agent.addons.artifacts.capture import snapshot_path
 from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool
 
 

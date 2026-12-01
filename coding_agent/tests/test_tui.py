@@ -26,23 +26,23 @@ from textual.widget import Widget
 from textual.widgets import OptionList, Static
 
 from core_ai.types import Message, StreamEvent
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.jsonl import SessionSummary
-from coding_agent.tui.screens import ContextModal
+from coding_agent.tui.modals import ContextModal
 from coding_agent.tui.theme import PaletteVariables
 from core_harness import HarnessResult
-from core_harness.context import (
+from core_harness import (
     COMPACTED_CONTEXT_MARK,
     build_context_report,
     estimate_prompt_tokens,
 )
 from coding_agent.agent import CodingAgent
-from coding_agent.extensions import BUNDLED_SKILLS
-from coding_agent.config import CodingAgentConfig, LearningConfig, ApprovalConfig
+from coding_agent.extensions.roots import BUNDLED_SKILLS
+from coding_agent.config.config import CodingAgentConfig, LearningConfig, ApprovalConfig
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.composer import QueuedTurn
-from coding_agent.tui.commands import (
+from coding_agent.commands.catalog import (
     EFFORT_CATALOG,
     ModelOption,
     SLASH_COMMANDS,
@@ -54,66 +54,46 @@ from coding_agent.tui.commands import (
     model_supports_effort,
     personality_matches,
 )
-from coding_agent.tui.runtime import ControlPlaneEvent, TextualEventSink
-from coding_agent.tui.screens.file_selector import (
+from coding_agent.tui.events import ControlPlaneEvent
+from coding_agent.tui.sink import TextualEventSink
+from coding_agent.tui.panels import (
     WorkspaceFileIndex,
     active_file_mention,
     complete_file_mention,
     file_matches,
 )
-from coding_agent.tui.tools import (
-    ImageAttachment,
-    build_user_content,
-    display_from_content,
-    dropped_image_paths,
-    image_summary,
-)
-from coding_agent.tui.screens import (
-    ContentModal,
-    DiffFileCard,
-    DiffModal,
-    ImageModal,
-)
-from coding_agent.tui.runtime import SubagentRecord, SubagentScreen, SubagentWidget
-from coding_agent.tui.screens.history import load_session_history
-from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
-from coding_agent.tui.theme import SYMPHONY_CODE_THEME, SYMPHONY_COLORS, themed_markdown
-from coding_agent.tui.tools import (
-    BashToolWidget,
-    CompletedRunSummary,
-    GenerateImageWidget,
-    PatchDiffWidget,
-    ToolCallModal,
-    ToolCallSummary,
-    ToolCallWidget,
-    diff_stats,
-    make_tool_widget,
-)
-from coding_agent.tui.tools.labels import header_target, tool_header_text
-from coding_agent.tui.tools.snapshots import ThoughtSnapshot
-from coding_agent.tui.transcript.messages import clip_text
+from coding_agent.tui.tool_views import ImageAttachment
+from coding_agent.tui.images import build_user_content, display_from_content, dropped_image_paths, image_summary
+from coding_agent.tui.base import ContentModal
+from coding_agent.tui.panels import DiffFileCard, DiffModal
+from coding_agent.tui.images import ImageModal
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.history import load_session_history
+from coding_agent.tui.startup import ResumeApp, SessionOption, load_session_options
+from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme import themed_markdown
+from coding_agent.tui.tool_views import BashToolWidget, GenerateImageWidget, PatchDiffWidget, ToolCallWidget, diff_stats, make_tool_widget
+from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.tool_views import ToolCallModal
+from coding_agent.tui.tools import header_target, tool_header_text
+from coding_agent.tui.tool_views import ThoughtSnapshot
+from coding_agent.tui.transcript import clip_text
 from coding_agent.tui.chrome import (
     ComposerOverlay,
-    TopBar,
     context_percent,
-    display_workspace_path,
     footer_hint,
     footer_segments,
-    read_git_branch,
     render_footer,
-    topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, SlashMenu
-from coding_agent.tui.runtime import RunMetrics, UiRunState
-from coding_agent.tui.transcript import (
-    AssistantMessage,
-    ReasoningHeader,
-    ReasoningWidget,
-    RunProcess,
-    ThinkingStatus,
-    TranscriptScroll,
-    UserMessage,
-)
+from coding_agent.tui.chrome import TopBar
+from coding_agent.tui.chrome import display_workspace_path, read_git_branch, topbar_text
+from coding_agent.tui.composer import PromptInput
+from coding_agent.tui.composer import SlashMenu
+from coding_agent.tui.events import RunMetrics, UiRunState
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.transcript import TranscriptScroll
 
 
 def _static_text(widget: Static) -> str:
@@ -612,7 +592,7 @@ def test_clicking_the_cost_opens_the_model_breakdown(tmp_path: Path) -> None:
 
 def test_topbar_artifacts_open_latest_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr("coding_agent.tui.transcript.artifact.webbrowser.open", opened.append)
+    monkeypatch.setattr("coding_agent.tui.transcript.webbrowser.open", opened.append)
 
     async def _run() -> None:
         app = CodingAgentApp(workspace=tmp_path, model_id="grok:grok-4.7")
@@ -623,7 +603,7 @@ def test_topbar_artifacts_open_latest_version(tmp_path: Path, monkeypatch: pytes
             app.add_artifact("Image", "image · v1", first)
             app.add_artifact("Updated image", "image · v2", latest)
             await pilot.pause()
-            from coding_agent.tui.transcript.artifact import ArtifactRow
+            from coding_agent.tui.transcript import ArtifactRow
 
             assert not app.query(ArtifactRow)
             topbar = app.query_one(TopBar)
@@ -744,8 +724,8 @@ def test_composer_chrome_matches_mock(tmp_path: Path) -> None:
 def test_theme_edit_repaints_without_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coding_agent.tui.theme.load import SYMPHONY_COLORS as shared
-    from coding_agent.tui.theme.load import (
+    from coding_agent.tui.theme import SYMPHONY_COLORS as shared
+    from coding_agent.tui.theme import (
         apply_theme,
         load_theme,
         packaged_theme_path,
@@ -1091,7 +1071,7 @@ def test_diff_modal_shows_file_names_and_change_stats(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        "coding_agent.tui.screens.diff.read_workspace_diff",
+        "coding_agent.tui.panels.read_workspace_diff",
         lambda _workspace: (
             "diff --git a/src/app.py b/src/app.py\n"
             "--- a/src/app.py\n"
@@ -1948,7 +1928,7 @@ def test_finished_assistant_does_not_reparse_markdown(
         parsed.append(str(markup))
         return original(markup, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.transcript.assistant_markdown.themed_markdown", spy)
+    monkeypatch.setattr("coding_agent.tui.transcript.themed_markdown", spy)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
@@ -1976,13 +1956,13 @@ def test_workspace_file_index_scans_once(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "turn.py").write_text("pass\n", encoding="utf-8")
     walks = {"n": 0}
-    from coding_agent.tui.screens.file_selector import _scan_workspace
+    from coding_agent.tui.panels import _scan_workspace
 
     def counting_scan(*args: object, **kwargs: object):
         walks["n"] += 1
         return _scan_workspace(*args, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.screens.file_selector._scan_workspace", counting_scan)
+    monkeypatch.setattr("coding_agent.tui.panels._scan_workspace", counting_scan)
     index = WorkspaceFileIndex(tmp_path)
     first = file_matches(tmp_path, "turn", index=index)
     second = file_matches(tmp_path, "turn", index=index)
@@ -2019,7 +1999,7 @@ def test_resume_options_use_existing_persistence_api() -> None:
 
 
 def test_resume_title_clipping_has_linear_measurement_cost(monkeypatch) -> None:
-    from coding_agent.tui.screens import resume
+    from coding_agent.tui import startup as resume
 
     original = resume.cell_len
     measured = 0
@@ -2481,7 +2461,7 @@ def test_bash_header_renders_command_markup_literally(
     app = CodingAgentApp(workspace=tmp_path)
     command = (
         "uv run python - <<'PY'\n"
-        "from coding_agent.tui.tools.calls import BashToolWidget\n"
+        "from coding_agent.tui.tools import BashToolWidget\n"
         "print('[link=' + 'x' * 200)\n"
         "print('[/]')\n"
         "PY"
@@ -2494,7 +2474,7 @@ def test_bash_header_renders_command_markup_literally(
             app.update_tool("bash-1", arguments={"command": command}, status="preparing")
             await pilot.pause()
             label = str(app.query_one(".bash-tool-label").render())
-            assert label.startswith("Bash uv run python - <<'PY' from coding_agent.tui.tools.calls import")
+            assert label.startswith("Bash uv run python - <<'PY' from coding_agent.tui.tools import")
             assert "[link=" in label
 
     asyncio.run(_run())
@@ -2835,7 +2815,7 @@ def test_reasoning_title_uses_only_a_standalone_markdown_heading(
 ) -> None:
     # Duration is part of the title, but elapsed wall-clock time is irrelevant
     # to this heading-parsing assertion and can vary under CI load.
-    monkeypatch.setattr("coding_agent.tui.transcript.process.monotonic", lambda: 0.0)
+    monkeypatch.setattr("coding_agent.tui.process.monotonic", lambda: 0.0)
     thought = ReasoningWidget(content)
     thought.complete()
     assert thought.title == expected_title
@@ -2869,16 +2849,13 @@ def test_addon_slash_command_points_the_model_at_the_authoring_skill(
 
 def test_slash_command_discovery_and_model_resolution() -> None:
     assert [command.name for command in command_matches("/mo")] == ["model"]
-    assert "langfuse" in [command.name for command in SLASH_COMMANDS]
     assert "personality" in [command.name for command in SLASH_COMMANDS]
-    assert "jev" in [command.name for command in SLASH_COMMANDS]
     assert "diff" in [command.name for command in SLASH_COMMANDS]
     assert "learning" in [command.name for command in SLASH_COMMANDS]
     assert not {"plan", "plans", "mode"} & {command.name for command in SLASH_COMMANDS}
     assert "effort" in [command.name for command in SLASH_COMMANDS]
     assert "context" in [command.name for command in SLASH_COMMANDS]
     assert "dashboard" in [command.name for command in SLASH_COMMANDS]
-    assert "voice" in [command.name for command in SLASH_COMMANDS]
     assert "addon" in [command.name for command in SLASH_COMMANDS]
     assert [command.name for command in command_matches("/add")] == ["addon", "addons"]
     assert [command.name for command in command_matches("/dash")] == ["dashboard"]
@@ -3265,8 +3242,8 @@ def test_reload_refreshes_config_without_clearing_conversation(
         built_with.update(kwargs)
         return reloaded_agent
 
-    monkeypatch.setattr("coding_agent.tui.commands.manager.load_provider_env", _load_provider_env)
-    monkeypatch.setattr("coding_agent.tui.commands.manager.build_agent", _build_agent)
+    monkeypatch.setattr("coding_agent.tui.commands.load_provider_env", _load_provider_env)
+    monkeypatch.setattr("coding_agent.tui.commands.build_agent", _build_agent)
 
     async def _run() -> None:
         async with app.run_test() as pilot:
@@ -4554,30 +4531,6 @@ def test_churning_is_text_only_and_thinking_does_not_remount_when_last(
             assert id(thinking) == before
 
     asyncio.run(_run())
-
-
-def test_tui_rejects_saved_plan_session_before_enabling_agent(tmp_path, monkeypatch):
-    from coding_agent.protocols.stdio import commands
-
-    monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
-    session_id = "0876c78a-9f47-4bd5-a495-a8e912c3757c"
-    path = commands._state_path(session_id)
-    path.parent.mkdir(parents=True)
-    path.write_text('{"mode": "plan"}')
-    agent = SimpleNamespace(session_id=session_id, persistence=None)
-    monkeypatch.setattr("coding_agent.agent.build_agent", lambda **kwargs: agent)
-    app = CodingAgentApp(workspace=tmp_path, session_id=session_id)
-    notices = []
-    app.add_notice = lambda message, *args: notices.append(message)
-
-    async def run():
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            assert app._agent is None
-            assert any("explicitly start a fresh session" in notice for notice in notices)
-            assert path.read_text() == '{"mode": "plan"}'
-
-    asyncio.run(run())
 
 
 @pytest.mark.parametrize(

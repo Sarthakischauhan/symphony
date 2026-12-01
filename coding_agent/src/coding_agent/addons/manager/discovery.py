@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Collection, Iterable
 
 import coding_agent.addons as builtin_addons
-from core_harness.extensions import ExtensionSnapshot, load_addons
+from core_harness import ExtensionSnapshot, load_addons
 
-from coding_agent.config import symphony_dir
+from coding_agent.config.paths import symphony_dir
 
 BUILTIN_ADDON_NAMES: frozenset[str] = frozenset(
     module.name for module in pkgutil.iter_modules(builtin_addons.__path__)

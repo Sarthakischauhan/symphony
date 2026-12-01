@@ -13,10 +13,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Mapping
 
-from core_harness.context import estimate_text_tokens
+from core_harness import estimate_text_tokens
 
 from coding_agent.addons.skills.models import CATALOG_DESCRIPTION_CHARS, Skill, SkillMode
-from coding_agent.extensions import Diagnostic
+from coding_agent.extensions.diagnostics import Diagnostic
 
 CATALOG_HEADER = "Skills (when a skill matches the task, read its SKILL.md at the path shown before acting on that task):"
 EntryState = Literal["full", "name-only", "manual", "off", "omitted"]

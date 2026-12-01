@@ -63,11 +63,11 @@ def main() -> None:
 
         raise SystemExit(web_main(sys.argv[2:]))
     if command == "stdio":
-        from coding_agent.protocols.stdio.server import main as stdio_main
+        from coding_agent.protocols.stdio import main as stdio_main
 
         raise SystemExit(stdio_main(sys.argv[2:]))
     if command == "acp":
-        from coding_agent.protocols.acp.server import main as acp_main
+        from coding_agent.protocols.acp import main as acp_main
 
         raise SystemExit(acp_main(sys.argv[2:]))
     if command == "bench":

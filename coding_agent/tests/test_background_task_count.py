@@ -7,11 +7,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import TopBar, running_background_tasks
-from coding_agent.tui.screens.dashboard import AgentDashboard, JobLogScreen
+from coding_agent.tui.chrome import TopBar
+from coding_agent.tui.chrome import running_background_tasks
+from coding_agent.tui.panels import AgentDashboard, JobLogScreen
 from textual.widgets import TextArea
 from rich.cells import cell_len
-from core_harness.addons.subagent.background import ChildTask
+from core_harness import ChildTask
 from test_new_session_chrome import bars
 
 
@@ -65,7 +66,7 @@ def test_the_top_bar_polls_the_source_it_was_given(tmp_path: Path) -> None:
 
 
 def test_click_background_task_opens_dashboard(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run() -> None:
@@ -122,9 +123,9 @@ async def _unknown_child(child_id: str):
 
 
 def test_dashboard_opens_subagent(tmp_path: Path, monkeypatch) -> None:
-    from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen
+    from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 
-    monkeypatch.setattr("coding_agent.tui.screens.dashboard.list_active", lambda: [])
+    monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run() -> None:

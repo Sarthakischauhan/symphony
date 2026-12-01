@@ -11,16 +11,16 @@ import pytest
 from textual.pilot import Pilot
 from textual.widgets import OptionList
 
-from coding_agent.addons.plugins import install_plugin, remove_plugin
+from coding_agent.addons.plugins.install import install_plugin, remove_plugin
 from coding_agent.commands.installed import saved_config
 from coding_agent.commands.themes_cli import choose_theme
-from coding_agent.config import user_theme_path
+from coding_agent.config.paths import user_theme_path
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import TopBar
-from coding_agent.tui.screens.theme_picker import ThemePickerScreen
+from coding_agent.tui.modals import ThemePickerScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme.active import publish_theme
-from coding_agent.tui.theme.load import load_theme, packaged_theme_path
+from coding_agent.tui.theme import publish_theme
+from coding_agent.tui.theme import load_theme, packaged_theme_path
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 DEFAULT_BACKGROUND = "#0A0A0A"

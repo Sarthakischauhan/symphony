@@ -11,8 +11,8 @@ import pytest
 from core_ai.content import text_from_content
 
 from coding_agent import CodingAgent
-from coding_agent.config import ensure_spawn_settings
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.run.cli import continue_interrupted
 from scripted_registry import ScriptedRegistry
 
@@ -45,7 +45,6 @@ def _settings(workspace: Path) -> None:
         workspace,
         overrides={
             "learning": {"enabled": False},
-            "langfuse": {"enabled": False},
             "harness": {
                 "context_limits": {"fake:test-model": 400},
                 "context_compact_ratio": 0.05,
@@ -67,7 +66,7 @@ def test_resume_continue_finishes_interrupted_run_once(
     )
     with pytest.raises(Killed):
         asyncio.run(killed.run(GOAL))
-    persistence = JsonlPersistence(sessions_dir(tmp_path))
+    persistence = JsonlPersistence(sessions_dir())
     interrupted = asyncio.run(persistence.load_checkpoint(session_id=killed.session_id))
     assert interrupted.status == "running"
     assert interrupted.metadata["goal"] == GOAL
@@ -96,10 +95,9 @@ def test_resume_continue_finishes_interrupted_run_once(
 
     # The goal is in every model request of the resumed run, even after compaction.
     assert registry.calls and all(any(text_from_content(m.content) == GOAL for m in call) for call in registry.calls)
-    fresh = JsonlPersistence(sessions_dir(tmp_path))
-    entries = [json.loads(line) for line in fresh._path(killed.session_id).read_text().splitlines()]
-    assert any(entry.get("type") == "compaction" for entry in entries)
-    assert any(entry.get("event_type") == "auto_decision" for entry in entries)
+    fresh = JsonlPersistence(sessions_dir())
+    assert asyncio.run(fresh.load_compactions(killed.session_id))
+    assert any(kind == "auto_decision" for kind, _ in asyncio.run(fresh.load_events(session_id=killed.session_id)))
     notes = [
         [text_from_content(m.content) for m in call if text_from_content(m.content).startswith(NOTE)]
         for call in registry.calls
@@ -136,7 +134,7 @@ def test_goal_survives_forced_manual_compaction(tmp_path: Path) -> None:
 def test_resume_continue_accepts_failed_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from core_harness import Checkpoint
 
-    store = JsonlPersistence(sessions_dir(tmp_path))
+    store = JsonlPersistence(sessions_dir())
     asyncio.run(store.save_checkpoint(checkpoint=Checkpoint(
         session_id="failed-session", turn=0, status="failed", metadata={"goal": GOAL},
     )))
@@ -160,13 +158,13 @@ def test_continue_refuses_while_detached_pid_is_alive(
 
     from core_harness import Checkpoint
 
-    from coding_agent.addons.persistence.artifacts import publish
+    from coding_agent.addons.persistence.files import publish
 
     live = subprocess.Popen(["sleep", "30"], start_new_session=True)
     orphan = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
         async def setup() -> None:
-            store = JsonlPersistence(sessions_dir(tmp_path))
+            store = JsonlPersistence(sessions_dir())
             await store.save_checkpoint(checkpoint=Checkpoint(
                 session_id="s", turn=1, status="running",
                 metadata={"goal": "g", "background_jobs": {"job": orphan.pid}},
@@ -193,12 +191,12 @@ def test_continue_allows_a_dead_detached_pid(
 
     from core_harness import Checkpoint
 
-    from coding_agent.addons.persistence.artifacts import publish
+    from coding_agent.addons.persistence.files import publish
 
     orphan = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
         async def setup() -> None:
-            store = JsonlPersistence(sessions_dir(tmp_path))
+            store = JsonlPersistence(sessions_dir())
             await store.save_checkpoint(checkpoint=Checkpoint(
                 session_id="s", turn=1, status="running",
                 metadata={"goal": "g", "background_jobs": {"job": orphan.pid}},

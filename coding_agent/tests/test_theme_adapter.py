@@ -9,16 +9,16 @@ import pytest
 from pygments.token import Comment, Keyword, Name, String
 from rich.style import Style
 
-from coding_agent.addons.plugins import PluginTheme
+from coding_agent.addons.plugins.themes import PluginTheme
 from coding_agent.addons.plugins.themes import Base, discover_plugin_themes
-from coding_agent.tui.theme.ansi_colors import parse_theme_color, textual_color
-from coding_agent.tui.theme.base_palettes import ANSI_BASES, base_palette
-from coding_agent.tui.theme.claude_slots import SYNTAX_MAPPINGS, UI_MAPPINGS
-from coding_agent.tui.theme.load import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS, load_theme, packaged_theme_path
-from coding_agent.tui.theme.plugin_palette import palette_for
-from coding_agent.tui.screens.diff import _numbered_diff
+from coding_agent.tui.theme import parse_theme_color, textual_color
+from coding_agent.tui.theme import ANSI_BASES, base_palette
+from coding_agent.tui.theme import SYNTAX_MAPPINGS, UI_MAPPINGS
+from coding_agent.tui.theme import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS, load_theme, packaged_theme_path
+from coding_agent.tui.theme import palette_for
+from coding_agent.tui.panels import _numbered_diff
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme.syntax import PaletteSyntaxTheme
+from coding_agent.tui.syntax import PaletteSyntaxTheme
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 ALL_KEYS = (*SYMPHONY_COLOR_KEYS, *OPTIONAL_COLOR_KEYS)

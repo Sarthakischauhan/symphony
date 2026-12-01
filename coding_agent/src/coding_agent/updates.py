@@ -201,7 +201,7 @@ def update_main(argv: list[str] | None = None) -> int:
 
 
 def _screen_prompt(current: str, latest: str) -> bool:
-    from coding_agent.tui.screens.update import ask_to_update
+    from coding_agent.tui.startup import ask_to_update
 
     return ask_to_update(current, latest)
 
@@ -212,7 +212,8 @@ def run_startup_update_check(*, unattended: bool = False) -> str:
     Unattended runs never prompt. They update only when automatic updates are
     already enabled and otherwise continue with the installed version.
     """
-    from coding_agent.config import ensure_spawn_settings, symphony_dir
+    from coding_agent.config.config import ensure_spawn_settings
+    from coding_agent.config.paths import symphony_dir
 
     config = ensure_spawn_settings(symphony_dir())
     if unattended and not config.updates.auto:

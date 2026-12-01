@@ -7,8 +7,8 @@ from typing import Any
 
 from core_ai.types import Message, StreamEvent
 from core_harness import Addon, CoreHarness, HarnessConfig, Tool
-from core_harness.context import COMPACTED_CONTEXT_MARK
-from core_harness.turn_runner import with_turn_context
+from core_harness import COMPACTED_CONTEXT_MARK
+from core_harness import with_turn_context
 
 
 class ScriptedRegistry:

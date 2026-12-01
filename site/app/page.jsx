@@ -118,7 +118,7 @@ export default function Page() {
                 <li><code>/skills</code> and <code>/plugins</code> install from a path, a git URL, or a marketplace.</li>
               </ul>
             </div>
-            <FeatureShot position="10% 45%" shot="slash" crop="left bottom" alt="The slash command menu listing /model, /personality, /theme, /voice, /effort and more" />
+            <FeatureShot position="10% 45%" shot="slash" crop="left bottom" alt="The slash command menu listing /model, /personality, /theme, /effort and more" />
           </article>
         </section>
 
@@ -148,7 +148,6 @@ export default function Page() {
             <div><b>AGENTS.md</b><span>Project conventions picked up on launch</span></div>
             <div><b>Context control</b><span><code>/compact</code> and <code>/context</code> keep long runs lean</span></div>
             <div><b>Web search</b><span>Look up current docs without leaving the run</span></div>
-            <div><b>Voice</b><span>Talk through a task with <kbd>Ctrl</kbd>+<kbd>A</kbd></span></div>
             <div><b>Headless</b><span><code>symphony run --unattended</code> for scripts and CI</span></div>
             <div><b>Browser UI</b><span><code>symphony web</code> serves a local web client</span></div>
             <div><b>ACP</b><span><code>symphony acp</code> for Agent Client Protocol editors</span></div>

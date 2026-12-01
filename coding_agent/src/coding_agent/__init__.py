@@ -1,61 +1,35 @@
 """Symphony coding agent: workspace tools, JSONL sessions and the Textual TUI.
 
-Every export loads on first use, so ``import coding_agent`` (and the
-``symphony`` entry point that lives under it) costs no agent, tool or provider
-imports.
+Exports load on first use, so ``import coding_agent`` (and the ``symphony``
+entry point under it) imports no agent, tool or provider code.
 """
 
-from __future__ import annotations
+from importlib import import_module
 
-from coding_agent._lazy import resolve
-
-# typing costs ~10 ms to import; the entry point runs through this module.
-# Type checkers treat a module-level TYPE_CHECKING = False the same as typing's.
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Any
-
-    from coding_agent.agent import CodingAgent, build_agent
-    from coding_agent.addons.learning import LearningAddon, LearningLoop, LearningReview, LearningStore, Lesson
-    from coding_agent.addons.persistence import JsonlPersistence, SessionSummary
-    from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT, SYSTEM_PROMPT
-    from coding_agent.tools import (
-        AskUserArgs, AskUserTool, BashArgs, BashTool,
-        GenerateImageArgs, GenerateImageTool, PatchArgs, PatchTool, ReadFileArgs, ReadFileTool,
-        SearchArgs, SearchTool, TOOL_CLASSES, ToolArgsModel, WebSearchArgs, WebSearchTool, WorkspaceTool,
-        WriteFileArgs, WriteFileTool, build_tools,
-    )
-
-_TOOL_NAMES = (
-    "AskUserArgs", "AskUserTool", "BashArgs", "BashTool",
-    "GenerateImageArgs", "GenerateImageTool", "PatchArgs", "PatchTool", "ReadFileArgs", "ReadFileTool",
-    "SearchArgs", "SearchTool", "TOOL_CLASSES", "ToolArgsModel", "WebSearchArgs", "WebSearchTool", "WorkspaceTool",
-    "WriteFileArgs", "WriteFileTool", "build_tools",
-)
-_EXPORTS: dict[str, tuple[str, str]] = {
-    "CodingAgent": ("coding_agent.agent", "CodingAgent"),
-    "build_agent": ("coding_agent.agent", "build_agent"),
-    **{
-        name: ("coding_agent.addons.learning", name)
-        for name in ("LearningAddon", "LearningLoop", "LearningReview", "LearningStore", "Lesson")
-    },
-    "JsonlPersistence": ("coding_agent.addons.persistence", "JsonlPersistence"),
-    "SessionSummary": ("coding_agent.addons.persistence", "SessionSummary"),
-    "SUBAGENT_SYSTEM_PROMPT": ("coding_agent.config.prompts", "SUBAGENT_SYSTEM_PROMPT"),
-    "SYSTEM_PROMPT": ("coding_agent.config.prompts", "SYSTEM_PROMPT"),
-    **{name: ("coding_agent.tools", name) for name in _TOOL_NAMES},
+_EXPORTS = {
+    "CodingAgent": "coding_agent.agent", "build_agent": "coding_agent.agent",
+    "LearningAddon": "coding_agent.addons.learning.addon",
+    "LearningLoop": "coding_agent.addons.learning.loop", "LearningReview": "coding_agent.addons.learning.loop",
+    "LearningStore": "coding_agent.addons.learning.store", "Lesson": "coding_agent.addons.learning.store",
+    "JsonlPersistence": "coding_agent.addons.persistence.jsonl",
+    "SessionSummary": "coding_agent.addons.persistence.jsonl",
+    "SUBAGENT_SYSTEM_PROMPT": "coding_agent.config.prompts", "SYSTEM_PROMPT": "coding_agent.config.prompts",
+    "AskUserArgs": "coding_agent.tools.ask_user", "AskUserTool": "coding_agent.tools.ask_user",
+    "BashArgs": "coding_agent.tools.bash", "BashTool": "coding_agent.tools.bash",
+    "GenerateImageArgs": "coding_agent.tools.generate_image", "GenerateImageTool": "coding_agent.tools.generate_image",
+    "PatchArgs": "coding_agent.tools.patch", "PatchTool": "coding_agent.tools.patch",
+    "ReadFileArgs": "coding_agent.tools.read_file", "ReadFileTool": "coding_agent.tools.read_file",
+    "SearchArgs": "coding_agent.tools.search", "SearchTool": "coding_agent.tools.search",
+    "WebSearchArgs": "coding_agent.tools.web_search", "WebSearchTool": "coding_agent.tools.web_search",
+    "WriteFileArgs": "coding_agent.tools.write_file", "WriteFileTool": "coding_agent.tools.write_file",
+    "ToolArgsModel": "coding_agent.tools.base", "WorkspaceTool": "coding_agent.tools.base",
+    "TOOL_CLASSES": "coding_agent.tools.toolset", "build_tools": "coding_agent.tools.toolset",
 }
-
-__all__ = [
-    "AskUserArgs", "AskUserTool", "BashArgs", "BashTool", "CodingAgent",
-    "GenerateImageArgs", "GenerateImageTool", "LearningAddon", "LearningLoop", "LearningReview",
-    "LearningStore", "Lesson", "PatchArgs", "PatchTool", "ReadFileArgs",
-    "ReadFileTool", "SUBAGENT_SYSTEM_PROMPT", "SYSTEM_PROMPT", "SearchArgs", "SearchTool",
-    "JsonlPersistence", "SessionSummary", "TOOL_CLASSES", "ToolArgsModel", "WebSearchArgs", "WebSearchTool",
-    "WorkspaceTool",
-    "WriteFileArgs", "WriteFileTool", "build_agent", "build_tools",
-]
+__all__ = sorted(_EXPORTS)
 
 
-def __getattr__(name: str) -> Any:
-    return resolve(globals(), name, _EXPORTS)
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(f"module 'coding_agent' has no attribute {name!r}")
+    value = globals()[name] = getattr(import_module(_EXPORTS[name]), name)
+    return value

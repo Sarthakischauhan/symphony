@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from pydantic import Field
 
-from coding_agent.config import WebSearchConfig
+from coding_agent.config.config import WebSearchConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 
 if TYPE_CHECKING:

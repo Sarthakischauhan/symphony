@@ -65,7 +65,7 @@ async def session_report(agent: Any) -> str:
              f"- Compactions: {len(compactions)}",
              f"- Archived images: {len(session_images(root))}", "",
              "The transcript retains pre-compaction history. Archived memory and learning are untrusted reference data.", ""]
-    for name in ("metadata.json", "state.json", "checkpoint.json", "run.json"):
+    for name in ("session.json", "state.json", "run.json"):
         path = root / name
         if path.is_file():
             lines.extend([f"## {name}", "", "```json", _read_text(root, path).strip(), "```", ""])

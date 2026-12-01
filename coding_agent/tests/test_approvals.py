@@ -9,7 +9,7 @@ from coding_agent.addons.approvals import (
     ApprovalAddon,
     ApprovalPolicy,
 )
-from coding_agent.config import ApprovalConfig
+from coding_agent.config.config import ApprovalConfig
 from core_harness import EventSink
 
 
@@ -66,7 +66,7 @@ def test_approval_addon_skips_unattended_planes(tmp_path: Path) -> None:
 
 
 def test_approval_addon_does_not_inherit_onto_children(tmp_path: Path) -> None:
-    from coding_agent.tui.runtime import TextualEventSink
+    from coding_agent.tui.sink import TextualEventSink
 
     parent = TextualEventSink(workspace=tmp_path)
     addon = ApprovalAddon(tmp_path, parent, approvals=ApprovalConfig())

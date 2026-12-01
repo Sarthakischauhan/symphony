@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from coding_agent.config import symphony_dir
+from coding_agent.config.paths import symphony_dir
 
 Scope = Literal["project", "user", "agents", "bundled"]
 BUNDLED_SKILLS = Path(__file__).resolve().parents[1] / "addons" / "skills" / "bundled_skills"

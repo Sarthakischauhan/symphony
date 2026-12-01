@@ -1,26 +1,32 @@
-"""Connection-independent run execution and replayable event storage."""
+"""Runs that outlive the HTTP request: scheduling, replayable events, and live control.
+
+``RunManager`` owns run tasks and their event logs. ``RunExecutor`` builds and
+runs one harness. ``InProcessRunBackend`` joins them and is the default
+``RunBackend``; applications may supply their own (for example a queue).
+"""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, runtime_checkable
 
-from core_harness import ControlPlaneEvent, EventSink
+from core_harness import (Answer, ControlPlaneEvent, CoreHarness, EventSink, HarnessCancelled, HarnessLimitExceeded,
+                          HumanInteraction, Interrupt)
 
-from core_server.models import RunContext, RunStatus, RunStatusResponse, RunSubmission
+from core_server.config import RunContext, RunStatus, RunStatusResponse, RunSubmission, ServerConfig
+
+logger = logging.getLogger(__name__)
 
 RunCoroutine = Callable[[str, EventSink], Awaitable[None]]
-
-_TERMINAL_EVENTS: dict[str, RunStatus] = {
-    "run_completed": "completed",
-    "run_failed": "failed",
-    "run_cancelled": "cancelled",
-    "run_limit_exceeded": "failed",
-}
+FINISHED = {"completed", "failed", "cancelled"}
+_TERMINAL_EVENTS: dict[str, RunStatus] = {"run_completed": "completed", "run_failed": "failed",
+                                          "run_cancelled": "cancelled", "run_limit_exceeded": "failed"}
 
 
 @dataclass
@@ -37,87 +43,70 @@ class RunRecord:
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
 
     def response(self) -> RunStatusResponse:
-        return RunStatusResponse(
-            run_id=self.run_id,
-            session_id=self.context.session_id,
-            status=self.status,
-            created_at=self.created_at,
-            started_at=self.started_at,
-            finished_at=self.finished_at,
-            error=self.error,
-        )
+        return RunStatusResponse(run_id=self.run_id, session_id=self.context.session_id, status=self.status,
+                                 created_at=self.created_at, started_at=self.started_at,
+                                 finished_at=self.finished_at, error=self.error)
+
+    def finish(self, status: RunStatus, error: Optional[str] = None) -> None:
+        self.status, self.error, self.finished_at = status, error, time.time()
 
 
 class RunState(Protocol):
-    """Read-only run state required by HTTP responses and authorization."""
+    """Read-only run state the router needs for responses and authorization."""
 
     run_id: str
     context: RunContext
     status: RunStatus
 
-    def response(self) -> RunStatusResponse:
-        ...
+    def response(self) -> RunStatusResponse: ...
 
 
 class RunBackend(Protocol):
-    """Storage and scheduling contract consumed by the FastAPI router."""
+    """Storage and scheduling behind the router."""
 
     async def submit(self, submission: RunSubmission) -> RunState:
-        """Accept the serializable request or raise ``RunCapacityError``."""
+        """Accept the request or raise ``RunCapacityError``."""
         ...
 
-    async def get(self, run_id: str) -> RunState:
-        """Return current run state."""
+    async def get(self, run_id: str) -> RunState: ...
+
+    def events(self, run_id: str, *, after: int = 0) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+        """Replay events after the given one-based ordinal, then follow live ones."""
         ...
 
-    def events(
-        self,
-        run_id: str,
-        *,
-        after: int = 0,
-    ) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
-        """Replay events after the given one-based transport ordinal."""
-        ...
+    async def cancel(self, run_id: str) -> RunState: ...
 
-    async def cancel(self, run_id: str) -> RunState:
-        """Cancel a run and return its resulting state."""
-        ...
-
-    async def shutdown(self) -> None:
-        """Release backend resources and stop process-owned work."""
-        ...
+    async def shutdown(self) -> None: ...
 
 
 @runtime_checkable
 class RunControl(Protocol):
-    """Optional ops on a live run, on top of ``RunBackend``.
-
-    ``create_router`` adds ``POST /runs/{id}/answer`` and ``/interrupt`` only
-    for a backend that implements this, so a ``RunBackend`` without it keeps
-    exactly the routes it had.
-    """
+    """Optional live-run operations. The router adds ``/answer`` and ``/interrupt`` only for these backends."""
 
     async def answer(self, run_id: str, request_id: str, value: str) -> bool:
         """Answer the run's open question. False when none has ``request_id``."""
         ...
 
     async def interrupt(self, run_id: str) -> bool:
-        """Stop the run's active turn, or cancel it while queued. False once it has finished."""
+        """Stop the active turn, or cancel a queued run. False once it has finished."""
         ...
 
 
 class RunCapacityError(Exception):
-    """Raised when a local backend has reached its configured run capacity."""
+    """The backend has reached its run capacity."""
+
+
+class RunNotFoundError(KeyError):
+    pass
 
 
 class ManagedEventSink(EventSink):
-    """Append harness events to a run record without coupling to a client.
+    """Append a run's events to its record; the root agent's terminal event sets the run status.
 
-    The run's status comes from its root agent's terminal event only. The
-    root agent is the ``agent_id`` of the first unparented ``run_started``;
-    a subagent's events (``parent_id`` set, or another ``agent_id``) share the
-    sink but never finish the run. An event with no sender, such as bash
-    output or a slash command's text, is never learned as the root.
+    The root is the ``agent_id`` of the first unparented ``run_started``.
+    Subagent events (``parent_id`` set, or another agent) share the sink but
+    never finish the run. Until the root is known, only an event with no
+    ``agent_id`` counts as the root's.
     """
 
     def __init__(self, record: RunRecord) -> None:
@@ -129,94 +118,57 @@ class ManagedEventSink(EventSink):
         self.terminal_error: Optional[str] = None
 
     def from_root(self, event_type: str, payload: dict[str, Any]) -> bool:
-        """Whether an event comes from the run's root agent.
-
-        The root is learned only from an unparented ``run_started`` that names
-        its ``agent_id``. Until then, an event with no ``agent_id`` can still
-        finish a run that never starts the root agent.
-        """
         if payload.get("parent_id"):
             return False
         agent_id = payload.get("agent_id")
         if event_type == "run_started" and agent_id is not None and not self._root_known:
             self.root_agent_id, self._root_known = agent_id, True
-        if self._root_known:
-            return agent_id == self.root_agent_id
-        return agent_id is None
+        return agent_id == self.root_agent_id if self._root_known else agent_id is None
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
-        event = ControlPlaneEvent.typed(event_type, payload)
         async with self.record.condition:
-            self.record.events.append(event)
-            terminal_status = _TERMINAL_EVENTS.get(event.event_type)
-            if self.from_root(event.event_type, event.payload) and terminal_status is not None:
-                self.terminal_status = terminal_status
-                if terminal_status == "failed":
-                    self.terminal_error = str(
-                        event.payload.get("message") or "run failed"
-                    )
+            self.record.events.append(ControlPlaneEvent.typed(event_type, payload))
+            status = _TERMINAL_EVENTS.get(event_type)
+            # from_root runs for every event: it learns the root from run_started.
+            if self.from_root(event_type, payload) and status is not None:
+                self.terminal_status = status
+                if status == "failed":
+                    self.terminal_error = str(payload.get("message") or "run failed")
             self.record.condition.notify_all()
 
 
-class RunNotFoundError(KeyError):
-    pass
-
-
 class RunManager:
-    """Own run tasks, serialize sessions, and replay their emitted events.
+    """Run tasks one session at a time, bounded by concurrency and backlog limits.
 
-    Finished runs stay readable (status and event replay) until
-    ``max_finished_runs`` newer runs have finished; then the oldest is
-    forgotten. A session's lock is dropped once it has no queued or running
-    run. ``None`` keeps every finished run.
+    Finished runs stay readable until ``max_finished_runs`` newer runs have
+    finished (``None`` keeps all). A session's lock is dropped once it has no
+    queued or running run.
     """
 
-    def __init__(
-        self,
-        *,
-        max_concurrent_runs: int | None = 64,
-        max_outstanding_runs: int | None = 1024,
-        max_finished_runs: int | None = 1024,
-    ) -> None:
-        if max_concurrent_runs is not None and max_concurrent_runs <= 0:
-            raise ValueError("max_concurrent_runs must be positive or None")
-        if max_outstanding_runs is not None and max_outstanding_runs <= 0:
-            raise ValueError("max_outstanding_runs must be positive or None")
-        if max_finished_runs is not None and max_finished_runs <= 0:
-            raise ValueError("max_finished_runs must be positive or None")
+    def __init__(self, *, max_concurrent_runs: int | None = 64, max_outstanding_runs: int | None = 1024,
+                 max_finished_runs: int | None = 1024) -> None:
+        for name, value in (("max_concurrent_runs", max_concurrent_runs),
+                            ("max_outstanding_runs", max_outstanding_runs), ("max_finished_runs", max_finished_runs)):
+            if value is not None and value <= 0:
+                raise ValueError(f"{name} must be positive or None")
         self._runs: dict[str, RunRecord] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
         self._finished: deque[str] = deque()
         self._max_finished_runs = max_finished_runs
-        self._lock = asyncio.Lock()
         self._max_outstanding_runs = max_outstanding_runs
-        self._run_slots = (
-            asyncio.Semaphore(max_concurrent_runs)
-            if max_concurrent_runs is not None
-            else None
-        )
+        self._lock = asyncio.Lock()
+        self._run_slots = asyncio.Semaphore(max_concurrent_runs) if max_concurrent_runs is not None else None
 
     async def start(self, context: RunContext, run: RunCoroutine) -> RunRecord:
-        run_id = str(uuid.uuid4())
-        record = RunRecord(run_id=run_id, context=context)
+        record = RunRecord(run_id=str(uuid.uuid4()), context=context)
         async with self._lock:
-            outstanding = sum(
-                item.status in {"queued", "running"} for item in self._runs.values()
-            )
-            if (
-                self._max_outstanding_runs is not None
-                and outstanding >= self._max_outstanding_runs
-            ):
+            outstanding = sum(item.status in {"queued", "running"} for item in self._runs.values())
+            if self._max_outstanding_runs is not None and outstanding >= self._max_outstanding_runs:
                 raise RunCapacityError("run capacity is full")
-            self._runs[run_id] = record
-            session_lock = self._session_locks.setdefault(
-                context.session_id,
-                asyncio.Lock(),
-            )
-            record.task = asyncio.create_task(
-                self._execute(record, session_lock, run),
-                name=f"core-server-run:{run_id}",
-            )
+            self._runs[record.run_id] = record
+            session_lock = self._session_locks.setdefault(context.session_id, asyncio.Lock())
+            record.task = asyncio.create_task(self._execute(record, session_lock, run),
+                                              name=f"core-server-run:{record.run_id}")
         return record
 
     async def get(self, run_id: str) -> RunRecord:
@@ -228,128 +180,79 @@ class RunManager:
 
     async def cancel(self, run_id: str) -> RunRecord:
         record = await self.get(run_id)
-        task = record.task
-        if task is not None and not task.done():
-            task.cancel()
+        if record.task is not None and not record.task.done():
+            record.task.cancel()
             try:
-                await task
+                await record.task
             except asyncio.CancelledError:
                 pass
             await self._finish_unstarted(record)
         return record
 
-    async def events(
-        self,
-        run_id: str,
-        *,
-        after: int = 0,
-    ) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+    async def events(self, run_id: str, *, after: int = 0) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
         record = await self.get(run_id)
         cursor = max(after, 0)
         while True:
             async with record.condition:
-                await record.condition.wait_for(
-                    lambda: cursor < len(record.events)
-                    or record.status in {"completed", "failed", "cancelled"}
-                )
+                await record.condition.wait_for(lambda: cursor < len(record.events) or record.status in FINISHED)
                 available = list(enumerate(record.events[cursor:], start=cursor + 1))
-                terminal = record.status in {"completed", "failed", "cancelled"}
-            for ordinal, event in available:
-                cursor = ordinal
-                yield ordinal, event
+                terminal = record.status in FINISHED
+            for cursor, event in available:
+                yield cursor, event
             if terminal and cursor >= len(record.events):
                 return
 
     async def shutdown(self) -> None:
         async with self._lock:
-            active = [
-                (record, record.task)
-                for record in self._runs.values()
-                if record.task is not None and not record.task.done()
-            ]
-        for _, task in active:
-            task.cancel()
-        if active:
-            await asyncio.gather(*(task for _, task in active), return_exceptions=True)
-        for record, _ in active:
+            active = [record for record in self._runs.values() if record.task is not None and not record.task.done()]
+        for record in active:
+            record.task.cancel()
+        await asyncio.gather(*(record.task for record in active), return_exceptions=True)
+        for record in active:
             await self._finish_unstarted(record)
 
-    async def _execute(
-        self,
-        record: RunRecord,
-        session_lock: asyncio.Lock,
-        run: RunCoroutine,
-    ) -> None:
+    async def _execute(self, record: RunRecord, session_lock: asyncio.Lock, run: RunCoroutine) -> None:
         try:
-            async with session_lock:
-                if self._run_slots is None:
-                    await self._execute_in_slot(record, run)
-                else:
-                    async with self._run_slots:
-                        await self._execute_in_slot(record, run)
+            async with session_lock, self._run_slots or nullcontext():
+                record.status, record.started_at = "running", time.time()
+                sink = ManagedEventSink(record)
+                await run(record.run_id, sink)
+                if record.status == "running":
+                    record.finish(sink.terminal_status or "completed", sink.terminal_error)
         except asyncio.CancelledError:
-            if record.status not in {"completed", "failed", "cancelled"}:
-                record.status = "cancelled"
-                record.finished_at = time.time()
+            if record.status not in FINISHED:
+                record.finish("cancelled")
             raise
         except Exception as exc:
-            record.status = "failed"
-            record.error = str(exc) or type(exc).__name__
-            record.finished_at = time.time()
+            record.finish("failed", str(exc) or type(exc).__name__)
         finally:
             self._retire(record)
             async with record.condition:
                 record.condition.notify_all()
 
     async def _finish_unstarted(self, record: RunRecord) -> None:
-        """Finish a run whose task was cancelled before its first step.
-
-        Such a task never enters ``_execute``, so nothing there marks it
-        cancelled, retires it, or wakes its event streams.
-        """
+        """A task cancelled before its first step never reaches ``_execute``'s cleanup; do it here."""
         if record.status != "queued":
             return
-        record.status = "cancelled"
-        record.finished_at = time.time()
+        record.finish("cancelled")
         self._retire(record)
         async with record.condition:
             record.condition.notify_all()
 
     def _retire(self, record: RunRecord) -> None:
-        """Release a finished run's session lock and bound the finished runs kept.
-
-        It does not await, so it cannot interleave with ``start``.
-        """
+        """Drop an idle session's lock and forget the oldest finished runs. Never awaits."""
         session_id = record.context.session_id
-        if not any(
-            item.context.session_id == session_id and item.status in {"queued", "running"}
-            for item in self._runs.values()
-        ):
+        if not any(item.context.session_id == session_id and item.status in {"queued", "running"}
+                   for item in self._runs.values()):
             self._session_locks.pop(session_id, None)
         self._finished.append(record.run_id)
         while self._max_finished_runs is not None and len(self._finished) > self._max_finished_runs:
             self._runs.pop(self._finished.popleft(), None)
 
-    async def _execute_in_slot(
-        self,
-        record: RunRecord,
-        run: RunCoroutine,
-    ) -> None:
-        record.status = "running"
-        record.started_at = time.time()
-        sink = ManagedEventSink(record)
-        await run(record.run_id, sink)
-        if record.status == "running":
-            record.status = sink.terminal_status or "completed"
-            record.error = sink.terminal_error
-            record.finished_at = time.time()
-
 
 def parse_last_event_id(value: Optional[str], run_id: str) -> int:
-    """Return the transport ordinal from ``<run_id>:<ordinal>``."""
-    if not value:
-        return 0
-    event_run_id, separator, ordinal = value.rpartition(":")
+    """The ordinal from a ``<run_id>:<ordinal>`` SSE id, or 0."""
+    event_run_id, separator, ordinal = (value or "").rpartition(":")
     if not separator or event_run_id != run_id:
         return 0
     try:
@@ -358,13 +261,78 @@ def parse_last_event_id(value: Optional[str], run_id: str) -> int:
         return 0
 
 
-__all__ = [
-    "ManagedEventSink",
-    "RunManager",
-    "RunBackend",
-    "RunCapacityError",
-    "RunControl",
-    "RunNotFoundError",
-    "RunRecord",
-    "parse_last_event_id",
-]
+class RunExecutor:
+    """Build and run one harness from a ``RunSubmission``; usable by queue workers too."""
+
+    def __init__(self, config: ServerConfig) -> None:
+        self.config = config
+
+    async def execute(self, run_id: str, submission: RunSubmission, sink: EventSink) -> None:
+        await self.run(self.build(run_id, submission, sink), run_id, submission)
+
+    def build(self, run_id: str, submission: RunSubmission, sink: EventSink) -> CoreHarness:
+        config, request, context = self.config, submission.request, submission.context
+        return CoreHarness(
+            registry=config.registry, model_id=request.model_id or config.model_id,
+            system_prompt=config.system_prompt, config=config.to_harness_config(),
+            reasoning_effort=request.reasoning_effort or config.reasoning_effort, tools=list(config.tools),
+            sink=sink, session_id=context.session_id, agent_id=run_id,
+            addons=config.addons_for_run(context) or None,
+        )
+
+    async def run(self, harness: CoreHarness, run_id: str, submission: RunSubmission) -> None:
+        """Run to the terminal event. The harness has already reported any failure as an event."""
+        try:
+            await harness.run(submission.request.message, conversation=submission.request.conversation,
+                              session_id=submission.context.session_id)
+        except HarnessCancelled:
+            logger.info("Harness run %s cancelled", run_id)
+        except HarnessLimitExceeded as exc:
+            logger.warning("Harness run %s limit exceeded: %s", run_id, exc)
+        except Exception:
+            logger.exception("Harness run %s failed", run_id)
+
+
+class InProcessRunBackend:
+    """Runs as local asyncio tasks. Also a ``RunControl``: questions wait for ``answer``."""
+
+    def __init__(self, executor: RunExecutor, *, manager: RunManager | None = None) -> None:
+        self.executor = executor
+        self.manager = manager or RunManager()
+        self._harnesses: dict[str, CoreHarness] = {}
+
+    async def submit(self, submission: RunSubmission) -> RunRecord:
+        async def execute(run_id: str, sink: EventSink) -> None:
+            sink.interaction = HumanInteraction(sink)
+            harness = self._harnesses[run_id] = self.executor.build(run_id, submission, sink)
+            try:
+                await self.executor.run(harness, run_id, submission)
+            finally:
+                del self._harnesses[run_id]
+
+        return await self.manager.start(submission.context, execute)
+
+    async def get(self, run_id: str) -> RunRecord:
+        return await self.manager.get(run_id)
+
+    async def events(self, run_id: str, *, after: int = 0) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
+        async for event in self.manager.events(run_id, after=after):
+            yield event
+
+    async def cancel(self, run_id: str) -> RunRecord:
+        return await self.manager.cancel(run_id)
+
+    async def answer(self, run_id: str, request_id: str, value: str) -> bool:
+        harness = self._harnesses.get(run_id)
+        return harness is not None and harness.submit(Answer(request_id=request_id, value=value))
+
+    async def interrupt(self, run_id: str) -> bool:
+        harness = self._harnesses.get(run_id)
+        if harness is not None:
+            return harness.submit(Interrupt())
+        if (await self.manager.get(run_id)).status != "queued":
+            return False
+        return (await self.manager.cancel(run_id)).status == "cancelled"
+
+    async def shutdown(self) -> None:
+        await self.manager.shutdown()

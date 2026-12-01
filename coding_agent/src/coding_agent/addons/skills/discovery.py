@@ -9,8 +9,9 @@ from typing import Iterable
 from coding_agent.addons.skills.catalog import SkillCatalog, build_catalog
 from coding_agent.addons.skills.models import SkillSource
 from coding_agent.addons.skills.registry import SkillRegistry
-from coding_agent.config import SkillsConfig
-from coding_agent.extensions import Diagnostic, extension_roots
+from coding_agent.config.config import SkillsConfig
+from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.roots import extension_roots
 
 
 @dataclass(frozen=True)

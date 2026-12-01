@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from coding_agent.agent import CodingAgent
-from coding_agent.config import CodingAgentConfig, LearningConfig, default_coding_agent_harness
+from coding_agent.config.config import CodingAgentConfig, LearningConfig, default_coding_agent_harness
 from coding_agent.config.personalities import PERSONALITY_HEADING, compose_system_prompt, get
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT, SYSTEM_PROMPT
 from core_ai import ModelRegistry
 from core_harness import EventSink
-from core_harness.addons.subagent import ChildConfig, ChildIdentity, SubagentAddon
+from core_harness import ChildConfig, ChildIdentity, SubagentAddon
 
 
 def test_system_prompt_compose_ends_with_personality() -> None:
@@ -69,7 +69,7 @@ def test_child_system_prompt_is_subagent_not_main(tmp_path: Path) -> None:
             sink=EventSink(),
             parent_session_id=agent.harness.session_id or "parent-session",
         ),
-        child_config=ChildConfig(),
+        config=ChildConfig(),
     )
     prompt = child.system_prompt
     assert "delegated task" in prompt

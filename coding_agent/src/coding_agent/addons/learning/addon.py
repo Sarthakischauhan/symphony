@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional
 
 from core_ai.content import text_from_content
 from core_ai.types import Message
-from core_harness.addons import Addon
+from core_harness import Addon
 
 from coding_agent.addons.learning.sanitize import sanitize_memory
 from coding_agent.addons.learning.loop import LearningLoop
@@ -49,7 +49,7 @@ def inject_memory(
     """
     # User-authored context only: assistant guesses and tool output are not
     # allowed to steer durable-memory retrieval. Exclude synthetic compactions.
-    from core_harness.context import COMPACTED_CONTEXT_MARK
+    from core_harness import COMPACTED_CONTEXT_MARK
 
     users = [text_from_content(message.content) for message in messages
              if isinstance(message, Message) and message.role == "user"

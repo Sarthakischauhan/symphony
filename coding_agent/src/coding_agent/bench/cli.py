@@ -18,10 +18,9 @@ from core_harness import EventSink, HarnessCancelled, HarnessLimitExceeded
 
 from coding_agent.agent import CodingAgent
 from coding_agent.bench.patch import git_head, write_workspace_patch
-from coding_agent.config import (
+from coding_agent.config.config import (
     ApprovalConfig,
     CodingAgentConfig,
-    EvaluationConfig,
     LearningConfig,
     PluginsConfig,
     default_coding_agent_harness,
@@ -84,13 +83,6 @@ def build_parser(defaults: dict[str, Any] | None = None) -> argparse.ArgumentPar
         default=str(defaults.get("personality") or "direct"),
         help="Fixed personality (no picker)",
     )
-    parser.add_argument(
-        "--jev",
-        dest="enable_jev",
-        action="store_true",
-        default=False,
-        help="Enable Jev critic mode (off by default)",
-    )
     return parser
 
 
@@ -123,7 +115,6 @@ def _isolate_home() -> None:
 def _bench_config(
     *,
     personality: str,
-    enable_jev: bool,
     max_turns: int | None,
     timeout: float | None,
 ) -> CodingAgentConfig:
@@ -139,7 +130,6 @@ def _bench_config(
         harness=harness,
         personality=personality,
         learning=LearningConfig(enabled=False),
-        evaluation=EvaluationConfig(enabled=enable_jev),
         plugins=PluginsConfig(enabled=False),
         approvals=ApprovalConfig(mode="always_allow"),
     )
@@ -171,7 +161,6 @@ def run_bench(args: argparse.Namespace) -> int:
             workspace=workspace,
             config=_bench_config(
                 personality=args.personality,
-                enable_jev=bool(args.enable_jev),
                 max_turns=args.max_turns,
                 timeout=args.timeout,
             ),

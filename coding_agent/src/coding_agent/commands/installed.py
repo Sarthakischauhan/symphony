@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from coding_agent.addons.plugins import PluginSet, ResolvedPlugin, resolve_plugins
-from coding_agent.addons.skills import CatalogEntry, SkillSet, discover_skills
+from coding_agent.addons.plugins.resolve import PluginSet, ResolvedPlugin, resolve_plugins
+from coding_agent.addons.skills.catalog import CatalogEntry
+from coding_agent.addons.skills.discovery import SkillSet, discover_skills
 from coding_agent.commands.cli_support import table
-from coding_agent.config import CodingAgentConfig, load_coding_agent_config, spawn_settings_path
-from coding_agent.extensions import Diagnostic
+from coding_agent.config.config import CodingAgentConfig, load_coding_agent_config
+from coding_agent.config.paths import spawn_settings_path
+from coding_agent.extensions.diagnostics import Diagnostic
 
 STATE_LABEL = {"full": "on", "name-only": "name only", "manual": "manual", "off": "off", "omitted": "over budget"}
 

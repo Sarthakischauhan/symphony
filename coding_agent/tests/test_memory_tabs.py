@@ -5,8 +5,8 @@ from textual.app import App
 from textual.widgets import TabbedContent, Static
 
 from coding_agent.addons.learning.store import LearningStore
-from coding_agent.tui.commands.catalog import SLASH_COMMANDS
-from coding_agent.tui.screens.learning import LearningModal
+from coding_agent.commands.catalog import SLASH_COMMANDS
+from coding_agent.tui.modals import LearningModal
 from coding_agent.tui.theme import PaletteVariables
 
 

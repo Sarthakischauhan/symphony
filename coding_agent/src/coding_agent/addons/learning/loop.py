@@ -14,7 +14,7 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Message
 from core_harness import HarnessResult
 
-from coding_agent.config import LearningConfig
+from coding_agent.config.config import LearningConfig
 from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
 from coding_agent.addons.learning.sanitize import sanitize_task, sanitize_text
 from core_ai.content import text_from_content

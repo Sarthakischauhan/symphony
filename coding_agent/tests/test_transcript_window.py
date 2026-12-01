@@ -14,9 +14,11 @@ from textual.pilot import Pilot
 from textual.widget import Widget
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, UserMessage, Welcome
-from coding_agent.tui.transcript.messages import DeferredMarkdown
-from coding_agent.tui.transcript.window import PARK_DELAY_S, ROW_GAP, ParkedRows, estimated_height
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.transcript import TranscriptScroll
+from coding_agent.tui.welcome import Welcome
+from coding_agent.tui.transcript import DeferredMarkdown
+from coding_agent.tui.transcript import PARK_DELAY_S, ROW_GAP, ParkedRows, estimated_height
 
 SIZE = (110, 40)
 ROWS = 300
@@ -202,7 +204,7 @@ def test_estimated_height_wraps_text_to_the_width() -> None:
 
 def test_a_late_update_shows_a_parked_restored_card_in_its_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Resume registers older tool cards; one that finishes while parked mounts where it belongs."""
-    from coding_agent.tui.tools.calls import make_tool_widget
+    from coding_agent.tui.tool_views import make_tool_widget
 
     app = _app(monkeypatch, tmp_path)
 

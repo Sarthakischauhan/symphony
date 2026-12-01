@@ -19,8 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
-from coding_agent.config import LearningConfig
-from coding_agent.addons.persistence.artifacts import append_bytes, fsync_dir, publish, safe_path
+from coding_agent.config.config import LearningConfig
+from coding_agent.addons.persistence.files import append_bytes, fsync_dir, publish, safe_path
 from coding_agent.addons.learning.sanitize import sanitize_memory, sanitize_task, sanitize_text
 
 logger = logging.getLogger(__name__)
@@ -359,10 +359,6 @@ class LearningStore:
         self._archive_record("memory/operations.jsonl", {"action": action, "target": target, "text": clean, "match": sanitize_text(match), "status": "ok", "result": result})
         return result
 
-    def _query_entries(self):
-        with self._locked():
-            return [MemoryEntry("user" if f["scope"] == "global" and f["id"] == "preferences" else "memory", f["text"], i) for i, f in enumerate(self._facts())]
-
     def _query(self, task, *, limit=6, max_chars=1400, recent_context="", include_preferences=False):
         if limit <= 0 or max_chars <= len(MEMORY_CONTEXT_PREFIX) + 1:
             return ""
@@ -409,9 +405,6 @@ class LearningStore:
         if not facts:
             return ""
         return sanitize_memory(MEMORY_CONTEXT_PREFIX + "\n" + "\n".join("- " + f["text"] for f in facts), max_chars=max_chars)
-
-    def append_legacy_summary(self, summary, *, source_task=""):
-        self.append(Lesson(summary=summary, source_task=source_task))
 
     def append(self, lesson):
         clean = Lesson(summary=sanitize_text(lesson.summary, max_chars=240),

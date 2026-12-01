@@ -12,19 +12,20 @@ import pytest
 from textual.app import App
 
 from coding_agent.addons.approvals import approval_metadata
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.protocols import stdio
 from coding_agent.widget_fields import SUBAGENT_STEP, EventFields
-from coding_agent.protocols.stdio.transport import CAPABILITIES, PROTOCOL_VERSION, StdioSink
+from coding_agent.protocols.requests import CAPABILITIES, PROTOCOL_VERSION
+from coding_agent.protocols.stdio import StdioSink
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.bash import BashTool, CommandFailed
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.summary import diff_counts, summarize
-from coding_agent.tui.tools.calls import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
+from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
 from core_harness import EventSink
-from core_harness.tools import current_tool_call_id
+from core_harness import current_tool_call_id
 
 
 class Collect(EventSink):
@@ -320,7 +321,7 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
     from core_ai.types import Message, StreamEvent
 
     from coding_agent import CodingAgent
-    from coding_agent.config import CodingAgentConfig, LangfuseConfig, LearningConfig
+    from coding_agent.config.config import CodingAgentConfig, LearningConfig
 
     (tmp_path / "a.py").write_text("".join(f"line {n}\n" for n in range(1, 61)), encoding="utf-8")
     activity = '"activity": {"verb": "Reading", "reason": "Check the numbered lines."}'
@@ -374,7 +375,7 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
         workspace=tmp_path,
         sink=sink,
         config=CodingAgentConfig(
-            learning=LearningConfig(enabled=False), langfuse=LangfuseConfig(enabled=False), unattended=True
+            learning=LearningConfig(enabled=False), unattended=True
         ),
     )
     # What the stdio server, the TUI and the session store each do.
