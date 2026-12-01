@@ -26,11 +26,12 @@ from core_harness import Answer, ControlPlaneEvent, EventSink, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 from core_server.runs import RunRecord
 
-from coding_agent.addons.persistence import JsonlPersistence, SessionLease, claim_session, sessions_dir
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.agent import CodingAgent, build_agent
-from coding_agent.protocols.stdio import commands
-from coding_agent.protocols.stdio.requests import session_records, switch_model
-from coding_agent.protocols.stdio.transport import user_content
+from coding_agent.protocols import commands
+from coding_agent.protocols.requests import session_records, switch_model
+from coding_agent.protocols.stdio import user_content
 from coding_agent.web.stream import SessionSink
 
 logger = logging.getLogger(__name__)

@@ -14,8 +14,8 @@ import sys
 import pytest
 
 HEADLESS_MODULES = (
-    "coding_agent.protocols.stdio.server",
-    "coding_agent.protocols.stdio.commands",
+    "coding_agent.protocols.stdio",
+    "coding_agent.protocols.commands",
     "coding_agent.web.server",
     "coding_agent.web.backend",
     "coding_agent.cli",

@@ -16,7 +16,8 @@ from coding_agent.addons.plugins.state import PluginState, load_state, plugins_d
 from coding_agent.addons.plugins.themes import PluginTheme, discover_plugin_themes
 from coding_agent.addons.skills.models import SkillSource
 from coding_agent.addons.skills.registry import skill_directories
-from coding_agent.extensions import Diagnostic, extension_roots
+from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.roots import extension_roots
 
 Scope = Literal["project", "user", "agents", "installed"]
 _RESERVED_DIRECTORIES = frozenset({"cache", "marketplaces"})

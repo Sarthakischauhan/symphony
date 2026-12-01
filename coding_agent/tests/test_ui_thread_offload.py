@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.composer import SlashMenu
-from coding_agent.tui.screens import DiffModal
+from coding_agent.tui.composer.slash_menu import SlashMenu
+from coding_agent.tui.screens.diff import DiffModal
 from coding_agent.tui.screens.diff import DiffFileCard
 from coding_agent.tui.screens import file_selector
 

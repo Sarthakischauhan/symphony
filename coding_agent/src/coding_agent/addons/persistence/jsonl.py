@@ -112,7 +112,7 @@ def sessions_dir(
     first use. Migration is file-by-file and only removes the legacy directory
     after every move has succeeded, so an interrupted migration remains resumable.
     """
-    from coding_agent.config import symphony_dir
+    from coding_agent.config.paths import symphony_dir
 
     root = symphony_dir()
     if client == "tui":
@@ -746,10 +746,6 @@ class JsonlPersistence:
             handle.seek(size - 1)
             return handle.read(1) == b"\n"
 
-    @staticmethod
-    def _max_seq(entries: List[Dict[str, Any]]) -> int:
-        return max((_entry_seq(entry) for entry in entries), default=0)
-
     def _next_seq(self, session_id: str) -> int:
         """One past the highest seq in the cached journal of ``session_id``."""
         return self._indexes[session_id].high_seq + 1
@@ -777,9 +773,6 @@ class JsonlPersistence:
         dumped = message.model_dump()
         return {field: dumped.get(field) for field in _MESSAGE_FIELDS}
 
-    def _canonical_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return {field: payload.get(field) for field in _MESSAGE_FIELDS}
-
     def _is_compact_mark(self, payload: Dict[str, Any]) -> bool:
         content = payload.get("content")
         text = content if isinstance(content, str) else text_from_content(content or "")
@@ -798,49 +791,6 @@ class JsonlPersistence:
         return bool(incoming_marks) and (
             not stored_marks or stored_marks[-1] != incoming_marks[-1]
         )
-
-    def _messages_from(self, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Build the model context; never use this for rendering history."""
-        dumped: List[Dict[str, Any]] = []
-        latest = next(
-            (
-                entry
-                for entry in reversed(entries)
-                if entry.get("type") in {"compaction", "compacted"}
-            ),
-            None,
-        )
-        if latest is None:
-            return [payload for entry in entries
-                    if (payload := self._message_payload_from_entry(entry)) is not None]
-
-        system = latest.get("system")
-        if not isinstance(system, dict):
-            system = next((entry.get("message") for entry in entries
-                           if entry.get("type") == "message"
-                           and entry.get("message", {}).get("role") == "system"), None)
-        if isinstance(system, dict):
-            dumped.append(dict(system))
-        summary = latest.get("summary")
-        if isinstance(summary, dict):
-            dumped.append(dict(summary))
-        elif isinstance(summary, str) and summary:
-            dumped.append({
-                "role": str(latest.get("summary_role") or "user"),
-                "content": summary,
-            })
-        through = int(latest.get("through_seq", 0) or 0)
-        for entry in entries:
-            try:
-                seq = int(entry.get("seq", 0))
-            except (TypeError, ValueError):
-                seq = 0
-            if seq <= through:
-                continue
-            payload = self._message_payload_from_entry(entry)
-            if payload is not None:
-                dumped.append(payload)
-        return dumped
 
     def _listing_path(self, session_id: str) -> Path:
         return safe_path(self.session_dir(session_id), "listing.json")
@@ -921,11 +871,6 @@ class JsonlPersistence:
             listing["transcript_size"] = size
             refresh_snapshot(self._listing_path(session_id), listing)
             return listing
-
-    def _transcript_messages(self, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Return every persisted message, including messages before compaction."""
-        return [payload for entry in entries
-                if (payload := self._message_payload_from_entry(entry)) is not None]
 
     async def append_event(self, *, event_type: str, payload: dict[str, Any]) -> None:
         if event_type in SKIP_EVENTS:

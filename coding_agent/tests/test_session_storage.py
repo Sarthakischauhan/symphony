@@ -10,7 +10,7 @@ from core_ai.types import Message
 from core_harness import Checkpoint
 from core_harness import COMPACTED_CONTEXT_MARK
 
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 def test_directory_layout_compactions_checkpoint_and_stable_replay(tmp_path: Path) -> None:

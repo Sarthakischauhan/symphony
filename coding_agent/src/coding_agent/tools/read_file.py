@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import Field
 
-from coding_agent.config import ReadFileConfig
+from coding_agent.config.config import ReadFileConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from core_harness import current_tool_call_id

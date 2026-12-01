@@ -18,7 +18,7 @@ from coding_agent.commands.catalog import (
     SlashCommand,
 )
 from coding_agent.tui.screens.file_selector import FileOption
-from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme.load import SYMPHONY_COLORS
 
 # Approval card copy. The choices, their order and the default are the
 # harness's (``addons/approvals.py``); this only words and marks them.
@@ -44,11 +44,6 @@ class SlashMenu(OptionList):
 
     _files_cache: tuple[FileOption, ...] | None = None
     _matches_cache: dict[tuple[str, str], tuple[Option, ...]] = {}
-
-    @classmethod
-    def clear_session_cache(cls) -> None:
-        cls._files_cache = None
-        cls._matches_cache.clear()
 
     """Discoverable command suggestions displayed above the composer."""
 

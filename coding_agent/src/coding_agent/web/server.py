@@ -29,7 +29,7 @@ from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
 from fastapi import FastAPI, HTTPException, Request
 
-from coding_agent.config import ensure_spawn_settings
+from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
 from coding_agent.web.assets import AssetsError, resolve_static
 from coding_agent.web.backend import CodingAgentBackend, run_context

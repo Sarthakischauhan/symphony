@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.addons.plugins import read_manifest
+from coding_agent.addons.plugins.manifest import read_manifest
 from extension_fixtures import PSTACK, write_json
 
 

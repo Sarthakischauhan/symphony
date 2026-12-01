@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.addons.persistence.artifacts import publish
 
 

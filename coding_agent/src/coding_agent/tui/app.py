@@ -17,15 +17,11 @@ from textual.timer import Timer
 
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.addons.persistence.active import SessionLease, claim_session
-from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TopBar
+from coding_agent.tui.chrome.footer import ComposerOverlay, StatusBar
+from coding_agent.tui.chrome.topbar import TopBar
 from coding_agent.commands.catalog import model_options
-from coding_agent.tui.composer import (
-    Composer,
-    PromptInput,
-    QueuedPrompt,
-    QueuedTurn,
-    SlashMenu,
-)
+from coding_agent.tui.composer.input import Composer, PromptInput, QueuedPrompt, QueuedTurn
+from coding_agent.tui.composer.slash_menu import SlashMenu
 from coding_agent.tui.composer.surface import ComposerSurface
 from coding_agent.tui.runtime.state import UiRunState
 from coding_agent.tui.runtime.subagent import SubagentSurface
@@ -34,28 +30,28 @@ from coding_agent.tui.screens.ask import QuestionSurface
 from coding_agent.tui.screens.file_selector import WorkspaceFileIndex
 from coding_agent.tui.screens.modal import ModalBase
 from coding_agent.tui.terminal_title import TerminalTitleSurface
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_RICH_THEME, PaletteVariables
+from coding_agent.tui.theme.load import APP_CSS, PaletteVariables
+from coding_agent.tui.theme.style import SYMPHONY_RICH_THEME
 from coding_agent.tui.theme.load import theme_signature
 from coding_agent.tui.theme.surface import ThemeSurface
 from coding_agent.tui.tools.images import dropped_image_paths
 from coding_agent.tui.transcript.welcome import WelcomeSummary
-from coding_agent.tui.transcript import (
-    AssistantMessage,
-    ReasoningWidget,
-    RunProcess,
-    ThinkingStatus,
-    TranscriptScroll,
-    TranscriptSurface,
-    Welcome,
-)
+from coding_agent.tui.transcript.messages import AssistantMessage
+from coding_agent.tui.transcript.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.transcript.scroll import TranscriptScroll
+from coding_agent.tui.transcript.surface import TranscriptSurface
+from coding_agent.tui.transcript.welcome import Welcome
 from core_ai import has_configured_provider
 
 if TYPE_CHECKING:
-    from coding_agent.tui.runtime import EventPresenter, SubagentRecord, TextualEventSink
+    from coding_agent.tui.runtime.events import EventPresenter
+    from coding_agent.tui.runtime.subagent import SubagentRecord
+    from coding_agent.tui.runtime.sink import TextualEventSink
     from coding_agent.tui.theme.plugin_palette import ThemePalette
-    from coding_agent.tui.tools import ToolCallSummary, ToolCallWidget
+    from coding_agent.tui.tools.snapshots import ToolCallSummary
+    from coding_agent.tui.tools.calls import ToolCallWidget
     from core_harness import Op
-    from coding_agent.config import CodingAgentConfig
+    from coding_agent.config.config import CodingAgentConfig
     from coding_agent.agent import CodingAgent
     from coding_agent.tui.commands.manager import CommandManager
 
@@ -190,7 +186,7 @@ class CodingAgentApp(
     @cached_property
     def config(self) -> CodingAgentConfig:
         """Saved settings with this launch's overrides. pydantic loads here, after the first paint."""
-        from coding_agent.config import ensure_spawn_settings
+        from coding_agent.config.config import ensure_spawn_settings
 
         return ensure_spawn_settings(self.workspace, overrides=self._config_overrides)
 
@@ -313,7 +309,7 @@ class CodingAgentApp(
                 client="tui",
                 profile_name=self.profile_name,
             )
-            from coding_agent.protocols.stdio.commands import load_state
+            from coding_agent.protocols.commands import load_state
 
             load_state(self._agent)
             self.sink.fields.bind(self._agent)

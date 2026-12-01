@@ -16,7 +16,8 @@ import pytest
 from rich.console import Console
 
 from coding_agent import doctor
-from coding_agent.config import load_coding_agent_config, symphony_dir
+from coding_agent.config.config import load_coding_agent_config
+from coding_agent.config.paths import symphony_dir
 
 
 def _ctx(tmp_path: Path, **kwargs) -> doctor.DoctorContext:

@@ -19,7 +19,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme.load import SYMPHONY_COLORS
 
 MAX_CODE_LINES = 2000
 

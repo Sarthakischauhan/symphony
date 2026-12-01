@@ -7,14 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.config import (
-    CodingAgentConfig,
-    ensure_spawn_settings,
-    load_coding_agent_config,
-    spawn_settings_path,
-)
+from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config
+from coding_agent.config.paths import spawn_settings_path
 from coding_agent.agent import CodingAgent, build_agent
-from coding_agent.tui.runtime import TextualEventSink
+from coding_agent.tui.runtime.sink import TextualEventSink
 from core_ai.types import StreamEvent
 
 

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_COLORS, themed_markdown
+from coding_agent.tui.theme.load import APP_CSS, SYMPHONY_COLORS
+from coding_agent.tui.theme.style import themed_markdown
 from coding_agent.tui.theme.load import (
     OPTIONAL_COLOR_KEYS,
     SYMPHONY_COLOR_KEYS,

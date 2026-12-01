@@ -10,8 +10,9 @@ from core_ai.content import text_from_content
 
 from coding_agent import CodingAgent
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.config import ApprovalConfig, CodingAgentConfig, LearningConfig
-from coding_agent.config import ensure_spawn_settings, spawn_settings_path
+from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.config.paths import spawn_settings_path
 from scripted_registry import ScriptedRegistry, first_user_text
 
 

@@ -7,7 +7,7 @@ from typing import List, Type
 
 from core_harness import Tool
 
-from coding_agent.config import ToolsConfig
+from coding_agent.config.config import ToolsConfig
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.base import WorkspaceTool
 from coding_agent.tools.bash import BashTool

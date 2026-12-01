@@ -257,9 +257,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self.title = self._summary_title()
         self.set_class(self._tally.failed > 0, "has-failures")
 
-    def _thought_count(self) -> int:
-        return self._thoughts
-
     def heading(self) -> tuple[str, str]:
         """(verb, reason) the header leads with: the model's own words for its latest step.
 

@@ -11,28 +11,27 @@ from core_ai import find_provider, get_provider
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from core_harness import estimate_text_tokens
 from coding_agent.agent import build_agent
-from coding_agent.addons.manager import addons_report, tool_change_notice
+from coding_agent.addons.manager.report import addons_report
+from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.presentation import session_images
-from coding_agent.config import ensure_spawn_settings
+from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from textual.containers import Container
 from textual.widgets import Static
 
-from coding_agent.tui.chrome import SessionChrome
+from coding_agent.tui.chrome.session import SessionChrome
 from coding_agent.tui.commands.theme import select_theme, show_theme_picker
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import CONTENT_MODAL_CSS
+from coding_agent.tui.theme.load import CONTENT_MODAL_CSS
 from coding_agent.tui.tools.images import ImageAttachment, image_summary
-from coding_agent.tui.screens import (
-    ContextModal,
-    DiffModal,
-    ExtensionsModal,
-    LearningModal,
-    ProviderOnboardScreen,
-)
+from coding_agent.tui.screens.context import ContextModal
+from coding_agent.tui.screens.diff import DiffModal
+from coding_agent.tui.screens.extensions import ExtensionsModal
+from coding_agent.tui.screens.learning import LearningModal
+from coding_agent.tui.screens.onboard import ProviderOnboardScreen
 if TYPE_CHECKING:
     from coding_agent.tui.app import CodingAgentApp
 
@@ -190,7 +189,7 @@ async def reload_project(app: CodingAgentApp) -> None:
             client="tui",
             profile_name=app.profile_name,
         )
-        from coding_agent.protocols.stdio.commands import load_state
+        from coding_agent.protocols.commands import load_state
 
         load_state(reloaded_agent)
         reloaded_model = reloaded_agent.harness.model_id

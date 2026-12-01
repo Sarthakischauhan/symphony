@@ -6,13 +6,14 @@ from pathlib import Path
 from textual.app import App
 from textual.widgets import Static
 
-from coding_agent.addons.plugins import ResolvedPlugin
-from coding_agent.addons.skills import Skill, build_catalog
+from coding_agent.addons.plugins.resolve import ResolvedPlugin
+from coding_agent.addons.skills.models import Skill
+from coding_agent.addons.skills.catalog import build_catalog
 from coding_agent.addons.skills.args import ExtensionArg
-from coding_agent.extensions import Diagnostic
+from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.tui.screens.extensions import ExtensionsModal
 from coding_agent.tui.screens.modal import EmptyState
-from coding_agent.tui.theme import PaletteVariables
+from coding_agent.tui.theme.load import PaletteVariables
 
 
 class Host(PaletteVariables, App[None]):

@@ -219,7 +219,8 @@ class TranscriptSurface:
             self._mount_transcript(notice)
 
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
-        from coding_agent.tui.chrome import TopBar, artifact_key
+        from coding_agent.tui.chrome.topbar import TopBar
+        from coding_agent.tui.chrome.session import artifact_key
 
         self._session_artifacts[artifact_key(path)] = (title, detail, path)
 

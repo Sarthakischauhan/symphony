@@ -22,7 +22,7 @@ from core_ai.content import (
 )
 from core_ai.image_size import image_dimensions
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import IMAGE_MODAL_CSS
+from coding_agent.tui.theme.load import IMAGE_MODAL_CSS
 
 if TYPE_CHECKING:
     from core_ai.types import Content

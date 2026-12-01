@@ -12,7 +12,7 @@ from core_harness import COMPACTED_CONTEXT_MARK
 from core_harness import Checkpoint, CoreHarness, HarnessConfig, EventSink, Tool
 from core_harness import PersistenceAddon
 from core_harness import ChildConfig, SubagentAddon
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 def test_child_sessions_share_store_and_restore_transcripts_by_id(tmp_path: Path) -> None:

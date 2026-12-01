@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from coding_agent.agent import build_agent
-from coding_agent.tui.runtime import TextualEventSink
+from coding_agent.tui.runtime.sink import TextualEventSink
 from core_ai.providers.anthropic import AnthropicProvider
 from core_ai.providers.gemini import GeminiProvider
 

@@ -16,23 +16,20 @@ from pydantic import ValidationError
 from core_harness import EventSink
 from core_harness import ToolCall, ToolResult
 
-from coding_agent.addons.artifacts import (
-    ArtifactError,
-    ArtifactKind,
-    ArtifactsAddon,
-    ArtifactStore,
-    snapshot_path,
-)
+from coding_agent.addons.artifacts.capture import ArtifactError, snapshot_path
+from coding_agent.addons.artifacts.kinds import ArtifactKind
+from coding_agent.addons.artifacts.addon import ArtifactsAddon
+from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.artifacts.addon import site_of
 from coding_agent.addons.artifacts.noise import git_tracked, is_noise
 from coding_agent.addons.artifacts.capture import snapshot_image_part
 from coding_agent.addons.artifacts.kinds import kind_of
 from coding_agent.addons.artifacts.store import content_digest
 from coding_agent.agent import CodingAgent
-from coding_agent.config import CodingAgentConfig, LearningConfig
-from coding_agent.protocols.stdio.requests import artifact_get, artifact_list
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.protocols.requests import artifact_get, artifact_list
 from coding_agent.tools.save_artifact import SaveArtifactArgs, SaveArtifactTool
-from coding_agent.tui.chrome import SessionChrome
+from coding_agent.tui.chrome.session import SessionChrome
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.transcript import artifact as artifact_row
 

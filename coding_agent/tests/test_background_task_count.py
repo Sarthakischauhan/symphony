@@ -7,7 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import TopBar, running_background_tasks
+from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome.topbar import running_background_tasks
 from coding_agent.tui.screens.dashboard import AgentDashboard, JobLogScreen
 from textual.widgets import TextArea
 from rich.cells import cell_len

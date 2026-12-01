@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from coding_agent.commands.themes_cli import available_themes, choose_theme
-from coding_agent.config import DEFAULT_THEME, user_theme_path
+from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.tui.screens.theme_picker import ThemeEntry, ThemePickerScreen
 from coding_agent.tui.theme.active import selected_palette
 from coding_agent.tui.theme.plugin_palette import ThemePalette, palette_for

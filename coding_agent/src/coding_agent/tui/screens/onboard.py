@@ -16,7 +16,8 @@ from textual.widgets.option_list import Option
 
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, dismiss_overlay
-from coding_agent.tui.theme import ONBOARD_CSS, PROVIDER_MODAL_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
+from coding_agent.tui.theme.load import ONBOARD_CSS, PROVIDER_MODAL_CSS, SYMPHONY_COLORS, PaletteVariables
+from coding_agent.tui.theme.style import SYMPHONY_RICH_THEME
 from core_ai.oauth import LoginCancelled, LoginFlow, save_token, start_login
 from core_ai.providers.catalog import (
     PROVIDERS,

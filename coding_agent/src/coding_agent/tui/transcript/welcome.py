@@ -26,7 +26,7 @@ from rich.text import Text
 from textual.message import Message
 from textual.widgets import Static
 
-from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.theme.load import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
     from coding_agent.addons.persistence.jsonl import JsonlPersistence

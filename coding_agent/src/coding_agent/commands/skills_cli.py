@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from coding_agent.addons.skills import (
+from coding_agent.addons.skills.install import (
     SkillUpdate,
     add_skills,
     remove_skill,

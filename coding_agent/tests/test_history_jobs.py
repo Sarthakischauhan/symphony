@@ -11,8 +11,9 @@ from core_ai.types import Message
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.runtime.subagent import SubagentWidget
 from coding_agent.tui.screens.history import _history_widgets, load_session_history
-from coding_agent.tui.tools import BashToolWidget, CompletedRunSummary
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.tools.calls import BashToolWidget
+from coding_agent.tui.tools.snapshots import CompletedRunSummary
+from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
 
 
 def _fixture():

@@ -12,9 +12,10 @@ from rich.segment import Segment
 from rich.style import Style
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tools import ToolCallSummary
+from coding_agent.tui.tools.snapshots import ToolCallSummary
 from coding_agent.tui.tools.snapshots import ThoughtSnapshot, ToolCallSnapshot
-from coding_agent.tui.transcript import ReasoningWidget, UserMessage
+from coding_agent.tui.transcript.process import ReasoningWidget
+from coding_agent.tui.transcript.messages import UserMessage
 from coding_agent.tui.transcript.process import ReasoningBody
 from coding_agent.tui.transcript.thinking_markdown import (
     close_dangling_markers,

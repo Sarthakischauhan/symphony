@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-from coding_agent.config import symphony_dir
+from coding_agent.config.paths import symphony_dir
 from coding_agent.addons.persistence.artifacts import safe_path
 
 

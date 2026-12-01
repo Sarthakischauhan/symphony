@@ -12,7 +12,7 @@ import pytest
 from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt, UserInput
 
 from coding_agent.protocols import acp
-from coding_agent.protocols.acp.mapping import (
+from coding_agent.protocols.acp import (
     permission_answer,
     permission_request,
     prompt_text,

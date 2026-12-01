@@ -12,7 +12,7 @@ from coding_agent.addons.compaction.compactor import (
     InferenceCompactor,
 )
 from coding_agent.addons.compaction.transcript import DEFAULT_TRANSCRIPT_MAX_CHARS
-from coding_agent.config import CompactionConfig
+from coding_agent.config.config import CompactionConfig
 
 
 class AiCompactionAddon(Addon):

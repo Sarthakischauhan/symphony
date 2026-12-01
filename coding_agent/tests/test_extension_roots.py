@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.config import symphony_dir
-from coding_agent.extensions import BUNDLED_SKILLS, extension_roots
+from coding_agent.config.paths import symphony_dir
+from coding_agent.extensions.roots import BUNDLED_SKILLS, extension_roots
 
 
 @pytest.fixture

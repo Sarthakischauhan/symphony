@@ -12,7 +12,7 @@ from typing import Optional, TypedDict
 from core_harness import current_tool_call_id
 from pydantic import Field
 
-from coding_agent.config import SearchConfig
+from coding_agent.config.config import SearchConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
 

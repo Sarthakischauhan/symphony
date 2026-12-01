@@ -15,7 +15,8 @@ from core_ai.types import StreamEvent
 from core_harness import EventSink
 
 from coding_agent import CodingAgent
-from coding_agent.addons.learning import LearningLoop, LearningStore
+from coding_agent.addons.learning.loop import LearningLoop
+from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
 
 FACT = "The deploy script is scripts/ship.sh and needs --staging first"
@@ -172,7 +173,8 @@ def test_reasoning_model_learns_in_turn_one_and_turn_two_request_has_it(tmp_path
 
 
 def test_stored_legacy_learning_off_is_turned_on(tmp_path: Path) -> None:
-    from coding_agent.config import ensure_spawn_settings, spawn_settings_path
+    from coding_agent.config.config import ensure_spawn_settings
+    from coding_agent.config.paths import spawn_settings_path
 
     path = spawn_settings_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -190,7 +192,8 @@ def test_stored_legacy_learning_off_is_turned_on(tmp_path: Path) -> None:
 
 
 def test_stored_old_capture_cap_is_raised_and_rewritten(tmp_path: Path) -> None:
-    from coding_agent.config import ensure_spawn_settings, spawn_settings_path
+    from coding_agent.config.config import ensure_spawn_settings
+    from coding_agent.config.paths import spawn_settings_path
 
     path = spawn_settings_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)

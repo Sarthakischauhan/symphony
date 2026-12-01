@@ -8,7 +8,7 @@ import pytest
 
 from coding_agent import CodingAgent
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.config import CodingAgentConfig, LearningConfig
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from scripted_registry import ScriptedRegistry
 
 

@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from coding_agent.addons.artifacts import Manifest
-from coding_agent.tui.chrome import SessionChrome, artifact_key
+from coding_agent.addons.artifacts.store import Manifest
+from coding_agent.tui.chrome.session import SessionChrome, artifact_key
 from coding_agent.tui.chrome.session import ArtifactEntry
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
 from coding_agent.tui.runtime.events import _duration
@@ -22,7 +22,7 @@ from coding_agent.tui.tools.snapshots import (
     ToolCallSummary,
     snapshot_from_call,
 )
-from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript.messages import UserMessage
 from core_ai.content import text_from_content
 from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
 
@@ -110,7 +110,7 @@ def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
     if agent.artifacts is None:
         return {}
     store = agent.artifacts.store
-    from coding_agent.protocols.stdio.requests import artifact_list
+    from coding_agent.protocols.requests import artifact_list
 
     reply = artifact_list(agent, "tui-resume", agent.session_id)
     rows = reply.get("artifacts")
@@ -130,7 +130,7 @@ def _history_widgets(
     events: list[tuple[str, dict[str, Any]]] | None = None,
 ) -> list[Any]:
     from coding_agent.tui.tools.calls import make_tool_widget
-    from coding_agent.tui.transcript import AssistantMessage
+    from coding_agent.tui.transcript.messages import AssistantMessage
 
     # Parent journals can contain forwarded child events. They belong to the
     # child screen, never to the parent's tool/thought reconstruction.
@@ -481,7 +481,7 @@ def _fold_collected_run(
     duration: str = "",
 ) -> list[Any]:
     """Fold mid-run history into a completed-run collection, keep the final reply."""
-    from coding_agent.tui.transcript import AssistantMessage
+    from coding_agent.tui.transcript.messages import AssistantMessage
 
     summary = CompletedRunSummary(
         verb=verb or choose_completion_verb(),

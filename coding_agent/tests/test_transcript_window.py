@@ -14,7 +14,9 @@ from textual.pilot import Pilot
 from textual.widget import Widget
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, UserMessage, Welcome
+from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
+from coding_agent.tui.transcript.scroll import TranscriptScroll
+from coding_agent.tui.transcript.welcome import Welcome
 from coding_agent.tui.transcript.messages import DeferredMarkdown
 from coding_agent.tui.transcript.window import PARK_DELAY_S, ROW_GAP, ParkedRows, estimated_height
 

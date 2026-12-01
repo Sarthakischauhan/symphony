@@ -7,16 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.addons.skills import (
+from coding_agent.addons.skills.install import (
     add_skills,
-    discover_skills,
     remove_skill,
     set_skill_enabled,
     set_skill_mode,
     update_skills,
 )
+from coding_agent.addons.skills.discovery import discover_skills
 from coding_agent.addons.skills.install import PROVENANCE
-from coding_agent.config import CodingAgentConfig, ensure_spawn_settings, symphony_dir
+from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
+from coding_agent.config.paths import symphony_dir
 from extension_fixtures import commit_all, git, write_skill
 
 

@@ -7,14 +7,10 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from textual import work
 
-from coding_agent.tui.chrome import (
-    SessionChrome,
-    TopBar,
-    display_workspace_path,
-    footer_hint,
-    render_footer,
-    running_background_tasks,
-)
+from coding_agent.tui.chrome.session import SessionChrome
+from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome.topbar import display_workspace_path, running_background_tasks
+from coding_agent.tui.chrome.footer import footer_hint, render_footer
 from coding_agent.tui.composer.input import PromptInput
 
 if TYPE_CHECKING:

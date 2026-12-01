@@ -14,17 +14,13 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.composer import QueuedTurn
-from coding_agent.tui.tools import (
-    BashToolWidget,
-    CompletedRunSummary,
-    GenerateImageWidget,
-    PatchDiffWidget,
-    ToolCallModal,
-    ToolCallSummary,
-)
+from coding_agent.tui.composer.input import QueuedTurn
+from coding_agent.tui.tools.calls import BashToolWidget, GenerateImageWidget, PatchDiffWidget
+from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.tools.modal import ToolCallModal
 from coding_agent.tui.tools.calls import LIVE_OUTPUT_TAIL_LINES
-from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, UserMessage
+from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
+from coding_agent.tui.transcript.scroll import TranscriptScroll
 
 SIZE = (100, 30)
 

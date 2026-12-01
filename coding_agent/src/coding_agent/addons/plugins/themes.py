@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from coding_agent.extensions import Diagnostic
+from coding_agent.extensions.diagnostics import Diagnostic
 
 THEMES_DIRECTORY = "themes"
 MAX_THEME_BYTES = 256_000

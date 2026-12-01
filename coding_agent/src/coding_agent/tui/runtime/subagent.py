@@ -13,17 +13,17 @@ from textual.widgets import Static, OptionList, Input
 from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
-from coding_agent.tui.chrome import TopBar, render_footer, display_workspace_path
+from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome.footer import render_footer
+from coding_agent.tui.chrome.topbar import display_workspace_path
 from coding_agent.tui.runtime.state import UiRunState
 from coding_agent.tui.screens.modal import ModalBase
-from coding_agent.tui.theme import APP_CSS
-from coding_agent.tui.transcript import (
-    UserMessage,
-    TranscriptScroll,
-    TranscriptSurface,
-)
-from coding_agent.tui.tools import BashToolHeader, ToolCallWidget
-from coding_agent.tui.transcript import clip_text, compact_json, preview_text
+from coding_agent.tui.theme.load import APP_CSS
+from coding_agent.tui.transcript.messages import UserMessage
+from coding_agent.tui.transcript.scroll import TranscriptScroll
+from coding_agent.tui.transcript.surface import TranscriptSurface
+from coding_agent.tui.tools.calls import BashToolHeader, ToolCallWidget
+from coding_agent.tui.transcript.messages import clip_text, compact_json, preview_text
 
 
 @dataclass
@@ -431,7 +431,8 @@ class SubagentSurface:
         if len(record.events) == before:
             return
         if self._pending_question_agent_id == child_id:
-            from coding_agent.tui.composer import PromptInput, SlashMenu
+            from coding_agent.tui.composer.input import PromptInput
+            from coding_agent.tui.composer.slash_menu import SlashMenu
             self._pending_question_id = None
             self._pending_question_agent_id = ""
             self._pending_question_default = ""

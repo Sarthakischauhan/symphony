@@ -7,7 +7,7 @@ import re
 from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.text import Text
 
-from coding_agent.tui.theme import themed_markdown
+from coding_agent.tui.theme.style import themed_markdown
 
 _MERMAID_FENCE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 

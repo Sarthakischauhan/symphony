@@ -190,7 +190,8 @@ def check_home(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_config(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.config import DEFAULT_THEME, CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config, spawn_settings_path
+    from coding_agent.config.paths import DEFAULT_THEME, spawn_settings_path
+    from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config
 
     path = spawn_settings_path(ctx.workspace)
     if not path.exists():
@@ -210,7 +211,7 @@ def check_config(ctx: DoctorContext) -> Iterable[Finding]:
 
     if config.theme.casefold() == DEFAULT_THEME:
         return
-    from coding_agent.addons.plugins import find_theme
+    from coding_agent.addons.plugins.themes import find_theme
     from coding_agent.commands.themes_cli import available_themes
 
     try:
@@ -520,7 +521,7 @@ def main(argv: Sequence[str] | None = None, *, stdin=None, console=None) -> int:
     arguments = build_parser().parse_args(argv)
     if arguments.fix and arguments.check:
         build_parser().error("--fix and --check cannot be combined")
-    from coding_agent.config import symphony_dir
+    from coding_agent.config.paths import symphony_dir
 
     console = console or Console(highlight=False)
     stdin = stdin or sys.stdin

@@ -7,7 +7,7 @@ from textual.containers import Container, Horizontal
 from textual.widgets import Static
 
 from coding_agent.tui.screens.modal import ModalBase, ModalCloseButton, ModalScroll
-from coding_agent.tui.theme import CONTEXT_MODAL_CSS, SYMPHONY_COLORS
+from coding_agent.tui.theme.load import CONTEXT_MODAL_CSS, SYMPHONY_COLORS
 from core_harness import ContextReport
 
 # Palette tokens, so the bars follow the theme in effect when the modal opens.

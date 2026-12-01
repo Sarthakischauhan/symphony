@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from coding_agent.tools import BashTool, MemoryGetTool, MemorySearchTool, MemoryTool
+from coding_agent.tools.bash import BashTool
+from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 
 
 def test_read_only_memory_tools_are_parallel_and_writes_stay_serial(tmp_path: Path) -> None:

@@ -10,9 +10,10 @@ from typing import Any, Callable
 import httpx
 
 from coding_agent.addons.approvals import DENY, ApprovalAddon, ApprovalPolicy
-from coding_agent.config import ApprovalConfig, ToolsConfig, WebSearchConfig
-from coding_agent.protocols.acp.mapping import TOOL_KINDS
-from coding_agent.tools import WebSearchTool, build_tools
+from coding_agent.config.config import ApprovalConfig, ToolsConfig, WebSearchConfig
+from coding_agent.protocols.acp import TOOL_KINDS
+from coding_agent.tools.web_search import WebSearchTool
+from coding_agent.tools.toolset import build_tools
 from coding_agent.tools.web_search import EXA_KEY_ENV, EXA_MCP_URL, rpc_message
 from coding_agent.tui.tools.labels import tool_detail, tool_label
 from core_harness import EventSink, HumanInteraction

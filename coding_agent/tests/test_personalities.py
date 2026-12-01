@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from coding_agent.agent import CodingAgent
-from coding_agent.config import (
+from coding_agent.config.config import (
     CodingAgentConfig,
     LearningConfig,
     ensure_spawn_settings,

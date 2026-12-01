@@ -7,9 +7,9 @@ from textual.widgets import Button, OptionList, TextArea
 from textual.worker import WorkerState, get_current_worker
 
 from coding_agent.config.credentials import OFFLINE_HINT
-from coding_agent.extensions import BUNDLED_SKILLS
+from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.tui.chrome.footer import DEFAULT_HINT, ComposerOverlay
-from coding_agent.tui.commands import (
+from coding_agent.commands.catalog import (
     command_matches,
     effort_matches,
     effort_options_for_model,
@@ -25,7 +25,7 @@ from coding_agent.tui.screens.file_selector import (
     complete_file_mention,
 )
 from coding_agent.tui.tools.images import build_user_content
-from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript.messages import UserMessage
 
 
 class ComposerSurface:

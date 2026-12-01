@@ -14,7 +14,7 @@ from textual.widgets import Button, Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
 from coding_agent.tui.tools.images import ImageAttachment, ImageModal, dropped_image_paths
-from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript.messages import UserMessage
 
 if TYPE_CHECKING:
     from core_ai.types import Content

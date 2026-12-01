@@ -312,7 +312,7 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
 ) -> None:
     from rich.console import Console
 
-    from coding_agent.tui.theme import SYMPHONY_COLORS
+    from coding_agent.tui.theme.load import SYMPHONY_COLORS
     from coding_agent.tui.theme.base_palettes import base_palette
     from coding_agent.tui.theme.plugin_palette import ThemePalette
     from textual.color import Color

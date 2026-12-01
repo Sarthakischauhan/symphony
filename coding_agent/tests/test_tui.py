@@ -26,10 +26,10 @@ from textual.widget import Widget
 from textual.widgets import OptionList, Static
 
 from core_ai.types import Message, StreamEvent
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.persistence.jsonl import SessionSummary
-from coding_agent.tui.screens import ContextModal
-from coding_agent.tui.theme import PaletteVariables
+from coding_agent.tui.screens.context import ContextModal
+from coding_agent.tui.theme.load import PaletteVariables
 from core_harness import HarnessResult
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
@@ -37,12 +37,12 @@ from core_harness import (
     estimate_prompt_tokens,
 )
 from coding_agent.agent import CodingAgent
-from coding_agent.extensions import BUNDLED_SKILLS
-from coding_agent.config import CodingAgentConfig, LearningConfig, ApprovalConfig
+from coding_agent.extensions.roots import BUNDLED_SKILLS
+from coding_agent.config.config import CodingAgentConfig, LearningConfig, ApprovalConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.composer import QueuedTurn
-from coding_agent.tui.commands import (
+from coding_agent.tui.chrome.session import SessionChrome
+from coding_agent.tui.composer.input import QueuedTurn
+from coding_agent.commands.catalog import (
     EFFORT_CATALOG,
     ModelOption,
     SLASH_COMMANDS,
@@ -54,66 +54,57 @@ from coding_agent.tui.commands import (
     model_supports_effort,
     personality_matches,
 )
-from coding_agent.tui.runtime import ControlPlaneEvent, TextualEventSink
+from coding_agent.tui.runtime.sink import ControlPlaneEvent, TextualEventSink
 from coding_agent.tui.screens.file_selector import (
     WorkspaceFileIndex,
     active_file_mention,
     complete_file_mention,
     file_matches,
 )
-from coding_agent.tui.tools import (
+from coding_agent.tui.tools.images import (
     ImageAttachment,
     build_user_content,
     display_from_content,
     dropped_image_paths,
     image_summary,
 )
-from coding_agent.tui.screens import (
-    ContentModal,
-    DiffFileCard,
-    DiffModal,
-    ImageModal,
-)
-from coding_agent.tui.runtime import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.screens.modal import ContentModal
+from coding_agent.tui.screens.diff import DiffFileCard, DiffModal
+from coding_agent.tui.tools.images import ImageModal
+from coding_agent.tui.runtime.subagent import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.screens.history import load_session_history
 from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
-from coding_agent.tui.theme import SYMPHONY_CODE_THEME, SYMPHONY_COLORS, themed_markdown
-from coding_agent.tui.tools import (
+from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme.load import SYMPHONY_COLORS
+from coding_agent.tui.theme.style import themed_markdown
+from coding_agent.tui.tools.calls import (
     BashToolWidget,
-    CompletedRunSummary,
     GenerateImageWidget,
     PatchDiffWidget,
-    ToolCallModal,
-    ToolCallSummary,
     ToolCallWidget,
     diff_stats,
     make_tool_widget,
 )
+from coding_agent.tui.tools.snapshots import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.tools.modal import ToolCallModal
 from coding_agent.tui.tools.labels import header_target, tool_header_text
 from coding_agent.tui.tools.snapshots import ThoughtSnapshot
 from coding_agent.tui.transcript.messages import clip_text
-from coding_agent.tui.chrome import (
+from coding_agent.tui.chrome.footer import (
     ComposerOverlay,
-    TopBar,
     context_percent,
-    display_workspace_path,
     footer_hint,
     footer_segments,
-    read_git_branch,
     render_footer,
-    topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, SlashMenu
-from coding_agent.tui.runtime import RunMetrics, UiRunState
-from coding_agent.tui.transcript import (
-    AssistantMessage,
-    ReasoningHeader,
-    ReasoningWidget,
-    RunProcess,
-    ThinkingStatus,
-    TranscriptScroll,
-    UserMessage,
-)
+from coding_agent.tui.chrome.topbar import TopBar
+from coding_agent.tui.chrome.topbar import display_workspace_path, read_git_branch, topbar_text
+from coding_agent.tui.composer.input import PromptInput
+from coding_agent.tui.composer.slash_menu import SlashMenu
+from coding_agent.tui.runtime.state import RunMetrics, UiRunState
+from coding_agent.tui.transcript.messages import AssistantMessage, UserMessage
+from coding_agent.tui.transcript.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.transcript.scroll import TranscriptScroll
 
 
 def _static_text(widget: Static) -> str:
@@ -4554,7 +4545,7 @@ def test_churning_is_text_only_and_thinking_does_not_remount_when_last(
 
 
 def test_tui_rejects_saved_plan_session_before_enabling_agent(tmp_path, monkeypatch):
-    from coding_agent.protocols.stdio import commands
+    from coding_agent.protocols import commands
 
     monkeypatch.setattr(commands, "symphony_dir", lambda: tmp_path / "home")
     session_id = "0876c78a-9f47-4bd5-a495-a8e912c3757c"

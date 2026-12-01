@@ -2,7 +2,7 @@
 
 from core_harness import EMPTY_SNAPSHOT
 
-from coding_agent.addons.manager import UserAddonRuntime
+from coding_agent.addons.manager.runtime import UserAddonRuntime
 
 
 def no_user_addons() -> UserAddonRuntime:

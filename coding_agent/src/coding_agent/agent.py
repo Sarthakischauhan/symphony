@@ -24,32 +24,34 @@ from core_harness import PersistenceAddon
 from core_harness import SubagentAddon
 from core_harness import ContextReport, build_context_report, estimate_prompt_tokens
 
-from coding_agent.addons import (
-    ApprovalAddon,
-    LearningAddon,
-    SessionMemoryAddon,
-    ai_compaction_from_config,
-)
-from coding_agent.config import (
+from coding_agent.addons.approvals import ApprovalAddon
+from coding_agent.addons.learning.addon import LearningAddon, SessionMemoryAddon
+from coding_agent.addons.compaction.addon import ai_compaction_from_config
+from coding_agent.config.config import (
     CompactionConfig,
     SettingsSource,
     ensure_spawn_settings,
     resolve_coding_agent_config,
 )
-from coding_agent.addons.artifacts import ArtifactsAddon, ArtifactStore
-from coding_agent.addons.learning import LearningLoop, LearningStore
+from coding_agent.addons.artifacts.addon import ArtifactsAddon
+from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.learning.loop import LearningLoop
+from coding_agent.addons.learning.store import LearningStore
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.config.personalities import compose_system_prompt
-from coding_agent.addons.plugins import PluginSet, resolve_plugins
+from coding_agent.addons.plugins.resolve import PluginSet, resolve_plugins
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
-from coding_agent.addons.skills import SkillRegistry, discover_skills
-from coding_agent.extensions import Diagnostic
-from coding_agent.addons.manager import UserAddonRuntime, load_user_addons
+from coding_agent.addons.skills.registry import SkillRegistry
+from coding_agent.addons.skills.discovery import discover_skills
+from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.addons.manager.runtime import UserAddonRuntime
+from coding_agent.addons.manager.discovery import load_user_addons
 from core_harness import EMPTY_SNAPSHOT, ExtensionSnapshot
 from coding_agent.widget_fields import EventFields
-from coding_agent.tools import BashJobs, build_tools
+from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.toolset import build_tools
 
 
 _PROJECT_INSTRUCTION_BYTES = 8_000

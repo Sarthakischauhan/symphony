@@ -9,7 +9,7 @@ from typing import Optional
 
 from core_harness import Checkpoint
 
-from coding_agent.addons.persistence import JsonlPersistence, SessionSummary
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
 from coding_agent.addons.persistence.artifacts import safe_path
 
 

@@ -11,8 +11,8 @@ import pytest
 from core_ai.content import text_from_content
 
 from coding_agent import CodingAgent
-from coding_agent.config import ensure_spawn_settings
-from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.run.cli import continue_interrupted
 from scripted_registry import ScriptedRegistry
 

@@ -12,8 +12,8 @@ from core_harness import EventSink
 from core_harness import current_tool_call_id
 
 from coding_agent import CodingAgent
-from coding_agent.config import CodingAgentConfig, LearningConfig
-from coding_agent.tools import BashTool
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash import OUTPUT_EVENT, OUTPUT_EVENT_CHARS
 from scripted_registry import ScriptedRegistry
 

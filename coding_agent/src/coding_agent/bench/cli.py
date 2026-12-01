@@ -18,7 +18,7 @@ from core_harness import EventSink, HarnessCancelled, HarnessLimitExceeded
 
 from coding_agent.agent import CodingAgent
 from coding_agent.bench.patch import git_head, write_workspace_patch
-from coding_agent.config import (
+from coding_agent.config.config import (
     ApprovalConfig,
     CodingAgentConfig,
     LearningConfig,

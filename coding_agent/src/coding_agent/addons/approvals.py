@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional, Sequence, Union
 from core_harness import Addon, EventSink
 from core_harness import ToolCall
 
-from coding_agent.config import ApprovalConfig, ensure_spawn_settings
+from coding_agent.config.config import ApprovalConfig, ensure_spawn_settings
 
 ALLOW_ONCE = "Allow once"
 ALLOW_ALWAYS = "Always allow"

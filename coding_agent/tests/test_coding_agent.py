@@ -4,10 +4,11 @@ from pathlib import Path
 from core_ai.types import Message, StreamEvent
 from core_harness import EventSink
 from coding_agent import CodingAgent
-from coding_agent.addons.compaction import InferenceCompactor
+from coding_agent.addons.compaction.compactor import InferenceCompactor
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
-from coding_agent.config import CodingAgentConfig, LearningConfig, spawn_settings_path
-from coding_agent.addons.persistence import JsonlPersistence
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.config.paths import spawn_settings_path
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path) -> None:
@@ -51,7 +52,7 @@ def test_coding_agent_registers_spawn_agent_on_default_tools(tmp_path: Path) -> 
 
 
 def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
-    from coding_agent.tui.runtime import TextualEventSink
+    from coding_agent.tui.runtime.sink import TextualEventSink
 
     plane = TextualEventSink(workspace=tmp_path)
     agent = CodingAgent(
@@ -77,7 +78,7 @@ def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
 
 
 def test_coding_agent_child_stays_autonomous_if_parent_already_allows(tmp_path: Path) -> None:
-    from coding_agent.tui.runtime import TextualEventSink
+    from coding_agent.tui.runtime.sink import TextualEventSink
 
     plane = TextualEventSink(workspace=tmp_path)
     agent = CodingAgent(

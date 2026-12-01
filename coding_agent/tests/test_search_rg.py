@@ -9,7 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.tools import BashTool, PatchTool, ReadFileTool, SearchTool, WriteFileTool
+from coding_agent.tools.bash import BashTool
+from coding_agent.tools.patch import PatchTool
+from coding_agent.tools.read_file import ReadFileTool
+from coding_agent.tools.search import SearchTool
+from coding_agent.tools.write_file import WriteFileTool
 from coding_agent.tools import gitignore
 from coding_agent.tools import search as search_module
 

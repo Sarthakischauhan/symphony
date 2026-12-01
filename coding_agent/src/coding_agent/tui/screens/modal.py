@@ -13,7 +13,7 @@ from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from coding_agent.tui.theme import CONTENT_MODAL_CSS, SYMPHONY_COLORS
+from coding_agent.tui.theme.load import CONTENT_MODAL_CSS, SYMPHONY_COLORS
 
 ResultT = TypeVar("ResultT")
 

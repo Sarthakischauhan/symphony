@@ -21,7 +21,7 @@ from coding_agent.tui.theme.claude_slots import SYNTAX_MAPPINGS, TERMINAL_OWNED_
 from coding_agent.tui.theme.load import OPTIONAL_COLOR_KEYS, SYMPHONY_COLOR_KEYS
 
 if TYPE_CHECKING:
-    from coding_agent.addons.plugins import PluginTheme
+    from coding_agent.addons.plugins.themes import PluginTheme
 
 KNOWN_TOKENS = frozenset((*SYMPHONY_COLOR_KEYS, *OPTIONAL_COLOR_KEYS))
 

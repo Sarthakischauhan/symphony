@@ -19,7 +19,7 @@ from typing import IO, Any
 
 def active_dir() -> Path:
     """Directory that holds one registry file per session a live Symphony process holds."""
-    from coding_agent.config import symphony_dir
+    from coding_agent.config.paths import symphony_dir
 
     target = symphony_dir() / "active"
     target.mkdir(parents=True, exist_ok=True)

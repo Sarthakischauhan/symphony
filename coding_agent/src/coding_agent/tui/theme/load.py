@@ -9,7 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, Mapping
 
-from coding_agent.config import THEME_FILE, user_theme_path
+from coding_agent.config.paths import THEME_FILE, user_theme_path
 from coding_agent.tui.theme.ansi_colors import textual_color
 from coding_agent.tui.theme.picker_css import THEME_PICKER_CSS
 

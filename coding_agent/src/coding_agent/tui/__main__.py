@@ -78,7 +78,7 @@ def main() -> None:
     if args.resume:
         import asyncio
 
-        from coding_agent.addons.persistence import JsonlPersistence, sessions_dir
+        from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
         from coding_agent.tui.screens.resume import ResumeApp, load_session_options
 
         persistence = JsonlPersistence(sessions_dir(workspace, client="tui"))

@@ -1,4 +1,4 @@
-"""Typed request frames for hosts that browse sessions and switch models live.
+"""Session, model and artifact queries shared by the stdio host, Symphony Web and the TUI.
 
 Every request carries a ``request_id`` and gets exactly one reply frame with the
 same id (or an ``error`` frame with that id). The replies come from the session
@@ -16,14 +16,19 @@ from typing import TYPE_CHECKING
 from core_ai.models import ModelInfo
 
 from coding_agent.addons.artifacts.store import ArtifactStore
-from coding_agent.addons.persistence import JsonlPersistence, active_session_ids
-from coding_agent.config import ensure_spawn_settings
-from coding_agent.protocols.stdio.transport import CAPABILITIES, PROTOCOL_VERSION
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.active import active_session_ids
+from coding_agent.config.config import ensure_spawn_settings
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
 
 Frame = dict[str, object]
+PROTOCOL_VERSION = 4
+CAPABILITIES = [
+    "runs", "resume", "interrupt", "input", "steer", "models", "images", "subagents", "commands",
+    "sessions", "session_fork", "model_switch", "widget_fields", "artifacts",
+]
 
 
 def model_id(agent: CodingAgent) -> str:
@@ -168,17 +173,3 @@ def select_model(agent: CodingAgent, request_id: str, selected: str) -> Frame:
         "context_limit": info.context_limit,
     }
 
-
-__all__ = [
-    "artifact_get",
-    "artifact_list",
-    "git_branch",
-    "model_id",
-    "ready_frame",
-    "select_model",
-    "session_history",
-    "session_list",
-    "session_records",
-    "session_summaries",
-    "switch_model",
-]
