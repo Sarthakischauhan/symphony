@@ -85,13 +85,14 @@ class ChildThreads:
             running = live.task is not None and not live.task.done()
             status = "running" if running else live.status
             session_id, label = live.session_id, live.label
-        else:
-            assert stored is not None
+        elif stored is not None:
             running = False
             status = str(stored.get("status") or "")
             status = "interrupted" if status == "running" else status
             session_id = str(stored.get("child_session_id") or child_id)
             label = str(stored.get("label") or "")
+        else:
+            raise UnknownChild(f"No subagent {child_id} in this conversation.")
         return ChildThread(
             child_id=child_id, session_id=session_id, label=label, status=status, can_reply=running,
             can_fork=not running and await self._has_completed_turn(session_id),
@@ -108,11 +109,7 @@ class ChildThreads:
     async def child_thread(self, child_id: str) -> ChildThread:
         """One child of the current session. Raises ``UnknownChild``."""
         live = self._live_child(child_id)
-        stored = None
-        if live is None:
-            stored = (await self._stored_children()).get(child_id)
-            if stored is None:
-                raise UnknownChild(f"No subagent {child_id} in this conversation.")
+        stored = None if live is not None else (await self._stored_children()).get(child_id)
         return await self._thread(child_id, live, stored)
 
     async def message_child(self, child_id: str, message: Content) -> None:
