@@ -2,8 +2,6 @@
 
 import asyncio
 import json
-
-import pytest
 from core_ai.types import StreamEvent
 from core_harness import CoreHarness, HarnessConfig, EventSink, SubagentAddon
 
@@ -161,56 +159,4 @@ def test_cancelling_parent_while_waiting_stops_owned_children() -> None:
         await parent.shutdown_children()
         assert all(child.task.done() for child in parent.child_tasks.values())
 
-    asyncio.run(run())
-
-
-def test_user_reply_reaches_only_a_running_child_and_snapshot_reports_actions() -> None:
-    from core_harness.addons.subagent.background import (
-        ChildFinished, UnknownChild, child_snapshots, reply_to_child,
-    )
-
-    async def run():
-        registry = GatedRegistry()
-        parent = CoreHarness(registry=registry, model_id="fake:parent", system_prompt="Parent",
-                             config=HarnessConfig(), session_id="parent-session",
-                             addons=[SubagentAddon(background=True)])
-        response = json.loads(await parent.tools["spawn_agent"].execute(
-            sink=parent.sink, args={"prompt": "task", "model_id": "fake:child"}))
-        child = parent.child_tasks[response["child_id"]]
-        await registry.started.wait()
-        snapshot = child_snapshots(parent)[0]
-        assert (snapshot["can_reply"], snapshot["can_fork"]) == (True, False)
-        assert snapshot["parent_session_id"] == "parent-session"
-        reply_to_child(parent, child.child_id, "Focus on tests")
-        assert child.child.drain_user_inputs() == ["Focus on tests"]
-        registry.release.set()
-        await child.task
-        snapshot = child.snapshot()
-        assert (snapshot["status"], snapshot["can_reply"], snapshot["can_fork"]) == ("completed", False, True)
-        task, requests = child.task, len(registry.requests)
-        with pytest.raises(ChildFinished):
-            reply_to_child(parent, child.child_id, "Follow up")
-        await asyncio.sleep(0)
-        assert child.task is task and len(registry.requests) == requests
-        with pytest.raises(UnknownChild):
-            reply_to_child(parent, "bad", "hi")
-        # The model's message_agent still continues a completed child.
-        tool = parent.tools["message_agent"]
-        assert await tool.execute(sink=parent.sink, args={"child_id": child.child_id, "message": "Follow up"}) == "Child continued"
-        await child.task
-        assert child.completed_runs == 2
-        await parent.shutdown_children()
-    asyncio.run(run())
-
-
-def test_failed_first_run_cannot_be_forked() -> None:
-    from core_harness.addons.subagent.background import ChildTask
-
-    async def run():
-        task = asyncio.create_task(asyncio.sleep(0))
-        await task
-        record = ChildTask("child", "parent", "child-session", "label", status="failed", task=task)
-        assert (record.snapshot()["can_reply"], record.snapshot()["can_fork"]) == (False, False)
-        record.completed_runs = 1
-        assert record.snapshot()["can_fork"] is True
     asyncio.run(run())

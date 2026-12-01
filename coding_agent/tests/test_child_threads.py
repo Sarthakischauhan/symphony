@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from core_harness.addons.subagent.background import child_snapshots
 from gated_child import GatedChildRegistry, gated_agent, spawn_child
 
 from coding_agent.child_threads import ChildFinished, ChildRunning, UnknownChild
@@ -78,7 +77,7 @@ def test_restored_child_comes_from_the_store(tmp_path: Path) -> None:
         child_id = await spawn_child(agent, registry)
         await _finish(agent, registry, child_id)
         restored = gated_agent(tmp_path, GatedChildRegistry(), session_id=agent.session_id)
-        assert child_snapshots(restored.harness) == []
+        assert restored.harness.child_tasks == {}
         thread = await restored.child_thread(child_id)
         assert (thread.status, thread.can_reply, thread.can_fork) == ("completed", False, True)
         assert thread.session_id == (await agent.child_thread(child_id)).session_id
@@ -105,5 +104,42 @@ def test_unknown_and_other_sessions_children_are_rejected(tmp_path: Path) -> Non
             await agent.message_child(child_id, "hi")
         agent.bind_session(parent_session)
         await _finish(agent, registry, child_id)
+
+    asyncio.run(run())
+
+
+def test_running_bash_job_is_not_a_child_thread(tmp_path: Path) -> None:
+    from core_harness.addons.subagent.background import ChildTask
+
+    async def run() -> None:
+        agent = gated_agent(tmp_path, GatedChildRegistry())
+        job = asyncio.create_task(asyncio.sleep(10))
+        agent.harness.child_tasks["job"] = ChildTask("job", agent.session_id, agent.session_id, "bash:sleep",
+                                                     status="background", task=job)
+        assert await agent.child_threads() == []
+        for call in (agent.child_thread("job"), agent.message_child("job", "hi"), agent.fork_child("job")):
+            with pytest.raises(UnknownChild):
+                await call
+        job.cancel()
+
+    asyncio.run(run())
+
+
+def test_finished_live_child_without_a_saved_turn_cannot_fork(tmp_path: Path) -> None:
+    """can_fork has one source for live and stored children: the store's fork checkpoints."""
+    from core_harness.addons.persistence import NullPersistence
+
+    from coding_agent import CodingAgent
+    from coding_agent.config import CodingAgentConfig, LearningConfig
+
+    async def run() -> None:
+        registry = GatedChildRegistry()
+        agent = CodingAgent(registry=registry, model_id="fake:test", workspace=tmp_path,
+                            persistence=NullPersistence(),
+                            config=CodingAgentConfig(learning=LearningConfig(enabled=False)))
+        child_id = await spawn_child(agent, registry)
+        await _finish(agent, registry, child_id)
+        thread = await agent.child_thread(child_id)
+        assert (thread.status, thread.can_reply, thread.can_fork) == ("completed", False, False)
 
     asyncio.run(run())
