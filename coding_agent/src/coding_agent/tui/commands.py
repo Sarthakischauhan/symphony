@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Awaitable, Callable, TYPE_CHECKING
 
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from textual.containers import Container
@@ -29,6 +29,7 @@ from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
@@ -83,6 +84,9 @@ def show_theme_picker(app: CodingAgentApp) -> None:
         select_theme(app, name)
 
     app.push_screen(ThemePickerScreen(entries, app.config.theme, app.show_theme, note), chosen)
+
+
+BUSY_SWITCH_NOTICE = "Finish or cancel the current run before opening another conversation."
 
 
 class SessionModal(ModalBase[None]):
@@ -285,30 +289,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.add_notice(f"New conversation · {session_id[:8]}", "success")
 
 
-async def fork_session(app: CodingAgentApp) -> None:
-    """Copy this conversation through its latest completed turn and switch into it.
-
-    An unfinished turn is not included.
-    """
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    store = agent.persistence
-    if not isinstance(store, JsonlPersistence):
-        app.add_notice("This session cannot be forked.", "warning")
-        return
-    try:
-        new_id, _selected = await store.fork_session(agent.session_id)
-    except (OSError, ValueError) as exc:
-        message = "No completed turn to fork from yet." if "not found" in str(exc) else f"Fork failed · {exc}"
-        app.add_notice(message, "warning" if "not found" in str(exc) else "error")
-        return
-    await resume_session(app, new_id)
-    if app.session_id == new_id:
-        app.add_notice(f"Forked · {new_id[:8]}", "success")
-
-
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
     agent = app._agent
@@ -316,7 +296,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         app.add_notice(OFFLINE_HINT, "error")
         return
     if app._busy:
-        app.add_notice("Finish or cancel the current run before opening another conversation.", "warning")
+        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
     if session_id == agent.session_id:
         return
@@ -553,3 +533,67 @@ async def reload_after_provider(app: CodingAgentApp) -> None:
         return
     labels = ", ".join(get_provider(provider_id).label for provider_id in current)
     app.add_update(f"Providers ready · {labels}. Use /model to switch.")
+
+
+# --- /fork -------------------------------------------------------------------
+
+QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Send now or Edit it above the composer"
+
+
+async def fork_session(app: CodingAgentApp) -> None:
+    """Copy this conversation through its latest completed turn and switch into it.
+
+    An unfinished turn is not included.
+    """
+    agent = app._agent
+    if agent is None:
+        app.add_notice(OFFLINE_HINT, "error")
+        return
+    store = agent.persistence
+    if not isinstance(store, JsonlPersistence):
+        app.add_notice("This session cannot be forked.", "warning")
+        return
+    await fork_into(app, lambda: store.fork_session(agent.session_id))
+
+
+async def _write_fork(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> str | None:
+    """The new session id, or None after telling the user why the fork failed."""
+    try:
+        new_id, _selected = await fork()
+    except (ChildRunning, UnknownChild) as exc:
+        app.add_notice(str(exc), "warning")
+        return None
+    except (OSError, ValueError) as exc:
+        missing = "not found" in str(exc)
+        app.add_notice("No completed turn to fork from yet." if missing else f"Fork failed · {exc}",
+                       "warning" if missing else "error")
+        return None
+    return new_id
+
+
+async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> None:
+    """Run ``fork`` (``/fork``, or ``f`` on a finished subagent) and resume the new session.
+
+    Refused while a turn runs. The app stays busy for the whole fork, so a
+    message sent meanwhile is queued instead of starting a turn, and the new
+    session is always opened once it exists. ``_forking`` tells Esc there is
+    no run to cancel. A message queued during the fork is not sent on its
+    own: the new conversation's history is still loading, and the user wrote
+    it before seeing that conversation, so it waits in the queue row.
+    """
+    if app._busy:
+        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
+        return
+    queued_before = len(app._queued_turns)
+    app._busy = app._forking = True
+    try:
+        new_id = await _write_fork(app, fork)
+    finally:
+        app._busy = app._forking = False
+    if new_id is not None:
+        # No await between releasing busy and resume_session's own busy check.
+        await resume_session(app, new_id)
+        if app.session_id == new_id:
+            app.add_notice(f"Forked · {new_id[:8]}", "success")
+    if len(app._queued_turns) > queued_before:
+        app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")

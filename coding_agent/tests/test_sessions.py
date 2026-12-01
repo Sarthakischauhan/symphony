@@ -298,3 +298,30 @@ def test_child_sessions_share_store_and_restore_transcripts_by_id(tmp_path: Path
         assert children[0]["output_text"] == "hello"
 
     asyncio.run(scenario())
+
+
+def test_fork_of_a_finished_child_session_opens_as_a_listed_session(tmp_path: Path) -> None:
+    """Children write to the parent's store, so ``fork_session`` copies one unchanged."""
+
+    async def scenario() -> None:
+        store = JsonlPersistence(tmp_path)
+        store.client = "tui"
+        parent = CoreHarness(
+            registry=EchoRegistry(), model_id="fake:test", system_prompt="parent", config=HarnessConfig(),
+            session_id="parent-session", agent_id="parent",
+            addons=[PersistenceAddon(store), SubagentAddon(
+                background=True, configure=lambda **_: ChildConfig(addons=[PersistenceAddon(store)]))],
+        )
+        response = await parent.tools["spawn_agent"].execute(sink=parent.sink, args={"prompt": "Child task"})
+        child = parent.child_tasks[json.loads(response)["child_id"]]
+        await child.task
+        assert [row.session_id for row in await store.list_sessions()] == ["parent-session"]
+        new_id, checkpoint = await store.fork_session(child.session_id)
+        assert checkpoint == 1
+        assert new_id in [row.session_id for row in await store.list_sessions()]
+        transcript = await JsonlPersistence(tmp_path).load_transcript(session_id=new_id)
+        assert [m.content for m in transcript if m.role != "system"] == ["Child task", "hello"]
+        assert json.loads((tmp_path / new_id / "session.json").read_text())["forked_from"] == {
+            "source_session_id": child.session_id, "checkpoint_id": 1}
+
+    asyncio.run(scenario())

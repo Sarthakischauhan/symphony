@@ -67,7 +67,7 @@ from coding_agent.tui.images import build_user_content, display_from_content, dr
 from coding_agent.tui.base import ContentModal
 from coding_agent.tui.panels import DiffFileCard, DiffModal
 from coding_agent.tui.images import ImageModal
-from coding_agent.tui.runs import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui.startup import ResumeApp, SessionOption, load_session_options
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
@@ -365,7 +365,7 @@ def test_approval_keeps_composer_follow_up_and_queued_turn(
             assert app.query_one("#queued-prompt-row").display
 
             menu = app.query_one("#approval-menu", SlashMenu)
-            app._choose_menu_option(menu, submit=True)
+            app.choose_menu_option(menu, submit=True)
             await pilot.pause()
             assert prompt.value == "then run the linter"
             assert app._queued_turns
@@ -3204,7 +3204,7 @@ def test_subagent_approval_closes_nested_screen_before_prompting(
             assert app.query_one("#approval-menu", SlashMenu).display
             assert app._pending_question_id == "child-approval-2"
 
-            await app._answer_question("Deny")
+            await app.answer_question("Deny")
             assert answer.result() == "Deny"
 
     asyncio.run(_run())

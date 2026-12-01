@@ -116,8 +116,14 @@ def test_click_background_task_opens_dashboard(tmp_path: Path, monkeypatch) -> N
     asyncio.run(run())
 
 
+async def _unknown_child(child_id: str):
+    from coding_agent.child_threads import UnknownChild
+
+    raise UnknownChild(child_id)
+
+
 def test_dashboard_opens_subagent(tmp_path: Path, monkeypatch) -> None:
-    from coding_agent.tui.runs import SubagentRecord, SubagentScreen
+    from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 
     monkeypatch.setattr("coding_agent.tui.panels.list_active", lambda: [])
     app = CodingAgentApp(workspace=tmp_path)
@@ -125,7 +131,8 @@ def test_dashboard_opens_subagent(tmp_path: Path, monkeypatch) -> None:
     async def run() -> None:
         async with app.run_test(size=(120, 25)) as pilot:
             child = _record("child", "running", None)
-            app._agent = SimpleNamespace(harness=SimpleNamespace(child_tasks={"child": child}), bash_jobs=None)
+            app._agent = SimpleNamespace(harness=SimpleNamespace(child_tasks={"child": child}), bash_jobs=None,
+                                         child_thread=_unknown_child)
             app._subagents["child"] = SubagentRecord(agent_id="child", parent_id="parent", label="Review", prompt="Review")
             app.action_dashboard()
             await pilot.pause()

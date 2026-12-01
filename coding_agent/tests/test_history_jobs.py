@@ -9,7 +9,7 @@ import pytest
 
 from core_ai.types import Message
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.runs import SubagentWidget
+from coding_agent.tui.subagents import SubagentWidget
 from coding_agent.tui.history import _history_widgets, load_session_history
 from coding_agent.tui.tool_views import BashToolWidget
 from coding_agent.tui.tool_views import CompletedRunSummary
@@ -134,6 +134,12 @@ def test_history_preserves_real_user_messages_mentioning_jobs():
     assert len(widgets) == 1 and isinstance(widgets[0], UserMessage)
 
 
+async def _unknown_child(child_id: str):
+    from coding_agent.child_threads import UnknownChild
+
+    raise UnknownChild(child_id)
+
+
 def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     messages, events, metadata = _fixture()
@@ -165,6 +171,7 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
                 session_costs=lambda _session_id: {},
                 session_id="parent-session",
                 harness=SimpleNamespace(model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
+                child_thread=_unknown_child,
             )
             await load_session_history(app._agent, app)
             await app.restore_subagents()

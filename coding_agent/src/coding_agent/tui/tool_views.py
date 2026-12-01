@@ -1592,7 +1592,7 @@ def make_tool_widget(
 ) -> ToolCallWidget:
     """Build the live card for a tool; ``workspace`` resolves generated-image paths."""
     if tool_name == "spawn_agent":
-        from coding_agent.tui.runs import SubagentWidget
+        from coding_agent.tui.subagents import SubagentWidget
 
         return SubagentWidget(call_id, tool_name)
     if tool_name == "bash":
