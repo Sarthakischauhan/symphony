@@ -154,7 +154,7 @@ jobs:
           uv pip install --python /tmp/symphony-wheel-smoke/bin/python dist/*.whl
           /tmp/symphony-wheel-smoke/bin/python coding_agent/tests/web_wheel_smoke.py
           test "$(/tmp/symphony-wheel-smoke/bin/core-server --version)" = "core-server $(sed -n 's/^version = "\(.*\)"$/\1/p' core_server/pyproject.toml)"
-          /tmp/symphony-wheel-smoke/bin/python -c 'from importlib.metadata import version, requires; from core_harness.loop.tools import _require_activity; from core_ai.models.pricing import turn_cost; assert tuple(int(part) for part in version("symphony-harness").split(".")) >= (0, 0, 5); assert any("symphony-harness>=" in r.replace(" ", "") for r in requires("symphony-code")); assert any("core-server>=" in r.replace(" ", "") for r in requires("symphony-code"))'
+          /tmp/symphony-wheel-smoke/bin/python -c 'from importlib.metadata import version, requires; from core_harness.harness import _require_activity; from core_ai.models.pricing import turn_cost; assert tuple(int(part) for part in version("symphony-harness").split(".")) >= (0, 0, 5); assert any("symphony-harness>=" in r.replace(" ", "") for r in requires("symphony-code")); assert any("core-server>=" in r.replace(" ", "") for r in requires("symphony-code"))'
 
       - name: Catalog snapshot is untouched by build
         run: git diff --exit-code -- core_ai/src/core_ai/models/generated.py

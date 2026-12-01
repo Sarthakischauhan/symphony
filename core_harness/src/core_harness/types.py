@@ -200,6 +200,9 @@ class ControlPlaneEventType(str, Enum):
     AGENT_COMPLETED = "agent_completed"
     AGENT_FAILED = "agent_failed"
     WAITING_FOR_CHILDREN = "waiting_for_children"
+    ARTIFACT_CREATED = "artifact_created"
+    ARTIFACT_UPDATED = "artifact_updated"
+    ARTIFACT_DELETED = "artifact_deleted"
 
 
 class ControlPlaneEvent(BaseModel):

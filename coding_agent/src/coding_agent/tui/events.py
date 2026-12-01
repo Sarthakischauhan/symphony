@@ -338,6 +338,7 @@ class TranscriptView(Protocol):
     def add_notice(self, text: str, tone: str = "info") -> None: ...
 
     def add_artifact(self, title: str, detail: str, path: Path) -> None: ...
+    def remove_artifact(self, identifier: str) -> None: ...
 
     def add_update(self, text: str, hint: str = "") -> None: ...
 
@@ -398,6 +399,7 @@ class EventPresenter:
         self._handlers: dict[str, Callable[[Mapping[str, Any]], None]] = {
             "artifact_created": self._on_artifact_created,
             "artifact_updated": self._on_artifact_updated,
+            "artifact_deleted": self._on_artifact_deleted,
             "auto_decision": self._on_auto_decision,
             "run_started": self._on_run_started,
             "run_completed": self._on_run_completed,
@@ -498,6 +500,12 @@ class EventPresenter:
 
     def _on_artifact_updated(self, payload: Mapping[str, Any]) -> None:
         self.show_artifact(payload, updated=True)
+
+    def _on_artifact_deleted(self, payload: Mapping[str, Any]) -> None:
+        identifier = payload.get("id")
+        if isinstance(identifier, str):
+            self.view.remove_artifact(identifier)
+            self.view.add_notice(f"Artifact deleted · {identifier}")
 
     def show_artifact(self, payload: Mapping[str, Any], *, updated: bool) -> None:
         """``Artifact: <title>`` with its kind, version and entry path."""

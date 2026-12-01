@@ -505,7 +505,7 @@ A manifest has:
 | --- | --- |
 | `id` | 16 hex characters, derived from `kind` and `source`, so rewriting a file versions one artifact |
 | `kind` | `"html"`, `"csv"`, `"json"` or `"image"` |
-| `title` | Display name: the `save_artifact` title, else the file or folder name |
+| `title` | Display name: the `create_artifact` title, else the file or folder name |
 | `created_at`, `updated_at` | ISO 8601 UTC times of the first and the latest version |
 | `version` | Latest version number, from 1 |
 | `tool_call_id` | The call that produced the latest version |
@@ -517,7 +517,7 @@ A manifest has:
 
 Capture (the `artifacts` add-on, after each successful tool call):
 
-- `write_file`, `patch` and `generate_image` writing `.html`, `.csv`,
+- `write_file` and `patch` writing `.html`, `.csv`,
   `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`. CSV must be
   UTF-8 and JSON must parse. `index.html` in a folder below the workspace
   keeps that whole folder (a website with its assets), and writing any file
@@ -529,9 +529,9 @@ Capture (the `artifacts` add-on, after each successful tool call):
   under `node_modules`, `.git`, `dist` or `build`, and a `patch` to an html or
   json file that git tracks (`git ls-files --error-unmatch` in the file's
   repository) unless it is part of a website folder.
-- `save_artifact` with `path`, `kind` (one of the four; anything else is
-  rejected) and an optional `title`, for files the agent did not write with
-  the tools above, such as a command's output or a website folder.
+- `create_artifact` directly stores either `content` (text or base64 image, with a title)
+  or an existing `path` (file or website folder, with an optional title), together
+  with `kind`. It returns the artifact ID; supply exactly one of content or path.
 - An image another tool returns inline (not `read_file`).
 
 Content whose sha256 matches the latest version stores nothing and emits
@@ -541,6 +541,7 @@ nothing. Otherwise the parent session's harness emits, in the ordinary
 | Event | Payload |
 | --- | --- |
 | `artifact_created` | the manifest plus `path`, the absolute path of the entry file (`version` is 1) |
+| `artifact_deleted` | `id`, the removed artifact ID |
 | `artifact_updated` | the same, for a new version of an existing artifact |
 
 The event payloads also carry the usual stamped keys (`run_id`,

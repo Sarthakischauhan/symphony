@@ -193,6 +193,10 @@ class CodingAgent(ChildThreads):
         )
         if self.artifacts is not None:
             addons.append(self.artifacts)
+        from coding_agent.tools.artifacts import ArtifactTool
+        for tool in self.tools:
+            if isinstance(tool, ArtifactTool):
+                tool.addon = self.artifacts
         self.harness = CoreHarness(
             registry=registry,
             model_id=model_id,

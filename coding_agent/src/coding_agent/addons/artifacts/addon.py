@@ -9,7 +9,6 @@
   site: its ``index.html`` is the dev entry. Manifests, configs, lockfiles and
   anything under node_modules, .git, dist, build, or .vite are skipped (``noise``),
   as is a patch to an html or json file git tracks outside a website folder.
-- ``save_artifact`` captures its path with the kind and title it was given.
 - Any other tool except ``read_file`` captures the inline images it returned.
 
 Each stored version is emitted through the session's harness as
@@ -46,7 +45,6 @@ from coding_agent.addons.artifacts.store import ArtifactStore, Saved
 ARTIFACT_CREATED = "artifact_created"
 ARTIFACT_UPDATED = "artifact_updated"
 PATH_TOOLS = frozenset({"write_file", "patch", "generate_image"})
-SAVE_TOOL = "save_artifact"
 PATCH_TOOL = "patch"
 TRACKED_SOURCE_KINDS = frozenset({ArtifactKind.HTML, ArtifactKind.JSON})
 # Reading an image shows an existing file; it produces nothing.
@@ -109,13 +107,7 @@ class ArtifactsAddon(Addon):
     def snapshots(self, tool_call: ToolCall, result: ToolResult) -> Iterator[Snapshot]:
         arguments: Mapping[str, Any] = tool_call.arguments
         raw = arguments.get("path")
-        if tool_call.name == SAVE_TOOL and isinstance(raw, str):
-            title = arguments.get("title")
-            yield snapshot_path(
-                resolve(self.workspace, raw), self.workspace,
-                ArtifactKind(str(arguments.get("kind"))), title if isinstance(title, str) else "",
-            )
-        elif tool_call.name in PATH_TOOLS and isinstance(raw, str):
+        if tool_call.name in PATH_TOOLS and isinstance(raw, str):
             path = resolve(self.workspace, raw)
             if is_noise(path, self.workspace) or is_app_project(path.parent):
                 return

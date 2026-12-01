@@ -45,6 +45,7 @@ export const RENDERED_EVENTS = [
   "question_asked",
   "artifact_created",
   "artifact_updated",
+  "artifact_deleted",
 ] as const;
 
 // Approval fields lifted from the question onto input_requested, as stdio does.

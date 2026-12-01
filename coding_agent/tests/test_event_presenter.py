@@ -97,6 +97,9 @@ class RecordingView:
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
         self.artifacts.append((title, detail, path))
 
+    def remove_artifact(self, identifier: str) -> None:
+        self.artifacts = [row for row in self.artifacts if row[2].parent.parent.name != identifier]
+
     def add_run_summary(
         self,
         summary: str,
@@ -673,6 +676,9 @@ def test_artifact_events_add_an_artifact_row() -> None:
         ("data.csv", "csv · v1", Path("/tmp/a/v1/data.csv")),
         ("data.csv", "csv · v2 · updated", Path("/tmp/a/v2/data.csv")),
     ]
+    presenter.handle("artifact_deleted", {"id": "a"})
+    assert view.artifacts == []
+    assert "Artifact deleted · a" in view.notices
 
 
 @pytest.mark.parametrize(

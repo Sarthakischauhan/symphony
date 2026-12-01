@@ -144,7 +144,8 @@ export type StdioEvent =
   | {
       event: "artifact_created" | "artifact_updated";
       payload: Routed & ArtifactManifest & { path: string };
-    };
+    }
+  | { event: "artifact_deleted"; payload: Routed & { id: string } };
 export type EventFrame = { type: "event" } & StdioEvent;
 export type Frame =
   ReadyFrame | InputRequestedFrame | DoneFrame | ErrorFrame | EventFrame;
@@ -176,6 +177,7 @@ const EVENTS = new Set<string>([
   "question_asked",
   "artifact_created",
   "artifact_updated",
+  "artifact_deleted",
 ]);
 
 /** Narrow one decoded SSE payload to a frame this client renders. */
