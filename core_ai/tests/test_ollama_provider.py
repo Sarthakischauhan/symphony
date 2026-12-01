@@ -111,7 +111,7 @@ def test_build_default_registry_does_not_probe_ollama_without_opt_in(
         return ["should-not-run"]
 
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_ollama_models", fake_discover
+        "core_ai.providers.ollama.discover_ollama_models", fake_discover
     )
     monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
     registry = build_default_registry()
@@ -124,7 +124,7 @@ def test_ollama_opt_in_via_enabled_registers_discovered_models(
 ) -> None:
     monkeypatch.setenv("OLLAMA_ENABLED", "1")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_ollama_models",
+        "core_ai.providers.ollama.discover_ollama_models",
         lambda *args, **kwargs: ["qwen2.5-coder:7b"],
     )
     try:
@@ -144,7 +144,7 @@ def test_ollama_host_env_opts_in_and_prefers_ollama_model(
     monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
     monkeypatch.setenv("OLLAMA_MODEL", "mistral")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_ollama_models",
+        "core_ai.providers.ollama.discover_ollama_models",
         lambda *args, **kwargs: ["qwen2.5-coder:7b"],
     )
     try:
@@ -165,7 +165,7 @@ def test_ollama_model_colon_tag_is_not_treated_as_provider(
     monkeypatch.setenv("OLLAMA_ENABLED", "1")
     monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_ollama_models",
+        "core_ai.providers.ollama.discover_ollama_models",
         lambda *args, **kwargs: ["mistral"],
     )
     try:
@@ -184,7 +184,7 @@ def test_ollama_model_keeps_provider_prefix_and_tag(
     monkeypatch.setenv("OLLAMA_ENABLED", "1")
     monkeypatch.setenv("OLLAMA_MODEL", "ollama:qwen2.5-coder:7b")
     monkeypatch.setattr(
-        "core_ai.providers.defaults.discover_ollama_models",
+        "core_ai.providers.ollama.discover_ollama_models",
         lambda *args, **kwargs: [],
     )
     try:

@@ -19,21 +19,24 @@ from core_server.config import (
 )
 from core_server.execution import RunExecutor
 from core_server.models import (
+    AnswerRequest,
     ModelRegistryResponse,
     RegistryModel,
     RegistryProvider,
     RunAccepted,
     RunContext,
+    RunInterrupted,
     RunSubmission,
     RunStatus,
     RunStatusResponse,
     SupportedModel,
     ThinkingLevel,
 )
-from core_server.runs import RunBackend, RunCapacityError, RunManager, RunState
+from core_server.runs import RunBackend, RunCapacityError, RunControl, RunManager, RunState
 from core_server.sse import encode_sse
 
 __all__ = [
+    "AnswerRequest",
     "AddonFactory",
     "DEFAULT_SYSTEM_PROMPT",
     "PACKAGE_VERSION",
@@ -44,6 +47,8 @@ __all__ = [
     "RunAccepted",
     "RunAuthorizer",
     "RunContext",
+    "RunControl",
+    "RunInterrupted",
     "RunSubmission",
     "RunState",
     "RunContextResolver",

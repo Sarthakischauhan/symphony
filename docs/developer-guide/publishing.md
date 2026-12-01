@@ -1,6 +1,6 @@
 # Publishing packages to PyPI
 
-Symphony's GitHub Actions workflow publishes three distributions: `symphony-core`, `symphony-harness`, and `symphony-code`. The workspace-only `core-server` and `symphony-browser` packages are not included.
+Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `core-server`. The workspace-only `symphony-browser` package is not included.
 
 ## One-time trusted-publisher setup
 
@@ -8,13 +8,13 @@ On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pend
 
 | Field | Value |
 | --- | --- |
-| PyPI project name | `symphony-core`, `symphony-harness`, or `symphony-code` (one publisher per package) |
+| PyPI project name | `symphony-core`, `symphony-harness`, `symphony-code`, or `core-server` (one publisher per package) |
 | Owner | `Sarthakischauhan` |
 | Repository | `symphony` |
-| Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code` |
+| Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code`; `publish.yml` for `core-server` |
 | Environment name | `pypi` |
 
-A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment; configure any desired approvals. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
+A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
 
 ## First release: 0.0.1
 
@@ -28,7 +28,7 @@ A pending publisher does not reserve the project name. PyPI creates the project 
    uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests browser_agent/tests
    uv build --package symphony-core -o dist
    uv build --package symphony-harness -o dist
-   uv build --package symphony-code -o dist
+   uv build --package symphony-code -o dist  # needs Node.js and npm for the web frontend
    ```
 
 4. Create a GitHub Release for the merged commit with tag `v0.0.1` and publish the release. Do not publish the release until CI has passed and the PyPI publishers and GitHub `pypi` environment are configured. Publishing the release triggers the upload; merely pushing the tag does not.
@@ -39,8 +39,10 @@ A pending publisher does not reserve the project name. PyPI creates the project 
 
 Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, and/or `coding_agent/pyproject.toml` as appropriate, keep dependency constraints consistent, update the changelog, pass CI, and publish a GitHub Release. PyPI versions are immutable.
 
-Package versions advance independently. To publish core alone, use `symphony-core-v<core version>`; the core publisher accepts this tag and the code and web publishers skip it. Verify the core version on PyPI before publishing code that requires it. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. A code release also triggers `publish-web.yml`, which attaches `web-<version>.tar.gz` for `symphony web`.
+Package versions advance independently. To publish core alone, use `symphony-core-v<core version>`; the core publisher accepts this tag and the code publisher skips it. Verify the core version on PyPI before publishing code that requires it. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. The `symphony-code` wheel carries Symphony Web's built frontend: its build runs `npm ci` and `npm run build` in `coding_agent/web-ui`, so the code publisher, `publish.yml` and CI set up Node.js first. There is no separate web asset.
 
-The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../../.github/workflows/publish-harness.yml), and [`.github/workflows/publish-code.yml`](../../.github/workflows/publish-code.yml). The unprivileged `.github/workflows/publish.yml` builds all release distributions for inspection but does not upload them. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
+`core-server` releases on its own tag, `core-server-v<core-server version>`. The `publish` job in `publish.yml` publishes it only when the tag matches `core_server/pyproject.toml`, fails on a `core-server-v` tag that does not, and skips every other tag; the code publisher skips `core-server-v` tags. Its first release, 0.0.1, needs a `core-server` pending publisher with workflow `publish.yml` and environment `pypi`. Publish it, and confirm it on PyPI, before a `symphony-code` release depends on it: `symphony-code` requires `core-server>=0.0.1`. Never mark a `core-server-v*` GitHub release as **Latest** (untick "Set as the latest release"): `install.sh` installs the tag of `/releases/latest`, so a core-server release marked Latest breaks `install.sh` for everyone.
+
+The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../../.github/workflows/publish-harness.yml), and [`.github/workflows/publish-code.yml`](../../.github/workflows/publish-code.yml). [`.github/workflows/publish.yml`](../../.github/workflows/publish.yml) builds all four release distributions for inspection without uploading them, and its `publish` job (environment `pypi`) publishes `core-server` only on a matching `core-server-v` tag. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
 
 }

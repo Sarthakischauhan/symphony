@@ -6,7 +6,7 @@ Do not open a public issue for a security problem. Email **sarthakchauhann@gmail
 
 ## Supported versions
 
-Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`, `symphony-harness`, and `symphony-code`. Security fixes land on `main` and in a later release when one is published. `core-server` and `symphony-browser` have no PyPI release; fixes for them are on `main` only.
+Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`, `symphony-harness`, and `symphony-code`. Security fixes land on `main` and in a later release when one is published. `core-server` (prepared for 0.0.1, not uploaded yet) and `symphony-browser` have no PyPI release; fixes for them are on `main` only.
 
 ## Important deployment boundaries
 
@@ -34,8 +34,8 @@ launch URL or forward this port to an untrusted network. These controls protect
 against websites trying to drive a local agent; local processes, extensions,
 and scripts with the capability retain the user's agent permissions.
 
-Web uses the same approval and deny rules as the coding agent. Active session
-registration takes a kernel lifetime lock shared by the TUI and Web workers;
+Web uses the same approval and deny rules as the coding agent. Each session Web
+opens takes a kernel lifetime lock shared with the TUI and headless runs;
 historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,

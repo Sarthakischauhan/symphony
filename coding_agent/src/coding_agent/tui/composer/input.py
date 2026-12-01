@@ -13,11 +13,12 @@ from textual.message import Message
 from textual.widgets import Button, Static, TextArea
 
 from coding_agent.tui.screens.modal import ContentModal
-from core_ai.types import Content
 from coding_agent.tui.tools.images import ImageAttachment, ImageModal, dropped_image_paths
 from coding_agent.tui.transcript import UserMessage
 
 if TYPE_CHECKING:
+    from core_ai.types import Content
+
     from coding_agent.tui.composer.slash_menu import SlashMenu
 
 

@@ -150,8 +150,10 @@ class _Agent:
 
 
 class _App:
-    def __init__(self, workspace: Path, *, busy: bool = False) -> None:
+    def __init__(self, workspace: Path, *, busy: bool = False, refuse: bool = False) -> None:
         self._agent = _Agent()
+        self.claimed: list[str] = []
+        self.refuse = refuse
         self._busy = busy
         self.workspace = workspace
         self.session_id = "current"
@@ -162,6 +164,11 @@ class _App:
 
     def add_notice(self, text: str, level: str = "info") -> None:
         self.notices.append((text, level))
+
+    def _claim_session(self, session_id: str) -> None:
+        if self.refuse:
+            raise RuntimeError("owned elsewhere")
+        self.claimed.append(session_id)
 
     def action_clear_transcript(self) -> None:
         self.calls.append("clear")
@@ -175,39 +182,23 @@ class _App:
         return self.prompt
 
 
-def _claims(monkeypatch: pytest.MonkeyPatch, *, refuse: bool = False) -> list[str]:
-    claimed: list[str] = []
-
-    def register(session_id: str, **_: object) -> None:
-        if refuse:
-            raise RuntimeError("owned elsewhere")
-        claimed.append(session_id)
-
-    monkeypatch.setattr("coding_agent.addons.persistence.active.register_active", register)
-    return claimed
-
-
-def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
     from coding_agent.tui.commands.manager import resume_session
 
-    claimed = _claims(monkeypatch)
     app = _App(tmp_path)
     asyncio.run(resume_session(app, "older"))
 
-    assert claimed == ["older"]
+    assert app.claimed == ["older"]
     assert app._agent.harness.shut_down
     assert app.session_id == app._agent.session_id == "older"
     assert app.calls == ["clear", "history:older", "focus"]
     assert app.notices == []
 
 
-def test_resume_leaves_everything_alone_when_another_window_owns_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_resume_leaves_everything_alone_when_another_window_owns_it(tmp_path: Path) -> None:
     from coding_agent.tui.commands.manager import resume_session
 
-    _claims(monkeypatch, refuse=True)
-    app = _App(tmp_path)
+    app = _App(tmp_path, refuse=True)
     asyncio.run(resume_session(app, "older"))
 
     assert app._agent.session_id == "current"
@@ -216,13 +207,12 @@ def test_resume_leaves_everything_alone_when_another_window_owns_it(
     assert app.notices and "another Symphony window" in app.notices[0][0]
 
 
-def test_resume_waits_for_a_running_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_waits_for_a_running_turn(tmp_path: Path) -> None:
     from coding_agent.tui.commands.manager import resume_session
 
-    claimed = _claims(monkeypatch)
     app = _App(tmp_path, busy=True)
     asyncio.run(resume_session(app, "older"))
 
-    assert claimed == []
+    assert app.claimed == []
     assert app._agent.session_id == "current"
     assert app.notices[0][1] == "warning"

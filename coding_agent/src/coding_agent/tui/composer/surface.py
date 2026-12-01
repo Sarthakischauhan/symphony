@@ -26,7 +26,6 @@ from coding_agent.tui.screens.file_selector import (
 )
 from coding_agent.tui.tools.images import build_user_content
 from coding_agent.tui.transcript import UserMessage
-from core_harness import UserInput
 
 
 class ComposerSurface:
@@ -132,6 +131,8 @@ class ComposerSurface:
             self._start_turn(self.pop_queued_turn())
             return
         turn = self._queued_turns[0]
+        from core_harness import UserInput
+
         if self.submit_op(UserInput(turn.content)):
             self.pop_queued_turn()
         else:

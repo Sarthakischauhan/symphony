@@ -16,11 +16,10 @@ from pathlib import Path
 from rich.console import Group
 from rich.padding import Padding
 from rich.style import Style
-from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from coding_agent.tui.theme import SYMPHONY_CODE_THEME, SYMPHONY_COLORS
+from coding_agent.tui.theme import SYMPHONY_COLORS
 
 MAX_CODE_LINES = 2000
 
@@ -43,6 +42,10 @@ def highlighted(lines: list[str], lexer: str, *, wrap: bool = False) -> list[Tex
     or comment spanning lines keeps its colour."""
     if not lines:
         return []
+    from rich.syntax import Syntax
+
+    from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
+
     syntax = Syntax("", lexer or "text", theme=SYMPHONY_CODE_THEME)
     block = syntax.highlight("\n".join(lines))
     rows = list(block.split("\n", allow_blank=True))[: len(lines)]
@@ -70,6 +73,10 @@ def code_view(
     if not lines:
         return note("No details yet.")
     hidden = max(0, len(lines) - limit)
+    from rich.syntax import Syntax
+
+    from coding_agent.tui.theme.syntax import SYMPHONY_CODE_THEME
+
     body = Syntax(
         "\n".join(lines[:limit]),
         lexer or "text",

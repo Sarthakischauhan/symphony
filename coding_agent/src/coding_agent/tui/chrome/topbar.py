@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from rich.cells import cell_len
 from rich.table import Table
@@ -20,7 +20,9 @@ from textual.widgets import Static
 
 from coding_agent.config.personalities import project_root
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from core_harness.addons.subagent.background import ChildTask
+
+if TYPE_CHECKING:
+    from core_harness.addons.subagent.background import ChildTask
 
 CLUSTER_GAP = " " * 4
 BRANCH_ICON = "⎇"

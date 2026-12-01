@@ -45,6 +45,7 @@ def test_child_journal_reopens_after_restart(monkeypatch, tmp_path: Path) -> Non
         })
         app = CodingAgentApp(workspace=tmp_path)
         async with app.run_test() as pilot:
+            await pilot.pause()  # Let the app's deferred agent startup finish.
             app._agent = _RestoredAgent(JsonlPersistence(root))
             await app.restore_subagents()
             record = app._subagents["child"]

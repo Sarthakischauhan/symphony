@@ -8,8 +8,8 @@ secrets.json
 node_modules/
 dist/
 
-# Built frontend; release assets carry it (web-<version>.tar.gz).
-coding_agent/src/coding_agent/web/static/
+# Built frontend; the symphony-code wheel build packages it (coding_agent/hatch_build.py).
+coding_agent/src/coding_agent/web/dist/
 
 # Provider benchmark output (bench/run.py).
 bench/results/

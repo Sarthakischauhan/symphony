@@ -25,7 +25,6 @@ from pathlib import Path
 import pytest
 
 from coding_agent import updates
-from coding_agent.config import symphony_dir
 from core_ai.providers.catalog import PROVIDERS
 
 REPO = Path(__file__).resolve().parent
@@ -153,12 +152,12 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     else:
         command = Path.home() / ".local" / "bin" / "symphony"
     tools = _uv_tool_dir() or Path.home() / ".local" / "share" / "uv" / "tools"
-    watched = [command, tools / updates.PACKAGE, symphony_dir() / "web" / "current"]
+    watched = [command, tools / updates.PACKAGE]
     session.stash[INSTALL_BEFORE] = {path: _stamp(path) for path in watched}
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Fail the run if the real symphony, its uv tool entry or web/current changed."""
+    """Fail the run if the real symphony or its uv tool entry changed."""
     if INSTALL_BEFORE not in session.stash:
         return
     before = session.stash[INSTALL_BEFORE]

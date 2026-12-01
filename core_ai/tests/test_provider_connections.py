@@ -147,16 +147,16 @@ def test_openai_responses_reports_cached_input_tokens() -> None:
     assert (usage.prompt_tokens, usage.cache_read_tokens) == (3000, 2944)
 
 
-def test_anthropic_prompt_tokens_include_cache_reads_and_writes() -> None:
+def test_anthropic_reports_one_usage_with_cache_reads_and_writes_in_the_prompt() -> None:
     body = _sse(
         '{"type":"message_start","message":{"usage":{"input_tokens":12,'
         '"cache_read_input_tokens":4000,"cache_creation_input_tokens":300,"output_tokens":1}}}',
         '{"type":"message_delta","usage":{"output_tokens":9}}',
     )
     provider = AnthropicProvider(api_key="test", transport=_mock(body))
-    start, delta = _usage(provider, "claude-test")
-    assert (start.prompt_tokens, start.cache_read_tokens, start.cache_write_tokens) == (4312, 4000, 300)
-    assert delta.completion_tokens == 9
+    [usage] = _usage(provider, "claude-test")
+    assert (usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (4312, 4000, 300)
+    assert (usage.completion_tokens, usage.total_tokens) == (9, 4321)
 
 
 def test_gemini_reports_cached_content_tokens() -> None:

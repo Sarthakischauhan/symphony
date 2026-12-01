@@ -120,10 +120,10 @@ Use `--model`, `--max-steps`, `--headed`, `--no-sandbox`, or `--trace PATH` as n
 
 ```sh
 uv run --package core-server core-server [--host HOST] [--port PORT] \
-  [--model PROVIDER:MODEL] [--system-prompt TEXT]
+  [--model PROVIDER:MODEL] [--system-prompt TEXT] [--cors ORIGIN ...] [--version]
 ```
 
-It binds to `127.0.0.1:8000` by default. The server has no built-in authentication; see the [server guide](../packages/core-server.md) before exposing it.
+It binds to `127.0.0.1:8000` by default. Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](../packages/core-server.md) before exposing it.
 
 ## Protocol hosts
 

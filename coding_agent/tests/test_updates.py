@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +13,6 @@ from importlib.metadata import Distribution
 
 from coding_agent import updates
 from coding_agent.config import CodingAgentConfig, ensure_spawn_settings
-from coding_agent.web.bundle import BundleError
 from coding_agent.updates import (
     UpdateDecision,
     check_for_update,
@@ -93,10 +91,6 @@ def test_prompt_yes_installs_exact_release() -> None:
         installed.append(target)
         return CompletedProcess([], 0, "", "")
 
-    def install_web(target: str, root: Path) -> Path:
-        installed.append(f"web {target} {root.name}")
-        return root
-
     decision = startup_update_check(
         {"updates": {"auto": False}},
         current=lambda: "0.0.1",
@@ -106,10 +100,8 @@ def test_prompt_yes_installs_exact_release() -> None:
         install=install,
         output=lambda _message: None,
         enabled=True,
-        install_web=install_web,
-        web_root=lambda: Path("web"),
     )
-    assert installed == ["0.0.2", "web 0.0.2 web"]
+    assert installed == ["0.0.2"]
     assert decision.action == "updated"
 
 
@@ -168,33 +160,6 @@ def test_config_defaults_ask_before_updating(tmp_path, monkeypatch) -> None:
     CodingAgentConfig.model_validate({"updates": {"auto": True}})
     with pytest.raises(ValueError):
         CodingAgentConfig.model_validate({"updates": {"channel": "beta"}})
-
-
-def test_failed_web_bundle_still_reports_the_package_update() -> None:
-    messages: list[str] = []
-
-    def broken(target: str, root: Path) -> Path:
-        raise BundleError("checksum mismatch")
-
-    decision = startup_update_check(
-        {"updates": {"auto": True}},
-        current=lambda: "0.0.1",
-        latest=lambda: "0.0.2",
-        install=lambda _target: CompletedProcess([], 0, "", ""),
-        output=messages.append,
-        enabled=True,
-        install_web=broken,
-        pypi_install=lambda: True,
-        web_root=lambda: Path("web"),
-    )
-    assert decision.action == "updated"
-    assert any("checksum mismatch" in m and "symphony web --update" in m for m in messages)
-
-
-def test_importing_updates_does_not_load_the_web_bundle() -> None:
-    probe = "import sys, coding_agent.updates; print('coding_agent.web.bundle' in sys.modules)"
-    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "False"
 
 
 class FakeDistribution(Distribution):

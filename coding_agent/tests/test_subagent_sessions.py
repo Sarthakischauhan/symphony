@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,6 +38,43 @@ def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) 
             assert not isinstance(app.screen, SubagentScreen)
             assert len(app.screen_stack) == 1
 
+    asyncio.run(run())
+
+
+def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
+    from coding_agent.child_threads import ChildThread
+    from coding_agent.tui.composer.input import PromptInput
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+    received = []
+
+    async def message_child(child_id, message):
+        received.append((child_id, message))
+
+    async def child_thread(child_id):
+        return ChildThread(child_id, "child-session", "Inspector", "running", True, False)
+
+    async def run():
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()  # the agent starts after the first refresh
+            app._agent = SimpleNamespace(harness=SimpleNamespace(child_tasks={}), child_thread=child_thread, message_child=message_child)
+            try:
+                record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="Inspect")
+                app._subagents["child"] = record
+                app.open_subagent(record)
+                await pilot.pause()
+                assert app.screen.query_one("#composer").display
+                field = app.screen.query_one("#prompt", PromptInput)
+                field.load_text("Focus on tests")
+                field.focus()
+                await pilot.press("enter")
+                await pilot.pause()
+                assert received == [("child", "Focus on tests")]
+                assert field.text == ""
+                assert [item.message_text for item in app.screen.query(UserMessage)] == ["Inspect", "Focus on tests"]
+            finally:
+                app._agent = None
     asyncio.run(run())
 
 
@@ -78,6 +116,8 @@ def test_gpt_snapshots_keep_tools_in_one_uninterrupted_widget_group(monkeypatch,
 
     async def run() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
+            # The presenter starts with the agent, after the first paint.
+            await pilot.pause()
             for index in range(2):
                 call = {"turn": index, "tool_call_id": f"call-{index}", "tool_name": "bash"}
                 app.on_harness_event(HarnessEvent("tool_call_started", call))
