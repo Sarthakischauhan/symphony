@@ -22,7 +22,7 @@ from core_ai.oauth.openai_codex import (
     token_from_response,
 )
 from core_ai.oauth.pkce import extract_callback, generate_pkce
-from core_ai.oauth.runtime import oauth_runtime_for
+from core_ai.oauth.runtime import oauth_runtime_for, refresh_oauth_credentials
 from core_ai.oauth.store import load_token, load_valid_token, save_token, token_path
 from core_ai.oauth.types import OAuthToken
 from core_ai.oauth.xai import (
@@ -114,6 +114,21 @@ def test_load_valid_token_refreshes_openai(monkeypatch: pytest.MonkeyPatch) -> N
     assert loaded is not None
     assert loaded.access_token == "new"
     assert load_token("openai").access_token == "new"  # type: ignore[union-attr]
+
+
+def test_rejected_token_refresh_persists_rotated_refresh_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    save_token("grok", OAuthToken(access_token="same", refresh_token="old"))
+    seen = []
+
+    def refresh(_provider: str, token: OAuthToken) -> OAuthToken:
+        seen.append(token.refresh_token)
+        return OAuthToken(access_token="same", refresh_token="new")
+
+    monkeypatch.setattr("core_ai.oauth.runtime.refresh_stored_token", refresh)
+    assert refresh_oauth_credentials("grok") is None
+    assert load_token("grok").refresh_token == "new"  # type: ignore[union-attr]
+    assert refresh_oauth_credentials("grok") is None
+    assert seen == ["old", "new"]
 
 
 def test_setup_token_and_rejects_api_key() -> None:

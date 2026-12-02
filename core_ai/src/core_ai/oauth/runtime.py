@@ -38,9 +38,11 @@ def refresh_oauth_credentials(provider_id: str) -> dict[str, Any] | None:
         refreshed = refresh_stored_token(provider_id, token)
     except Exception:
         return None
-    if not refreshed.access_token or refreshed.access_token == token.access_token:
+    if not refreshed.access_token:
         return None
     save_token(provider_id, refreshed)
+    if refreshed.access_token == token.access_token:
+        return None
     runtime = _runtime_from_token(provider_id, refreshed)
     if runtime is None:
         return None
