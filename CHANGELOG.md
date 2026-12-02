@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.0.13
+
+Release: `symphony-code` and `symphony-harness` 0.0.13, `symphony-core` 0.0.10, and `core-server` 0.0.1.
+
+- Add session and subagent forking, artifact lifecycle tools, and the bundled Symphony Web frontend.
+- Improve startup, the TUI, model context reporting, and OAuth token refresh.
+- **Breaking:** sessions now use v2 storage; old sessions are not migrated. Voice mode, Langfuse, and the Jev critic were removed, and internal import paths changed.
+
+### Detailed changes
 
 Codebase reduction (breaking for anyone importing internals):
 
@@ -10,7 +18,7 @@ Codebase reduction (breaking for anyone importing internals):
 - Sessions use format v2: `~/.symphony/sessions/v2/<id>/` holds `messages.jsonl`, `events.jsonl` and `session.json`. Sessions from earlier releases are no longer read or migrated, and the legacy `~/.symphony/protocols` state is ignored.
 - Docs are three guides: `docs/user-guide.md`, `docs/reference.md` and `docs/developer-guide.md`.
 
-Release preparation for `core-server` 0.0.1, its first PyPI release (not uploaded yet).
+First `core-server` release, 0.0.1:
 
 - `GET /health` and the OpenAPI `info.version` report the installed package version instead of a hard-coded 0.4.0.
 - An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
@@ -20,7 +28,7 @@ Release preparation for `core-server` 0.0.1, its first PyPI release (not uploade
 - A run's status comes from its root agent's terminal event only; a subagent that shares the run's sink and finishes or fails does not change it. The root is the ``agent_id`` of the first unparented ``run_started``, so an event with no sender (bash output, a slash command) cannot become the root and hide the real agent's failure.
 - `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
 
-Symphony Web on `core-server` (`symphony-code`, unreleased):
+Symphony Web on `core-server`:
 
 - `symphony web` serves `core-server`'s run routes. Each open session runs as an in-process agent instead of a stdio worker process, and several sessions run side by side in one server. A prompt sent during a run now waits for it instead of returning HTTP 409. API errors are `{"detail": ...}`.
 - Each session holds its own lease (`claim_session`) instead of one module-global lock per process.
@@ -28,7 +36,7 @@ Symphony Web on `core-server` (`symphony-code`, unreleased):
 - The web frontend ships only woff2 fonts.
 - `symphony-code` depends on `core-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed. `publish-code.yml` fails early when the `core-server` version `symphony-code` requires is not on PyPI.
 
-Boot and TUI speed (`symphony-code`, `symphony-core`, unreleased):
+Boot and TUI speed:
 
 - `symphony --version` and `symphony --help` answer before Textual, `core_ai` or the agent load. `--version` reads the installed `symphony_code-*.dist-info` name.
 - The TUI paints and focuses the prompt before it builds the agent; keys typed meanwhile wait in the composer. The first paint loads no pydantic, `core_harness`, markdown-it, Pygments or httpx: the settings model loads with the agent (the saved theme name is read from `config.json` directly), the event sink and presenter are built with the agent, and the syntax theme and reasoning markdown load on first use. The slash-command manager, voice, onboarding, plugin discovery (unless a plugin theme is selected) and the Jev addon also load on first use.
