@@ -34,7 +34,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' core_harness/pyproject.toml)
-          if [ "$RELEASE_TAG" = "v$version" ]; then
+          if [ "$RELEASE_TAG" = "v$version" ] || [ "$RELEASE_TAG" = "symphony-harness-v$version" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "symphony-harness is $version; $RELEASE_TAG does not release it."
