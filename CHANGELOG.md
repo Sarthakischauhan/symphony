@@ -26,7 +26,7 @@ First `core-server` release, 0.0.1:
 - `core-server --version` and repeatable `--cors ORIGIN`.
 - `GET /models` reports each model's `contextWindow` when the core_ai catalog knows it.
 - A run's status comes from its root agent's terminal event only; a subagent that shares the run's sink and finishes or fails does not change it. The root is the ``agent_id`` of the first unparented ``run_started``, so an event with no sender (bash output, a slash command) cannot become the root and hide the real agent's failure.
-- `core_server/openapi.json` is committed and checked for drift in CI. `publish.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
+- `core_server/openapi.json` is committed and checked for drift in CI. `publish-server.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
 
 Symphony Web on `core-server`:
 
