@@ -3324,6 +3324,8 @@ def test_slash_menu_and_commands(
 
     class FakeAgent:
         learning_store = None
+        session_store = None
+
         async def shutdown(self) -> None:
             return None
 

@@ -281,7 +281,7 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.session_id = session_id
     agent.bind_session(session_id)
     app._claim_session(session_id)
-    store = getattr(agent, "session_store", None)
+    store = agent.session_store
     if store is not None:
         store.remember_workspace(session_id, app.workspace)
     app._ui_state.model_id = agent.harness.model_id
@@ -303,7 +303,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         return
     if session_id == agent.session_id:
         return
-    store = getattr(agent, "session_store", None)
+    store = agent.session_store
     saved_workspace = store.session_workspace(session_id) if store is not None else ""
     if saved_workspace and Path(saved_workspace).resolve() != app.workspace:
         workspace = Path(saved_workspace).resolve()
