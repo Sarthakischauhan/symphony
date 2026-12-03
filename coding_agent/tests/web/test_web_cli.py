@@ -31,7 +31,8 @@ def test_browser_refresh_streaming_and_approval(web):
         if chromium is None:
             pytest.skip("chromium or Google Chrome is required for the browser test")
         browser = playwright.chromium.launch(executable_path=chromium, chromium_sandbox=True)
-        page = browser.new_page()
+        # The UI follows the OS theme; dark exercises the SDK's dark-only rules.
+        page = browser.new_page(color_scheme="dark")
         failures = []
         page.on("pageerror", lambda error: failures.append(str(error)))
         page.route(
