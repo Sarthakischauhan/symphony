@@ -24,7 +24,7 @@ from types import FrameType
 
 import uvicorn
 from core_ai import build_default_registry, default_model_id
-from core_ai.browser import open_url
+from coding_agent.browser import open_url
 from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
 from fastapi import FastAPI, HTTPException, Request
