@@ -135,6 +135,7 @@ def test_listing_reads_manifests_newest_first(tmp_path: Path) -> None:
 def test_checkpoints_fork_points_and_fork(tmp_path: Path) -> None:
     store = JsonlPersistence(tmp_path)
     store.checkpoint_metadata = lambda: {"goal": "ship it"}
+    store.remember_workspace("a", tmp_path / "project")
     conversation = msgs(("system", "s"), ("user", "u1"), ("assistant", "a1"))
     for turn, extra in enumerate((["u2", "a2"], [])):
         run(store.save_conversation(session_id="a", messages=conversation))
@@ -150,6 +151,7 @@ def test_checkpoints_fork_points_and_fork(tmp_path: Path) -> None:
     assert selected == 1
     assert [m.content for m in run(store.load_conversation(session_id=new_id))] == ["s", "u1", "a1"]
     forked = json.loads((tmp_path / new_id / "session.json").read_text())
+    assert forked["workspace"] == str((tmp_path / "project").resolve())
     assert forked["forked_from"] == {"source_session_id": "a", "checkpoint_id": 1}
     assert forked["checkpoint"]["metadata"] == {"goal": "ship it"}
     with pytest.raises(ValueError):

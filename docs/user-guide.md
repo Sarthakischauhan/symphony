@@ -280,7 +280,7 @@ From the repository workspace, open the session picker:
 uv run --package symphony-code symphony --resume
 ```
 
-You can also use `/new` in the TUI to begin a fresh conversation. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
+You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
 
 ### Fork a conversation
 
@@ -304,7 +304,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | --- | --- |
 | `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
-| `session.json` | Client, title, message count, latest checkpoint, costs and fork lineage |
+| `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
 
 Sessions saved by releases before this format live outside `v2/` and are not opened; delete them when you no longer need them. Do not edit active session files by hand.
