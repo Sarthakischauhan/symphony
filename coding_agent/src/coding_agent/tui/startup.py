@@ -25,6 +25,7 @@ from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.base import ModalBase, ModalCloseButton, dismiss_overlay
+from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.theme import (
     ONBOARD_CSS,
     PROVIDER_MODAL_CSS,
@@ -664,4 +665,4 @@ class UpdateApp(PaletteVariables, App[bool]):
 
 def ask_to_update(current: str, latest: str) -> bool:
     """Show the update screen. False keeps the installed version."""
-    return bool(UpdateApp(current, latest).run())
+    return bool(run_guarded(UpdateApp(current, latest)))
