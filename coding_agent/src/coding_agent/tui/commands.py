@@ -384,9 +384,11 @@ async def show_context(app: CodingAgentApp) -> None:
 async def compact_context(app: CodingAgentApp) -> None:
     """Run the harness-mounted compactor on the saved conversation.
 
-    The agent emits ``compaction_*`` events which the presenter turns into the
-    notice and footer metrics; the explicit refresh after the await keeps the
-    footer current even when no event changed the chrome snapshot.
+    The agent emits ``compaction_*`` events. The presenter turns those into a
+    banner above the composer (starting, then compacted) and refreshes the
+    footer metrics. The explicit refresh after the await keeps the footer
+    current even when no event changed the chrome snapshot. The banner does
+    not cover the transcript, and the composer stays usable.
     """
     try:
         before, after = await app._agent.compact_conversation()

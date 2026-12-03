@@ -584,7 +584,10 @@ class StatusBar(Static):
 
 
 class ComposerOverlay(Static):
-    """A short-lived banner above the composer, matching the interrupt card."""
+    """A short banner above the composer. It does not cover the transcript.
+
+    A sticky banner stays until the next ``show``. Transient ones hide themselves.
+    """
 
     def __init__(self) -> None:
         super().__init__(id="composer-overlay")
@@ -592,9 +595,18 @@ class ComposerOverlay(Static):
         self.hint = DEFAULT_HINT
         self._hide_timer: Optional[object] = None
         self.display = False
+        # A status card, not a control. Showing it must not steal the composer.
+        self.can_focus = False
 
-    def show(self, title: str, hint: str = DEFAULT_HINT, *, seconds: float = 3.2) -> None:
-        """Replace the current overlay contents and restart the hide timer."""
+    def show(
+        self,
+        title: str,
+        hint: str = DEFAULT_HINT,
+        *,
+        seconds: float = 3.2,
+        sticky: bool = False,
+    ) -> None:
+        """Replace the banner. ``sticky`` keeps it until the next show."""
         self.title = title
         self.hint = hint
         body = Group(
@@ -605,7 +617,9 @@ class ComposerOverlay(Static):
         self.display = True
         if self._hide_timer is not None:
             self._hide_timer.stop()
-        self._hide_timer = self.set_timer(seconds, self.hide)
+            self._hide_timer = None
+        if not sticky:
+            self._hide_timer = self.set_timer(seconds, self.hide)
 
     def hide(self) -> None:
         self.display = False

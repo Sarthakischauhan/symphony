@@ -3415,7 +3415,7 @@ def test_slash_menu_and_commands(
             await pilot.pause()
             assert fake.harness.model_id == "openai:gpt-5.6-luna"
             assert app._ui_state.model_id == "openai:gpt-5.6-luna"
-            overlay = app.query_one("#composer-overlay", ComposerOverlay)
+            overlay = app.screen.query_one("#composer-overlay", ComposerOverlay)
             assert overlay.display
             assert "Model switched to gpt-5.6-luna" in overlay.title
             assert "ctrl+q" in overlay.hint
@@ -3453,7 +3453,7 @@ def test_slash_menu_and_commands(
 
             await app._run_slash_command("/effort default")
             assert fake.harness.reasoning_effort is None
-            overlay = app.query_one("#composer-overlay", ComposerOverlay)
+            overlay = app.screen.query_one("#composer-overlay", ComposerOverlay)
             assert "Reasoning effort set to Default" in overlay.title
             assert "ctrl+q" in overlay.hint
 
@@ -3534,8 +3534,12 @@ def test_slash_compact_refreshes_footer_from_compaction_event(tmp_path: Path) ->
             app.reset_session_chrome(SessionChrome(context_limit=120_000, tokens_used=90_000))
             assert "75% context" in _footer_text(app)
             app._presenter._on_compaction_started({"message_count": 40})
-            overlay = app.query_one("#composer-overlay", ComposerOverlay)
-            assert "Compacted context · 40 → … messages" in overlay.title
+            overlay = app.screen.query_one("#composer-overlay", ComposerOverlay)
+            assert overlay.display
+            assert overlay.title == "Starting compaction · 40 messages"
+            assert overlay._hide_timer is None
+            assert not overlay.can_focus
+            assert app.focused is app.query_one("#prompt")
             await app._run_slash_command("/compact")
             await pilot.pause()
 
@@ -3545,10 +3549,11 @@ def test_slash_compact_refreshes_footer_from_compaction_event(tmp_path: Path) ->
             assert metrics.utilization == 0.25
             footer = _footer_text(app)
             assert "25% context" in footer
-            overlay = app.query_one("#composer-overlay", ComposerOverlay)
+            overlay = app.screen.query_one("#composer-overlay", ComposerOverlay)
             assert overlay.display
-            assert "Compacted context · 40 → 12 messages" in overlay.title
+            assert "Compacted · 40 → 12 messages" in overlay.title
             assert "ctrl+q" in overlay.hint
+            assert overlay._hide_timer is not None
             assert "75% context" not in footer
             assert "████░░░░░░░░░░░░░░" in footer
 

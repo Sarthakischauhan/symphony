@@ -90,9 +90,9 @@ class RecordingView:
         del tone
         self.notices.append(text)
 
-    def add_update(self, text: str, hint: str = "") -> None:
+    def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:
         del hint
-        self.updates.append(text)
+        self.updates.append((text, sticky))
 
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
         self.artifacts.append((title, detail, path))
@@ -474,6 +474,7 @@ def test_compaction_completed_updates_context_metrics_and_repaints_chrome() -> N
     chrome.clear()
 
     presenter.handle("compaction_started", {"turn": 1, "message_count": 30, "manual": True})
+    assert view.updates[-1] == ("Starting compaction · 30 messages", True)
     presenter.handle(
         "compaction_completed",
         {
@@ -496,7 +497,8 @@ def test_compaction_completed_updates_context_metrics_and_repaints_chrome() -> N
     assert chrome and "tokens=25000" in chrome[-1]
     assert "context_left=75000/100000" in chrome[-1]
     assert view.updates[-1] == (
-        "Compacted context · 30 → 12 messages · ~90,000 → ~25,000 tokens"
+        "Compacted · 30 → 12 messages · ~90,000 → ~25,000 tokens",
+        False,
     )
 
 
@@ -512,7 +514,7 @@ def test_compaction_completed_without_estimate_keeps_metrics() -> None:
 
     assert presenter.state.metrics.tokens_used == 400
     assert presenter.state.metrics.context_left == 600
-    assert view.updates[-1] == "Compacted context · 9 → 4 messages"
+    assert view.updates[-1] == ("Compacted · 9 → 4 messages", False)
 
 
 def test_tool_output_burst_preserves_stream_order() -> None:
@@ -601,10 +603,12 @@ def test_failures_and_cancel_use_the_composer_banner() -> None:
     presenter.handle("run_failed", {"message": "ssl/tls alert bad record mac"})
     presenter.handle("run_cancelled", {"reason": "user_cancel"})
     presenter.handle("run_limit_exceeded", {"limit": "max_turns"})
+    titles = [title for title, _sticky in view.updates]
     assert view.notices == []
-    assert view.updates[0].startswith("SSL connection failed")
-    assert "User cancel" in view.updates
-    assert any("max_turns" in update for update in view.updates)
+    assert titles[0].startswith("SSL connection failed")
+    assert "User cancel" in titles
+    assert any("max_turns" in title for title in titles)
+    assert all(sticky is False for _title, sticky in view.updates)
 
 
 @pytest.mark.parametrize("event", ["run_completed", "run_failed", "run_cancelled", "run_limit_exceeded", "turn_completed"])
