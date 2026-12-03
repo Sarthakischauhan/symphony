@@ -338,7 +338,7 @@ def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
 
 def _lock_held(path: Path) -> bool:
     try:
-        with path.open("a") as handle:
+        with path.open("r") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
