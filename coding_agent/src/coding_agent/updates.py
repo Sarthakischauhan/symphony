@@ -283,9 +283,14 @@ def startup_update_check(
         doctor = subprocess.run(
             [str(Path(sys.prefix) / "bin" / "symphony"), "doctor", "--check", "--offline"],
             check=False,
+            text=True,
+            capture_output=True,
         )
         if doctor.returncode:
             output("Doctor found problems; run `symphony doctor` for details.")
+            detail = "\n".join(part.strip() for part in (doctor.stdout, doctor.stderr) if part and part.strip())
+            if detail:
+                output(detail)
     except OSError as exc:
         output(f"Could not run doctor: {exc}. Run `symphony doctor` manually.")
     output("Restart `symphony` to use the updated version.")

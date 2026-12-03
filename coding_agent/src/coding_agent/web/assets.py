@@ -35,8 +35,10 @@ def resolve_static(packaged: Path = PACKAGED, source: Path = SOURCE) -> Path:
             raise AssetsError(f"{source} needs npm to build the Symphony Web frontend")
         steps = ([] if (source / "node_modules").is_dir() else [[npm, "ci"]]) + [[npm, "run", "build"]]
         for step in steps:
-            if subprocess.run(step, cwd=source, check=False).returncode != 0:
-                raise AssetsError(f"`{' '.join(step[1:])}` failed in {source}")
+            built = subprocess.run(step, cwd=source, check=False, text=True, capture_output=True)
+            if built.returncode != 0:
+                detail = "\n".join(part.strip() for part in (built.stdout, built.stderr) if part.strip())
+                raise AssetsError(f"`{' '.join(step[1:])}` failed in {source}" + (f":\n{detail}" if detail else ""))
         if (dist / "index.html").is_file():
             return dist
     raise AssetsError(
