@@ -1,5 +1,5 @@
 [project]
-name = "core-server"
+name = "symphony-server"
 version = "0.0.1"
 description = "FastAPI framework for managed Symphony chat runs and replayable harness events (import as core_server)"
 readme = "README.md"
@@ -38,3 +38,6 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.9.8,<0.10.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "core_server"

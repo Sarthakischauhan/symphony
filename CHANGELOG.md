@@ -2,7 +2,7 @@
 
 ## 0.0.13
 
-Release: `symphony-code` and `symphony-harness` 0.0.13, `symphony-core` 0.0.10, and `core-server` 0.0.1.
+Release: `symphony-code` and `symphony-harness` 0.0.13, `symphony-core` 0.0.10, and `symphony-server` 0.0.1.
 
 - Add session and subagent forking, artifact lifecycle tools, and the bundled Symphony Web frontend.
 - Improve startup, the TUI, model context reporting, and OAuth token refresh.
@@ -18,7 +18,7 @@ Codebase reduction (breaking for anyone importing internals):
 - Sessions use format v2: `~/.symphony/sessions/v2/<id>/` holds `messages.jsonl`, `events.jsonl` and `session.json`. Sessions from earlier releases are no longer read or migrated, and the legacy `~/.symphony/protocols` state is ignored.
 - Docs are three guides: `docs/user-guide.md`, `docs/reference.md` and `docs/developer-guide.md`.
 
-First `core-server` release, 0.0.1:
+First `symphony-server` release, 0.0.1:
 
 - `GET /health` and the OpenAPI `info.version` report the installed package version instead of a hard-coded 0.4.0.
 - An optional `RunControl` protocol, implemented by `InProcessRunBackend`, adds `POST /runs/{id}/answer` and `POST /runs/{id}/interrupt`. With it, a run's questions wait for an answer; backends without it keep their routes and behaviour.
@@ -26,7 +26,7 @@ First `core-server` release, 0.0.1:
 - `core-server --version` and repeatable `--cors ORIGIN`.
 - `GET /models` reports each model's `contextWindow` when the core_ai catalog knows it.
 - A run's status comes from its root agent's terminal event only; a subagent that shares the run's sink and finishes or fails does not change it. The root is the ``agent_id`` of the first unparented ``run_started``, so an event with no sender (bash output, a slash command) cannot become the root and hide the real agent's failure.
-- `core_server/openapi.json` is committed and checked for drift in CI. `publish-server.yml` publishes `core-server` on `core-server-v<version>` tags, which the code publisher skips.
+- `core_server/openapi.json` is committed and checked for drift in CI. `publish-server.yml` publishes `symphony-server` on `symphony-server-v<version>` tags, which the code publisher skips.
 
 Symphony Web on `core-server`:
 
@@ -34,7 +34,7 @@ Symphony Web on `core-server`:
 - Each session holds its own lease (`claim_session`) instead of one module-global lock per process.
 - The page follows each held session's event stream (`GET /api/sessions/{id}/events`), which stays open between runs, so a background subagent's output after its parent run ends still arrives. Event ids are `<session>:<hold>:<n>`; a bare or missing cursor, or one from a previous hold, answers 410. Each run's end is a `done` event; a failed run's error reads `Type: message`. History comes from the session's saved transcript, not from replaying runs. Only events of this session count toward the in-memory saved boundary (a child that shares the sink journals elsewhere). A prompt with images answers 503 with `Retry-After` when the run queue is full, and removes its staged images. Session streams close when the server begins to stop, so Ctrl-C does not wait out the graceful timeout. A held session's view uses an in-memory stream cursor: the saved transcript covers everything through that id, and the live stream serves only later ones, so identical events are not dropped or repeated. The cursor is not written to disk; on reopen the full journal is history and numbering starts again under a new hold. The stream drops retained events on the next publish rather than only when the next run starts.
 - The web frontend ships only woff2 fonts.
-- `symphony-code` depends on `core-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed. `publish-code.yml` fails early when the `core-server` version `symphony-code` requires is not on PyPI.
+- `symphony-code` depends on `symphony-server>=0.0.1` and its wheel carries the built web frontend. `publish-web.yml`, the `web-<version>.tar.gz` release asset, `symphony web --update`/`--rollback` and install.sh's web step are removed; Symphony Web updates with the package. `symphony stdio --client web` is removed. `publish-code.yml` fails early when the `core-server` version `symphony-code` requires is not on PyPI.
 
 Boot and TUI speed:
 

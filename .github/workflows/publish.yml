@@ -34,7 +34,7 @@ jobs:
           uv build --package symphony-core -o dist
           uv build --package symphony-harness -o dist
           uv build --package symphony-code -o dist
-          uv build --package core-server -o dist
+          uv build --package symphony-server -o dist
 
       - name: Upload build artifact (not published)
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

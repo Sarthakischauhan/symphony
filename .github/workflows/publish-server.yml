@@ -1,4 +1,4 @@
-name: Publish core-server to PyPI
+name: Publish symphony-server to PyPI
 
 on:
   release:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published core-server release tag to publish
+        description: Published symphony-server release tag to publish
         required: true
         type: string
 
@@ -18,7 +18,7 @@ env:
 
 jobs:
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'core-server-v') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'symphony-server-v') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -41,13 +41,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' core_server/pyproject.toml)
-          test "$RELEASE_TAG" = "core-server-v$version"
+          test "$RELEASE_TAG" = "symphony-server-v$version"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false' | grep -qx true
 
-      - name: Build core-server
-        run: uv build --package core-server -o dist
+      - name: Build symphony-server
+        run: uv build --package symphony-server -o dist
 
-      - name: Publish core-server
+      - name: Publish symphony-server
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
         with:
           packages-dir: dist/

@@ -12,7 +12,7 @@ env:
 
 jobs:
   publish:
-    if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') && !startsWith(github.event.release.tag_name, 'symphony-harness-v') && !startsWith(github.event.release.tag_name, 'core-server-v') }}
+    if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') && !startsWith(github.event.release.tag_name, 'symphony-harness-v') && !startsWith(github.event.release.tag_name, 'symphony-server-v') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -33,15 +33,15 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: test "$RELEASE_TAG" = "v$(sed -n 's/^version = "\(.*\)"$/\1/p' coding_agent/pyproject.toml)"
 
-      - name: Require core-server on PyPI
-        # symphony-code installs core-server from PyPI, so the minimum it names
-        # must already be published there (its own core-server-v* release).
+      - name: Require symphony-server on PyPI
+        # symphony-code installs symphony-server from PyPI, so the minimum it names
+        # must already be published there (its own symphony-server-v* release).
         run: |
-          version="$(sed -n 's/^ *"core-server>=\([^",]*\)".*/\1/p' coding_agent/pyproject.toml)"
-          test -n "$version" || { echo "::error::coding_agent/pyproject.toml names no core-server>= minimum"; exit 1; }
-          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/core-server/$version/json")"
+          version="$(sed -n 's/^ *"symphony-server>=\([^",]*\)".*/\1/p' coding_agent/pyproject.toml)"
+          test -n "$version" || { echo "::error::coding_agent/pyproject.toml names no symphony-server>= minimum"; exit 1; }
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/symphony-server/$version/json")"
           if [ "$status" != 200 ]; then
-            echo "::error::core-server $version is not on PyPI (HTTP $status); publish the core-server-v$version release first"
+            echo "::error::symphony-server $version is not on PyPI (HTTP $status); publish the symphony-server-v$version release first"
             exit 1
           fi
 
