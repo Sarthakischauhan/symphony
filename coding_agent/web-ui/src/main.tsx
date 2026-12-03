@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,10 +25,7 @@ import {
 import "@sarchauhan/chat/styles.css";
 import "./style.css";
 import { api, withToken } from "./api";
-import {
-  followSession,
-  type RunAccepted,
-} from "./controlPlane";
+import { followSession, type RunAccepted } from "./controlPlane";
 import { ApprovalCard } from "./Approval";
 import { historical, initial, reduce, type Row, type State } from "./events";
 import {
@@ -115,12 +113,34 @@ const MessageRow = memo(function MessageRow({
     </div>
   );
 });
+const MessageList = memo(function MessageList({
+  rows,
+  showUsage,
+}: {
+  rows: Row[];
+  showUsage: boolean;
+}) {
+  return (
+    <>
+      {!rows.length && <Welcome />}
+      {rows.map((row) => (
+        <MessageRow key={row.id} row={row} showUsage={showUsage} />
+      ))}
+    </>
+  );
+});
 // The catalog provider whose model rows include `model` (the row's
 // provider is the API route, not the id's prefix).
 const providerOf = (catalog: Catalog | null, model: string) =>
   catalog?.providers.find((p) => p.models.some((m) => m.id === model));
 // Show the session's own model in the SDK picker once the registry loads.
-function ModelSync({ model, catalog }: { model: string; catalog: Catalog | null }) {
+function ModelSync({
+  model,
+  catalog,
+}: {
+  model: string;
+  catalog: Catalog | null;
+}) {
   const { registry, setProvider } = useModel();
   useEffect(() => {
     const provider = providerOf(catalog, model);
@@ -218,9 +238,10 @@ export function App() {
     const current = generation.current;
     setForking(true);
     try {
-      const event = await api<{ event: string; payload: { session_id: string } }>(
-        `sessions/${id}/fork`, {},
-      );
+      const event = await api<{
+        event: string;
+        payload: { session_id: string };
+      }>(`sessions/${id}/fork`, {});
       if (event.event !== "session_created" || !event.payload?.session_id)
         throw new Error("Agent did not confirm the fork");
       if (current === generation.current) await open(event.payload.session_id);
@@ -289,7 +310,9 @@ export function App() {
       if (!data.owned) return;
       active.current = data.running ? [data.running] : [];
       // A held session's stream carries everything since the history was read.
-      const url = withToken(`/api/sessions/${id}/events?after=${id}:${data.hold}:${data.cursor}`);
+      const url = withToken(
+        `/api/sessions/${id}/events?after=${id}:${data.hold}:${data.cursor}`,
+      );
       stream.current = followSession(id, data.cursor, url, {
         live: () => opened === generation.current,
         frame: apply,
@@ -331,7 +354,10 @@ export function App() {
     // A run request has no images; a run with images goes to the session's
     // own route, which stages them for the agent.
     const run = attachments.length
-      ? await api<RunAccepted>(`sessions/${id}/runs`, { ...request, attachments })
+      ? await api<RunAccepted>(`sessions/${id}/runs`, {
+          ...request,
+          attachments,
+        })
       : await api<RunAccepted>("runs", { ...request, session_id: id });
     if (model) setState((s) => ({ ...s, model }));
     refresh();
@@ -354,10 +380,12 @@ export function App() {
           if (part.type !== "file" || !("mediaType" in part)) return [];
           const { mediaType, url, filename } = part;
           if (typeof mediaType !== "string") return [];
-          if (!mediaType.startsWith("image/") || typeof url !== "string") return [];
+          if (!mediaType.startsWith("image/") || typeof url !== "string")
+            return [];
           return [
             {
-              filename: typeof filename === "string" && filename ? filename : "image",
+              filename:
+                typeof filename === "string" && filename ? filename : "image",
               media_type: mediaType,
               data_url: url,
             },
@@ -410,16 +438,30 @@ export function App() {
       settleAll();
     };
   }, []);
-  useEffect(() => {
-    localStorage.setItem("symphony-sidebar-open", String(sidebarOpen));
-  }, [sidebarOpen]);
-  useEffect(() => {
-    localStorage.setItem("symphony-preferences", JSON.stringify(preferences));
-  }, [preferences]);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [state, selected]);
+  const handlers = useRef({ open, refresh });
+  handlers.current = { open, refresh };
+  const onCreate = useCallback(() => void handlers.current.open(""), []);
+  const onSelect = useCallback(
+    (id: string) => void handlers.current.open(id),
+    [],
+  );
+  const onRefresh = useCallback(() => void handlers.current.refresh(), []);
+  const onOpenThread = useCallback(
+    (id: string) => void handlers.current.open(id),
+    [],
+  );
+  const setSidebarOpenAndStore = useCallback((value: boolean) => {
+    setSidebarOpen(value);
+    localStorage.setItem("symphony-sidebar-open", String(value));
+  }, []);
+  const changePreferences = useCallback((value: Preferences) => {
+    setPreferences(value);
+    localStorage.setItem("symphony-preferences", JSON.stringify(value));
+  }, []);
   const pending = Object.values(state.pending);
   const status = activity(state);
   const session = sessions.find((s) => s.session_id === selected);
@@ -434,19 +476,19 @@ export function App() {
   }, [pending.length, state.busy]);
   return (
     <TooltipProvider>
-      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
+      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpenAndStore}>
         <SessionSidebar
           workspace={workspace}
           defaultModel={defaultOf(catalog)}
           preferences={preferences}
-          onPreferencesChange={setPreferences}
+          onPreferencesChange={changePreferences}
           sessions={sessions}
           selected={selected}
-          onCreate={() => void open("")}
-          onRefresh={refresh}
-          onSelect={(id) => void open(id)}
+          onCreate={onCreate}
+          onRefresh={onRefresh}
+          onSelect={onSelect}
         />
-        <ThreadPalette sessions={sessions} onOpen={(id) => void open(id)} />
+        <ThreadPalette sessions={sessions} onOpen={onOpenThread} />
         <SidebarInset>
           <ThemeProvider theme="system">
             <ChatRoot>
@@ -499,7 +541,9 @@ export function App() {
                 )}
                 {state.model && (
                   <span className="model" title={state.model}>
-                    {shown.provider && <ProviderLogo provider={shown.provider} />}
+                    {shown.provider && (
+                      <ProviderLogo provider={shown.provider} />
+                    )}
                     {shown.name}
                   </span>
                 )}
@@ -560,16 +604,10 @@ export function App() {
                 }}
               >
                 <div className="chat-messages-inner">
-                  {!state.rows.length && (
-                    <Welcome />
-                  )}
-                  {state.rows.map((row) => (
-                    <MessageRow
-                      key={row.id}
-                      row={row}
-                      showUsage={preferences.showUsage}
-                    />
-                  ))}
+                  <MessageList
+                    rows={state.rows}
+                    showUsage={preferences.showUsage}
+                  />
                   {pending.map((q) => {
                     // Both widgets answer the run that asked.
                     const answer = async (value: string) => {
