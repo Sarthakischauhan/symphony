@@ -433,22 +433,22 @@ export function App() {
         : "Symphony";
   }, [pending.length, state.busy]);
   return (
-    <ThemeProvider theme="system">
-      <TooltipProvider>
-        <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
-          <SessionSidebar
-            workspace={workspace}
-            defaultModel={defaultOf(catalog)}
-            preferences={preferences}
-            onPreferencesChange={setPreferences}
-            sessions={sessions}
-            selected={selected}
-            onCreate={() => void open("")}
-            onRefresh={refresh}
-            onSelect={(id) => void open(id)}
-          />
-          <ThreadPalette sessions={sessions} onOpen={(id) => void open(id)} />
-          <SidebarInset>
+    <TooltipProvider>
+      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <SessionSidebar
+          workspace={workspace}
+          defaultModel={defaultOf(catalog)}
+          preferences={preferences}
+          onPreferencesChange={setPreferences}
+          sessions={sessions}
+          selected={selected}
+          onCreate={() => void open("")}
+          onRefresh={refresh}
+          onSelect={(id) => void open(id)}
+        />
+        <ThreadPalette sessions={sessions} onOpen={(id) => void open(id)} />
+        <SidebarInset>
+          <ThemeProvider theme="system">
             <ChatRoot>
               <header className="topbar">
                 <SidebarTrigger aria-label="Open session navigation" />
@@ -652,10 +652,10 @@ export function App() {
                 </ChatContextProvider>
               </div>
             </ChatRoot>
-          </SidebarInset>
-        </SidebarProvider>
-      </TooltipProvider>
-    </ThemeProvider>
+          </ThemeProvider>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }
 const root = document.getElementById("root");
