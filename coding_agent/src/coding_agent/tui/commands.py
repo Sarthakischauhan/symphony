@@ -386,9 +386,10 @@ async def compact_context(app: CodingAgentApp) -> None:
 
     The agent emits ``compaction_*`` events. The presenter turns those into a
     banner above the composer (starting, then compacted) and refreshes the
-    footer metrics. The explicit refresh after the await keeps the footer
-    current even when no event changed the chrome snapshot. The banner does
-    not cover the transcript, and the composer stays usable.
+    footer metrics. Call this from a worker: awaiting the model call on the
+    message pump freezes the screen until it returns. The refresh after the
+    await keeps the footer current even when no event changed the chrome
+    snapshot. The banner does not cover the transcript.
     """
     try:
         before, after = await app._agent.compact_conversation()
@@ -505,7 +506,11 @@ class CommandManager:
         elif command == "personality":
             select_personality(app, argument) if argument else show_personality_picker(app)
         elif command == "compact":
-            await compact_context(app)
+            # The model call can take a while. Awaiting it here holds the
+            # Textual message pump: the banner never paints and keys do nothing.
+            app.run_worker(
+                compact_context(app), name="compact", exclusive=True, group="compact"
+            )
         elif command == "diff":
             app.push_screen(DiffModal(app.workspace))
         elif app._agent.user_addons.surface.command(command) is not None:
