@@ -3458,6 +3458,7 @@ def test_slash_menu_and_commands(
             assert "ctrl+q" in overlay.hint
 
             await app._run_slash_command("/compact")
+            await pilot.pause()
             assert fake.compacted
 
             opened: list[object] = []
