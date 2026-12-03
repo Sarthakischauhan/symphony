@@ -107,6 +107,37 @@ def test_prompt_yes_installs_exact_release(monkeypatch) -> None:
     assert commands == [[str(Path(sys.prefix) / "bin" / "symphony"), "doctor", "--check", "--offline"]]
 
 
+def test_doctor_output_is_captured_and_shown_only_when_it_fails(monkeypatch) -> None:
+    runs: list[dict[str, object]] = []
+    returncode = 0
+
+    def run(command: list[str], **kwargs: object) -> CompletedProcess[str]:
+        runs.append(kwargs)
+        return CompletedProcess(command, returncode, "check: missing key\n", "warning: odd\n")
+
+    monkeypatch.setattr(updates.subprocess, "run", run)
+
+    def update(messages: list[str]) -> None:
+        startup_update_check(
+            {"updates": {"auto": True}},
+            current=lambda: "0.0.1",
+            latest=lambda: "0.0.2",
+            install=lambda _target: CompletedProcess([], 0, "", ""),
+            pypi_install=lambda: True,
+            output=messages.append,
+            enabled=True,
+        )
+
+    passing: list[str] = []
+    update(passing)
+    returncode = 1
+    failing: list[str] = []
+    update(failing)
+    assert all(kwargs["capture_output"] is True for kwargs in runs)
+    assert not any("missing key" in message for message in passing)
+    assert "check: missing key\nwarning: odd" in failing
+
+
 def test_doctor_failure_does_not_undo_successful_update(monkeypatch) -> None:
     messages: list[str] = []
     uv_tool_list(monkeypatch, "", returncode=1)

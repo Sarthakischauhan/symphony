@@ -34,6 +34,7 @@ from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.panels import WorkspaceFileIndex
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus, TranscriptSurface
+from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.theme import (
@@ -620,17 +621,19 @@ def run_tui(
     if not has_configured_provider():
         from coding_agent.tui.startup import OnboardApp
 
-        OnboardApp(workspace).run()
+        run_guarded(OnboardApp(workspace))
         load_provider_env(workspace)
     while True:
-        result = CodingAgentApp(
-            workspace=workspace,
-            model_id=model_id,
-            session_id=session_id,
-            enable_learning=enable_learning,
-            unattended=unattended,
-            profile_name=profile_name,
-        ).run()
+        result = run_guarded(
+            CodingAgentApp(
+                workspace=workspace,
+                model_id=model_id,
+                session_id=session_id,
+                enable_learning=enable_learning,
+                unattended=unattended,
+                profile_name=profile_name,
+            )
+        )
         if result is None:
             break
         workspace, session_id = result

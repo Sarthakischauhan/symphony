@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import re
-import webbrowser
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, Sequence
 
+from coding_agent.browser import open_url
 from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.segment import Segment
 from rich.style import Style
@@ -335,9 +335,7 @@ class AssistantMessage(SelectableStatic):
         href = _link_at(self.message_text, event)
         if href is None:
             return
-        import webbrowser
-
-        webbrowser.open(href)
+        open_url(href)
         event.stop()
 
     @property
@@ -440,7 +438,7 @@ class ArtifactRow(Static):
         self.tooltip = f"Open {path}"
 
     def on_click(self, event: Any) -> None:
-        webbrowser.open(self.path.as_uri())
+        open_url(self.path.as_uri())
         event.stop()
 
     def archive_text(self) -> str:

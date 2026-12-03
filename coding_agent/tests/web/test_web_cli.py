@@ -132,7 +132,7 @@ def test_cli_opens_browser(monkeypatch, tmp_path, model, static):
     from coding_agent.web import server
 
     opened = []
-    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(server, "open_url", opened.append)
     monkeypatch.setattr(
         server.threading, "Timer", lambda delay, callback, args: SimpleNamespace(start=lambda: callback(*args), cancel=lambda: None)
     )
@@ -168,6 +168,27 @@ def test_packaged_frontend_wins_over_the_source_checkout(tmp_path):
 
     with pytest.raises(AssetsError, match="reinstall symphony-code"):
         resolve_static(tmp_path / "none", tmp_path / "nothing")
+
+
+def test_frontend_build_output_is_captured_and_shown_on_failure(monkeypatch, tmp_path):
+    from subprocess import CompletedProcess
+
+    from coding_agent.web import assets
+
+    source = tmp_path / "web-ui"
+    (source / "node_modules").mkdir(parents=True)
+    (source / "package.json").write_text("{}")
+    runs = []
+
+    def build(step, **kwargs):
+        runs.append(kwargs)
+        return CompletedProcess(step, 1, "", "tsc: cannot find module")
+
+    monkeypatch.setattr(assets.shutil, "which", lambda name: "/usr/bin/npm")
+    monkeypatch.setattr(assets.subprocess, "run", build)
+    with pytest.raises(assets.AssetsError, match="run build.*failed.*\n.*tsc: cannot find module"):
+        resolve_static(tmp_path / "none", source)
+    assert runs and runs[0]["capture_output"] is True
 
 
 @pytest.mark.slow

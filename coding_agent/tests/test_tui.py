@@ -592,7 +592,7 @@ def test_clicking_the_cost_opens_the_model_breakdown(tmp_path: Path) -> None:
 
 def test_topbar_artifacts_open_latest_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr("coding_agent.tui.transcript.webbrowser.open", opened.append)
+    monkeypatch.setattr("coding_agent.tui.transcript.open_url", opened.append)
 
     async def _run() -> None:
         app = CodingAgentApp(workspace=tmp_path, model_id="grok:grok-4.7")
