@@ -281,6 +281,9 @@ async def start_new_session(app: CodingAgentApp) -> None:
     app.session_id = session_id
     agent.bind_session(session_id)
     app._claim_session(session_id)
+    store = agent.session_store
+    if store is not None:
+        store.remember_workspace(session_id, app.workspace)
     app._ui_state.model_id = agent.harness.model_id
     app.reset_session_chrome(
         SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
@@ -299,6 +302,20 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
     if session_id == agent.session_id:
+        return
+    store = agent.session_store
+    saved_workspace = store.session_workspace(session_id) if store is not None else ""
+    if saved_workspace and Path(saved_workspace).resolve() != app.workspace:
+        workspace = Path(saved_workspace).resolve()
+        if not workspace.is_dir():
+            app.add_notice(f"Cannot resume: workspace no longer exists · {workspace}", "error")
+            return
+        try:
+            app._claim_session(session_id)
+        except RuntimeError:
+            app.add_notice("That conversation is open in another Symphony window.", "warning")
+            return
+        app.exit((workspace, session_id))
         return
     # Claim the session first: if another window owns it, nothing here has changed yet.
     try:

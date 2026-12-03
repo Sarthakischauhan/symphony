@@ -88,6 +88,11 @@ def main() -> None:
         session_id = ResumeApp(sessions).run()
         if session_id is None:
             return
+        saved_workspace = persistence.session_workspace(session_id)
+        if saved_workspace:
+            workspace = Path(saved_workspace).resolve()
+            if not workspace.is_dir():
+                parser.error(f"session workspace no longer exists: {workspace}")
     from coding_agent.tui.app import run_tui
 
     run_tui(

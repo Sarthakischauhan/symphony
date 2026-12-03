@@ -169,7 +169,7 @@ class CodingAgentApp(
     TerminalTitleSurface,
     ThemeSurface,
     PaletteVariables,
-    App[None],
+    App[tuple[Path, str] | None],
 ):
     """Full-screen chat transcript backed by core_harness events."""
 
@@ -421,6 +421,8 @@ class CodingAgentApp(
             store.client = "tui"
         if self._agent.session_id:
             self._claim_session(self._agent.session_id)
+            if store is not None:
+                store.remember_workspace(self._agent.session_id, self.workspace)
         topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
@@ -620,11 +622,16 @@ def run_tui(
 
         OnboardApp(workspace).run()
         load_provider_env(workspace)
-    CodingAgentApp(
-        workspace=workspace,
-        model_id=model_id,
-        session_id=session_id,
-        enable_learning=enable_learning,
-        unattended=unattended,
-        profile_name=profile_name,
-    ).run()
+    while True:
+        result = CodingAgentApp(
+            workspace=workspace,
+            model_id=model_id,
+            session_id=session_id,
+            enable_learning=enable_learning,
+            unattended=unattended,
+            profile_name=profile_name,
+        ).run()
+        if result is None:
+            break
+        workspace, session_id = result
+        load_provider_env(workspace, reload=True)

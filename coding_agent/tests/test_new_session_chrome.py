@@ -94,6 +94,7 @@ def test_new_session_resets_top_bar_and_footer(monkeypatch: pytest.MonkeyPatch, 
         session_id="old-session",
         harness=harness,
         learning_loop=None,
+        session_store=None,
         session_costs=lambda _session_id: {},
         shutdown=shutdown,
     )

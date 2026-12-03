@@ -288,6 +288,17 @@ class JsonlPersistence:
             await write
             raise
 
+    def session_workspace(self, session_id: str) -> str:
+        """Return the recorded workspace, or an empty string for older sessions."""
+        value = self._manifest(session_id).get("workspace")
+        return value if isinstance(value, str) else ""
+
+    def remember_workspace(self, session_id: str, workspace: Path) -> None:
+        """Record a workspace once without replacing an existing session's origin."""
+        with self._writing(session_id):
+            if not self.session_workspace(session_id):
+                self._update_manifest(session_id, workspace=str(workspace.resolve()))
+
     # --- conversation -------------------------------------------------------------
 
     async def save_conversation(self, *, session_id: str, messages: List[Message]) -> None:
@@ -536,6 +547,9 @@ class JsonlPersistence:
             raise ValueError("completed checkpoint not found")
         new_id = str(uuid.uuid4())
         lineage = {"source_session_id": session_id, "checkpoint_id": selected}
+        source_manifest = self._manifest(session_id)
+        parent_id = source_manifest.get("parent_session_id")
+        workspace = self.session_workspace(session_id) or (self.session_workspace(parent_id) if isinstance(parent_id, str) else "")
         prefix = records[: points[selected - 1][0] + 1]
         goal = prefix[-1]["turn"].get("goal") or ""
         with tempfile.TemporaryDirectory(prefix=".fork-", dir=self.root) as temporary:
@@ -549,7 +563,8 @@ class JsonlPersistence:
             snapshot(staged / "session.json", {
                 "version": FORMAT_VERSION, "session_id": new_id, "client": self.client, "created_at": now,
                 "updated_at": now, "forked_from": lineage, "checkpoint": checkpoint,
-                "message_count": len(transcript), "title": self._manifest(session_id).get("title", "")})
+                "message_count": len(transcript), "title": source_manifest.get("title", ""),
+                "workspace": workspace})
             os.rename(staged, self.session_dir(new_id))  # Readers never see a partial fork.
             fsync_dir(self.root)
         return new_id, selected

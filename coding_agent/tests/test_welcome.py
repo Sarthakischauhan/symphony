@@ -141,6 +141,8 @@ class _Harness:
 
 
 class _Agent:
+    session_store = None
+
     def __init__(self) -> None:
         self.session_id = "current"
         self.harness = _Harness()
