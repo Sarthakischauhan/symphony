@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import threading
 import time
-import webbrowser
 
 import httpx
 
+from core_ai.browser import open_url
 from core_ai.oauth import anthropic as anthropic_oauth
 from core_ai.oauth import openai_codex as openai_oauth
 from core_ai.oauth import xai as xai_oauth
@@ -237,6 +237,6 @@ def _maybe_open(url: str, *, enabled: bool) -> None:
     if not enabled or not url:
         return
     try:
-        webbrowser.open(url, new=2, autoraise=True)
+        open_url(url)
     except Exception:
         return

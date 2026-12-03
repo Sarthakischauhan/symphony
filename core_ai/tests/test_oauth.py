@@ -324,6 +324,14 @@ def test_start_login_openai_paste_exchanges_code() -> None:
     flow.close()
 
 
+def test_start_login_opens_the_browser_without_the_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr("core_ai.oauth.login.open_url", lambda url: opened.append(url) or True)
+    flow = start_login("openai", bind_loopback=False)
+    assert opened == [flow.prompt.url]
+    flow.close()
+
+
 def test_start_login_anthropic_setup_token() -> None:
     flow = start_login("anthropic", open_browser=False, bind_loopback=False)
     token = flow.complete_from_paste("sk-ant-oat-from-cli")
