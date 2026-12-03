@@ -1,0 +1,202 @@
+/* Conversation: assistant text sits on the canvas, user turns in a quiet
+   fill, tool rows flat. Mono only for code, paths, tool targets and timers. */
+
+/* Welcome: one line, sitting just above the composer. */
+.chat-messages-inner:has(> .welcome) {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.welcome {
+  padding-bottom: var(--space-5);
+}
+.welcome-title {
+  margin: 0;
+  font-size: var(--text-heading-24);
+  line-height: var(--leading-heading-24);
+  font-weight: var(--w-heading);
+  letter-spacing: var(--tracking-heading-24);
+  color: var(--gray-1000);
+}
+
+/* Messages */
+.workspace .chat-message-bubble {
+  border: 0;
+  border-radius: var(--radius-surface);
+}
+.workspace :is(.md-content-assistant, .md-content-user) {
+  max-width: 68ch;
+}
+.workspace .md-content-assistant :is(h1, h2, h3, strong) {
+  color: var(--gray-1000);
+}
+.workspace .md-inline-code {
+  border-radius: 4px;
+  background: var(--gray-100);
+  font-size: var(--text-label-13);
+}
+/* Code blocks scroll inside their own box; parents never clip them. */
+.workspace .chat-code-markdown {
+  border: var(--hairline) !important;
+  border-radius: var(--radius-surface) !important;
+  background: var(--gray-100) !important;
+  font-size: var(--text-label-13);
+  line-height: 1.25rem;
+}
+.workspace
+  :is(.chat-message, .chat-message-content, .chat-message-assistant-inner) {
+  min-width: 0;
+}
+
+/* Tool, question and artifact rows: flat, one hairline, sans state text. */
+.chat-root .agent-tool,
+.chat-root .chat-question,
+.chat-root .chat-artifact {
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+  box-shadow: none;
+}
+/* chat@0.0.1 adds a 12px margin inside widget wrappers; consecutive tool
+   calls read as one 8px stack instead. */
+.chat-root .chat-widget > .chat-tool-widget {
+  margin-block: 0;
+}
+.chat-root
+  .chat-message-content
+  > :is(.chat-widget, .agent-tool)
+  + :is(.chat-widget, .agent-tool) {
+  margin-top: -12px;
+}
+.chat-root .agent-tool-state,
+.chat-root .chat-subagent-state,
+.chat-root .chat-artifact-state,
+.chat-root .chat-question-eyebrow,
+.chat-root .agent-tool-section-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-label-13);
+  font-weight: var(--w-regular);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--gray-900);
+}
+.chat-root .agent-tool-pending .agent-tool-state {
+  color: var(--gray-1000);
+}
+.chat-root .agent-tool-error .agent-tool-state {
+  color: var(--red-900);
+}
+.chat-root .chat-question button,
+.chat-root .chat-artifact-actions a,
+.chat-root .chat-artifact-actions button,
+.chat-root .chat-subagent-inspect {
+  border-radius: var(--radius-control);
+  font-weight: var(--w-medium);
+}
+.chat-root .chat-tool-widget-title,
+.chat-root .agent-tool-name,
+.chat-root .chat-subagent-heading strong,
+.chat-root .chat-artifact-heading strong,
+.chat-root .chat-detail-title {
+  font-weight: var(--w-medium);
+}
+.chat-root.chat-detail-panel {
+  box-shadow: var(--shadow-menu);
+}
+.chat-root .chat-message-usage {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+}
+
+/* Run status: "Working" plus the target and timer carry the state; no
+   animated indicator. The SDK's LoadingState supplies verb and timer;
+   display: contents lets the app's target sit between them. */
+.chat-root .chat-pixel-grid {
+  display: none;
+}
+.run-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  font: var(--w-medium) var(--text-label-14) / var(--leading-label-14)
+    var(--font-sans);
+  color: var(--gray-900);
+}
+.run-status > .chat-loading-inline {
+  display: contents;
+}
+.run-status .chat-loading-label {
+  order: 1;
+  color: var(--gray-1000);
+}
+.run-status-target {
+  order: 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--w-regular) var(--text-label-13) / var(--leading-label-13)
+    var(--font-mono);
+  color: var(--gray-900);
+}
+.run-status .chat-loading-timer {
+  order: 3;
+  font-size: var(--text-label-12);
+  font-weight: var(--w-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--gray-900);
+}
+
+/* Approval: one bordered surface, a real interaction. */
+.approval-card {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-4);
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+}
+.approval-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.approval-head > svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1.25rem;
+  color: var(--amber-700);
+}
+.approval-detail {
+  margin: 0;
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+  font-weight: var(--w-medium);
+  white-space: pre-wrap;
+  color: var(--gray-1000);
+}
+.approval-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-label-13);
+  line-height: var(--leading-label-13);
+  color: var(--gray-900);
+}
+.approval-meta code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  color: var(--gray-1000);
+}
+.approval-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

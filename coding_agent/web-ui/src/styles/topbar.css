@@ -1,0 +1,251 @@
+/* Top bar: place, title, plain-text status, context gauge and actions over
+   one bottom hairline. */
+[data-slot="sidebar-inset"] {
+  min-width: 0;
+  height: 100dvh;
+  background: var(--bg-1);
+}
+.workspace.chat-root {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  border-radius: 0;
+}
+.topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--hairline);
+  background: var(--bg-1);
+}
+.topbar > * {
+  min-width: 0;
+}
+.topbar [data-sidebar="trigger"] {
+  flex: 0 0 auto;
+  color: var(--gray-900);
+}
+.topbar [data-sidebar="trigger"]:hover {
+  color: var(--gray-1000);
+}
+.topbar-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.topbar-title .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.topbar-place {
+  display: flex;
+  min-width: 0;
+  gap: var(--space-3);
+  font-size: var(--text-label-13);
+  line-height: var(--leading-label-13);
+  color: var(--gray-900);
+}
+.topbar-place > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.topbar-place svg {
+  flex: 0 0 auto;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+/* Status in plain text: no capsule, no dot. */
+.status-badge {
+  flex: 0 0 auto;
+  font-size: var(--text-label-13);
+  line-height: var(--leading-label-13);
+  color: var(--gray-900);
+  white-space: nowrap;
+}
+.model {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+  white-space: nowrap;
+}
+/* The SDK's dark-mode filter misses catalog images with this class. */
+.chat-root[data-theme="dark"]
+  img.chat-provider-logo[src^="https://models.dev/logos/"] {
+  filter: invert(1) contrast(1.05);
+}
+.model .chat-provider-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  font-size: 0.5625rem;
+  color: var(--gray-1000);
+}
+
+/* Context gauge: the ring is data. Neutral until 60%, amber then red, always
+   with the percentage beside it. */
+.context-meter {
+  --level: var(--gray-1000);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 1.75rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--gray-900);
+  white-space: nowrap;
+  cursor: default;
+}
+.context-meter[data-level="warning"] {
+  --level: var(--amber-700);
+}
+.context-meter[data-level="critical"] {
+  --level: var(--red-900);
+}
+.context-meter:hover,
+.context-meter:focus-visible {
+  background: var(--gray-100);
+}
+.context-meter:focus-visible {
+  outline: 2px solid var(--gray-600);
+  outline-offset: 1px;
+}
+.context-ring {
+  width: 0.875rem;
+  height: 0.875rem;
+  transform: rotate(-90deg);
+}
+.context-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+.context-ring-track {
+  stroke: var(--gray-200);
+}
+.context-ring-fill {
+  stroke: var(--level);
+}
+/* Menu material. */
+.context-popover {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 20;
+  display: none;
+  width: 13.5rem;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--hairline);
+  border-radius: var(--radius-menu);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-menu);
+}
+.context-meter:hover .context-popover,
+.context-meter:focus-visible .context-popover {
+  display: grid;
+}
+.context-popover-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.context-percent {
+  font-family: var(--font-sans);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.context-total {
+  color: var(--gray-900);
+}
+.context-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--gray-200);
+  overflow: hidden;
+}
+.context-bar span {
+  display: block;
+  height: 100%;
+  background: var(--level);
+}
+.context-rows {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.context-rows > div {
+  display: flex;
+  justify-content: space-between;
+}
+.context-rows dt {
+  font-family: var(--font-sans);
+  color: var(--gray-900);
+}
+.context-rows dd {
+  margin: 0;
+  text-align: right;
+  color: var(--gray-1000);
+}
+
+/* Error banner: icon plus text, one hairline, no side rail. */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(calc(100% - 2rem), var(--chat-column));
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  font-size: var(--text-copy-14);
+  line-height: var(--leading-copy-14);
+  color: var(--gray-1000);
+}
+.banner > svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  color: var(--red-900);
+}
+.banner button {
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--gray-900);
+  font-size: 1rem;
+  cursor: pointer;
+}
+.banner button:hover {
+  color: var(--gray-1000);
+}
+
+@media (max-width: 767px) {
+  .model {
+    display: none;
+  }
+  .topbar {
+    padding-inline: var(--space-2) var(--space-4);
+  }
+}

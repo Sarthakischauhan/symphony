@@ -1,0 +1,117 @@
+/* Composer (chat SDK): canvas fill, one hairline, 8px; send is the primary
+   fill, stop an outline. */
+.workspace .chat-composer {
+  padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+}
+.workspace .chat-composer-shell {
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+  box-shadow: none;
+}
+.workspace .chat-composer-shell:focus-within {
+  border-color: var(--gray-600);
+}
+.workspace .chat-send {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--gray-1000);
+  color: var(--bg-1);
+}
+.workspace .chat-send[data-state="stop"] {
+  border: var(--hairline);
+  background: var(--bg-1);
+  color: var(--gray-1000);
+}
+.workspace .chat-send:focus-visible {
+  outline: 2px solid var(--gray-600);
+  outline-offset: 2px;
+}
+/* The circle variant (needed for the model picker in chat@0.0.1) rests as a
+   full-width bar like the pill variant instead of a lone circle. */
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--chat-space-1);
+  width: min(100%, var(--chat-column));
+  height: auto;
+  min-height: 3.25rem;
+  margin-inline: auto;
+  padding: var(--chat-space-1) var(--chat-space-1_5) var(--chat-space-1)
+    var(--chat-space-2);
+  border-radius: var(--radius-surface);
+  overflow: visible;
+  cursor: text;
+}
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"]
+  .chat-composer-input {
+  position: static;
+  order: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"]
+  .chat-composer-input
+  textarea {
+  height: auto;
+  min-height: 2.5rem;
+  padding: var(--chat-space-2);
+  color: inherit;
+  caret-color: auto;
+  cursor: text;
+}
+.workspace .chat-composer-input textarea::placeholder,
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"]
+  .chat-composer-input
+  textarea::placeholder {
+  color: var(--gray-900);
+}
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"]
+  :is(.chat-composer-row, .chat-composer-tools) {
+  display: contents;
+}
+.workspace
+  .chat-composer-shell[data-expanded="false"][data-collapsed="circle"]
+  .chat-send {
+  order: 3;
+}
+.workspace .chat-composer-collapsed-icon {
+  display: none;
+}
+.workspace .chat-model-trigger {
+  min-width: 0;
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+}
+/* Letter badges duplicate the provider label already shown beside them. */
+.workspace .chat-model-provider-fallback {
+  display: none;
+}
+.composer-note {
+  width: min(100%, var(--chat-column));
+  margin: 0 auto var(--space-2);
+  font-size: var(--text-label-13);
+  line-height: var(--leading-label-13);
+  color: var(--gray-900);
+  pointer-events: auto;
+}
+
+/* Motion only explains a state change, and none under reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

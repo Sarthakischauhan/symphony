@@ -1,0 +1,138 @@
+/* Session sidebar (shadcn): same canvas as the page, one hairline on its
+   edge, sentence-case group labels, a filled selected row with no side rail. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--space-10);
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+/* The authored Symphony wordmark, unrecolored, no lockup text beside it. */
+.brand-logo {
+  display: block;
+  width: 6.5rem;
+  height: auto;
+}
+[data-sidebar="header"] {
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+[data-slot="sidebar-container"] {
+  border-color: var(--gray-400);
+}
+.new-session[data-sidebar="menu-button"] {
+  justify-content: center;
+  height: var(--space-8);
+  border: var(--hairline);
+  border-radius: var(--radius-control);
+  font-size: var(--text-label-14);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.new-session[data-sidebar="menu-button"]:hover {
+  background: var(--gray-100);
+}
+[data-sidebar="input"] {
+  height: var(--space-8);
+  border: var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-1);
+  box-shadow: none;
+  font-size: var(--text-label-13);
+}
+[data-sidebar="input"]:focus-visible {
+  border-color: var(--gray-600);
+  box-shadow: 0 0 0 1px var(--gray-600);
+}
+[data-sidebar="input"]::placeholder {
+  color: var(--gray-900);
+}
+[data-sidebar="group-label"] {
+  font-size: var(--text-label-12);
+  line-height: var(--leading-label-12);
+  font-weight: var(--w-medium);
+  color: var(--gray-900);
+}
+[data-sidebar="menu-button"][data-size="lg"] {
+  position: relative;
+  height: auto;
+  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  font-weight: var(--w-regular);
+}
+/* Selected row: a fill one step above hover; the title also turns primary. */
+[data-sidebar="menu-button"][data-active="true"] {
+  font-weight: var(--w-regular);
+  background: var(--gray-200);
+  box-shadow: none;
+}
+.session-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+}
+.session-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+  color: var(--gray-1000);
+}
+[data-active="true"] .session-title {
+  font-weight: var(--w-medium);
+}
+.session-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-label-12);
+  line-height: var(--leading-label-12);
+  color: var(--gray-900);
+}
+/* Static dot; the meta line ("Active in Web", "read only") states it in text. */
+.session-status {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  align-self: flex-start;
+  margin-top: 0.4375rem;
+  border-radius: 50%;
+}
+.session-status[data-status="web"] {
+  background: var(--gray-1000);
+}
+.session-status[data-status="locked"] {
+  border: 1px solid var(--gray-900);
+}
+[data-sidebar="menu-action"][data-pinned] svg {
+  fill: var(--gray-1000);
+  color: var(--gray-1000);
+}
+.sidebar-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-4);
+}
+.sidebar-empty strong {
+  font-size: var(--text-label-14);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.sidebar-empty p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-copy-14);
+  line-height: var(--leading-copy-14);
+  color: var(--gray-900);
+}
+.settings-trigger-meta {
+  margin-left: auto;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+}

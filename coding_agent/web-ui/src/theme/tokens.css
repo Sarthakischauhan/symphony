@@ -1,0 +1,166 @@
+/*
+ * Symphony Web tokens: the one source of truth for color, type, space and
+ * radius, in light and dark. The page follows the OS (prefers-color-scheme);
+ * there is no theme switcher.
+ *
+ * Colors are the design.md foundation values (Color, surfaces, and
+ * boundaries) and nothing else: light bg #FFFFFF, secondary #FAFAFA, text
+ * #171717, secondary text #4D4D4D, hairline #EAEAEA; dark bg #000000, text
+ * #EDEDED, secondary text #A1A1A1, hairline #2E2E2E, and #171717 as the dark
+ * raised fill. Step names follow the Geist color scale (100 default fill,
+ * 200 hover or selected fill, 400 border, 600 active border, 900 secondary
+ * text, 1000 primary text). Red and amber are the chat SDK's own shipped
+ * values: red marks errors next to text or an icon, amber only colors icons
+ * and the context ring, never text.
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg-1: #ffffff;
+  --bg-2: #fafafa;
+  --gray-100: #fafafa;
+  --gray-200: #eaeaea;
+  --gray-400: #eaeaea;
+  --gray-600: #4d4d4d;
+  --gray-900: #4d4d4d;
+  --gray-1000: #171717;
+  --red-900: #b42318;
+  --amber-700: #d97706;
+  /* HTML artifacts are authored against a white page in both themes. */
+  --frame-bg: #ffffff;
+
+  --font-sans: "Geist Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-heading: 500;
+
+  /* Type roles: size / line-height / tracking (design.md Typography). */
+  --text-heading-24: 1.5rem;
+  --leading-heading-24: 2rem;
+  --tracking-heading-24: -0.04em;
+  --text-heading-16: 1rem;
+  --leading-heading-16: 1.5rem;
+  --tracking-heading-16: -0.02em;
+  --text-copy-16: 1rem;
+  --leading-copy-16: 1.5rem;
+  --text-copy-14: 0.875rem;
+  --leading-copy-14: 1.25rem;
+  --text-label-14: 0.875rem;
+  --leading-label-14: 1.25rem;
+  --text-label-13: 0.8125rem;
+  --leading-label-13: 1.125rem;
+  --text-label-12: 0.75rem;
+  --leading-label-12: 1rem;
+
+  /* 4px spacing scale (design.md Spacing). */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  /* Geist materials: controls 6px, surfaces 8px, menus and modals 12px. */
+  --radius-control: 6px;
+  --radius-surface: 8px;
+  --radius-menu: 12px;
+  --hairline: 1px solid var(--gray-400);
+  /* Menus and modals only; Tailwind's shadow-lg, translucent. */
+  --shadow-menu:
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-1: #000000;
+    --bg-2: #171717;
+    --gray-100: #171717;
+    --gray-200: #2e2e2e;
+    --gray-400: #2e2e2e;
+    --gray-600: #a1a1a1;
+    --gray-900: #a1a1a1;
+    --gray-1000: #ededed;
+    --red-900: #f97066;
+    --amber-700: #fbbf24;
+  }
+}
+
+/* shadcn (sidebar, dialogs, palette). */
+:root {
+  --radius: var(--radius-surface);
+  --background: var(--bg-1);
+  --foreground: var(--gray-1000);
+  --card: var(--bg-1);
+  --card-foreground: var(--gray-1000);
+  --popover: var(--bg-1);
+  --popover-foreground: var(--gray-1000);
+  --primary: var(--gray-1000);
+  --primary-foreground: var(--bg-1);
+  --secondary: var(--gray-100);
+  --secondary-foreground: var(--gray-1000);
+  --muted: var(--gray-100);
+  --muted-foreground: var(--gray-900);
+  --accent: var(--gray-100);
+  --accent-foreground: var(--gray-1000);
+  --destructive: var(--red-900);
+  --border: var(--gray-400);
+  --input: var(--gray-400);
+  --ring: var(--gray-600);
+  --sidebar: var(--bg-1);
+  --sidebar-foreground: var(--gray-1000);
+  --sidebar-primary: var(--gray-1000);
+  --sidebar-primary-foreground: var(--bg-1);
+  --sidebar-accent: var(--gray-100);
+  --sidebar-accent-foreground: var(--gray-1000);
+  --sidebar-border: var(--gray-400);
+  --sidebar-ring: var(--gray-600);
+}
+
+/* Chat SDK. Same specificity as the SDK's theme rules, loaded after them. */
+.chat-root,
+.chat-root[data-theme] {
+  --chat-bg: var(--bg-1);
+  --chat-bg-elevated: var(--bg-1);
+  --chat-fg: var(--gray-1000);
+  --chat-fg-muted: var(--gray-900);
+  --chat-fg-subtle: var(--gray-900);
+  --chat-user-bg: var(--gray-100);
+  --chat-user-fg: var(--gray-1000);
+  --chat-assistant-fg: var(--gray-1000);
+  --chat-border: var(--gray-400);
+  --chat-border-strong: var(--gray-600);
+  --chat-ring: var(--gray-600);
+  --chat-composer-bg: var(--bg-1);
+  --chat-composer-shadow: none;
+  --chat-control-bg: var(--gray-100);
+  --chat-control-hover: var(--gray-200);
+  --chat-primary: var(--gray-1000);
+  --chat-primary-fg: var(--bg-1);
+  --chat-danger: var(--red-900);
+  --chat-accent: var(--gray-1000);
+  --chat-warning: var(--gray-1000);
+  --chat-success: var(--gray-1000);
+  --chat-info: var(--gray-1000);
+  --chat-font-sans: var(--font-sans);
+  --chat-font-mono: var(--font-mono);
+  --chat-weight-medium: var(--w-medium);
+  --chat-weight-semibold: var(--w-medium);
+  --chat-weight-bold: var(--w-medium);
+  --chat-body-size: var(--text-copy-16);
+  --chat-body-leading: 1.5;
+  --chat-heading-1-weight: var(--w-heading);
+  --chat-heading-1-tracking: -0.02em;
+  --chat-heading-2-weight: var(--w-heading);
+  --chat-heading-2-tracking: -0.02em;
+  --chat-label-size: var(--text-label-12);
+  --chat-label-weight: var(--w-medium);
+  --chat-label-tracking: normal;
+  --chat-radius-sm: var(--radius-control);
+  --chat-radius-md: var(--radius-control);
+  --chat-radius: var(--radius-surface);
+  --chat-radius-lg: var(--radius-surface);
+  --chat-radius-pill: var(--radius-control);
+}
