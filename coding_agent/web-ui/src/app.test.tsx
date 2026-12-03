@@ -284,3 +284,28 @@ it("stops the run through its interrupt route and shows a failed run's error", a
   await paint();
   expect(await screen.findByText("Run failed")).toBeTruthy();
 });
+
+it("follows the OS theme on the chat root and names no outside brand", async () => {
+  vi.stubGlobal("fetch", server([]));
+  const listeners = new Set<() => void>();
+  let dark = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return query.includes("dark") && dark;
+    },
+    media: query,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  const { container } = render(<App />);
+  await screen.findByLabelText("Coding task");
+  const root = container.querySelector(".chat-root");
+  await waitFor(() => expect(root?.getAttribute("data-theme")).toBe("dark"));
+  dark = false;
+  act(() => listeners.forEach((listener) => listener()));
+  await waitFor(() => expect(root?.getAttribute("data-theme")).toBe("light"));
+  expect(document.body.textContent).not.toMatch(/vercel|geist/i);
+  expect(screen.getByRole("img", { name: "Symphony" }).getAttribute("src")).toBe(
+    "/symphony-logo.svg",
+  );
+});
