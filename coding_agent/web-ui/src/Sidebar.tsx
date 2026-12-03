@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useState } from "react";
 import { Plus, RefreshCw, Search, Star } from "lucide-react";
 import {
   Sidebar,
@@ -97,7 +97,7 @@ function meta(session: Session) {
     : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return `${day} · ${session.message_count} ${session.message_count === 1 ? "message" : "messages"}`;
 }
-export function SessionSidebar({
+export const SessionSidebar = memo(function SessionSidebar({
   workspace,
   defaultModel,
   preferences,
@@ -113,15 +113,14 @@ export function SessionSidebar({
   const [pins, setPins] = useState<string[]>(() =>
     stored("symphony-pinned-sessions", []),
   );
-  useEffect(() => {
-    localStorage.setItem("symphony-pinned-sessions", JSON.stringify(pins));
-  }, [pins]);
   const groups = sessionGroups(sessions, pins, query);
+  const changePins = (next: string[]) => {
+    setPins(next);
+    localStorage.setItem("symphony-pinned-sessions", JSON.stringify(next));
+  };
   const pin = (id: string) =>
-    setPins((current) =>
-      current.includes(id)
-        ? current.filter((value) => value !== id)
-        : [...current, id],
+    changePins(
+      pins.includes(id) ? pins.filter((value) => value !== id) : [...pins, id],
     );
   const close = () => isMobile && setOpenMobile(false);
   return (
@@ -246,7 +245,7 @@ export function SessionSidebar({
               preferences={preferences}
               onPreferencesChange={onPreferencesChange}
               pinned={pins.length}
-              onClearPins={() => setPins([])}
+              onClearPins={() => changePins([])}
             />
           </SidebarMenuItem>
         </SidebarMenu>
@@ -254,4 +253,4 @@ export function SessionSidebar({
       <SidebarRail />
     </Sidebar>
   );
-}
+});
