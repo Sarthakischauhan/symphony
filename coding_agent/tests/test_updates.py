@@ -84,8 +84,9 @@ def test_prompt_no_keeps_installed_version(monkeypatch) -> None:
     assert messages == ["Continuing with symphony-code 0.0.1."]
 
 
-def test_prompt_yes_installs_exact_release() -> None:
+def test_prompt_yes_installs_exact_release(monkeypatch) -> None:
     installed: list[str] = []
+    commands = uv_tool_list(monkeypatch, "")
 
     def install(target: str) -> CompletedProcess[str]:
         installed.append(target)
@@ -103,9 +104,27 @@ def test_prompt_yes_installs_exact_release() -> None:
     )
     assert installed == ["0.0.2"]
     assert decision.action == "updated"
+    assert commands == [[str(Path(sys.prefix) / "bin" / "symphony"), "doctor", "--check", "--offline"]]
 
 
-def test_auto_install_failure_keeps_current_version() -> None:
+def test_doctor_failure_does_not_undo_successful_update(monkeypatch) -> None:
+    messages: list[str] = []
+    uv_tool_list(monkeypatch, "", returncode=1)
+    decision = startup_update_check(
+        {"updates": {"auto": True}},
+        current=lambda: "0.0.1",
+        latest=lambda: "0.0.2",
+        install=lambda _target: CompletedProcess([], 0, "", ""),
+        pypi_install=lambda: True,
+        output=messages.append,
+        enabled=True,
+    )
+    assert decision.action == "updated"
+    assert any("Doctor found problems" in message for message in messages)
+
+
+def test_auto_install_failure_keeps_current_version(monkeypatch) -> None:
+    monkeypatch.setattr(updates.subprocess, "run", lambda *args, **kwargs: pytest.fail("doctor must not run"))
     messages: list[str] = []
     decision = startup_update_check(
         {"updates": {"auto": True}},
