@@ -175,12 +175,12 @@ The application manages provider setup, workspace tools, approval behavior, sess
 
 A FastAPI service for creating agent runs and delivering harness events over Server-Sent Events (SSE). It uses `core_harness` and can host the coding agent. Import name: `core_server`.
 
-**Availability:** prepared for its first PyPI release, 0.0.1, but not uploaded yet. Until it is on PyPI, start with the [source installation guide](user-guide.md#install-symphony).
+**Distribution:** `symphony-server`. The import is `core_server` and the CLI command is `core-server`.
 
 ### Start locally
 
 ```sh
-uv run --package core-server core-server
+uv run --package symphony-server core-server
 ```
 
 The default bind address is `127.0.0.1:8000`. See the [CLI reference](reference.md#core-server) for host, port, model, `--cors`, and `--version`. The server has no built-in authentication; do not expose it to an untrusted network without an external auth boundary. See [Security](../SECURITY.md).
@@ -1349,7 +1349,7 @@ counts instead of inventing them.
 
 ## Publishing packages to PyPI
 
-Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `core-server`. The workspace-only `symphony-browser` package is not included.
+Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `symphony-server`. The workspace-only `symphony-browser` package is not included.
 
 ### One-time trusted-publisher setup
 
@@ -1357,10 +1357,10 @@ On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pend
 
 | Field | Value |
 | --- | --- |
-| PyPI project name | `symphony-core`, `symphony-harness`, `symphony-code`, or `core-server` (one publisher per package) |
+| PyPI project name | `symphony-core`, `symphony-harness`, `symphony-code`, or `symphony-server` (one publisher per package) |
 | Owner | `Sarthakischauhan` |
 | Repository | `symphony` |
-| Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code`; `publish-server.yml` for `core-server` |
+| Workflow name | `publish-core.yml` for `symphony-core`; `publish-harness.yml` for `symphony-harness`; `publish-code.yml` for `symphony-code`; `publish-server.yml` for `symphony-server` |
 | Environment name | `pypi` |
 
 A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
@@ -1390,7 +1390,7 @@ Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`
 
 Package versions advance independently. To publish core or harness alone, use `symphony-core-v<core version>` or `symphony-harness-v<harness version>`; the corresponding publisher accepts its tag and the code publisher skips it. Do not mark these releases Latest. Verify dependency versions on PyPI before publishing code that requires them. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. The `symphony-code` wheel carries Symphony Web's built frontend: its build runs `npm ci` and `npm run build` in `coding_agent/web-ui`, so the code publisher, `publish.yml` and CI set up Node.js first. There is no separate web asset.
 
-`core-server` releases on its own tag, `core-server-v<core-server version>`. The `publish-server.yml` workflow publishes it only when the tag matches `core_server/pyproject.toml`; the code publisher skips `core-server-v` tags. Its first release, 0.0.1, needs a `core-server` pending publisher with workflow `publish-server.yml` and environment `pypi`. To retry an existing published release, dispatch `publish-server.yml` from main with its release tag as the `tag` input; it checks out that tag and verifies the release before publishing. Publish it, and confirm it on PyPI, before a `symphony-code` release depends on it: `symphony-code` requires `core-server>=0.0.1`. Never mark a `core-server-v*` GitHub release as **Latest** (untick "Set as the latest release"): `install.sh` installs the tag of `/releases/latest`, so a core-server release marked Latest breaks `install.sh` for everyone.
+`symphony-server` (imported as `core_server`, with CLI `core-server`) releases on its own tag, `symphony-server-v<version>`. The `publish-server.yml` workflow requires the tag to match `core_server/pyproject.toml`; the code publisher skips server tags. Configure its PyPI trusted publisher with workflow `publish-server.yml` and environment `pypi`. To retry an existing published release, dispatch `publish-server.yml` from main with its release tag as the `tag` input; it checks out that tag and verifies the release before publishing. Verify the server release on PyPI before releasing `symphony-code`, which requires `symphony-server>=0.0.1`. Never mark a `symphony-server-v*` release as **Latest**: `install.sh` uses `/releases/latest`.
 
 The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../.github/workflows/publish-harness.yml), [`.github/workflows/publish-code.yml`](../.github/workflows/publish-code.yml), and [`.github/workflows/publish-server.yml`](../.github/workflows/publish-server.yml). [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds all four release distributions for inspection without uploading them. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
 

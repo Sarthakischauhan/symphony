@@ -162,7 +162,7 @@ def test_health_reports_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == version("core-server") == PACKAGE_VERSION
+    assert body["version"] == version("symphony-server") == PACKAGE_VERSION
     assert app.version == PACKAGE_VERSION
 
 

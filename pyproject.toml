@@ -1,7 +1,7 @@
 [project]
 name = "symphony"
 version = "0.1.0"
-description = "Symphony workspace root: symphony-core, symphony-harness, symphony-code, and core-server (not itself a package)"
+description = "Symphony workspace root: symphony-core, symphony-harness, symphony-code, and symphony-server (not itself a package)"
 requires-python = ">=3.11"
 license = "MIT"
 

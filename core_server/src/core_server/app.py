@@ -18,7 +18,7 @@ from core_server.runs import (InProcessRunBackend, RunBackend, RunCapacityError,
                               RunNotFoundError, RunState, parse_last_event_id)
 
 try:
-    PACKAGE_VERSION = version("core-server")
+    PACKAGE_VERSION = version("symphony-server")
 except PackageNotFoundError:  # a source tree that was never installed
     PACKAGE_VERSION = "unknown"
 

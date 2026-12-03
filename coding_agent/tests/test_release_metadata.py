@@ -19,14 +19,16 @@ def test_workspace_release_dependency_floors():
     assert Version(projects["core_ai"]["version"]) >= Version("0.0.10")
     for directory, required in {
         "core_harness": ("symphony-core",),
-        "coding_agent": ("symphony-core", "symphony-harness"),
+        "coding_agent": ("symphony-core", "symphony-harness", "symphony-server"),
         "core_server": ("symphony-core", "symphony-harness"),
         "browser_agent": ("symphony-core", "symphony-harness"),
     }.items():
         dependencies = {req.name: req for req in map(Requirement, projects[directory]["dependencies"])}
         for name in required:
             specifier = dependencies[name].specifier
-            if directory == "browser_agent":
+            if name == "symphony-server":
+                minimum, previous = "0.0.1", "0.0.0"
+            elif directory == "browser_agent":
                 minimum, previous = "0.0.7", "0.0.6"
             elif name == "symphony-core":
                 minimum, previous = "0.0.10", "0.0.9"

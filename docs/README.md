@@ -1,6 +1,6 @@
 # Documentation
 
-Symphony is a Python workspace for building and running AI agents. `symphony-core`, `symphony-harness` and `symphony-code` are on PyPI; `core-server` and `symphony-browser` run from a source checkout.
+Symphony is a Python workspace for building and running AI agents. `symphony-core`, `symphony-harness` and `symphony-code` are on PyPI; the server distribution is `symphony-server` (import `core_server`), and `symphony-browser` runs from a source checkout.
 
 | Guide | What it covers |
 | --- | --- |

@@ -1,12 +1,12 @@
 # core-server
 
-A FastAPI service for creating harness runs and streaming their events over Server-Sent Events (SSE). Import the application from `core_server`. The package is prepared for its first PyPI release, 0.0.1, but not uploaded yet; until it is on PyPI, run it from a source checkout.
+A FastAPI service for creating harness runs and streaming their events over Server-Sent Events (SSE). Import the application from `core_server`. The distribution is named `symphony-server`; its Python import is `core_server` and its CLI is `core-server`.
 
 ## Run from the repository
 
 ```sh
 uv sync
-uv run --package core-server core-server
+uv run --package symphony-server core-server
 ```
 
 The default bind address is `127.0.0.1:8000`. `core-server --version` prints the installed version, and `--cors ORIGIN` (repeatable) allows a browser origin; none is allowed by default. Do not expose the service to an untrusted network without adding authentication; the server has no built-in authentication. See [SECURITY.md](../SECURITY.md).

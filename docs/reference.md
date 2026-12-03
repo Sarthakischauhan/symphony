@@ -120,7 +120,7 @@ Use `--model`, `--max-steps`, `--headed`, `--no-sandbox`, or `--trace PATH` as n
 #### `core-server`
 
 ```sh
-uv run --package core-server core-server [--host HOST] [--port PORT] \
+uv run --package symphony-server core-server [--host HOST] [--port PORT] \
   [--model PROVIDER:MODEL] [--system-prompt TEXT] [--cors ORIGIN ...] [--version]
 ```
 

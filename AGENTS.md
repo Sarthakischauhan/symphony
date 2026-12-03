@@ -16,7 +16,7 @@ differ by layer on purpose; use the right one for the context you are in:
 | `browser_agent/` | `browser_agent` | `symphony-browser` |
 
 `symphony-core`, `symphony-harness`, and `symphony-code` 0.0.1 are on PyPI.
-`core-server` is prepared for 0.0.1 but not uploaded, and
+The server distribution is named `symphony-server` (import `core_server`), and
 `symphony-browser` is not published. See the
 [installation guide](docs/user-guide.md#install-symphony). Do not document a
 newer PyPI release until it has actually been uploaded.
