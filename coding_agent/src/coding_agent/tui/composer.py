@@ -973,10 +973,11 @@ class ComposerSurface:
             return
         await self._command_manager.run(value)
 
-    def add_update(self, text: str, hint: str = "") -> None:
-        """Show a banner above the composer."""
-        overlay = self.query_one("#composer-overlay", ComposerOverlay)
-        overlay.show(text, hint or DEFAULT_HINT)
+    def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:
+        """Show a banner above the composer. Sticky banners stay until replaced."""
+        # The base screen, not a modal that is open on top of it.
+        overlay = self.screen_stack[0].query_one("#composer-overlay", ComposerOverlay)
+        overlay.show(text, hint or DEFAULT_HINT, sticky=sticky)
 
     def _update_composer_hint(self) -> None:
         """Refresh the footer keyboard hint for the current state."""

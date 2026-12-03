@@ -227,6 +227,12 @@ ScheduleFlush = Callable[[Callable[[], None]], None]
 SavedCosts = Callable[[str], dict[str, float]]
 
 
+class CompactionUpdate(Protocol):
+    """Banner callback. ``sticky`` keeps the starting banner up until it is replaced."""
+
+    def __call__(self, text: str, hint: str = "", *, sticky: bool = False) -> None: ...
+
+
 ChromeSnapshot = Tuple[Any, ...]
 
 
@@ -283,10 +289,10 @@ def _duration(seconds: float) -> str:
 
 
 def _compaction_notice(payload: Mapping[str, Any]) -> str:
-    """Notice text with message counts and, when known, estimated token counts."""
+    """Finished-compaction banner: message counts and, when known, token estimates."""
     before = payload.get("message_count_before", "?")
     after = payload.get("message_count_after", "?")
-    text = f"Compacted context · {before} → {after} messages"
+    text = f"Compacted · {before} → {after} messages"
     tokens_before = payload.get("estimated_tokens_before")
     tokens_after = payload.get("estimated_tokens_after")
     if isinstance(tokens_before, int) and isinstance(tokens_after, int):
@@ -340,7 +346,7 @@ class TranscriptView(Protocol):
     def add_artifact(self, title: str, detail: str, path: Path) -> None: ...
     def remove_artifact(self, identifier: str) -> None: ...
 
-    def add_update(self, text: str, hint: str = "") -> None: ...
+    def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None: ...
 
     def add_run_summary(
         self,
@@ -363,7 +369,7 @@ class EventPresenter:
         workspace: str = "",
         schedule_flush: Optional[ScheduleFlush] = None,
         saved_costs: SavedCosts = _no_saved_costs,
-        compaction_update: Optional[Callable[[str], None]] = None,
+        compaction_update: Optional[CompactionUpdate] = None,
     ) -> None:
         self.state = state
         self.view = view
@@ -951,11 +957,13 @@ class EventPresenter:
 
     def _on_compaction_started(self, payload: Mapping[str, Any]) -> None:
         self.state.detail = "compacting context"
-        # The started event only knows the before-count. Keep the same toast
-        # wording while representing the in-progress state rather than claiming
-        # compaction has already completed.
+        # The model call can take a while. Keep this lower banner up until
+        # compaction_completed replaces it; do not claim the work is done.
         before = payload.get("message_count", "?")
-        self._compaction_update(f"Compacted context · {before} → … messages")
+        self._compaction_update(
+            f"Starting compaction · {before} messages",
+            sticky=True,
+        )
 
     def _on_compaction_completed(self, payload: Mapping[str, Any]) -> None:
         self.state.update_after_compaction(payload)

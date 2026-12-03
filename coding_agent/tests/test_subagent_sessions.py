@@ -237,27 +237,35 @@ def test_child_view_survives_events_that_banner_above_the_parent_composer(monkey
             events = (
                 ("run_started", {"model_id": "fake:child"}),
                 ("compaction_started", {"message_count": 12}),
-                ("compaction_completed", {"before_message_count": 12, "after_message_count": 4}),
+                ("compaction_completed", {"message_count_before": 12, "message_count_after": 4}),
                 (ending, payload),
             )
+            if open_first:
+                app.open_subagent(app._subagents["child"])
+                await pilot.pause()
+            titles: list[str] = []
             for seq, (name, body) in enumerate(events):
-                if open_first and seq == 1:
-                    app.open_subagent(app._subagents["child"])
-                    await pilot.pause()
                 app.on_harness_event(HarnessEvent(name, {
                     **body, "agent_id": "child", "parent_id": "parent",
                     "session_id": "child", "run_id": "run", "seq": seq,
                 }))
+                if open_first and name.startswith("compaction"):
+                    titles.append(app.screen.query_one(ComposerOverlay).title)
             if not open_first:
                 app.open_subagent(app._subagents["child"])
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, SubagentScreen)
-            # The child has no composer, so its updates land in its transcript
-            # and never reach the parent's banner.
-            assert not list(screen.query(ComposerOverlay))
-            assert not app.query_one("#composer-overlay", ComposerOverlay).display
-            assert any("Compacted context" in item.message_text for item in screen.query(Notice))
+            # Compaction stays on this screen's banner. It does not cover the
+            # transcript, and it does not touch the parent's banner. A later
+            # failure replaces the finished title; the transcript still has none.
+            if open_first:
+                assert titles == [
+                    "Starting compaction · 12 messages",
+                    "Compacted · 12 → 4 messages",
+                ]
+            assert not any("Compact" in item.message_text for item in screen.query(Notice))
+            assert not app.screen_stack[0].query_one("#composer-overlay", ComposerOverlay).display
             assert screen._process.completed
             assert not screen._busy
 

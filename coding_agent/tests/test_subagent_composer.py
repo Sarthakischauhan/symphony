@@ -207,7 +207,7 @@ def test_escape_during_a_fork_neither_cancels_nor_leaves_a_banner(monkeypatch, t
             await agent.run("Parent task")
             store = agent.session_store
             fork_session_call = store.fork_session
-            overlay = app.query_one("#composer-overlay", ComposerOverlay)
+            overlay = app.screen.query_one("#composer-overlay", ComposerOverlay)
             seen = []
 
             async def fork_with_escape(session_id, checkpoint_id=None):

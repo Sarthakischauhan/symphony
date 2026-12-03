@@ -18,7 +18,7 @@ from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.config.credentials import OFFLINE_HINT
-from coding_agent.tui.chrome import TopBar, render_footer, display_workspace_path
+from coding_agent.tui.chrome import ComposerOverlay, TopBar, render_footer, display_workspace_path
 from coding_agent.tui.composer import Composer, PromptInput
 from coding_agent.tui.events import EventPresenter
 from coding_agent.tui.events import UiRunState
@@ -191,13 +191,13 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         self._presenter = EventPresenter(
             state=self._ui_state, view=self, set_status=self._set_status,
             workspace=str(self.workspace), schedule_flush=self._schedule_stream_flush,
-            compaction_update=lambda text: self.add_notice(text, "success"),
         )
 
     def compose(self) -> ComposeResult:
         yield TopBar(id="topbar", background_tasks=self._background_tasks)
         yield Static(id="child-heading", markup=False)
         yield TranscriptScroll(id="transcript")
+        yield ComposerOverlay()
         # The main screen's composer, without its slash and question menus.
         yield Composer(id="composer", menus=None)
         yield Static(id="child-back")
@@ -268,8 +268,13 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
     def invalidate_workspace_caches(self) -> None:
         self.app.invalidate_workspace_caches()
 
-    def add_update(self, text: str, hint: str = "") -> None:
-        """The child transcript has no composer banner, so banners and toasts are dropped."""
+    def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:
+        """Show compaction on this screen's own banner, above its composer."""
+        from coding_agent.tui.chrome import DEFAULT_HINT
+
+        self.query_one("#composer-overlay", ComposerOverlay).show(
+            text, hint or DEFAULT_HINT, sticky=sticky
+        )
 
     def _schedule_stream_flush(self, callback: Any) -> None:
         self._stream_flush_callback = callback
