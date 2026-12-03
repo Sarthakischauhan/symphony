@@ -1,16 +1,21 @@
 #!/bin/sh
-# Vercel: exit 0 to skip, nonzero to build. Run from the site root.
+# Vercel: exit 0 to skip, nonzero to build.
 #
-# The clone can be one commit deep. `git merge-base` then has no parent to
-# meet the production branch, prints nothing, and exits 1. Vercel treats any
-# nonzero exit as "build", so a TUI-only branch still deploys. Deepen this
-# branch until the histories meet, then diff this directory.
+# With sourceFilesOutsideRootDirectory the command can run from the repo
+# root, not site/. `git diff -- .` there sees every TUI commit and builds.
+# Diff site/ from the repo root, whatever the working directory is.
+#
+# The clone can be one commit deep. `git merge-base` then has no parent,
+# prints nothing, and exits 1, which Vercel reads as "build". Deepen until
+# the histories meet.
 set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
 
 previous=${VERCEL_GIT_PREVIOUS_SHA:-}
 if [ -n "$previous" ]; then
     git cat-file -e "$previous^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$previous" >/dev/null 2>&1 || exit 1
-    git diff --quiet "$previous" HEAD -- .
+    git diff --quiet "$previous" HEAD -- "$root/site"
     exit $?
 fi
 
@@ -30,5 +35,5 @@ fi
 if [ -z "$base" ]; then
     exit 1
 fi
-git diff --quiet "$base" HEAD -- .
+git diff --quiet "$base" HEAD -- "$root/site"
 exit $?
