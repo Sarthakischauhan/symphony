@@ -132,7 +132,7 @@ def test_cli_opens_browser(monkeypatch, tmp_path, model, static):
     from coding_agent.web import server
 
     opened = []
-    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(server, "open_url", opened.append)
     monkeypatch.setattr(
         server.threading, "Timer", lambda delay, callback, args: SimpleNamespace(start=lambda: callback(*args), cancel=lambda: None)
     )

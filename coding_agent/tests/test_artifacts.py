@@ -341,7 +341,7 @@ def test_site_of_finds_the_website_folder_below_the_workspace(tmp_path: Path) ->
 
 def test_tui_artifact_row_opens_the_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr(artifact_row.webbrowser, "open", opened.append)
+    monkeypatch.setattr(artifact_row, "open_url", opened.append)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     entry = tmp_path / "s" / "artifacts" / "a" / "v1" / "index.html"
     row = artifact_row.ArtifactRow("site", "html · v1", entry)

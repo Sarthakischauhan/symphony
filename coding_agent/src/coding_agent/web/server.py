@@ -17,7 +17,6 @@ import socket
 import sys
 import tempfile
 import threading
-import webbrowser
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,6 +24,7 @@ from types import FrameType
 
 import uvicorn
 from core_ai import build_default_registry, default_model_id
+from core_ai.browser import open_url
 from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
 from fastapi import FastAPI, HTTPException, Request
@@ -158,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     browser_timer = None
     # Capability stays in the URL fragment, never in the HTTP request or logs.
     if not args.no_browser:
-        browser_timer = threading.Timer(0.2, webbrowser.open, args=[f"{origin}/#{token}"])
+        browser_timer = threading.Timer(0.2, open_url, args=[f"{origin}/#{token}"])
         browser_timer.start()
     else:
         print(f"Open {origin}/#{token} in a trusted local browser", flush=True)
