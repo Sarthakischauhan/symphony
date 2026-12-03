@@ -139,6 +139,12 @@ def test_records_of_crashed_sessions_are_removed(tmp_path: Path, monkeypatch: py
     assert not (active / "999999.json").exists()
 
 
+def test_lock_check_does_not_create_missing_file(tmp_path: Path) -> None:
+    path = tmp_path / "vanished.lock"
+    assert doctor._lock_held(path)
+    assert not path.exists()
+
+
 def test_unused_lock_files_are_tidied_only_once_they_pile_up(tmp_path: Path) -> None:
     active = symphony_dir() / "active"
     active.mkdir(parents=True)

@@ -132,6 +132,10 @@ do_install() {
     "$UV" tool install --force --python ">=3.11" "$PACKAGE==$version" ||
         err "uv tool install $PACKAGE==$version failed." \
             "Check that version $version exists on PyPI (https://pypi.org/project/$PACKAGE/) and your network is up."
+    bindir=$("$UV" tool dir --bin 2>/dev/null) || bindir="$HOME/.local/bin"
+    say "running $COMMAND doctor --check --offline"
+    "$bindir/$COMMAND" doctor --check --offline ||
+        say "doctor found problems or could not run; run '$COMMAND doctor' for details."
     check_path
     say "done. Run '$COMMAND --version' to verify."
 }

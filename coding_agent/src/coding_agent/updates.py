@@ -278,5 +278,15 @@ def startup_update_check(
         if detail:
             output(detail)
         return UpdateDecision("failed", decision.current, decision.latest, detail)
-    output(f"Updated symphony-code to {decision.latest}. Restart `symphony` to use it.")
+    output(f"Updated symphony-code to {decision.latest}. Running `symphony doctor --check --offline`.")
+    try:
+        doctor = subprocess.run(
+            [str(Path(sys.prefix) / "bin" / "symphony"), "doctor", "--check", "--offline"],
+            check=False,
+        )
+        if doctor.returncode:
+            output("Doctor found problems; run `symphony doctor` for details.")
+    except OSError as exc:
+        output(f"Could not run doctor: {exc}. Run `symphony doctor` manually.")
+    output("Restart `symphony` to use the updated version.")
     return UpdateDecision("updated", decision.current, decision.latest)

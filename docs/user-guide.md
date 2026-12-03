@@ -217,7 +217,7 @@ Before the TUI starts, an installed `symphony-code` release is compared with the
 }
 ```
 
-`updates.enabled: false` skips the check. `SYMPHONY_NO_UPDATE_CHECK=1` skips it for one process. An unattended command updates only when `auto` is already true; otherwise it keeps the installed version instead of prompting. Run `symphony update` to update explicitly without reading the config. After a successful update, restart `symphony`. A failed download or install leaves the current version running.
+`updates.enabled: false` skips the check. `SYMPHONY_NO_UPDATE_CHECK=1` skips it for one process. An unattended command updates only when `auto` is already true; otherwise it keeps the installed version instead of prompting. Run `symphony update` to update explicitly without reading the config. After a successful update, Symphony runs `symphony doctor --check --offline` in a fresh process; restart `symphony` afterward. The install script runs the same read-only check after installation. These checks report problems without applying repairs. Direct pip and uv installations do not run the check automatically. A failed download or install leaves the current version running.
 
 Older Symphony releases can reject settings written by a newer release, including `theme`. If that older release does not support `symphony update`, upgrade it directly with `uv tool install --upgrade symphony-code`. This preserves the config file. Removing an unrecognized setting is also possible, but loses that setting.
 
