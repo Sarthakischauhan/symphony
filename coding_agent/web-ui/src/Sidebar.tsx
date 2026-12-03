@@ -177,9 +177,9 @@ export function SessionSidebar({
                 : "Start a session to work with your code."}
             </p>
             {query && (
-              <button className="pill" onClick={() => setQuery("")}>
+              <Button variant="outline" size="sm" onClick={() => setQuery("")}>
                 Clear search
-              </button>
+              </Button>
             )}
           </div>
         )}

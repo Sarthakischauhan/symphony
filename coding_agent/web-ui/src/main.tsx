@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -17,6 +18,7 @@ import {
   QuestionWidget,
   ThemeProvider,
   useModel,
+  useTheme,
   type ChatAdapter,
 } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";
@@ -41,7 +43,7 @@ import type { Preferences } from "./Settings";
 import { Welcome } from "./Welcome";
 import { ContextMeter } from "./ContextMeter";
 import { ThreadPalette } from "./Palette";
-import { Folder, GitBranch, Layers } from "lucide-react";
+import { CircleAlert, Folder, GitBranch, Layers } from "lucide-react";
 import { ArtifactsPanel } from "./artifacts/Panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,6 +77,16 @@ type Catalog = {
     models: CatalogModel[];
   }[];
 };
+// The SDK keys some rules on data-theme, so it carries the OS theme the
+// tokens follow.
+function ChatRoot({ children }: { children: ReactNode }) {
+  const { resolvedTheme } = useTheme();
+  return (
+    <div className="chat-root workspace" data-theme={resolvedTheme}>
+      {children}
+    </div>
+  );
+}
 // Memoized: reduce() keeps unchanged rows by identity, so a streamed token
 // re-renders only the row it lands in.
 const MessageRow = memo(function MessageRow({
@@ -421,23 +433,23 @@ export function App() {
         : "Symphony";
   }, [pending.length, state.busy]);
   return (
-    <TooltipProvider>
-      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
-        <SessionSidebar
-          workspace={workspace}
-          defaultModel={defaultOf(catalog)}
-          preferences={preferences}
-          onPreferencesChange={setPreferences}
-          sessions={sessions}
-          selected={selected}
-          onCreate={() => void open("")}
-          onRefresh={refresh}
-          onSelect={(id) => void open(id)}
-        />
-        <ThreadPalette sessions={sessions} onOpen={(id) => void open(id)} />
-        <SidebarInset>
-          <ThemeProvider defaultTheme="dark">
-            <div className="chat-root workspace" data-theme="dark">
+    <ThemeProvider theme="system">
+      <TooltipProvider>
+        <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
+          <SessionSidebar
+            workspace={workspace}
+            defaultModel={defaultOf(catalog)}
+            preferences={preferences}
+            onPreferencesChange={setPreferences}
+            sessions={sessions}
+            selected={selected}
+            onCreate={() => void open("")}
+            onRefresh={refresh}
+            onSelect={(id) => void open(id)}
+          />
+          <ThreadPalette sessions={sessions} onOpen={(id) => void open(id)} />
+          <SidebarInset>
+            <ChatRoot>
               <header className="topbar">
                 <SidebarTrigger aria-label="Open session navigation" />
                 <div className="topbar-title">
@@ -465,7 +477,7 @@ export function App() {
                   </span>
                 </div>
                 {/* A live, connected session shows its context gauge; other
-                    states keep a short mono status. */}
+                    states keep a short plain-text status. */}
                 {selected && !(owned && connected) && (
                   <span
                     className="status-badge"
@@ -476,9 +488,12 @@ export function App() {
                 )}
                 <ContextMeter context={state.context} usage={state.usage} />
                 {session && (
-                  <Button variant="outline" size="sm" className="pill"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={forking}
-                    onClick={() => void fork(selected)}>
+                    onClick={() => void fork(selected)}
+                  >
                     Fork session
                   </Button>
                 )}
@@ -492,7 +507,6 @@ export function App() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="pill"
                     aria-pressed={artifactsOpen}
                     onClick={() => setArtifactsOpen(!artifactsOpen)}
                   >
@@ -504,7 +518,6 @@ export function App() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="pill"
                     onClick={() => void stop(active.current[0] ?? "")}
                   >
                     Stop run
@@ -513,7 +526,6 @@ export function App() {
                 {selected && !owned && !locked && (
                   <Button
                     size="sm"
-                    className="pill pill-primary"
                     onClick={() =>
                       api(`sessions/${selected}/resume`, {})
                         .then(() => open(selected))
@@ -527,6 +539,7 @@ export function App() {
               </header>
               {state.error && (
                 <p className="banner" role="alert">
+                  <CircleAlert aria-hidden="true" />
                   {state.error}
                   <button
                     aria-label="Dismiss error"
@@ -638,11 +651,11 @@ export function App() {
                   />
                 </ChatContextProvider>
               </div>
-            </div>
-          </ThemeProvider>
-        </SidebarInset>
-      </SidebarProvider>
-    </TooltipProvider>
+            </ChatRoot>
+          </SidebarInset>
+        </SidebarProvider>
+      </TooltipProvider>
+    </ThemeProvider>
   );
 }
 const root = document.getElementById("root");

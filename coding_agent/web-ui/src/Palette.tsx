@@ -139,7 +139,7 @@ export function ThreadPalette({
           <kbd>esc</kbd>
         </label>
         <ul className="palette-results" id="palette-results" role="listbox" ref={list}>
-          {matches.length === 0 && <li className="palette-empty">no matching threads</li>}
+          {matches.length === 0 && <li className="palette-empty">No matching threads</li>}
           {matches.map((match, index) => (
             <li
               key={match.session.session_id}
@@ -155,7 +155,7 @@ export function ThreadPalette({
               </span>
               <span className="palette-meta">
                 {match.snippet ??
-                  `${new Date(match.session.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toLowerCase()} · ${match.session.message_count} messages`}
+                  `${new Date(match.session.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${match.session.message_count} messages`}
               </span>
             </li>
           ))}
