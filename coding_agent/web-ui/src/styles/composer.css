@@ -2,6 +2,7 @@
    fill, stop an outline. */
 .workspace .chat-composer {
   padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  background: var(--bg-1);
 }
 .workspace .chat-composer-shell {
   border: var(--hairline);

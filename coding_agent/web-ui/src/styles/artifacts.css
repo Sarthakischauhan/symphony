@@ -181,12 +181,12 @@
 .json-boolean {
   color: var(--gray-1000);
 }
-.json-null,
-.json-count {
+.json-null {
   color: var(--gray-900);
 }
 .json-count {
   margin-left: var(--space-1);
+  color: var(--gray-900);
 }
 /* Image viewer: a flat fill, not a checkerboard. */
 .chat-root .artifacts-panel .image-viewer {

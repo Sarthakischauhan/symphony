@@ -60,7 +60,7 @@
   gap: var(--space-3);
   font-weight: var(--w-regular);
 }
-/* Selected row: a fill one step above hover; the title also turns primary. */
+/* Selected row: a fill one step above hover. The title is already primary; only its weight becomes medium. */
 [data-sidebar="menu-button"][data-active="true"] {
   font-weight: var(--w-regular);
   background: var(--gray-200);
