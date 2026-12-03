@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Plus, RefreshCw, Search, Star } from "lucide-react";
 import {
   Sidebar,
@@ -113,15 +113,21 @@ export const SessionSidebar = memo(function SessionSidebar({
   const [pins, setPins] = useState<string[]>(() =>
     stored("symphony-pinned-sessions", []),
   );
+  const pinsRef = useRef(pins);
   const groups = sessionGroups(sessions, pins, query);
   const changePins = (next: string[]) => {
+    pinsRef.current = next;
     setPins(next);
     localStorage.setItem("symphony-pinned-sessions", JSON.stringify(next));
   };
-  const pin = (id: string) =>
+  const pin = (id: string) => {
+    const current = pinsRef.current;
     changePins(
-      pins.includes(id) ? pins.filter((value) => value !== id) : [...pins, id],
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id],
     );
+  };
   const close = () => isMobile && setOpenMobile(false);
   return (
     <Sidebar aria-label="Session navigation">

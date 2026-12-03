@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -139,4 +140,21 @@ it("opens settings with workspace facts, preferences and pin reset", () => {
   expect(JSON.parse(localStorage.getItem("symphony-pinned-sessions")!)).toEqual(
     [],
   );
+});
+it("keeps both pins when two are toggled in the same tick", () => {
+  mount();
+  const first = screen.getByRole("button", {
+    name: "Pin Add streaming retries",
+  });
+  const second = screen.getByRole("button", { name: "Pin Fix tool rendering" });
+  act(() => {
+    first.click();
+    second.click();
+  });
+  expect(JSON.parse(localStorage.getItem("symphony-pinned-sessions")!)).toEqual(
+    ["a", "c"],
+  );
+  const pinned = screen.getByRole("region", { name: "Pinned" });
+  expect(within(pinned).getByText("Add streaming retries")).toBeTruthy();
+  expect(within(pinned).getByText("Fix tool rendering")).toBeTruthy();
 });
