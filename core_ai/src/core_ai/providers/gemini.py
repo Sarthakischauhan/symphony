@@ -1,5 +1,6 @@
 import base64
 import json
+import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
@@ -111,6 +112,7 @@ class GeminiProvider(BaseProvider):
 
         model_id = model_name.removeprefix("models/")
         tool_index = 0
+        call_ids: set[str] = set()
         latest_usage: Optional[StreamEvent] = None
         async with self._client.stream(
             "POST",
@@ -129,7 +131,7 @@ class GeminiProvider(BaseProvider):
                     response=response,
                 )
             async for data in iter_sse_json(response):
-                events, tool_index = self._translate(data, tool_index)
+                events, tool_index = self._translate(data, tool_index, call_ids)
                 for event in events:
                     if event.type == "usage":
                         latest_usage = event
@@ -140,8 +142,9 @@ class GeminiProvider(BaseProvider):
         yield StreamEvent(type="done", content_index=0)
 
     def _translate(
-        self, data: Dict[str, Any], tool_index: int
+        self, data: Dict[str, Any], tool_index: int, call_ids: Optional[set[str]] = None
     ) -> tuple[List[StreamEvent], int]:
+        call_ids = set() if call_ids is None else call_ids
         events: List[StreamEvent] = []
         prompt_feedback = data.get("promptFeedback") or {}
         if prompt_feedback.get("blockReason"):
@@ -172,11 +175,12 @@ class GeminiProvider(BaseProvider):
                 function_call = part.get("functionCall")
                 if function_call:
                     signature = part.get("thoughtSignature")
+                    call_id = _tool_call_id(function_call, call_ids)
                     events.append(
                         StreamEvent(
                             type="toolcall_start",
                             content_index=tool_index,
-                            tool_call_id=f"gemini-tool-{tool_index}",
+                            tool_call_id=call_id,
                             tool_name=function_call.get("name"),
                             tool_call_metadata={"thought_signature": signature}
                             if isinstance(signature, str) and signature
@@ -281,6 +285,21 @@ class GeminiProvider(BaseProvider):
                 contents.append({"role": "user", "parts": parts})
         flush_tool_responses()
         return "\n\n".join(system_chunks), contents
+
+
+def _tool_call_id(function_call: Dict[str, Any], used: set[str]) -> str:
+    """Gemini's id when it sends a fresh one, otherwise a new unique id.
+
+    Gemini often omits ``functionCall.id``. An id built from the call's position
+    restarts every turn, so two calls in one session would share it and the
+    second would overwrite the first wherever calls are keyed by id.
+    """
+    provided = function_call.get("id")
+    call_id = provided if isinstance(provided, str) and provided and provided not in used else ""
+    if not call_id:
+        call_id = f"gemini-{uuid.uuid4().hex[:16]}"
+    used.add(call_id)
+    return call_id
 
 
 def _first_inline_image(payload: Dict[str, Any]) -> tuple[bytes, str]:

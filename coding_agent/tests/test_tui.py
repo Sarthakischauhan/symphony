@@ -2821,6 +2821,36 @@ def test_reasoning_title_uses_only_a_standalone_markdown_heading(
     assert thought.title == expected_title
 
 
+def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gemini sends each thought complete after thinking silently, so the
+    paint-to-close gap is near zero. Time it from the turn, end at its text."""
+    from coding_agent.tui.process import TranscriptSurface
+
+    now = [100.0]
+    monkeypatch.setattr("coding_agent.tui.process.monotonic", lambda: now[0])
+
+    class Surface(TranscriptSurface):
+        _reasoning = _thinking = None
+
+        def __init__(self) -> None:
+            self.mounted: list[ReasoningWidget] = []
+
+        def _mount_process_item(self, widget) -> None:  # type: ignore[no-untyped-def]
+            self.mounted.append(widget)
+
+    surface = Surface()
+    surface._thought_since = 100.0  # what set_churning stamps at turn start
+    now[0] = 104.0
+    surface.set_reasoning("**Exploring**\n\nfirst", new=True)
+    now[0] = 104.1  # the next event closes it a moment later
+    surface.finish_reasoning()
+    now[0] = 106.5
+    surface.set_reasoning("**Inspecting**\n\nsecond", new=True)
+    now[0] = 106.6
+    surface.finish_reasoning()
+    assert [thought.title for thought in surface.mounted] == ["Thought 4.0s", "Thought 2.5s"]
+
+
 def test_addon_slash_command_points_the_model_at_the_authoring_skill(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

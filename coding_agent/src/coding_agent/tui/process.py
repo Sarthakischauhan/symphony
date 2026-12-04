@@ -550,7 +550,7 @@ class ReasoningScroll(VerticalScroll):
 class ReasoningWidget(Collapsible):
     """A live thought whose inner scroll area is anchored to its newest text."""
 
-    def __init__(self, content: str = "") -> None:
+    def __init__(self, content: str = "", *, started_at: float | None = None) -> None:
         # Collapsible's constructor can invoke the collapsed watcher before
         # set_content(), so initialize the deferred body state first.
         self._body_source = ""
@@ -559,7 +559,11 @@ class ReasoningWidget(Collapsible):
         self._scroll = ReasoningScroll(self._body, classes="reasoning-scroll")
         self._label = Static("Thinking…", classes="reasoning-label", markup=False)
         self._status = Static("", classes="reasoning-status", markup=False)
-        self._started_at = monotonic()
+        # A provider may send a whole thought at once after thinking silently,
+        # so the clock starts where the model began (turn start or the previous
+        # thought), not when the text first paints.
+        self._started_at = monotonic() if started_at is None else started_at
+        self.last_update = self._started_at
         self._duration: float | None = None
         super().__init__(
             title="Thinking…",
@@ -600,6 +604,7 @@ class ReasoningWidget(Collapsible):
         self._status.update(duration)
 
     def set_content(self, content: str) -> None:
+        self.last_update = monotonic()
         self.reasoning_text = content
         self._body_source = content
         self._body_streaming = True
@@ -629,7 +634,8 @@ class ReasoningWidget(Collapsible):
         if self.is_mounted:
             self._scroll.anchor(False)
             self._scroll.scroll_home(animate=False, force=True)
-        self._duration = max(0.0, monotonic() - self._started_at)
+        # End at the last text, not at whatever event closes the thought.
+        self._duration = max(0.0, self.last_update - self._started_at)
         completed_title = f"Thought {self._format_duration(self._duration)}"
         self._body_source = self.reasoning_text.strip()
         self._body_streaming = False
@@ -646,6 +652,9 @@ class ReasoningWidget(Collapsible):
 
 class TranscriptSurface:
     """TranscriptView implementation mixed into CodingAgentApp."""
+
+    # Where the next thought's clock starts: the model turn, or the last thought.
+    _thought_since: float | None = None
 
     def _mount_transcript(self, widget: Widget) -> None:
         self.query_one("#transcript", TranscriptScroll).add_row(widget)
@@ -698,6 +707,7 @@ class TranscriptSurface:
         assert self._thinking is not None
         self._thinking.set_visible(True)
         self._thinking.set_churning()
+        self._thought_since = monotonic()
         if self._process is not None:
             self._process.place_thinking_last()
 
@@ -718,7 +728,7 @@ class TranscriptSurface:
         if new or self._reasoning is None:
             if self._thinking is not None:
                 self._thinking.set_visible(False)
-            self._reasoning = ReasoningWidget(text)
+            self._reasoning = ReasoningWidget(text, started_at=self._thought_since)
             self._mount_process_item(self._reasoning)
         else:
             self._reasoning.set_content(text)
@@ -727,6 +737,7 @@ class TranscriptSurface:
         if self._reasoning is None:
             return
         self._reasoning.complete()
+        self._thought_since = self._reasoning.last_update
         self._reasoning = None
 
     def add_tool(self, call_id: str, name: str) -> None:
