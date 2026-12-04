@@ -65,6 +65,32 @@ def test_gemini_streams_reasoning_text_tools_and_usage() -> None:
     assert events[4].reasoning_tokens == 2
 
 
+def test_gemini_tool_call_ids_stay_unique_across_requests() -> None:
+    """Gemini often omits functionCall.id; a positional id would repeat every turn."""
+    body = _sse(
+        '{"candidates":[{"content":{"parts":['
+        '{"functionCall":{"name":"bash","args":{"command":"ls"}}},'
+        '{"functionCall":{"name":"read_file","args":{"path":"a"},"id":"given"}},'
+        '{"functionCall":{"name":"read_file","args":{"path":"b"},"id":"given"}}]}}]}'
+    )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    async def ids() -> list[str]:
+        provider = GeminiProvider(api_key="test", transport=httpx.MockTransport(handler))
+        return [
+            str(event.tool_call_id)
+            async for event in provider.stream("models/gemini-3.8-flash", [Message(role="user", content="go")])
+            if event.type == "toolcall_start"
+        ]
+
+    first, second = asyncio.run(ids()), asyncio.run(ids())
+    assert first[1] == "given"
+    assert len(set(first)) == 3
+    assert first[0] != second[0]
+
+
 def test_gemini_rate_limit_retries_using_retry_after_header() -> None:
     requests = 0
 
