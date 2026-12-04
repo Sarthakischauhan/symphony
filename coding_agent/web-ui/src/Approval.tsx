@@ -1,6 +1,7 @@
 // An approval question from Symphony's stdio protocol. A click answers the
 // question with the chosen choice through the answer frame; it never sends a
 // chat message.
+import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { InputRequestedFrame } from "./frames";
 
@@ -15,7 +16,10 @@ export function ApprovalCard({
   const detail = question.detail || question.question;
   return (
     <section className="approval-card" aria-label="Approval required">
-      <p className="approval-detail">{detail}</p>
+      <div className="approval-head">
+        <TriangleAlert aria-hidden="true" />
+        <p className="approval-detail">{detail}</p>
+      </div>
       {(question.target || typeof question.bytes === "number") && (
         <p className="approval-meta">
           {question.target && <code>{question.target}</code>}

@@ -96,7 +96,6 @@ export function SettingsDialog({
             <Button
               variant="outline"
               size="sm"
-              className="pill"
               disabled={!pinned}
               onClick={onClearPins}
             >

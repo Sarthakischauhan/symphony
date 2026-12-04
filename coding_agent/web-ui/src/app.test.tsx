@@ -166,8 +166,10 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   expect(meter.textContent).toContain("Output80");
   expect(meter.textContent).not.toContain("Reasoning");
   expect(meter.textContent).not.toContain("Cached");
-  // While the run is live the SDK send button becomes the stop control.
+  // While the run is live the SDK send button becomes the stop control,
+  // and the header shows Stop run from the derived busy flag.
   expect(screen.getByRole("button", { name: "Stop response" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop run" })).toBeTruthy();
   fireEvent.click(screen.getByText("Allow once"));
   const confirm = screen.getByRole("button", {
     name: /confirm|submit|send answer/i,
@@ -192,6 +194,7 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
     source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
   );
   await screen.findByRole("button", { name: "Send message" });
+  expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
   expect(source.readyState).toBe(1);
   // A background subagent's output after the run still reaches the page.
   await act(async () =>
@@ -283,4 +286,29 @@ it("stops the run through its interrupt route and shows a failed run's error", a
   );
   await paint();
   expect(await screen.findByText("Run failed")).toBeTruthy();
+});
+
+it("follows the OS theme on the chat root and names no outside brand", async () => {
+  vi.stubGlobal("fetch", server([]));
+  const listeners = new Set<() => void>();
+  let dark = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return query.includes("dark") && dark;
+    },
+    media: query,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  const { container } = render(<App />);
+  await screen.findByLabelText("Coding task");
+  const root = container.querySelector(".chat-root");
+  await waitFor(() => expect(root?.getAttribute("data-theme")).toBe("dark"));
+  dark = false;
+  act(() => listeners.forEach((listener) => listener()));
+  await waitFor(() => expect(root?.getAttribute("data-theme")).toBe("light"));
+  expect(document.body.textContent).not.toMatch(/vercel|geist/i);
+  expect(screen.getByRole("img", { name: "Symphony" }).getAttribute("src")).toBe(
+    "/symphony-logo.svg",
+  );
 });

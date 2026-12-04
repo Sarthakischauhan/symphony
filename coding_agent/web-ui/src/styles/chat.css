@@ -1,0 +1,265 @@
+/* Conversation: assistant text sits on the canvas, user turns in a quiet
+   fill, tool rows flat. Mono only for code, paths, tool targets and timers. */
+
+/* Welcome: one line, sitting just above the composer. */
+.chat-messages-inner:has(> .welcome) {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.welcome {
+  padding-bottom: var(--space-5);
+}
+.welcome-title {
+  margin: 0;
+  font-size: var(--text-heading-24);
+  line-height: var(--leading-heading-24);
+  font-weight: var(--w-heading);
+  letter-spacing: var(--tracking-heading-24);
+  color: var(--gray-1000);
+}
+
+/* Messages */
+.workspace .chat-message-bubble {
+  border: 0;
+  border-radius: var(--radius-surface);
+}
+.workspace :is(.md-content-assistant, .md-content-user) {
+  max-width: 68ch;
+}
+.workspace .md-content-assistant :is(h1, h2, h3, strong) {
+  color: var(--gray-1000);
+}
+.workspace .md-inline-code {
+  border-radius: var(--radius-control);
+  background: var(--gray-100);
+  font-size: var(--text-label-13);
+}
+/* Code blocks scroll inside their own box; parents never clip them.
+   The SDK sets border, radius and background with !important inside
+   @layer components; a more specific selector sets the variables those
+   rules read, so we do not need !important of our own. --code-font is
+   what @sarchauhan/code-markdown uses (it otherwise falls back to
+   JetBrains Mono). */
+.workspace.chat-root .chat-code-markdown {
+  /* CodeMarkdown sets --code-font inline from its default font prop
+     (JetBrains Mono). !important is required to override that inline
+     custom property so the computed family is the bundled Geist Mono. */
+  --code-font: var(--font-mono) !important;
+  font-family: var(--font-mono);
+  --chat-bg-elevated: var(--gray-100);
+  font-size: var(--text-label-13);
+  line-height: var(--leading-copy-14);
+}
+/* Language tag: plain 12px text, no border or pill. Copy stays a
+   control at 6px. */
+.workspace.chat-root .code-markdown__language,
+.workspace.chat-root .code-markdown__copy {
+  border-radius: var(--radius-control);
+}
+.workspace.chat-root .code-markdown__language {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-label-12);
+  font-weight: var(--w-regular);
+  letter-spacing: normal;
+  color: var(--gray-900);
+}
+/* Tool widget: 6px on the summary (a control), 8px on the expanded body
+   (a surface). The terminal Copy control is 6px. Status dots stay round. */
+.workspace .chat-tool-widget > summary {
+  border-radius: var(--radius-control);
+}
+.workspace .chat-tool-widget-body {
+  border-radius: var(--radius-surface);
+}
+.workspace .chat-terminal-footer button {
+  border-radius: var(--radius-control);
+}
+/* Diff rows: the same neutral fill for added and removed, in both
+   themes. The +/- prefix and the header counts stay as the cue. */
+.workspace .chat-diff [data-kind="add"],
+.workspace .chat-diff [data-kind="remove"] {
+  background: var(--gray-100);
+}
+.workspace
+  :is(.chat-message, .chat-message-content, .chat-message-assistant-inner) {
+  min-width: 0;
+}
+
+/* Tool, question and artifact rows: flat, one hairline, sans state text. */
+.chat-root .agent-tool,
+.chat-root .chat-question,
+.chat-root .chat-artifact {
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+  box-shadow: none;
+}
+/* chat@0.0.1 adds a 12px margin inside widget wrappers; consecutive tool
+   calls read as one 8px stack instead. */
+.chat-root .chat-widget > .chat-tool-widget {
+  margin-block: 0;
+}
+.chat-root
+  .chat-message-content
+  > :is(.chat-widget, .agent-tool)
+  + :is(.chat-widget, .agent-tool) {
+  margin-top: -12px;
+}
+.chat-root .agent-tool-state,
+.chat-root .chat-subagent-state,
+.chat-root .chat-artifact-state,
+.chat-root .chat-question-eyebrow,
+.chat-root .agent-tool-section-label,
+.chat-root .md-table th,
+.chat-root .chat-widget-label,
+.chat-root .chat-reference-label,
+.chat-root .chat-model-label,
+.chat-root .chat-text-label {
+  letter-spacing: normal;
+  text-transform: none;
+}
+.chat-root .agent-tool-state,
+.chat-root .chat-subagent-state,
+.chat-root .chat-artifact-state,
+.chat-root .chat-question-eyebrow,
+.chat-root .agent-tool-section-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-label-13);
+  font-weight: var(--w-regular);
+  color: var(--gray-900);
+}
+.chat-root .agent-tool-pending .agent-tool-state {
+  color: var(--gray-1000);
+}
+.chat-root .agent-tool-error .agent-tool-state {
+  color: var(--red-900);
+}
+.chat-root .chat-question button,
+.chat-root .chat-artifact-actions a,
+.chat-root .chat-artifact-actions button,
+.chat-root .chat-subagent-inspect {
+  border-radius: var(--radius-control);
+  font-weight: var(--w-medium);
+}
+.chat-root .chat-tool-widget-title,
+.chat-root .agent-tool-name,
+.chat-root .chat-subagent-heading strong,
+.chat-root .chat-artifact-heading strong,
+.chat-root .chat-detail-title {
+  font-weight: var(--w-medium);
+}
+.chat-root.chat-detail-panel {
+  box-shadow: var(--shadow-menu);
+}
+.chat-root .chat-message-usage {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+}
+
+/* Run status: "Working" plus the target and timer carry the state; no
+   animated indicator. The SDK's LoadingState supplies verb and timer;
+   display: contents lets the app's target sit between them. */
+.chat-root .chat-pixel-grid,
+.chat-root .chat-pixel-grid > span {
+  display: none;
+  animation: none;
+}
+/* The SDK's opacity pulses (thinking sparkle, running tool label, code
+   loading). Motion that only decorates state is off; rotating spinners stay. */
+.chat-root .md-thinking-pending .md-thinking-sparkle,
+.chat-root .chat-tool-widget[data-state="running"] .chat-tool-widget-label,
+.chat-root .chat-tool-row.is-pending .chat-tool-icon,
+.chat-root .chat-task-row.is-running .chat-task-glyph,
+.chat-root .code-markdown__loading-pulse {
+  animation: none;
+}
+.run-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  font: var(--w-medium) var(--text-label-14) / var(--leading-label-14)
+    var(--font-sans);
+  color: var(--gray-900);
+}
+.run-status > .chat-loading-inline {
+  display: contents;
+}
+.run-status .chat-loading-label {
+  order: 1;
+  color: var(--gray-1000);
+}
+.run-status-target {
+  order: 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--w-regular) var(--text-label-13) / var(--leading-label-13)
+    var(--font-mono);
+  color: var(--gray-900);
+}
+.run-status .chat-loading-timer {
+  order: 3;
+  font-size: var(--text-label-12);
+  font-weight: var(--w-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--gray-900);
+}
+
+/* Approval: one bordered surface, a real interaction. */
+.approval-card {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-4);
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--bg-1);
+}
+.approval-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.approval-head > svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1.25rem;
+  color: var(--amber-700);
+}
+.approval-detail {
+  margin: 0;
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+  font-weight: var(--w-medium);
+  white-space: pre-wrap;
+  color: var(--gray-1000);
+}
+.approval-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-label-13);
+  line-height: var(--leading-label-13);
+  color: var(--gray-900);
+}
+.approval-meta code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  color: var(--gray-1000);
+}
+.approval-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

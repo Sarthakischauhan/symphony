@@ -1,0 +1,217 @@
+/* Artifacts: a right-hand panel under the top bar with the session's list and
+   a preview of the picked artifact. One left hairline, sentence-case head. */
+.artifacts-panel {
+  position: absolute;
+  top: 3.5rem;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, 58%);
+  border-left: var(--hairline);
+  background: var(--bg-1);
+  color: var(--gray-1000);
+}
+.chat-root .artifacts-panel button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.artifacts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.chat-root .artifacts-head button {
+  border-radius: var(--radius-control);
+  color: var(--gray-900);
+}
+.chat-root .artifacts-head button:hover {
+  color: var(--gray-1000);
+}
+.artifacts-head svg {
+  width: 1rem;
+  height: 1rem;
+}
+.artifacts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  max-height: 35%;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  overflow: auto;
+  border-bottom: var(--hairline);
+  list-style: none;
+}
+.artifacts-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  text-align: left;
+  font-size: var(--text-label-14);
+  line-height: var(--leading-label-14);
+}
+.chat-root .artifacts-list button:hover {
+  background: var(--gray-100);
+}
+.chat-root .artifacts-list button[aria-current="true"] {
+  background: var(--gray-200);
+}
+.artifacts-list svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gray-900);
+}
+.artifact-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-meta {
+  font-size: var(--text-label-13);
+  color: var(--gray-900);
+}
+.artifact-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.artifact-open {
+  align-self: flex-end;
+  font-size: var(--text-label-13);
+  color: var(--gray-900);
+}
+.artifact-open:hover {
+  color: var(--gray-1000);
+}
+.artifact-empty,
+.artifact-error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-copy-14);
+  line-height: var(--leading-copy-14);
+  color: var(--gray-900);
+}
+.artifact-error {
+  color: var(--red-900);
+}
+.html-frame {
+  flex: 1;
+  width: 100%;
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--frame-bg);
+}
+/* Tables: hairline rows, sticky sans header, mono only for raw values. */
+.csv-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+}
+.csv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--text-label-13);
+  font-variant-numeric: tabular-nums;
+}
+.csv-table th,
+.csv-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline);
+  text-align: left;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.csv-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-2);
+  font-family: var(--font-sans);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.json-tree {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-label-13);
+  line-height: 1.25rem;
+}
+.json-children {
+  margin-left: var(--space-1);
+  padding-left: var(--space-5);
+  border-left: var(--hairline);
+}
+.json-toggle {
+  color: var(--gray-1000);
+  text-align: left;
+}
+/* Monochrome: keys, null and counts in secondary text, values in primary. */
+.json-key {
+  color: var(--gray-900);
+}
+.json-string,
+.json-number,
+.json-boolean {
+  color: var(--gray-1000);
+}
+.json-null {
+  color: var(--gray-900);
+}
+.json-count {
+  margin-left: var(--space-1);
+  color: var(--gray-900);
+}
+/* Image viewer: a flat fill, not a checkerboard. */
+.chat-root .artifacts-panel .image-viewer {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: auto;
+  border: var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--gray-100);
+  cursor: zoom-in;
+}
+.image-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.image-viewer[data-actual="true"] {
+  align-items: flex-start;
+  justify-content: flex-start;
+  cursor: zoom-out;
+}
+.image-viewer[data-actual="true"] img {
+  max-width: none;
+  max-height: none;
+}

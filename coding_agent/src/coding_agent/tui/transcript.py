@@ -26,6 +26,7 @@ from textual.widgets import Static, TextArea
 
 from coding_agent.tui.base import ContentModal, ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.images import IMAGE_MARKER_RE, ImageAttachment, ImageModal
+from coding_agent.tui.mermaid import render_mermaid
 from coding_agent.tui.theme import SYMPHONY_COLORS, themed_markdown
 from coding_agent.tui.welcome import Welcome
 
@@ -879,9 +880,6 @@ class ParkedRows(Widget):
         return all(row.parent is None for row in self.rows[start:stop])
 
 
-_MERMAID_FENCE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
-
-
 class DeferredMarkdown:
     """Assistant markdown (and mermaid diagrams), parsed when first rendered.
 
@@ -901,25 +899,6 @@ class DeferredMarkdown:
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         yield self.build()
-
-
-def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
-    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown."""
-    diagrams: list[Text] = []
-
-    def draw(match: re.Match[str]) -> str:
-        source = match.group(1).strip()
-        if not source:
-            return match.group(0)
-        try:
-            from termaid import render_rich
-
-            diagrams.append(render_rich(source))
-        except Exception as exc:  # noqa: BLE001
-            diagrams.append(Text(f"Could not render diagram ({exc}).", style="#c67b82"))
-        return ""
-
-    return _MERMAID_FENCE.sub(draw, content).strip() or " ", tuple(diagrams)
 
 
 class ArtifactsScreen(ModalBase[None]):

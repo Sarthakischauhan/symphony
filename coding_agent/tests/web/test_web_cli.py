@@ -31,16 +31,30 @@ def test_browser_refresh_streaming_and_approval(web):
         if chromium is None:
             pytest.skip("chromium or Google Chrome is required for the browser test")
         browser = playwright.chromium.launch(executable_path=chromium, chromium_sandbox=True)
-        page = browser.new_page()
+        # Catalog logos follow the theme: inverted in dark, untouched in light.
+        logo = '.chat-model-row img.chat-provider-logo'
+
+        def stub_logos(page):
+            page.route(
+                "https://models.dev/logos/**",
+                lambda route: route.fulfill(
+                    content_type="image/svg+xml",
+                    body='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>',
+                ),
+            )
+
+        light = browser.new_page(color_scheme="light")
+        stub_logos(light)
+        light.goto(f"{web.origin}/#{web.token}")
+        light.get_by_label("Coding task").fill("write a file")
+        light.locator(".chat-model-trigger").click()
+        expect(light.locator(logo).first).to_have_css("filter", "none")
+        light.close()
+        # Dark exercises the SDK's dark-only invert rule and the rest of the flow.
+        page = browser.new_page(color_scheme="dark")
         failures = []
         page.on("pageerror", lambda error: failures.append(str(error)))
-        page.route(
-            "https://models.dev/logos/**",
-            lambda route: route.fulfill(
-                content_type="image/svg+xml",
-                body='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>',
-            ),
-        )
+        stub_logos(page)
         page.goto(f"{web.origin}/#{web.token}")
         # Catalog logos must be loadable under the app's real Content Security Policy.
         assert page.evaluate("""async () => {

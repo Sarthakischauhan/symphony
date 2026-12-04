@@ -14,7 +14,9 @@ dependencies = [
     "symphony-harness>=0.0.13",
     "dotenv>=0.9.9",
     "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
+    # Plain uvicorn (asyncio + h11): the [standard] extra only adds uvloop, httptools and
+    # watchfiles (about 19 MB), and nothing here serves WebSockets or uses --reload.
+    "uvicorn>=0.32.0",
 ]
 
 [project.urls]

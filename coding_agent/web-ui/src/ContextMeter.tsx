@@ -9,7 +9,7 @@ export function tokens(value: number) {
   return String(value);
 }
 export type Level = "low" | "warning" | "critical";
-// Green below 60%, amber from 60% to 85%, red above 85%.
+// Neutral below 60%, amber from 60% to 85%, red above 85%.
 export const level = (fraction: number): Level =>
   fraction > 0.85 ? "critical" : fraction >= 0.6 ? "warning" : "low";
 
