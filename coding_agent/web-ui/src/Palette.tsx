@@ -22,11 +22,7 @@ export function historyText(history: SessionHistory) {
 }
 export type Match = { session: Session; snippet?: string };
 /** Title matches first, then content matches with the text around the hit. */
-export function search(
-  sessions: Session[],
-  texts: Map<string, string>,
-  query: string,
-): Match[] {
+export function search(sessions: Session[], texts: Map<string, string>, query: string): Match[] {
   const q = query.trim().toLowerCase();
   if (!q) return sessions.map((session) => ({ session }));
   const byTitle: Match[] = [],
@@ -40,10 +36,7 @@ export function search(
     const at = text.toLowerCase().indexOf(q);
     if (at < 0) continue;
     const start = Math.max(0, at - 40);
-    const snippet = text
-      .slice(start, at + q.length + 60)
-      .replace(/\s+/g, " ")
-      .trim();
+    const snippet = text.slice(start, at + q.length + 60).replace(/\s+/g, " ").trim();
     byContent.push({ session, snippet: `${start > 0 ? "…" : ""}${snippet}…` });
   }
   return [...byTitle, ...byContent];
@@ -112,10 +105,7 @@ export const ThreadPalette = memo(function ThreadPalette({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const matches = useMemo(
-    () => search(sessions, texts, query),
-    [sessions, texts, query],
-  );
+  const matches = useMemo(() => search(sessions, texts, query), [sessions, texts, query]);
   const choose = (match: Match | undefined) => {
     if (!match) return;
     setOpenAndLoad(false);
@@ -129,11 +119,7 @@ export const ThreadPalette = memo(function ThreadPalette({
   };
   return (
     <Dialog open={open} onOpenChange={setOpenAndLoad}>
-      <DialogContent
-        className="palette top-[18%] translate-y-0 gap-0 p-0 sm:max-w-xl"
-        showCloseButton={false}
-        aria-describedby={undefined}
-      >
+      <DialogContent className="palette top-[18%] translate-y-0 gap-0 p-0 sm:max-w-xl" showCloseButton={false} aria-describedby={undefined}>
         <DialogTitle className="sr-only">Search threads</DialogTitle>
         <label className="palette-search">
           <Search aria-hidden="true" />
@@ -144,9 +130,7 @@ export const ThreadPalette = memo(function ThreadPalette({
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-results"
-            aria-activedescendant={
-              matches[active] ? `palette-${active}` : undefined
-            }
+            aria-activedescendant={matches[active] ? `palette-${active}` : undefined}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -162,15 +146,8 @@ export const ThreadPalette = memo(function ThreadPalette({
           />
           <kbd>esc</kbd>
         </label>
-        <ul
-          className="palette-results"
-          id="palette-results"
-          role="listbox"
-          ref={list}
-        >
-          {matches.length === 0 && (
-            <li className="palette-empty">No matching threads</li>
-          )}
+        <ul className="palette-results" id="palette-results" role="listbox" ref={list}>
+          {matches.length === 0 && <li className="palette-empty">No matching threads</li>}
           {matches.map((match, index) => (
             <li
               key={match.session.session_id}

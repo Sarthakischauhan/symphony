@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -13,7 +12,6 @@ import {
   LoadingState,
   QuestionWidget,
   ThemeProvider,
-  useTheme,
 } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";
 import "./style.css";
@@ -29,21 +27,11 @@ import { ArtifactsPanel } from "./artifacts/Panel";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ModelSync, defaultOf } from "./catalog";
-import { MessageList } from "./MessageList";
+import { ChatRoot, MessageList } from "./MessageList";
 import { Topbar } from "./Topbar";
 import { useSessions } from "./useSessions";
 import { useChatAdapter } from "./useChatAdapter";
 
-// The SDK keys some rules on data-theme, so it carries the OS theme the
-// tokens follow.
-function ChatRoot({ children }: { children: ReactNode }) {
-  const { resolvedTheme } = useTheme();
-  return (
-    <div className="chat-root workspace" data-theme={resolvedTheme}>
-      {children}
-    </div>
-  );
-}
 // The server stages PNG, JPEG, GIF and WebP images for the agent; the
 // composer filters picked, pasted and dropped files to these.
 const IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
@@ -114,10 +102,6 @@ export function App() {
     [],
   );
   const onRefresh = useCallback(() => void handlers.current.refresh(), []);
-  const onOpenThread = useCallback(
-    (id: string) => void handlers.current.open(id),
-    [],
-  );
   const setSidebarOpenAndStore = useCallback((value: boolean) => {
     setSidebarOpen(value);
     localStorage.setItem("symphony-sidebar-open", String(value));
@@ -151,7 +135,7 @@ export function App() {
           onRefresh={onRefresh}
           onSelect={onSelect}
         />
-        <ThreadPalette sessions={sessions} onOpen={onOpenThread} />
+        <ThreadPalette sessions={sessions} onOpen={onSelect} />
         <SidebarInset>
           <ThemeProvider theme="system">
             <ChatRoot>

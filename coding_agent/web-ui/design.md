@@ -8,7 +8,7 @@ The language comes from Vercel's public design.md (foundation colors, type, spac
 
 The UI keeps the Geist Sans and Geist Mono files already bundled with the app (static weights 100–900 via `src/fonts/`). No new font package is added, and the font files are not renamed or modified.
 
-Geist is licensed under the SIL Open Font License 1.1 (https://github.com/vercel/geist-font/blob/main/LICENSE.txt). The official OFL text from the fontsource packages is copied to `public/assets/OFL.txt`, which Vite emits next to the bundled `.woff2` files in `dist/assets/`. `public/THIRD_PARTY_NOTICES.txt` also carries the same text at the dist root.
+Geist is licensed under the SIL Open Font License 1.1 (https://github.com/vercel/geist-font/blob/main/LICENSE.txt). The official OFL text ships in `public/THIRD_PARTY_NOTICES.txt`, which Vite emits at the dist root (and in the wheel as `coding_agent/web/dist/THIRD_PARTY_NOTICES.txt`).
 
 Family strings, with the system stack as fallback:
 
