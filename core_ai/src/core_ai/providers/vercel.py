@@ -103,6 +103,9 @@ class VercelProvider(OpenAIProvider):
         ):
             yield event
 
+    def _chat_cache_options(self, model_name: str) -> dict[str, Any]:
+        return {"providerOptions": {"gateway": {"caching": "auto"}}}
+
     @staticmethod
     def _uses_chat_completions(model_name: str) -> bool:
         return not is_evaluation_model(model_name)

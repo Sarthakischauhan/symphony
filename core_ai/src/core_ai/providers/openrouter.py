@@ -55,6 +55,11 @@ class OpenRouterProvider(OpenAIProvider):
             credential_refresher=credential_refresher,
         )
 
+    def _chat_cache_options(self, model_name: str) -> dict[str, Any]:
+        if model_name.removeprefix("~").startswith("anthropic/"):
+            return {"cache_control": {"type": "ephemeral"}}
+        return {}
+
     @staticmethod
     def _uses_chat_completions(model_name: str) -> bool:
         return True

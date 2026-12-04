@@ -18,6 +18,9 @@ class RunPerformance:
         self._timings: dict[str, tuple[int, float, float]] = {}
         self._cache_read = 0
         self._cache_write = 0
+        self._cache_read_missing = False
+        self._cache_write_missing = False
+        self._cache_usage_seen = False
 
     def _record(self, label: str, value: Any) -> None:
         if isinstance(value, (int, float)):
@@ -32,7 +35,13 @@ class RunPerformance:
             self._timings.clear()
             self._cache_read = 0
             self._cache_write = 0
+            self._cache_read_missing = False
+            self._cache_write_missing = False
+            self._cache_usage_seen = False
         elif event == "usage":
+            self._cache_usage_seen = True
+            self._cache_read_missing |= payload.get("cache_read_tokens") is None
+            self._cache_write_missing |= payload.get("cache_write_tokens") is None
             self._cache_read += int(payload.get("cache_read_tokens") or 0)
             self._cache_write += int(payload.get("cache_write_tokens") or 0)
         else:
@@ -50,5 +59,12 @@ class RunPerformance:
             if label in self._timings:
                 count, total, slowest = self._timings[label]
                 lines.append(f"{label} · {count} samples · avg {total / count:.0f} ms · max {slowest:.0f} ms")
-        lines.append(f"Prompt cache · {self._cache_read:,} read · {self._cache_write:,} written")
+        def cache_total(value: int, missing: bool) -> str:
+            if not self._cache_usage_seen or (missing and value == 0):
+                return "unknown"
+            return f"{value:,}" + ("+" if missing else "")
+
+        read = cache_total(self._cache_read, self._cache_read_missing)
+        written = cache_total(self._cache_write, self._cache_write_missing)
+        lines.append(f"Prompt cache · {read} read · {written} written")
         return "\n".join(lines)

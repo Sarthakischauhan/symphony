@@ -720,6 +720,15 @@ def test_performance_report_is_scoped_to_the_latest_run_and_session() -> None:
     assert "No latency samples" in presenter.performance.report("first")
 
 
+def test_performance_report_marks_missing_cache_usage() -> None:
+    presenter, _, _ = _presenter()
+    presenter.handle("run_started", {"session_id": "first"})
+    presenter.handle("usage", {"cache_read_tokens": 12, "cache_write_tokens": None})
+    presenter.handle("usage", {"cache_read_tokens": None, "cache_write_tokens": None})
+    presenter.handle("turn_completed", {"duration_ms": 10})
+    assert "12+ read · unknown written" in presenter.performance.report("first")
+
+
 def test_config_changed_shows_a_short_notice_not_the_raw_payload() -> None:
     presenter, view, _ = _presenter()
     presenter.handle("config_changed", {"approvals": {"mode": "always_allow"}, "run_id": "r", "seq": 22})
