@@ -718,3 +718,10 @@ def test_performance_report_is_scoped_to_the_latest_run_and_session() -> None:
     assert "No latency samples" in presenter.performance.report("other")
     presenter.handle("run_started", {"session_id": "first"})
     assert "No latency samples" in presenter.performance.report("first")
+
+
+def test_config_changed_shows_a_short_notice_not_the_raw_payload() -> None:
+    presenter, view, _ = _presenter()
+    presenter.handle("config_changed", {"approvals": {"mode": "always_allow"}, "run_id": "r", "seq": 22})
+    presenter.handle("config_changed", {"addons": "Reloaded 2 addons"})
+    assert view.notices == ["Approvals · always allow", "Reloaded 2 addons"]

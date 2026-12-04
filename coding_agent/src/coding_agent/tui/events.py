@@ -439,6 +439,7 @@ class EventPresenter:
             "child_progress": lambda payload: self.view.add_notice(str(payload.get("message") or "Child progress"), "warning"),
             "subagent_step": self._on_subagent_step,
             "question_asked": self._on_question_asked,
+            "config_changed": self._on_config_changed,
         }
 
     def _chrome_snapshot(self) -> ChromeSnapshot:
@@ -1002,6 +1003,15 @@ class EventPresenter:
     def _on_subagent_step(self, payload: Mapping[str, Any]) -> None:
         """A child agent began a turn; the subagent card shows its transcript."""
         self.state.detail = f"subagent turn {payload.get('turn') or 1}"
+
+    def _on_config_changed(self, payload: Mapping[str, Any]) -> None:
+        approvals = payload.get("approvals")
+        mode = approvals.get("mode") if isinstance(approvals, Mapping) else None
+        if isinstance(mode, str) and mode:
+            self.view.add_notice(f"Approvals · {mode.replace('_', ' ')}")
+        addons = payload.get("addons")
+        if isinstance(addons, str) and addons:
+            self.view.add_notice(addons)
 
     def _on_question_asked(self, payload: Mapping[str, Any]) -> None:
         self.state.phase = "paused"
