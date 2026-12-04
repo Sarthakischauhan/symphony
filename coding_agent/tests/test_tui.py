@@ -4254,7 +4254,10 @@ def test_unsuccessful_run_keeps_work_visible(
             assert not list(app.query(CompletedRunSummary))
             assert app.query_one(ToolCallSummary) is group
             assert app.query_one(ReasoningWidget).reasoning_text == "Work before interruption"
-            assert len(list(app.query(".process-complete"))) == 1
+            completions = list(app.query(".process-complete"))
+            assert len(completions) == 1
+            if event_type == "run_failed":
+                assert "interrupted" in str(completions[0].render())
 
     asyncio.run(_run())
 

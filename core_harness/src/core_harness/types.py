@@ -177,6 +177,7 @@ class ControlPlaneEventType(str, Enum):
     USAGE = "usage"
     CONTEXT = "context"
     CONTEXT_WARNING = "context_warning"
+    CONTEXT_IMAGE_PROJECTION = "context_image_projection"
     COMPACTION_STARTED = "compaction_started"
     COMPACTION_COMPLETED = "compaction_completed"
     MESSAGE_INJECTED = "message_injected"

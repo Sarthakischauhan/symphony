@@ -18,6 +18,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping,
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
+from core_ai.providers.http import RequestTooLargeError
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, StreamEvent
 
@@ -26,6 +27,7 @@ from core_harness.context import (HarnessState, bound_tool_result, estimate_comp
                                   estimate_prompt_tokens, message_size_breakdown, normalize_tool_protocol,
                                   with_turn_context)
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, with_ended, with_started
+from core_harness.request_projection import project_images, reduce_request
 from core_harness.types import (EVENT_SCHEMA_VERSION, Answer, HarnessCancelled, HarnessLimitExceeded,
                                 HarnessResult, Interrupt, Op, PendingToolCall, RunLimits, SettingsSource, Tool,
                                 ToolCall, ToolResult, UsageTotals, UserInput, current_tool_call_id, event_name,
@@ -369,7 +371,8 @@ class _Run:
             estimate = estimate_prompt_tokens(request)
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
-        streamed = await self.stream(request, estimate, turn_started)
+        streamed, request = await self.stream(request, estimate, turn_started)
+        estimate = estimate_prompt_tokens(request)
 
         sizes = message_size_breakdown(request)
         budget = streamed.budget_tokens
@@ -403,21 +406,41 @@ class _Run:
         self.messages[:] = compacted
         return estimate_prompt_tokens(self.messages)
 
-    async def stream(self, request: List[Message], estimate: int, turn_started: float) -> StreamedTurn:
+    async def stream(self, request: List[Message], estimate: int, turn_started: float) -> tuple[StreamedTurn, List[Message]]:
         h = self.h
         streamed = StreamedTurn(budget_tokens=estimate, estimated_message_tokens=estimate)
         first_output_ms = None
-        async for event in self.provider_events(request):
-            if first_output_ms is None and (event.type == "toolcall_start" or (
-                    event.type in {"text_delta", "reasoning_delta"} and event.delta)):
-                first_output_ms = round((time.monotonic() - turn_started) * 1000)
-            await dispatch_stream_event(event, turn=self.turn, usage=self.usage, streamed=streamed,
-                                        emit=h.emit, model_id=str(h.model_id or ""))
+        for attempt in range(4):
+            projected = project_images(request)
+            if projected is not request:
+                await h.emit("context_image_projection", {"turn": self.turn, "message":
+                    "Older images were omitted from the model request to limit its size. Original images are retained."})
+            saw_event = False
+            try:
+                async for event in self.provider_events(projected):
+                    saw_event = True
+                    if first_output_ms is None and (event.type == "toolcall_start" or (
+                            event.type in {"text_delta", "reasoning_delta"} and event.delta)):
+                        first_output_ms = round((time.monotonic() - turn_started) * 1000)
+                    await dispatch_stream_event(event, turn=self.turn, usage=self.usage, streamed=streamed,
+                                                emit=h.emit, model_id=str(h.model_id or ""))
+                break
+            except RequestTooLargeError:
+                reduced = reduce_request(projected) if not saw_event and attempt < 3 else None
+                if reduced is None:
+                    raise
+                request = reduced
+                await h.emit("model_retry_scheduled", {"turn": self.turn, "retry_after": 0.0,
+                    "attempt": attempt + 1, "reason": "request_too_large", "resets_stream": False,
+                    "message": "Request too large; retrying with a smaller projection. Original conversation is retained."})
+        estimate = estimate_prompt_tokens(projected)
+        streamed.estimated_message_tokens = estimate
         if not streamed.saw_usage:
-            await self.estimate_usage(request, streamed)
+            streamed.budget_tokens = estimate
+            await self.estimate_usage(projected, streamed)
         await h.emit("turn_completed", with_ended({"turn": self.turn, "had_tool_calls": bool(streamed.pending_calls),
                                                    "first_output_ms": first_output_ms}, turn_started))
-        return streamed
+        return streamed, projected
 
     async def provider_events(self, request: List[Message]) -> AsyncIterator[StreamEvent]:
         h = self.h

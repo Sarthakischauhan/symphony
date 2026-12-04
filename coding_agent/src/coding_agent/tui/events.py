@@ -427,6 +427,9 @@ class EventPresenter:
             "usage": self._on_usage,
             "context": self._on_context,
             "context_warning": self._on_context_warning,
+            "context_image_projection": lambda payload: self.view.add_notice(
+                str(payload.get("message") or "Older images omitted; originals retained."), "warning"
+            ),
             "compaction_started": self._on_compaction_started,
             "compaction_completed": self._on_compaction_completed,
             "paused": self._on_paused,
@@ -725,7 +728,9 @@ class EventPresenter:
         self.state.detail = "failed"
         self.view.set_thinking("Stopped with an error")
         self._show_banner("run_failed", payload)
-        self.view.finish_process("Stopped with an error", collapse=False)
+        message = " ".join(str(payload.get("message") or "").split())
+        title = f"Stopped with an error: {message[:500]}" if message else "Stopped with an error"
+        self.view.finish_process(title, collapse=False)
 
     def _on_run_cancelled(self, payload: Mapping[str, Any]) -> None:
         self._finish_reasoning()
