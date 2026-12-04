@@ -1011,7 +1011,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dotenv", specifier = ">=0.9.9" },
-    { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "fastapi", specifier = ">=0.115.0,<0.142" },
     { name = "symphony-core", editable = "core_ai" },
     { name = "symphony-harness", editable = "core_harness" },
     { name = "uvicorn", specifier = ">=0.32.0" },

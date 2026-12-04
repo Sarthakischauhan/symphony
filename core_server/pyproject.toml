@@ -13,7 +13,9 @@ dependencies = [
     "symphony-core>=0.0.11",
     "symphony-harness>=0.0.14",
     "dotenv>=0.9.9",
-    "fastapi>=0.115.0",
+    # 0.142 pulls in OpenTelemetry and 0.165 calls get_logger with three positional
+    # arguments; opentelemetry-api 1.46 accepts one, so every request 500s.
+    "fastapi>=0.115.0,<0.142",
     # Plain uvicorn (asyncio + h11): the [standard] extra only adds uvloop, httptools and
     # watchfiles (about 19 MB), and nothing here serves WebSockets or uses --reload.
     "uvicorn>=0.32.0",
