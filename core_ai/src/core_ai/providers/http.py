@@ -40,13 +40,7 @@ _SSL_MAC_MARKERS = (
 )
 
 _RETRYABLE_HTTP_STATUSES = {408, 409, 429}
-
-
-def is_retryable_http_status(status: int) -> bool:
-    """True for statuses `stream_with_retries` will retry."""
-    return status in _RETRYABLE_HTTP_STATUSES or status >= 500
-
-
+_PAYLOAD_TOO_LARGE_STATUSES = {400, 413, 422}
 _PAYLOAD_TOO_LARGE_MARKERS = (
     "context length",
     "entity too large",
@@ -57,6 +51,11 @@ _PAYLOAD_TOO_LARGE_MARKERS = (
     "request too large",
     "too many tokens",
 )
+
+
+def is_retryable_http_status(status: int) -> bool:
+    """True for statuses `stream_with_retries` will retry."""
+    return status in _RETRYABLE_HTTP_STATUSES or status >= 500
 
 
 class RequestTooLargeError(httpx.HTTPStatusError):
@@ -72,7 +71,7 @@ def payload_too_large(response: httpx.Response) -> bool:
     """True when an HTTP error means the request body itself was rejected."""
     if response.status_code == 413:
         return True
-    if response.status_code not in {400, 422}:
+    if response.status_code not in _PAYLOAD_TOO_LARGE_STATUSES:
         return False
     try:
         detail = response.text or ""
