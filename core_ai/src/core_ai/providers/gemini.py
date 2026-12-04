@@ -8,7 +8,7 @@ from core_ai.content import split_text_and_images, to_gemini_parts
 from core_ai.models.registry import get_model
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.connection_pool import provider_client
-from core_ai.providers.http import iter_sse_json, stream_with_retries
+from core_ai.providers.http import iter_sse_json, stream_with_retries, raise_if_request_too_large
 from core_ai.types import Message, StreamEvent
 
 
@@ -74,6 +74,7 @@ class GeminiProvider(BaseProvider):
             timeout=120.0,
         )
         if response.status_code >= 400:
+            raise_if_request_too_large(response)
             raise RuntimeError(_http_error(response))
         body = response.json()
         return _first_inline_image(body)
@@ -120,6 +121,7 @@ class GeminiProvider(BaseProvider):
             timeout=60.0,
         ) as response:
             if response.status_code >= 400:
+                raise_if_request_too_large(response)
                 await response.aread()
                 raise httpx.HTTPStatusError(
                     _http_error(response),

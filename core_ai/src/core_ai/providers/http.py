@@ -47,6 +47,20 @@ def is_retryable_http_status(status: int) -> bool:
     return status in _RETRYABLE_HTTP_STATUSES or status >= 500
 
 
+class RequestTooLargeError(httpx.HTTPStatusError):
+    """A provider rejected the request payload with HTTP 413."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        super().__init__("Request too large for the provider. Reduce the input and try again.",
+                         request=response.request, response=response)
+        self.status_code = response.status_code
+
+
+def raise_if_request_too_large(response: httpx.Response) -> None:
+    if response.status_code == 413:
+        raise RequestTooLargeError(response)
+
+
 class RetryableStreamError(RuntimeError):
     """A provider-reported stream failure that is safe to request again."""
 
@@ -265,6 +279,8 @@ async def stream_with_retries(
                 yield event
             return
         except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413:
+                raise_if_request_too_large(exc.response)
             if not is_retryable(exc) or attempt >= max_retries:
                 raise
             attempt += 1

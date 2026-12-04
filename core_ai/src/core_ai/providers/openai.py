@@ -16,6 +16,7 @@ from core_ai.providers.http import (
     is_retryable_http_status,
     iter_sse_json,
     stream_with_retries,
+    raise_if_request_too_large,
 )
 from core_ai.types import Message, StreamEvent
 
@@ -373,6 +374,7 @@ class OpenAIProvider(BaseProvider):
             timeout=120.0,
         )
         if response.status_code >= 400:
+            raise_if_request_too_large(response)
             raise RuntimeError(_http_error(response))
         payload = response.json()
         data = payload.get("data") if isinstance(payload, dict) else None
@@ -627,6 +629,7 @@ async def _raise_if_http_error(response: httpx.Response) -> None:
     if response.status_code < 400:
         return
     await response.aread()
+    raise_if_request_too_large(response)
     detail = _http_error(response)
     if is_retryable_http_status(response.status_code):
         raise httpx.HTTPStatusError(

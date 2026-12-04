@@ -15,6 +15,7 @@ dependencies = [
     # Symphony Web serves core_server's run routes.
     "symphony-server>=0.0.1",
     "pydantic>=2.12.0",
+    "pillow>=10.0.0",
     # coding_agent.tls: stdlib HTTPS on uv-managed Pythons without a CA store.
     "certifi>=2024.2.2",
     "pyyaml>=6.0.3",

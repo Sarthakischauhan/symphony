@@ -68,6 +68,8 @@ uv run --package symphony-code symphony --workspace /path/to/project
 
 The current directory is the default workspace. Check the checkout with `uv run pytest`. The published packages match their corresponding releases; `main` can contain newer changes that are not on PyPI yet.
 
+For video sampling with the checkout's `read_file`, install FFmpeg separately and put both `ffmpeg` and `ffprobe` on PATH. They are optional for text and images.
+
 ## Your first coding task
 
 This walkthrough takes you to a change you can inspect on disk. If Symphony is not installed yet, follow [Install Symphony](#install-symphony) first. A source checkout is optional.
@@ -323,7 +325,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 
 | Tool | Use |
 | --- | --- |
-| `read_file` | Read a workspace file |
+| `read_file` | Read text or images, or sample video frames |
 | `write_file` | Create or replace a file |
 | `patch` | Apply a targeted text change |
 | `search` | Find files and matching text |
@@ -334,6 +336,12 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
+
+### Reading images and video
+
+`read_file` returns images inline. Images larger than 2048 pixels on either side or over the configured output byte limit are resized or re-encoded; BMP and TIFF are re-encoded. When an animated image requires conversion, only its first frame is returned. Compressed image input is limited to 64 MiB, and unsafe decompression is rejected.
+
+For video files (MP4, M4V, MOV, MKV, WebM, AVI, MPEG, MPG, OGV, TS), `read_file` samples evenly spaced JPEG frames, not audio or the complete video. Set `frames` (1–8, default 4), `start` and `end` (seconds, up to 86400; end defaults to duration). Labels show requested times; decoded frames may be later. Each frame is bounded to 768 pixels on either side and 2 MB. Both `ffmpeg` and `ffprobe` must be installed on PATH. Video files are fed to FFmpeg through a restricted pipe to prevent opening external resources.
 
 ### Questions
 
