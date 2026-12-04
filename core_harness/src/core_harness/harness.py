@@ -432,7 +432,7 @@ class _Run:
                 request = reduced
                 await h.emit("model_retry_scheduled", {"turn": self.turn, "retry_after": 0.0,
                     "attempt": attempt + 1, "reason": "request_too_large", "resets_stream": False,
-                    "message": "Request too large; retrying with older context omitted or tool results truncated. Original conversation is retained."})
+                    "message": "Request too large; retrying with a smaller projection. Original conversation is retained."})
         estimate = estimate_prompt_tokens(projected)
         streamed.estimated_message_tokens = estimate
         if not streamed.saw_usage:

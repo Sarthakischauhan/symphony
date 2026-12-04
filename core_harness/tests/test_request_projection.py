@@ -30,6 +30,58 @@ def test_image_budget_protects_latest_user_and_tool_batch():
     assert reduce_request(projected) is None
 
 
+def test_reduce_request_drops_one_old_exchange_then_shrinks_text():
+    old = [
+        Message(role="user", content="first"),
+        Message(role="assistant", content="answer"),
+        Message(role="user", content="second"),
+        Message(role="tool", tool_call_id="x", content="y" * 3000),
+    ]
+    reduced = reduce_request(old)
+    assert reduced is not None
+    assert [message.content for message in reduced[:2]] == [
+        "[Earlier context omitted due to request size.]",
+        "second",
+    ]
+    assert old[0].content == "first"
+    again = reduce_request(reduced)
+    assert again is not None
+    assert len(again[-1].content) < len(reduced[-1].content)
+    assert reduced[-1].content == "y" * 3000
+
+
+def test_payload_too_large_400_retries_like_413():
+    async def run():
+        events, requests = [], []
+
+        async def emit(name, payload):
+            events.append((name, payload))
+
+        runner = _Run(SimpleNamespace(emit=emit, model_id="test", limits=SimpleNamespace(max_runtime_seconds=None)), "session")
+
+        async def provider(request):
+            requests.append(request)
+            if len(requests) == 1:
+                response = httpx.Response(400, text="prompt is too long", request=httpx.Request("POST", "https://example.com"))
+                raise RequestTooLargeError(response)
+            yield StreamEvent(type="usage", prompt_tokens=9, completion_tokens=1, total_tokens=10)
+
+        runner.provider_events = provider
+        messages = [
+            Message(role="user", content="first"),
+            Message(role="assistant", content="old"),
+            Message(role="user", content="second"),
+        ]
+        streamed, projected = await runner.stream(messages, 0, time.monotonic())
+        assert streamed.budget_tokens == 9
+        assert projected[0].content.startswith("[Earlier context omitted")
+        assert messages[0].content == "first"
+        assert any(payload.get("reason") == "request_too_large" for name, payload in events if name == "model_retry_scheduled")
+        return len(requests)
+
+    assert asyncio.run(run()) == 2
+
+
 def test_retry_bounded_before_events_and_preserves_usage():
     async def run(after_event=False, always_fail=False):
         events, requests = [], []

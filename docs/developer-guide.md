@@ -474,12 +474,13 @@ Emitted when a provider keeps the current turn alive after a retryable rate
 limit, SSL MAC error, server, connection, or in-stream error. Providers honor
 `Retry-After` and otherwise use capped exponential backoff. Hard errors are
 retried up to three times. When `resets_stream` is true, consumers should
-discard partial output from the failed attempt. An HTTP 413 before any provider
-stream event can instead trigger up to three immediate retries with `reason` set
-to `request_too_large`, `resets_stream` false, and a user-facing `message`.
-These retries project older context or truncate tool results without modifying
-stored conversation history. The projection is per model turn, so a later turn
-may retry again with full history.
+discard partial output from the failed attempt. A payload-too-large rejection
+before any provider stream event can instead trigger up to three immediate
+retries with `reason` set to `request_too_large`, `resets_stream` false, and a
+user-facing `message`. HTTP 413 counts, as do 400 and 422 responses whose body
+says the request or context is too large. Each retry sends a smaller projection
+and leaves stored conversation history unchanged. The projection is per model
+turn, so a later turn may retry again from the full history.
 
 ```json
 {

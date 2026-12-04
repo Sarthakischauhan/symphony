@@ -46,38 +46,81 @@ def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES
     return result
 
 
+_OMITTED = "[Earlier context omitted due to request size.]"
+_TRUNCATED = "\n[Content truncated due to request size.]"
+_MEDIA_OMITTED = {"type": "text", "text": "[Media omitted due to request size.]"}
+
+
+def _shrink_text(text: str, floor: int) -> str:
+    if len(text) <= floor:
+        return text
+    return text[:max(floor, len(text) // 2)] + _TRUNCATED
+
+
+def _shrink_content(content, *, floor: int, drop_media: bool):
+    if isinstance(content, str):
+        shrunk = _shrink_text(content, floor)
+        return shrunk if shrunk != content else None
+    if not isinstance(content, list):
+        return None
+    parts = []
+    changed = False
+    for part in content:
+        if not isinstance(part, dict):
+            parts.append(part)
+            continue
+        kind = part.get("type")
+        text = part.get("text")
+        if kind in ("text", "input_text") and isinstance(text, str) and len(text) > floor:
+            parts.append({**part, "text": _shrink_text(text, floor)})
+            changed = True
+        elif drop_media and kind in ("image", "image_url", "input_image"):
+            parts.append(_MEDIA_OMITTED)
+            changed = True
+        else:
+            parts.append(part)
+    return parts if changed else None
+
+
 def reduce_request(messages: list[Message]) -> list[Message] | None:
-    """Remove complete old exchanges, then shorten tool text; preserve user input and active media."""
-    users = [i for i, m in enumerate(messages) if m.role == "user"]
-    marker = "[Earlier assistant and tool context omitted due to request size.]"
-    spans = [(a, b) for a, b in zip(users, users[1:]) if messages[a + 1:b]
-             and all(m.role in ("assistant", "tool") for m in messages[a + 1:b])
-             and not (b == a + 2 and messages[a + 1].content == marker)]
+    """Shrink one request that a provider rejected for size. History is not modified.
+
+    The first pass drops the oldest complete exchange. Later passes halve tool
+    text, then assistant text, then older media. The latest user message stays
+    intact. Media in the newest trailing tool batch stays too; its text can shrink.
+    """
+    if not messages:
+        return None
+    users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED]
+    spans = [(a, b) for a, b in zip(users, users[1:]) if b > a + 1]
     if spans:
+        start, end = spans[0]
         result = list(messages)
-        for a, b in reversed(spans):
-            result[a + 1:b] = [Message(role="assistant", content=marker)] if (a, b) == spans[0] else []
+        result[start:end] = [Message(role="user", content=_OMITTED)]
         return result
-    result = list(messages)
     active = len(messages)
     while active and messages[active - 1].role == "tool":
         active -= 1
-    for i, m in enumerate(messages):
-        if m.role != "tool":
+    latest_user = users[-1] if users else None
+    result = list(messages)
+    for role, floor in (("tool", 1024), ("assistant", 1024), ("tool", 256), ("assistant", 256)):
+        changed = _replace_shrunk(result, role=role, floor=floor, drop_media=False, skip={latest_user})
+        if changed:
+            return result
+    changed = _replace_shrunk(result, role="tool", floor=256, drop_media=True, skip=set(range(active, len(result))))
+    if changed:
+        return result
+    changed = _replace_shrunk(result, role="assistant", floor=256, drop_media=True, skip={latest_user})
+    return result if changed else None
+
+
+def _replace_shrunk(messages, *, role, floor, drop_media, skip):
+    changed = False
+    for i, message in enumerate(messages):
+        if message.role != role or i in skip:
             continue
-        content = m.content
-        if isinstance(content, str) and len(content) > 1024:
-            result[i] = m.model_copy(update={"content": content[:max(512, len(content) // 2)] + "\n[Tool result truncated due to request size.]"})
-        elif isinstance(content, list):
-            parts = []
-            for part in content:
-                if isinstance(part, dict) and part.get("type") in ("text", "input_text") and isinstance(part.get("text"), str) and len(part["text"]) > 1024:
-                    text = part["text"]
-                    parts.append({**part, "text": text[:max(512, len(text) // 2)] + "\n[Tool result truncated due to request size.]"})
-                elif isinstance(part, dict) and part.get("type") in ("image", "image_url", "input_image") and i < active:
-                    parts.append({"type": "text", "text": "[Tool media omitted due to request size.]"})
-                else:
-                    parts.append(part)
-            if parts != content:
-                result[i] = m.model_copy(update={"content": parts})
-    return result if any(a is not b for a, b in zip(result, messages)) else None
+        shrunk = _shrink_content(message.content, floor=floor, drop_media=drop_media)
+        if shrunk is not None:
+            messages[i] = message.model_copy(update={"content": shrunk})
+            changed = True
+    return changed

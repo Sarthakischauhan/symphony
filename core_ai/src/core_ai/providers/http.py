@@ -47,8 +47,20 @@ def is_retryable_http_status(status: int) -> bool:
     return status in _RETRYABLE_HTTP_STATUSES or status >= 500
 
 
+_PAYLOAD_TOO_LARGE_MARKERS = (
+    "context length",
+    "entity too large",
+    "maximum context",
+    "payload too large",
+    "prompt is too long",
+    "request entity too large",
+    "request too large",
+    "too many tokens",
+)
+
+
 class RequestTooLargeError(httpx.HTTPStatusError):
-    """A provider rejected the request payload with HTTP 413."""
+    """A provider or gateway rejected the request because its payload was too large."""
 
     def __init__(self, response: httpx.Response) -> None:
         super().__init__("Request too large for the provider. Reduce the input and try again.",
@@ -56,8 +68,22 @@ class RequestTooLargeError(httpx.HTTPStatusError):
         self.status_code = response.status_code
 
 
-def raise_if_request_too_large(response: httpx.Response) -> None:
+def payload_too_large(response: httpx.Response) -> bool:
+    """True when an HTTP error means the request body itself was rejected."""
     if response.status_code == 413:
+        return True
+    if response.status_code not in {400, 422}:
+        return False
+    try:
+        detail = response.text or ""
+    except httpx.ResponseNotRead:
+        detail = ""
+    detail = detail.lower()
+    return any(marker in detail for marker in _PAYLOAD_TOO_LARGE_MARKERS)
+
+
+def raise_if_request_too_large(response: httpx.Response) -> None:
+    if payload_too_large(response):
         raise RequestTooLargeError(response)
 
 
@@ -279,7 +305,7 @@ async def stream_with_retries(
                 yield event
             return
         except Exception as exc:
-            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413:
+            if isinstance(exc, httpx.HTTPStatusError):
                 raise_if_request_too_large(exc.response)
             if not is_retryable(exc) or attempt >= max_retries:
                 raise
