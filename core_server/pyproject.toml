@@ -10,8 +10,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "symphony-core>=0.0.11",
-    "symphony-harness>=0.0.14",
+    "symphony-core>=0.0.12",
+    "symphony-harness>=0.0.15",
     "dotenv>=0.9.9",
     # 0.142 pulls in OpenTelemetry and 0.165 calls get_logger with three positional
     # arguments; opentelemetry-api 1.46 accepts one, so every request 500s.
