@@ -37,6 +37,8 @@ uv tool install symphony-code
 symphony --workspace /path/to/project
 ```
 
+Drawing Mermaid diagrams in the TUI needs the optional `diagrams` extra: `uv tool install 'symphony-code[diagrams]'`. Without it, a ` ```mermaid ` block shows as a plain code block.
+
 Upgrade later with `uv tool upgrade symphony-code`. Run it once without installing the tool with `uvx symphony-code --workspace /path/to/project`.
 
 To depend on a package from a project:

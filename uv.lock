@@ -852,6 +852,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "termaid" },
 ]
 
 [package.metadata]
@@ -863,6 +864,7 @@ dev = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.15.0" },
+    { name = "termaid", specifier = ">=0.9.0" },
 ]
 
 [[package]]
@@ -900,8 +902,12 @@ dependencies = [
     { name = "symphony-core" },
     { name = "symphony-harness" },
     { name = "symphony-server" },
-    { name = "termaid" },
     { name = "textual" },
+]
+
+[package.optional-dependencies]
+diagrams = [
+    { name = "termaid" },
 ]
 
 [package.dev-dependencies]
@@ -918,9 +924,10 @@ requires-dist = [
     { name = "symphony-core", editable = "core_ai" },
     { name = "symphony-harness", editable = "core_harness" },
     { name = "symphony-server", editable = "core_server" },
-    { name = "termaid", specifier = ">=0.9.0" },
+    { name = "termaid", marker = "extra == 'diagrams'", specifier = ">=0.9.0" },
     { name = "textual", specifier = ">=8.2.8" },
 ]
+provides-extras = ["diagrams"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.1.1" }]

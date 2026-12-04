@@ -16,6 +16,8 @@ dev = [
     # .agents/skills/symphony-tui-e2e/scripts/drive_tui.py draws its frames with Pillow.
     "pillow>=12.3.0",
     "pyte>=0.8.2",
+    # Tests cover the TUI's Mermaid drawing, which ships in symphony-code[diagrams].
+    "termaid>=0.9.0",
     "ruff>=0.15.0",
 ]
 

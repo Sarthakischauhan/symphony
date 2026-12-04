@@ -904,7 +904,11 @@ class DeferredMarkdown:
 
 
 def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
-    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown."""
+    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown.
+
+    termaid ships in the optional ``symphony-code[diagrams]`` extra; without it
+    each fence stays in the markdown and shows as a plain code block.
+    """
     diagrams: list[Text] = []
 
     def draw(match: re.Match[str]) -> str:
@@ -913,7 +917,9 @@ def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
             return match.group(0)
         try:
             from termaid import render_rich
-
+        except ImportError:
+            return match.group(0)
+        try:
             diagrams.append(render_rich(source))
         except Exception as exc:  # noqa: BLE001
             diagrams.append(Text(f"Could not render diagram ({exc}).", style="#c67b82"))
