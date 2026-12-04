@@ -1,24 +1,28 @@
+import { memo } from "react";
 import { ProviderLogo } from "@sarchauhan/chat";
 import { Folder, GitBranch, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ContextMeter } from "./ContextMeter";
 import { modelParts, type Catalog } from "./catalog";
-import type { State } from "./events";
+import type { ContextGauge, UsageBreakdown } from "./events";
 import type { Workspace } from "./frames";
-import type { Session } from "./Sidebar";
 
-export function Topbar({
+export const Topbar = memo(function Topbar({
   workspace,
   selected,
-  session,
-  state,
+  title,
+  canFork,
+  model,
   catalog,
   owned,
   connected,
   locked,
+  busy,
   forking,
   artifactsOpen,
+  context,
+  usage,
   onFork,
   onStop,
   onToggleArtifacts,
@@ -26,20 +30,24 @@ export function Topbar({
 }: {
   workspace: Workspace | null;
   selected: string;
-  session: Session | undefined;
-  state: State;
+  title: string;
+  canFork: boolean;
+  model: string;
   catalog: Catalog | null;
   owned: boolean;
   connected: boolean;
   locked: boolean;
+  busy: boolean;
   forking: boolean;
   artifactsOpen: boolean;
+  context: ContextGauge | null;
+  usage: UsageBreakdown | null;
   onFork: () => void;
   onStop: () => void;
   onToggleArtifacts: () => void;
   onResume: () => void;
 }) {
-  const shown = modelParts(catalog, state.model);
+  const shown = modelParts(catalog, model);
   return (
     <header className="topbar">
       <SidebarTrigger aria-label="Open session navigation" />
@@ -63,8 +71,7 @@ export function Topbar({
           )}
         </span>
         <span className="title" title={selected || undefined}>
-          {session?.first_message ||
-            (selected ? "Untitled session" : "New session")}
+          {title}
         </span>
       </div>
       {/* A live, connected session shows its context gauge; other
@@ -77,14 +84,14 @@ export function Topbar({
           {owned ? "reconnecting…" : locked ? "read only" : "history"}
         </span>
       )}
-      <ContextMeter context={state.context} usage={state.usage} />
-      {session && (
+      <ContextMeter context={context} usage={usage} />
+      {canFork && (
         <Button variant="outline" size="sm" disabled={forking} onClick={onFork}>
           Fork session
         </Button>
       )}
-      {state.model && (
-        <span className="model" title={state.model}>
+      {model && (
+        <span className="model" title={model}>
           {shown.provider && <ProviderLogo provider={shown.provider} />}
           {shown.name}
         </span>
@@ -100,7 +107,7 @@ export function Topbar({
           Artifacts
         </Button>
       )}
-      {owned && state.busy && (
+      {owned && busy && (
         <Button variant="outline" size="sm" onClick={onStop}>
           Stop run
         </Button>
@@ -112,4 +119,4 @@ export function Topbar({
       )}
     </header>
   );
-}
+});

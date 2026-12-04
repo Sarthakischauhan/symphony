@@ -94,14 +94,33 @@ export function App() {
     const el = scroller.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [state, selected]);
-  const handlers = useRef({ open, refresh });
-  handlers.current = { open, refresh };
+  const handlers = useRef({ open, refresh, fork, stop, selected, error });
+  handlers.current = { open, refresh, fork, stop, selected, error };
   const onCreate = useCallback(() => void handlers.current.open(""), []);
   const onSelect = useCallback(
     (id: string) => void handlers.current.open(id),
     [],
   );
   const onRefresh = useCallback(() => void handlers.current.refresh(), []);
+  const onFork = useCallback(
+    () => void handlers.current.fork(handlers.current.selected),
+    [],
+  );
+  const onStop = useCallback(
+    () => void handlers.current.stop(active.current[0] ?? ""),
+    [],
+  );
+  const onToggleArtifacts = useCallback(
+    () => setArtifactsOpen((open) => !open),
+    [],
+  );
+  const onResume = useCallback(() => {
+    const { selected, open, refresh, error } = handlers.current;
+    api(`sessions/${selected}/resume`, {})
+      .then(() => open(selected))
+      .then(refresh)
+      .catch(error);
+  }, []);
   const setSidebarOpenAndStore = useCallback((value: boolean) => {
     setSidebarOpen(value);
     localStorage.setItem("symphony-sidebar-open", String(value));
@@ -114,6 +133,8 @@ export function App() {
   const status = activity(state);
   const current = sessions.find((s) => s.session_id === selected);
   const locked = !!selected && !owned && !!current?.active;
+  const title =
+    current?.first_message || (selected ? "Untitled session" : "New session");
   useEffect(() => {
     document.title = pending.length
       ? "Needs your input · Symphony"
@@ -142,23 +163,22 @@ export function App() {
               <Topbar
                 workspace={workspace}
                 selected={selected}
-                session={current}
-                state={state}
+                title={title}
+                canFork={!!current}
+                model={state.model}
                 catalog={catalog}
                 owned={owned}
                 connected={connected}
                 locked={locked}
+                busy={state.busy}
                 forking={forking}
                 artifactsOpen={artifactsOpen}
-                onFork={() => void fork(selected)}
-                onStop={() => void stop(active.current[0] ?? "")}
-                onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)}
-                onResume={() =>
-                  api(`sessions/${selected}/resume`, {})
-                    .then(() => open(selected))
-                    .then(refresh)
-                    .catch(error)
-                }
+                context={state.context}
+                usage={state.usage}
+                onFork={onFork}
+                onStop={onStop}
+                onToggleArtifacts={onToggleArtifacts}
+                onResume={onResume}
               />
               {state.error && (
                 <p className="banner" role="alert">

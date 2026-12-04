@@ -166,8 +166,10 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   expect(meter.textContent).toContain("Output80");
   expect(meter.textContent).not.toContain("Reasoning");
   expect(meter.textContent).not.toContain("Cached");
-  // While the run is live the SDK send button becomes the stop control.
+  // While the run is live the SDK send button becomes the stop control,
+  // and the header shows Stop run from the derived busy flag.
   expect(screen.getByRole("button", { name: "Stop response" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop run" })).toBeTruthy();
   fireEvent.click(screen.getByText("Allow once"));
   const confirm = screen.getByRole("button", {
     name: /confirm|submit|send answer/i,
@@ -192,6 +194,7 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
     source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
   );
   await screen.findByRole("button", { name: "Send message" });
+  expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
   expect(source.readyState).toBe(1);
   // A background subagent's output after the run still reaches the page.
   await act(async () =>
