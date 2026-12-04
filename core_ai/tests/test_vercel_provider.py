@@ -75,6 +75,7 @@ def test_vercel_stream_uses_chat_completions() -> None:
     assert captured["authorization"] == "Bearer gw-key"
     assert payload["model"] == "anthropic/claude-sonnet-5"
     assert payload["stream_options"] == {"include_usage": True}
+    assert payload["providerOptions"] == {"gateway": {"caching": "auto"}}
     assert payload["max_tokens"] == 128
     assert "max_completion_tokens" not in payload
     assert "reasoning_effort" not in payload

@@ -147,6 +147,33 @@ def test_openai_responses_reports_cached_input_tokens() -> None:
     assert (usage.prompt_tokens, usage.cache_read_tokens) == (3000, 2944)
 
 
+def test_chat_usage_normalizes_cache_writes_and_deepseek_cache_hits() -> None:
+    for details, hit, expected_read, expected_write in (
+        ({"cached_tokens": 10, "cache_write_tokens": 20}, 99, 10, 20),
+        ({"cached_tokens": 0, "cache_write_tokens": 0}, 99, 0, 0),
+        ({"cached_tokens": None}, 30, 30, None),
+        ({}, None, None, None),
+    ):
+        payload = {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 2,
+                   "prompt_tokens_details": details, "prompt_cache_hit_tokens": hit}}
+        body = _sse(json.dumps(payload), "[DONE]")
+        provider = OpenAIProvider(api_key="test", transport=_mock(body))
+        [usage] = _usage(provider, "o4-mini")
+        assert (usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (
+            100, expected_read, expected_write
+        )
+
+
+def test_responses_usage_normalizes_cache_writes_on_incomplete_response() -> None:
+    body = _sse(
+        '{"type":"response.incomplete","response":{"usage":{"input_tokens":100,"output_tokens":5,'
+        '"total_tokens":105,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":80}}}}',
+    )
+    provider = OpenAIProvider(api_key="test", transport=_mock(body))
+    [usage] = _usage(provider, "gpt-5.4")
+    assert (usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (100, 0, 80)
+
+
 def test_anthropic_reports_one_usage_with_cache_reads_and_writes_in_the_prompt() -> None:
     body = _sse(
         '{"type":"message_start","message":{"usage":{"input_tokens":12,'
