@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.14
+
+Release: `symphony-code` and `symphony-harness` 0.0.14, `symphony-core` 0.0.11, and `symphony-server` 0.0.2.
+
+- Bound oversized model requests. Providers that reject a payload as too large raise `RequestTooLargeError`, and the harness retries with a smaller projection while keeping the stored conversation. Older inline images drop out of the request once it passes 20 MB.
+- `read_file` bounds image requests and samples video instead of sending the whole file.
+- Gemini tool calls get a unique id when the provider omits one, so a later call no longer overwrites an earlier card.
+- Compaction runs off the message pump and stays on the banner above the composer, including on a subagent screen. Resuming a conversation restores its workspace.
+- Thought timing runs from the turn start to the last thought text. A `config_changed` event shows as a short notice.
+- Links, artifacts, and Symphony Web open through a local opener that leaves the terminal's stdio alone.
+- Mermaid diagrams in the TUI are an optional `diagrams` extra (`termaid`). Install with `uv tool install 'symphony-code[diagrams]'` or `install.sh --diagrams`. Without it, a mermaid fence stays a code block.
+- `symphony-server` depends on plain `uvicorn` instead of `uvicorn[standard]`.
+- Symphony Web follows the OS light and dark theme, ships only the Geist weights it uses, and keeps the message list from re-rendering the world on every keystroke.
+- The installer runs `symphony doctor` after install and update. A self-update prints doctor and frontend-build output when those steps fail.
+
 ## 0.0.13
 
 Release: `symphony-code` and `symphony-harness` 0.0.13, `symphony-core` 0.0.10, and `symphony-server` 0.0.1.
