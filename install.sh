@@ -158,7 +158,7 @@ has_diagrams_extra() {
 
 package_spec() {
     if want_diagrams || has_diagrams_extra; then
-        printf '%s\n' "$PACKAGE[diagrams]==$version"
+        printf '%s\n' "${PACKAGE}[diagrams]==$version"
     else
         printf '%s\n' "$PACKAGE==$version"
     fi
