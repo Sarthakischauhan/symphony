@@ -7,8 +7,10 @@
 # Re-running upgrades.
 #
 # Environment:
-#   SYMPHONY_VERSION  release to install, e.g. 0.0.1 or v0.0.1 (default: latest release)
+#   SYMPHONY_VERSION   release to install, e.g. 0.0.1 or v0.0.1 (default: latest release)
+#   SYMPHONY_DIAGRAMS  set to 1 to install the diagrams extra (Mermaid in the TUI)
 # Options:
+#   --diagrams        install symphony-code[diagrams] (same as SYMPHONY_DIAGRAMS=1)
 #   --uninstall       remove the Symphony uv tool
 #   -h, --help        show this help
 #
@@ -35,10 +37,15 @@ usage() {
     cat <<USAGE
 Symphony installer
 
-Usage: sh install.sh [--uninstall] [--help]
+Usage: sh install.sh [--diagrams] [--uninstall] [--help]
 
 Environment:
-  SYMPHONY_VERSION  release to install (e.g. 0.0.1); default: latest GitHub release
+  SYMPHONY_VERSION   release to install (e.g. 0.0.1); default: latest GitHub release
+  SYMPHONY_DIAGRAMS  set to 1 to install the diagrams extra (Mermaid in the TUI)
+
+Re-running keeps an already-installed diagrams extra (detected with
+uv tool list --show-extras). Pass --diagrams or SYMPHONY_DIAGRAMS=1
+to add it on a first install or a machine that does not have it yet.
 USAGE
 }
 
@@ -124,13 +131,53 @@ check_path() {
     printf '\n    %s\n\n' "$line"
 }
 
+want_diagrams() {
+    case "${SYMPHONY_DIAGRAMS:-}" in
+        1 | true | yes | TRUE | YES | True) return 0 ;;
+    esac
+    [ "${diagrams:-}" = 1 ]
+}
+
+# The already-installed tool's extras, from `uv tool list --show-extras`
+# (e.g. "symphony-code v0.0.13 [extras: diagrams]").
+has_diagrams_extra() {
+    list=$("$UV" tool list --show-extras 2>/dev/null) || return 1
+    line=$(printf '%s\n' "$list" | grep "^$PACKAGE " | head -n 1)
+    [ -n "$line" ] || return 1
+    case "$line" in
+        *'[extras:'*)
+            extras=${line#*'[extras:'}
+            extras=${extras%%']'*}
+            case ",$(printf '%s' "$extras" | tr -d ' ')," in
+                *,diagrams,*) return 0 ;;
+            esac
+            ;;
+    esac
+    return 1
+}
+
+package_spec() {
+    if want_diagrams || has_diagrams_extra; then
+        printf '%s\n' "$PACKAGE[diagrams]==$version"
+    else
+        printf '%s\n' "$PACKAGE==$version"
+    fi
+}
+
 do_install() {
     detect_platform
     ensure_uv
     resolve_version
-    say "installing $PACKAGE==$version as a uv tool (re-running upgrades)"
-    "$UV" tool install --force --python ">=3.11" "$PACKAGE==$version" ||
-        err "uv tool install $PACKAGE==$version failed." \
+    spec=$(package_spec)
+    if want_diagrams; then
+        say "installing $spec as a uv tool (re-running upgrades)"
+    elif has_diagrams_extra; then
+        say "installing $spec as a uv tool (keeping the already-installed diagrams extra)"
+    else
+        say "installing $spec as a uv tool (re-running upgrades)"
+    fi
+    "$UV" tool install --force --python ">=3.11" "$spec" ||
+        err "uv tool install $spec failed." \
             "Check that version $version exists on PyPI (https://pypi.org/project/$PACKAGE/) and your network is up."
     bindir=$("$UV" tool dir --bin 2>/dev/null) || bindir="$HOME/.local/bin"
     say "running $COMMAND doctor --check --offline"
@@ -154,6 +201,7 @@ main() {
     action=install
     for arg in "$@"; do
         case "$arg" in
+            --diagrams) diagrams=1 ;;
             --uninstall) action=uninstall ;;
             -h | --help) usage; exit 0 ;;
             *) err "unknown option: $arg" "Run with --help for usage." ;;
