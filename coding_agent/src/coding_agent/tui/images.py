@@ -186,7 +186,12 @@ def _resolve_image_path(token: str) -> Path | None:
         return None
     if raw.startswith("file://"):
         raw = unquote(urlparse(raw).path)
-    path = Path(raw).expanduser()
+    # A traceback or note can contain "~". expanduser raises when home is
+    # unknown; that is not an image drop, so the paste stays text.
+    try:
+        path = Path(raw).expanduser()
+    except RuntimeError:
+        return None
     if path.suffix.lower() not in IMAGE_EXTENSIONS:
         return None
     try:
