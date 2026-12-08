@@ -34,5 +34,6 @@ The following are directions, not promises or currently shipped behavior. Confir
 - Improve usability and operational tooling for long-running and unattended agent sessions.
 - Continue evaluating provider compatibility and catalog refresh workflows.
 - Symphony Web: if the chat SDK adds adapter subscriptions and mid-run widget answers, move to the full `Chat` component. The composer props and token-driven widget chrome from chat-sdk#34 are already in use.
+- Native terminal client (`coding_agent/native-tui`): it draws the start card, transcript, tool rows, completed-run summary, approval and question cards, banners, composer and footer cell for cell as the Textual interface does. Still only in `--classic`: slash commands that open screens (`/model`, `/theme`, `/diff`, `/resume`, `/learning` and the rest), the subagent inspector and Ctrl+G/Ctrl+B panels, thought (reasoning) blocks, expanding tool rows and their detail drawer, image attachments, `@` file completion, the slash menu, mouse clicks, and `--resume`/`--profile`/`--unattended`. Packaging the compiled client into the wheel (platform wheels) is also open.
 
 Update this page when a concrete roadmap item is selected; detailed implementation plans belong with the associated work, not in the user documentation.

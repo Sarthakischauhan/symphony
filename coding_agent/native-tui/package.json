@@ -1,0 +1,21 @@
+{
+  "name": "symphony-native-tui",
+  "private": true,
+  "description": "Symphony's terminal client, built with Vercel's tui and compiled to a native binary with scriptc.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node src/main.ts",
+    "build": "scriptc build src/main.ts -o dist/symphony-tui",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "tui": "0.4.1"
+  },
+  "devDependencies": {
+    "scriptc": "0.5.2"
+  }
+}

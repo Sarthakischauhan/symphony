@@ -121,6 +121,24 @@ jobs:
       - name: No built frontend is tracked
         run: test -z "$(git ls-files -- coding_agent/src/coding_agent/web/static coding_agent/src/coding_agent/web/dist coding_agent/web-ui/dist)"
 
+  native-tui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: coding_agent/native-tui/package-lock.json
+      - name: Test and compile the native terminal client
+        working-directory: coding_agent/native-tui
+        run: |
+          npm ci
+          node node_modules/scriptc/scripts/install-native.mjs
+          npm test
+          npm run build
+          test -x dist/symphony-tui
+
   build:
     runs-on: ubuntu-latest
     steps:

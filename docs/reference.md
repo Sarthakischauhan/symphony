@@ -8,6 +8,10 @@ Use the [source installation guide](user-guide.md#install-symphony) before runni
 
 The default command opens Symphony Code. `symphony-code` and `coding-agent-tui` are aliases.
 
+Like opencode, `symphony` runs as a local server and a terminal client. It binds a free `127.0.0.1` port, starts the native terminal client (`coding_agent/native-tui`, built with Vercel's [`tui`](https://github.com/vercel-labs/tui) and compiled with scriptc) on your terminal, and serves the agent to it over HTTP and SSE until the client exits. The client uses the same routes as `symphony web`. While the client owns the terminal, the server's own output goes to `~/.symphony/logs/server.log`.
+
+The native client is used when one is available: `SYMPHONY_TUI_BIN`, a compiled client in the package, the checkout's `coding_agent/native-tui/dist/symphony-tui`, or the checkout's TypeScript under Node 24 or later. Otherwise, and with `--classic`, `--resume`, `--profile`, `--unattended`, `--no-learning`, or before any provider is configured, Symphony opens the Textual interface with the agent in-process.
+
 ```sh
 uv run --package symphony-code symphony [options]
 ```
@@ -21,6 +25,7 @@ uv run --package symphony-code symphony [options]
 | `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
+| `--classic` | Open the Textual interface with the agent in this process, instead of the local server and native client |
 
 Daily controls are in the [TUI guide](user-guide.md#use-the-terminal-interface); interactive commands are in the [slash-command reference](#slash-commands).
 
@@ -91,6 +96,19 @@ It reports one line per check: ✓ fine, · worth knowing, ! warning, ✗ broken
 | Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, and tidies unused lock files once they pile up |
 
 It also reports, without changing anything, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
+
+### `symphony serve` and `symphony attach`
+
+`symphony serve [--workspace PATH] [--model ID] [--port N]` runs the agent API alone, on `127.0.0.1`, until Ctrl-C. It prints the URL a client attaches with, `http://127.0.0.1:<port>/#<token>`. `symphony attach URL` opens the native terminal client on that server; the token may instead come from `SYMPHONY_SERVER_TOKEN`. Only loopback `http` URLs are accepted.
+
+Build the native client from a checkout with Node 24+ and clang:
+
+```sh
+cd coding_agent/native-tui
+npm ci
+npm test
+npm run build   # writes dist/symphony-tui
+```
 
 ### Other commands
 
