@@ -10,7 +10,6 @@ has and drops detail (recent rows, padding, the box) until it fits.
 from __future__ import annotations
 
 import asyncio
-import tomllib
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -27,19 +26,10 @@ from textual.message import Message
 from textual.widgets import Static
 
 from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.welcome_art import LOGO, RAINBOW, installed_version, load_art
 
 if TYPE_CHECKING:
     from coding_agent.addons.persistence.jsonl import JsonlPersistence
-
-LOGO = (
-    " ███████╗██╗   ██╗███╗   ███╗██████╗ ██╗  ██╗ ██████╗ ███╗   ██╗██╗   ██╗",
-    " ██╔════╝╚██╗ ██╔╝████╗ ████║██╔══██╗██║  ██║██╔═══██╗████╗  ██║╚██╗ ██╔╝",
-    " ███████╗ ╚████╔╝ ██╔████╔██║██████╔╝███████║██║   ██║██╔██╗ ██║ ╚████╔╝ ",
-    " ╚════██║  ╚██╔╝  ██║╚██╔╝██║██╔═══╝ ██╔══██║██║   ██║██║╚██╗██║  ╚██╔╝  ",
-    " ███████║   ██║   ██║ ╚═╝ ██║██║     ██║  ██║╚██████╔╝██║ ╚████║   ██║   ",
-    " ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ",
-)
-RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
 # The recent column needs this many cells before it sits beside the logo.
@@ -314,21 +304,6 @@ def gradient(lines: Sequence[str]) -> list[Text]:
     return out
 
 
-def load_art(workspace: Path) -> list[str]:
-    """``art`` from ``.symphony/dashboard.toml`` or ``dashboard.toml``, else the Symphony logo."""
-    for config in (workspace / ".symphony" / "dashboard.toml", workspace / "dashboard.toml"):
-        try:
-            with config.open("rb") as stream:
-                art = tomllib.load(stream).get("art")
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        if art is None:
-            break
-        # An explicit but malformed art setting shows no logo, as before.
-        return art if isinstance(art, list) and all(isinstance(line, str) for line in art) else []
-    return list(LOGO)
-
-
 def _count(value: int | None, noun: str) -> str:
     if value is None:
         return f"{noun}s…"
@@ -336,12 +311,7 @@ def _count(value: int | None, noun: str) -> str:
 
 
 def _installed_version() -> str:
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("symphony-code")
-    except PackageNotFoundError:
-        return ""
+    return installed_version()
 
 
 __all__ = ["LOGO", "RecentSession", "TIPS", "Welcome", "WelcomeFacts", "WelcomeSummary", "load_art"]

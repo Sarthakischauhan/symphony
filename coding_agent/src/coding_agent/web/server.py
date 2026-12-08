@@ -20,6 +20,7 @@ import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Optional
 from types import FrameType
 
 import uvicorn
@@ -45,12 +46,17 @@ def create_app(
     workspace: Path,
     model: str | None,
     *,
-    static: Path,
+    static: Optional[Path],
     origin: str,
     token: str,
+    client: str = "web",
 ) -> FastAPI:
-    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``."""
-    backend = CodingAgentBackend(workspace, model)
+    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``.
+
+    ``static`` is the built frontend, or None for the API alone. ``client`` names
+    whose sessions it opens and lists (``web`` or ``tui``).
+    """
+    backend = CodingAgentBackend(workspace, model, client=client)
     registry = build_default_registry()
 
     async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:

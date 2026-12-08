@@ -110,14 +110,18 @@ class LiveSession:
 class CodingAgentBackend:
     """``RunBackend`` and ``RunControl`` for the sessions Symphony Web holds."""
 
-    def __init__(self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None) -> None:
+    def __init__(
+        self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None, client: str = CLIENT
+    ) -> None:
         self.workspace = workspace
+        # Whose sessions these are: ``web`` for the browser, ``tui`` for the terminal client.
+        self.client = client
         self.model = model
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
         # The web client's sessions, read for history.
-        self.store = JsonlPersistence(sessions_dir(client=CLIENT))
-        self.store.client = CLIENT
+        self.store = JsonlPersistence(sessions_dir(client=client))
+        self.store.client = client
         self._opening = asyncio.Lock()
         self._closed = False
         # Tasks that put each run's end on its session stream.
@@ -137,7 +141,7 @@ class CodingAgentBackend:
             if session_id is not None and session_id in self.sessions:
                 return self.sessions[session_id]
             sid = session_id or str(uuid.uuid4())
-            lease = claim_session(sid, workspace=self.workspace, kind=CLIENT, model_id=model or self.model or "")
+            lease = claim_session(sid, workspace=self.workspace, kind=self.client, model_id=model or self.model or "")
             try:
                 sink = SessionSink(sid)
                 sink.saved = len(await self.store.load_events(session_id=sid))
@@ -152,7 +156,7 @@ class CodingAgentBackend:
     def _build(self, session_id: str, model: str | None, sink: SessionSink) -> CodingAgent:
         try:
             agent = build_agent(
-                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=CLIENT
+                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client
             )
         except Exception as exc:
             raise AgentStartError(
@@ -202,7 +206,8 @@ class CodingAgentBackend:
     async def interrupt(self, run_id: str) -> bool:
         """Stop the run's turn, or its slash command, or cancel it while queued. False once it has finished."""
         live = self._running(run_id)
-        if live is not None and live.agent.harness.submit(Interrupt()):
+        # A client's interrupt is a person cancelling, reported as the TUI reports Esc.
+        if live is not None and live.agent.harness.submit(Interrupt("user_cancel")):
             return True
         record = await self.manager.get(run_id)
         if record.status not in {"queued", "running"}:
