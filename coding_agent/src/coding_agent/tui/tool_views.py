@@ -1,4 +1,3 @@
-"""Richer tool views: image attachments, highlighted code, grouped call snapshots and the call-detail drawer."""
 from __future__ import annotations
 
 import re
@@ -52,7 +51,8 @@ from coding_agent.tui.tools import (
     tool_header_text,
     tool_label,
 )
-from coding_agent.tui.transcript import SelectableStatic, clip_text, return_composer_focus
+from coding_agent.tui.blocks import SelectableStatic
+from coding_agent.tui.transcript import clip_text, return_composer_focus
 
 if TYPE_CHECKING:
     from core_ai.types import Content
@@ -123,7 +123,6 @@ ROW_META = "tool_row"
 
 @dataclass(frozen=True)
 class ThoughtSnapshot:
-    """Display data retained after a completed reasoning widget is folded."""
 
     title: str
     content: str = ""
@@ -131,7 +130,6 @@ class ThoughtSnapshot:
 
 @dataclass(frozen=True)
 class ToolCallSnapshot:
-    """Display data retained after a live tool card is folded away."""
 
     call_id: str
     tool_name: str = "tool"
@@ -143,9 +141,7 @@ class ToolCallSnapshot:
     activity_reason: str = ""
     activity_group: str = ""
     duration: float | None = None
-    # The file a read or edit touched, so fold headers count distinct files.
     path: str = ""
-    # What reopens a finished call's details from its row. Not part of equality.
     record: ToolCallRecord | None = field(default=None, compare=False, repr=False)
 
     def counted(self) -> CountedCall:
@@ -247,7 +243,6 @@ HOVER_STYLE = Style(bgcolor="#262626")
 
 
 def verb_component(status: str) -> str:
-    """Return the verb's component class: danger when failed, warning while live."""
     if status == "failed":
         return NESTED_VERB_FAILED
     if status in LIVE_STATUSES:
@@ -256,14 +251,12 @@ def verb_component(status: str) -> str:
 
 
 def detail_preview(content: str, limit: int) -> str:
-    """A thought's markdown as one clipped line of plain text, markers stripped."""
     from coding_agent.tui.thinking import thinking_plain_text
 
     return clip_text(thinking_plain_text(content), limit)
 
 
 def guide_glyphs(is_last: bool) -> tuple[str, str]:
-    """Return the guide for a row's first line and for its continuation."""
     if is_last:
         return GUIDE_LAST, GUIDE_END
     return GUIDE_BRANCH, GUIDE_CONTINUE
@@ -279,11 +272,6 @@ def append_nested_row(
     *,
     row: Style | None = None,
 ) -> None:
-    """Append one row: guide, verb (coloured by status), then arguments.
-
-    ``row`` is layered over the verb and arguments: the click target and the
-    hover highlight of a row that opens its call's details.
-    """
     row = row or Style()
     text.append("\n")
     text.append(guide, style=styles[NESTED_GUIDE])
@@ -294,29 +282,12 @@ def append_nested_row(
 
 
 def append_continuation(text: Text, styles: Mapping[str, Style], guide: str, content: str) -> None:
-    """Append a row's second line under the guide's continuation glyph."""
     text.append("\n")
     text.append(guide, style=styles[NESTED_GUIDE])
     text.append(f" {detail_preview(content, 220)}", style=styles[NESTED_DETAIL])
 
 
 class ToolCallSummary(SelectableStatic, can_focus=True):
-    """One stretch of tool calls that share an activity, grouped at render time.
-
-    The live transcript mounts a group once and updates its rows in place:
-    ``update_call`` swaps a call's snapshot, so running → done is a text
-    change. A live group starts expanded; ``close`` folds it when the stretch
-    ends unless the reader opened it themselves.
-
-    Expanded rows start at the header's left edge behind an fx-style tree
-    guide, one line each: guide, verb, then arguments. A running command adds
-    its last output lines under its row. The ``tool-call-summary--*``
-    component classes in theme.toml colour each part.
-
-    A finished row is a click target: it opens that call's details (an
-    Update's diff, a command and its output) from the row's record. A click
-    anywhere else, or Enter, folds or unfolds the group.
-    """
 
     COMPONENT_CLASSES = {
         NESTED_GUIDE,
@@ -336,18 +307,13 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self.calls: list[ToolCallSnapshot] = []
         self.entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
         self.is_expanded = expanded
-        # Set when the reader toggles the group; ``close`` never folds it then.
         self.user_expanded = False
-        # Entry index of the clickable row under the pointer.
         self._hover: int | None = None
-        # Animates the heading while a member runs; stopped once none does.
         self._shimmer_step = 0
         self._shimmer_timer = None
         self._tally = CallTally()
         self._thoughts = 0
         super().__init__(classes="tool-call-summary", markup=False)
-        # Restored/completed runs can contain thousands of entries. Build once
-        # rather than rescanning the growing group for every snapshot.
         seen: set[str] = set()
         for call in calls or ():
             if isinstance(call, ThoughtSnapshot):
@@ -362,12 +328,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self.set_class(self._tally.failed > 0, "has-failures")
 
     def heading(self) -> tuple[str, str]:
-        """(verb, reason) the header leads with: the model's own words for its latest step.
-
-        The rows under the header already show each call, so the header says
-        why, not what: "Searching · Find the rendering path". Calls the model
-        did not label fall back to counting the work: "Read 3 files".
-        """
         for call in reversed(self.calls):
             if call.activity_verb or call.activity_reason:
                 return call.activity_verb, call.activity_reason
@@ -379,10 +339,7 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
     def _refresh_rows(self, *, layout: bool) -> None:
         if not self.is_mounted:
             return
-        if layout:
-            self.refresh(layout=True)
-        else:
-            self._invalidate_render_cache(layout=False)
+        self.refresh(layout=layout)
 
     @property
     def running(self) -> bool:
@@ -406,7 +363,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
             self.set_class(failed, "has-failures")
 
     def accepts(self, snapshot: ToolCallSnapshot) -> bool:
-        """A group folds a run of exploring calls, whatever activity the model gave them."""
         return is_exploring(snapshot.tool_name) and all(is_exploring(call.tool_name) for call in self.calls)
 
     def render(self) -> Text:
@@ -446,7 +402,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         text.append(f"\n{detail_preview(content, limit)}", style=self._nested_style(NESTED_DETAIL))
 
     def _append_nested_rows(self, text: Text) -> None:
-        """One compact line per entry behind the guide, flush with the header."""
         styles = {component: self._nested_style(component) for component in self.COMPONENT_CLASSES}
         last_index = len(self.entries) - 1
         from coding_agent.tui.thinking import thinking_plain_text
@@ -486,7 +441,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._refresh_rows(layout=layout)
 
     def update_call(self, snapshot: ToolCallSnapshot) -> None:
-        """Swap in a call's newer snapshot; a status change only re-renders text."""
         index = self.call_ids.index(snapshot.call_id)
         previous = self.calls[index]
         self.calls[index] = snapshot
@@ -496,16 +450,12 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self.title = self._summary_title()
         self._mark_failures()
         self._sync_shimmer()
-        # A collapsed group is one cropped line, so a status change only
-        # repaints. An open group keeps the layout it had, because a row can
-        # wrap onto another line.
         self._refresh_rows(layout=self.is_expanded)
 
     def on_mount(self) -> None:
         self._sync_shimmer()
 
     def _sync_shimmer(self) -> None:
-        """Run the heading's shimmer exactly while a member is running."""
         if not self.is_mounted:
             return
         if self.running and self._shimmer_timer is None:
@@ -541,13 +491,11 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
             self.refresh(layout=True)
 
     def toggle(self) -> None:
-        """The reader's expand/collapse; a group they opened stays open."""
         self.is_expanded = not self.is_expanded
         self.user_expanded = self.is_expanded
         self.refresh(layout=True)
 
     def close(self) -> None:
-        """Fold a finished live stretch unless the reader opened it."""
         if self.is_expanded and not self.user_expanded:
             self.is_expanded = False
             self.refresh(layout=True)
@@ -561,7 +509,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self.app.call_after_refresh(return_composer_focus, self)
 
     def open_call(self, index: int) -> bool:
-        """Open the details of the finished call drawn at entry ``index``."""
         from coding_agent.tui.tool_views import ToolCallModal
 
         if not 0 <= index < len(self.entries):
@@ -594,7 +541,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         return "\n\n".join(call.as_text() for call in self.calls)
 
     def archive_text(self) -> str:
-        """Keep archived/explore transcripts as compact tool names only."""
         return "\n".join(
             entry.title if isinstance(entry, ThoughtSnapshot) else entry.label
             for entry in self.entries
@@ -602,7 +548,6 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
 
 
 class CompletedRunSummary(ToolCallSummary):
-    """A folded collection covering the work that happened before the final reply."""
 
     def __init__(
         self,
@@ -644,11 +589,6 @@ TAB_META = "detail_view"
 
 
 class DetailTabs(Static):
-    """The drawer's view names. A click on one opens it.
-
-    Clicks are read from a plain style key rather than an ``@click`` action,
-    so Textual does not restyle the names as links.
-    """
 
     def on_click(self, event: events.Click) -> None:
         index = event.style.meta.get(TAB_META)
@@ -658,17 +598,6 @@ class DetailTabs(Static):
 
 
 class ToolCallModal(ModalBase[None]):
-    """A drawer with one finished tool call, opened from its transcript row.
-
-    It docks to the right at full height, so the transcript stays in view.
-    The header carries a status badge, the tool and its target, the request
-    and its facts. Below it the call's views (Diff, Split, Output, Arguments,
-    ...) switch with 1-9, Tab, or a click on their name.
-
-    The drawer is rendered once when it opens. Live calls stay in the
-    transcript and do not push updates into it, so a busy run cannot stall the
-    UI by rebuilding it on every chunk.
-    """
 
     BINDINGS = [
         ("slash", "focus_search", "Search"),
@@ -679,7 +608,6 @@ class ToolCallModal(ModalBase[None]):
         *[Binding(str(number), f"show_view({number - 1})", show=False) for number in range(1, 10)],
     ]
 
-    # Layout only. Colours come from the active theme in ``restyle``.
     CSS = CONTENT_MODAL_CSS + """
     ToolCallModal { align: right top; background: rgba(0, 0, 0, 0.45); }
     ToolCallModal #content-pane {
@@ -739,7 +667,6 @@ class ToolCallModal(ModalBase[None]):
         self.query_one(ModalScroll).focus()
 
     def restyle(self) -> None:
-        """Repaint in the theme now in effect, after the app switches themes."""
         self._paint()
         self.query_one("#content-title", Static).update(self._title())
         request = self.tool.detail_request()
@@ -754,8 +681,6 @@ class ToolCallModal(ModalBase[None]):
         self.query_one("#tool-detail", Static).update(self._body())
 
     def _paint(self) -> None:
-        """The pane's colours from the palette: its background matches the
-        code views', and its left edge is the status colour."""
         failed = self.tool.status == "failed"
         pane = self.query_one("#content-pane")
         pane.styles.background = textual_color(colour("background"))
@@ -813,7 +738,6 @@ class ToolCallModal(ModalBase[None]):
         return Group(*(rows(self._wrap) or [note("No details yet.")]))
 
     def _title(self) -> Content:
-        """A status badge, then the tool and its target."""
         failed = self.tool.status == "failed"
         tint = textual_color(colour("keyword" if failed else "string"))
         badge = (" FAILED " if failed else " DONE ", f"bold {textual_color(colour('background'))} on {tint}")
@@ -828,7 +752,6 @@ class ToolCallModal(ModalBase[None]):
         return text
 
     def _tabs(self) -> Text:
-        """The views as tabs: the open one lit, each with its number key; a click opens it."""
         text = Text()
         for index, (name, _rows) in enumerate(self._views):
             click = Style(meta={TAB_META: index})
@@ -844,7 +767,6 @@ class ToolCallModal(ModalBase[None]):
 
     @staticmethod
     def _footer() -> Text:
-        """Key hints as keycaps."""
         text = Text()
         for index, (key, action) in enumerate(
             (("Tab", "view"), ("↑↓", "scroll"), ("/", "search"), ("w", "wrap"), ("y", "copy"), ("Esc", "close"))
@@ -884,13 +806,10 @@ LIVE_OUTPUT_LINE_CHARS: Final = 4096
 
 
 class BashToolHeader(Horizontal, can_focus=True):
-    """Focusable card header. A click or Enter opens the card in place; a
-    double-click or ``o`` opens its full details."""
 
     class Toggle(Message):
         def __init__(self, *, full: bool = False, undo_first_click: bool = False) -> None:
             self.full = full
-            # A double-click's first click already toggled the card in place.
             self.undo_first_click = undo_first_click
             super().__init__()
 
@@ -911,7 +830,6 @@ class BashToolHeader(Horizontal, can_focus=True):
 
 @dataclass(frozen=True)
 class ToolOutcome:
-    """Completion fields from a protocol-3 ``tool_execution_completed`` payload."""
 
     status: str
     duration_ms: int | None = None
@@ -920,7 +838,6 @@ class ToolOutcome:
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "ToolOutcome | None":
-        """Read the typed fields; ``None`` when the event predates them."""
         status = payload.get("status")
         if not isinstance(status, str):
             return None
@@ -953,16 +870,10 @@ def _count(value: Any) -> int | None:
 
 
 class ToolCallWidget(Collapsible):
-    """A collapsible tool lifecycle card that updates as arguments/results arrive."""
-
-    # Exploring calls (reads, searches) fold into a counted group row; every
-    # other call keeps a one-line card of its own that expands in place. See
-    # ``kinds`` for the rule.
     @property
     def keep_in_transcript(self) -> bool:
         return not is_exploring(self.tool_name)
 
-    # Set by cards that resolve paths against the workspace (generate_image).
     workspace: Path | None = None
 
     def __init__(self, call_id: str, tool_name: str) -> None:
@@ -983,8 +894,6 @@ class ToolCallWidget(Collapsible):
         self.activity_group = ""
         self._body_dirty = True
         self._header_values: tuple[str, str, str] | None = None
-        # Cells in the painted header. The line crops, so length changes paint
-        # in place; a status-only recolor does not relayout either.
         self._header_cells = -1
         self._styled_status: str | None = None
         super().__init__(
@@ -1000,9 +909,6 @@ class ToolCallWidget(Collapsible):
         return SelectableStatic(markup=False)
 
     def compose(self):  # type: ignore[no-untyped-def]
-        # The visible header is the timeline line. CollapsibleTitle is zero
-        # height and would still rewrite its label on mount, and each rewrite
-        # asks the screen to lay out. It stays unmounted.
         with BashToolHeader(classes="tool-call-header"):
             yield self._tool_label
         with self.Contents():
@@ -1020,7 +926,6 @@ class ToolCallWidget(Collapsible):
         self.collapsed = not self.collapsed
 
     def open_detail(self) -> None:
-        """Open a finished call in a card. Live calls stay in the transcript."""
         if self.status in LIVE_STATUSES:
             return
         self.app.push_screen(ToolCallModal(self))
@@ -1030,7 +935,6 @@ class ToolCallWidget(Collapsible):
         return tool_header_text(label, target, status)
 
     def detail_views(self) -> list[tuple[str, Callable[[bool], list[Any]]]]:
-        """The details drawer's views, first one shown: (name, rows for a wrap setting)."""
         return [("Result", self._wrapped(self.detail_rows)), ("Arguments", self._argument_rows)]
 
     @staticmethod
@@ -1041,10 +945,6 @@ class ToolCallWidget(Collapsible):
         return [arguments_view(dict(self.arguments), self.raw_arguments, wrap=wrap)]
 
     def detail_facts(self) -> list[tuple[str, str]]:
-        """Short (text, colour) facts the details drawer shows under its title.
-
-        The status itself is the drawer's badge, so it is not repeated here.
-        """
         facts: list[tuple[str, str]] = []
         if self.exit_code not in (None, 0):
             facts.append((f"exit {self.exit_code}", colour("keyword")))
@@ -1056,24 +956,18 @@ class ToolCallWidget(Collapsible):
         return facts
 
     def detail_request(self) -> Text | None:
-        """What was asked, shown once above the result: a path, a query, a command."""
         request = self._summary()
         return Text(request, style=colour("foreground")) if request else None
 
     def detail_rows(self, *, wrap: bool = False) -> list[Any]:
-        """The result only; the request is shown once above it."""
         if not self.result:
             return [Text("No result.", style=colour("muted"))]
         return [code_view(self.result, lexer="text", wrap=wrap)]
 
     def detail_plain(self) -> str:
-        """Plain command/path and result for the card's copy binding."""
         return "\n\n".join(part for part in (self._summary(), self.result) if part)
 
     def _watch_collapsed(self, collapsed: bool) -> None:
-        # Collapsible scrolls itself into view after every state change. The
-        # transcript already owns tail-following, so that competing scroll
-        # produces visible jumps as tools complete.
         self._update_collapsed(collapsed)
         if collapsed:
             self.post_message(self.Collapsed(self))
@@ -1109,8 +1003,6 @@ class ToolCallWidget(Collapsible):
         self.activity_group = activity.group
 
     def set_result(self, result: Any, outcome: ToolOutcome | None = None) -> None:
-        """Finish the card. ``outcome`` carries payload fields; without it
-        (old sessions) duration and status are derived as before."""
         if outcome is not None and outcome.duration_ms is not None:
             self._duration = outcome.duration_ms / 1000
         elif self._duration is None:
@@ -1160,8 +1052,6 @@ class ToolCallWidget(Collapsible):
         if values == self._header_values:
             return
         header = tool_header_text(label, target, self.status)
-        # The label wraps to its text. A longer header needs a layout; a
-        # status-only recolor does not.
         self._tool_label.update(header, layout=header.cell_length != self._header_cells)
         self._header_values = values
         self._header_cells = header.cell_length
@@ -1170,11 +1060,8 @@ class ToolCallWidget(Collapsible):
         if self.collapsed or not self._body_dirty:
             return
         rows = Group(*self._body_rows())
-        # Collapsed cards hide the body. An open card grows only when the
-        # result wraps onto another line, which the fitted update measures.
-        # Image chips are plain Statics and keep Textual's own update.
         if isinstance(self._body, SelectableStatic):
-            self._body._update_fitted(rows)
+            self._body.update_fitted(rows)
         else:
             self._body.update(rows)
         self._body_dirty = False
@@ -1207,7 +1094,6 @@ class ToolCallWidget(Collapsible):
         )
 
     def to_record(self) -> ToolCallRecord:
-        """This call as plain data, so a folded row can reopen its details."""
         return ToolCallRecord(
             call_id=self.call_id,
             tool_name=self.tool_name,
@@ -1221,7 +1107,6 @@ class ToolCallWidget(Collapsible):
         )
 
     def restore(self, record: ToolCallRecord) -> None:
-        """Put an unmounted card into a recorded call's final state."""
         self.arguments = dict(record.arguments)
         self.raw_arguments = record.raw_arguments
         self.result = record.result
@@ -1234,7 +1119,6 @@ class ToolCallWidget(Collapsible):
 
 
 class ImageChipBody(Static):
-    """Tool-result body that opens an image modal when clicked."""
 
     def action_open_image(self) -> None:
         self._open_owner_preview()
@@ -1253,7 +1137,6 @@ class ImageChipBody(Static):
 
 
 class GenerateImageWidget(ToolCallWidget):
-    """Path-oriented generate_image card with a clickable `[Image 1]` preview."""
 
     keep_in_transcript = True
 
@@ -1315,7 +1198,6 @@ class GenerateImageWidget(ToolCallWidget):
 
 
 class ReadFileWidget(ToolCallWidget):
-    """Compact, path-oriented presentation for the read_file tool."""
 
     def _tool_title(self) -> tuple[str, str]:
         return ("Read", "└")
@@ -1335,7 +1217,6 @@ class ReadFileWidget(ToolCallWidget):
         return str(path or "")
 
     def detail_request(self) -> Text | None:
-        """The path, and the lines that came back when it was not the whole file."""
         path = self._path()
         if not path:
             return super().detail_request()
@@ -1361,21 +1242,16 @@ class ReadFileWidget(ToolCallWidget):
         return rows
 
     def detail_plain(self) -> str:
-        """The file text as it is on disk, without the tool's line numbers."""
         _start, source, _note = strip_line_numbers(self.result)
         return "\n\n".join(part for part in (self._path(), source) if part)
 
 
 class BashToolWidget(ToolCallWidget):
-    """Bash card: the command on one header line and, while it runs, the tail
-    of its streamed output; once finished, the collapsible command-and-result
-    body. Output chunks and status changes only update text in place."""
 
     def __init__(self, call_id: str, tool_name: str) -> None:
         self._bash_label = Static(classes="bash-tool-label", markup=False)
         self._tail = Static(classes="bash-tool-tail", markup=False)
         self._tail.display = False
-        # A fixed window: new chunks repaint the tail without a layout pass.
         self._tail.styles.height = LIVE_OUTPUT_TAIL_LINES
         self._tail_lines: deque[tuple[Stream, str]] = deque(maxlen=LIVE_OUTPUT_TAIL_LINES)
         self._partial_line = ""
@@ -1391,12 +1267,6 @@ class BashToolWidget(ToolCallWidget):
         yield self._body
 
     def append_output(self, chunk: str, stream: Stream = "stdout") -> None:
-        """Take one streamed output chunk; only the tail's text changes.
-
-        stderr lines render red. A stream switch ends the partial line. Only
-        the newest characters of long lines are shown here; the final tool
-        result is kept separately.
-        """
         if self._partial_line and stream != self._partial_stream:
             self._tail_lines.append((self._partial_stream, self._partial_line))
             self._partial_line = ""
@@ -1427,7 +1297,6 @@ class BashToolWidget(ToolCallWidget):
             self._tail.display = bool(lines)
 
     def detail_title(self) -> Content:
-        # ``_header_values`` here also carries the timing facts, so name the status directly.
         return tool_header_text("Bash", header_target(clip_text(self._summary(), 180)), self.status)
 
     def detail_request(self) -> Text | None:
@@ -1446,7 +1315,6 @@ class BashToolWidget(ToolCallWidget):
         ]
 
     def detail_rows(self, *, wrap: bool = False) -> list[Any]:
-        """The command's output; the command itself is shown once above it."""
         if not self.result:
             return [Text("No output.", style=colour("muted"))]
         return [code_view(self.result, lexer="text", wrap=wrap)]
@@ -1463,11 +1331,7 @@ class BashToolWidget(ToolCallWidget):
         )
         values = ("Bash", target, f"{self.status} {facts}")
         if values != self._header_values:
-            # The command streams in and facts arrive at completion: relayout only when
-            # the text length changes, so output-tail ticks stay layout-free.
             header = tool_header_text("Bash", target, self.status, facts)
-            # Output ticks keep the same length and stay layout-free. A longer
-            # command wraps, so that change lays out.
             self._bash_label.update(header, layout=header.cell_length != self._header_cells)
             self._header_values = values
             self._header_cells = header.cell_length
@@ -1477,8 +1341,6 @@ class BashToolWidget(ToolCallWidget):
 
 
 class PatchDiffWidget(ToolCallWidget):
-    """Patch card: an Update header with the path and diff stats, expanding in
-    place to the unified diff. Argument and status changes update it in place."""
     MAX_DIFF_LINES = 80
 
     def _tool_title(self) -> tuple[str, str]:
@@ -1488,7 +1350,6 @@ class PatchDiffWidget(ToolCallWidget):
         return patch_path(self.arguments, self.raw_arguments, self.result)
 
     def _summary(self) -> str:
-        """Keep live and collected Update rows on the same path-plus-stats line."""
         path = self._patch_path()
         summary_fields = self.summary
         if summary_fields is not None and summary_fields["added"] is not None and summary_fields["removed"] is not None:
@@ -1497,8 +1358,6 @@ class PatchDiffWidget(ToolCallWidget):
         summary = patch_summary(path, self._diff())
         if summary:
             return summary
-        # Never the raw JSON: while old_str/new_str stream in before the path, the
-        # header is just "Update" until there is a path or a diff to show.
         return path
 
     def __init__(self, call_id: str, tool_name: str) -> None:
@@ -1520,7 +1379,6 @@ class PatchDiffWidget(ToolCallWidget):
         return self._diff_cache
 
     def _start_line(self) -> int:
-        """File line of the match from the protocol summary; 1 until it arrives."""
         reported = self.summary["start_line"] if self.summary is not None else None
         return reported if reported is not None else 1
 
@@ -1546,7 +1404,6 @@ class PatchDiffWidget(ToolCallWidget):
         return Text(path, style=colour("foreground")) if path else None
 
     def detail_rows(self, *, wrap: bool = False) -> list[Any]:
-        """The diff with the file's line numbers, then what the tool reported."""
         rows: list[Any] = [diff_view(self._diff(), wrap=wrap, lexer=self._lexer())]
         if self.result:
             rows += [Text(""), Text(self.result, style=colour("muted"))]
@@ -1577,11 +1434,9 @@ class PatchDiffWidget(ToolCallWidget):
         self._refresh_status_class()
         if self.collapsed or not self._body_dirty:
             return
-        # The diff is hidden until the card opens. Measure it so a same-height
-        # result does not relayout the transcript.
         rows = Group(*self._diff_rows(limit=self.MAX_DIFF_LINES, clip_result=True))
         if isinstance(self._body, SelectableStatic):
-            self._body._update_fitted(rows)
+            self._body.update_fitted(rows)
         else:
             self._body.update(rows)
         self._body_dirty = False
@@ -1590,7 +1445,6 @@ class PatchDiffWidget(ToolCallWidget):
 def make_tool_widget(
     call_id: str, tool_name: str, *, workspace: Path | None = None
 ) -> ToolCallWidget:
-    """Build the live card for a tool; ``workspace`` resolves generated-image paths."""
     if tool_name == "spawn_agent":
         from coding_agent.tui.subagents import SubagentWidget
 
@@ -1607,11 +1461,6 @@ def make_tool_widget(
 
 
 def make_unified_diff(old: str, new: str, start_line: int = 1) -> list[str]:
-    """Build display-ready unified diff lines for an exact-text edit.
-
-    Hunks are numbered in file lines: ``start_line`` (where old_str matched in
-    the file) is the line number of old_str's first line on both sides.
-    """
     if not old and not new:
         return []
     offset = max(start_line, 1) - 1
@@ -1634,23 +1483,19 @@ def make_unified_diff(old: str, new: str, start_line: int = 1) -> list[str]:
 
 
 def _hunk_range(start: int, stop: int) -> str:
-    """A unified-diff range for 0-based ``[start, stop)``, as difflib writes it."""
     length = stop - start
     if length == 1:
         return str(start + 1)
-    # A zero-length side names the line before the change.
     return f"{start + 1 if length else start},{length}"
 
 
 def diff_stats(diff: list[str]) -> tuple[int, int]:
-    """Count additions and deletions in display-ready diff lines."""
     additions = sum(line.startswith("+") and not line.startswith("+++") for line in diff)
     deletions = sum(line.startswith("-") and not line.startswith("---") for line in diff)
     return int(additions), int(deletions)
 
 
 def patch_summary(path: str, diff: list[str]) -> str:
-    """Path plus +/− counts for a patch card header."""
     if not diff:
         return path
     additions, deletions = diff_stats(diff)

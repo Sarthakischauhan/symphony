@@ -1,4 +1,3 @@
-"""``symphony-browser``: a chat model drives a page through the core harness."""
 
 from __future__ import annotations
 
@@ -20,7 +19,6 @@ from browser_agent.urls import require_http_url
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """One positional query, optionally starting at ``--url``."""
     parser = argparse.ArgumentParser(
         prog="symphony-browser",
         description="Browser-use agent. The core harness loop calls the browser tools; its last message is the answer.",
@@ -44,7 +42,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def run_query(args: argparse.Namespace, url: str) -> int:
-    """Run one query and print the JSON result. 0 done, 1 not done, 2 setup or page-load error."""
     try:
         agent = BrowserAgent(model_id=args.model, max_steps=args.max_steps)
     except (MissingProviderCredentials, RuntimeError) as exc:
@@ -78,15 +75,9 @@ async def run_query(args: argparse.Namespace, url: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point for ``symphony-browser``."""
     load_checkout_env()
     load_dotenv(symphony_env_file(), override=False)
     args = build_parser().parse_args(argv)
-    # DuckDuckGo's HTML endpoint, not Google. A fresh Playwright Chromium is
-    # routinely served Google's "this page was blocked" interstitial, and the
-    # agent then treats that page as the site. This endpoint is static HTML
-    # with no JavaScript challenge. It can still rate-limit or show a CAPTCHA;
-    # it is not a guarantee. Pass --url to open a specific page instead.
     url = args.url or f"https://html.duckduckgo.com/html/?q={quote_plus(args.query)}"
     try:
         require_http_url(url)

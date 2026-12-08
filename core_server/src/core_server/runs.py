@@ -1,9 +1,3 @@
-"""Runs that outlive the HTTP request: scheduling, replayable events, and live control.
-
-``RunManager`` owns run tasks and their event logs. ``RunExecutor`` builds and
-runs one harness. ``InProcessRunBackend`` joins them and is the default
-``RunBackend``; applications may supply their own (for example a queue).
-"""
 
 from __future__ import annotations
 
@@ -52,7 +46,6 @@ class RunRecord:
 
 
 class RunState(Protocol):
-    """Read-only run state the router needs for responses and authorization."""
 
     run_id: str
     context: RunContext
@@ -62,16 +55,13 @@ class RunState(Protocol):
 
 
 class RunBackend(Protocol):
-    """Storage and scheduling behind the router."""
 
     async def submit(self, submission: RunSubmission) -> RunState:
-        """Accept the request or raise ``RunCapacityError``."""
         ...
 
     async def get(self, run_id: str) -> RunState: ...
 
     def events(self, run_id: str, *, after: int = 0) -> AsyncIterator[tuple[int, ControlPlaneEvent]]:
-        """Replay events after the given one-based ordinal, then follow live ones."""
         ...
 
     async def cancel(self, run_id: str) -> RunState: ...
@@ -81,19 +71,16 @@ class RunBackend(Protocol):
 
 @runtime_checkable
 class RunControl(Protocol):
-    """Optional live-run operations. The router adds ``/answer`` and ``/interrupt`` only for these backends."""
 
     async def answer(self, run_id: str, request_id: str, value: str) -> bool:
-        """Answer the run's open question. False when none has ``request_id``."""
         ...
 
     async def interrupt(self, run_id: str) -> bool:
-        """Stop the active turn, or cancel a queued run. False once it has finished."""
         ...
 
 
 class RunCapacityError(Exception):
-    """The backend has reached its run capacity."""
+    pass
 
 
 class RunNotFoundError(KeyError):
@@ -101,13 +88,6 @@ class RunNotFoundError(KeyError):
 
 
 class ManagedEventSink(EventSink):
-    """Append a run's events to its record; the root agent's terminal event sets the run status.
-
-    The root is the ``agent_id`` of the first unparented ``run_started``.
-    Subagent events (``parent_id`` set, or another agent) share the sink but
-    never finish the run. Until the root is known, only an event with no
-    ``agent_id`` counts as the root's.
-    """
 
     def __init__(self, record: RunRecord) -> None:
         super().__init__()
@@ -129,7 +109,6 @@ class ManagedEventSink(EventSink):
         async with self.record.condition:
             self.record.events.append(ControlPlaneEvent.typed(event_type, payload))
             status = _TERMINAL_EVENTS.get(event_type)
-            # from_root runs for every event: it learns the root from run_started.
             if self.from_root(event_type, payload) and status is not None:
                 self.terminal_status = status
                 if status == "failed":
@@ -138,12 +117,6 @@ class ManagedEventSink(EventSink):
 
 
 class RunManager:
-    """Run tasks one session at a time, bounded by concurrency and backlog limits.
-
-    Finished runs stay readable until ``max_finished_runs`` newer runs have
-    finished (``None`` keeps all). A session's lock is dropped once it has no
-    queued or running run.
-    """
 
     def __init__(self, *, max_concurrent_runs: int | None = 64, max_outstanding_runs: int | None = 1024,
                  max_finished_runs: int | None = 1024) -> None:
@@ -231,7 +204,6 @@ class RunManager:
                 record.condition.notify_all()
 
     async def _finish_unstarted(self, record: RunRecord) -> None:
-        """A task cancelled before its first step never reaches ``_execute``'s cleanup; do it here."""
         if record.status != "queued":
             return
         record.finish("cancelled")
@@ -240,7 +212,6 @@ class RunManager:
             record.condition.notify_all()
 
     def _retire(self, record: RunRecord) -> None:
-        """Drop an idle session's lock and forget the oldest finished runs. Never awaits."""
         session_id = record.context.session_id
         if not any(item.context.session_id == session_id and item.status in {"queued", "running"}
                    for item in self._runs.values()):
@@ -251,7 +222,6 @@ class RunManager:
 
 
 def parse_last_event_id(value: Optional[str], run_id: str) -> int:
-    """The ordinal from a ``<run_id>:<ordinal>`` SSE id, or 0."""
     event_run_id, separator, ordinal = (value or "").rpartition(":")
     if not separator or event_run_id != run_id:
         return 0
@@ -262,7 +232,6 @@ def parse_last_event_id(value: Optional[str], run_id: str) -> int:
 
 
 class RunExecutor:
-    """Build and run one harness from a ``RunSubmission``; usable by queue workers too."""
 
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
@@ -278,7 +247,6 @@ class RunExecutor:
         )
 
     async def run(self, harness: CoreHarness, run_id: str, submission: RunSubmission) -> None:
-        """Run to the terminal event. The harness has already reported any failure as an event."""
         try:
             await harness.run(submission.request.message, conversation=submission.request.conversation,
                               session_id=submission.context.session_id)
@@ -291,7 +259,6 @@ class RunExecutor:
 
 
 class InProcessRunBackend:
-    """Runs as local asyncio tasks. Also a ``RunControl``: questions wait for ``answer``."""
 
     def __init__(self, executor: RunExecutor, *, manager: RunManager | None = None) -> None:
         self.executor = executor

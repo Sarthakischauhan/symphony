@@ -1,4 +1,3 @@
-"""The start screen: what it shows, how it fits, and resuming a recent conversation from it."""
 
 from __future__ import annotations
 
@@ -68,7 +67,6 @@ def test_card_always_fits_the_space_it_has(tmp_path: Path, size: tuple[int, int]
             lines = app.console.render_lines(welcome.render(), app.console.options.update_width(welcome.size.width))
             assert len(lines) <= welcome.size.height
             screen = _text(app)
-            # Whatever fits, the bottom border is never cut off.
             assert ("╰" in screen) == ("╭" in screen)
 
     asyncio.run(run())
@@ -124,9 +122,6 @@ def test_dashboard_art_still_replaces_the_logo(tmp_path: Path) -> None:
     assert load_art(tmp_path) == []
 
 
-# --- resuming in place ------------------------------------------------------
-
-
 class _Harness:
     model_id = "openai:test"
 
@@ -172,11 +167,10 @@ class _App:
             raise RuntimeError("owned elsewhere")
         self.claimed.append(session_id)
 
-    def action_clear_transcript(self) -> None:
-        self.calls.append("clear")
+    def clear_transcript(self, placeholder: object) -> None:
+        self.calls.append(f"clear:{type(placeholder).__name__}")
 
     def load_session_history(self) -> None:
-        # The real method is a Textual @work worker: calling it starts the load.
         self.calls.append(f"history:{self._agent.session_id}")
 
     def query_one(self, selector: str):
@@ -193,7 +187,7 @@ def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
     assert app.claimed == ["older"]
     assert app._agent.harness.shut_down
     assert app.session_id == app._agent.session_id == "older"
-    assert app.calls == ["clear", "history:older", "focus"]
+    assert app.calls == ["clear:TranscriptSkeleton", "history:older", "focus"]
     assert app.notices == []
 
 

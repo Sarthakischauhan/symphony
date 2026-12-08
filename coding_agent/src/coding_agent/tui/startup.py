@@ -1,4 +1,3 @@
-"""Stand-alone apps that run before the TUI: provider onboarding, the resume picker and the update prompt."""
 from __future__ import annotations
 
 import asyncio
@@ -85,7 +84,6 @@ def _oauth_methods(spec: ProviderSpec) -> list[Option]:
 
 
 class ProviderWizard(Vertical):
-    """Pick a provider, choose sign-in vs key, then continue."""
 
     class Completed(Message):
         def __init__(self, providers: tuple[str, ...]) -> None:
@@ -208,7 +206,6 @@ class ProviderWizard(Vertical):
         try:
             flow = start_login(provider_id)
         except Exception as exc:
-            # Do not leave a preference behind when login could not start.
             self.show_method(provider_id)
             self.query_one("#onboard-error", Static).update(str(exc))
             return
@@ -244,7 +241,6 @@ class ProviderWizard(Vertical):
         self.post_message(self.Completed(configured_provider_ids()))
 
     def cancel(self) -> bool:
-        """Handle Escape. Returns True when the host should close."""
         if self.step == "oauth":
             pending = self._pending
             self._close_flow()
@@ -400,7 +396,6 @@ class ProviderWizard(Vertical):
 
 
 class OnboardApp(PaletteVariables, App[tuple[str, ...]]):
-    """Full-screen first-run provider setup, matching the resume selector."""
 
     CSS = ONBOARD_CSS
     BINDINGS = [
@@ -434,7 +429,6 @@ class OnboardApp(PaletteVariables, App[tuple[str, ...]]):
 
 
 class ProviderOnboardScreen(ModalBase[tuple[str, ...] | None]):
-    """In-session overlay for `/login`."""
 
     CSS = PROVIDER_MODAL_CSS
 
@@ -493,24 +487,18 @@ async def load_session_options(
     *,
     closed_only: bool = True,
 ) -> list[SessionOption]:
-    """Build display rows through the existing persistence interface.
-
-    Active sessions are owned by a live Symphony process and listed under
-    ``~/.symphony/active``. The resume picker hides them so a conversation is
-    not opened twice. Pass ``closed_only=False`` to include them.
-    """
     open_ids = active_session_ids() if closed_only else set()
     options: list[SessionOption] = []
     for session in await persistence.list_sessions():
         if session.session_id in open_ids:
             continue
-        # JsonlPersistence computes these cheap row fields while scanning each
-        # file. Avoid reparsing every transcript when opening the picker.
         if session.message_count or session.first_message:
             first_message = session.first_message or "Untitled conversation"
             message_count = session.message_count
         else:
             messages = await persistence.load_transcript(session_id=session.session_id)
+            if not messages:
+                continue
             first_message = next(
                 (
                     text_from_content(message.content).strip()
@@ -529,7 +517,6 @@ async def load_session_options(
 
 
 def _fit(text: str, width: int) -> str:
-    """Clip by terminal cells, reserving one cell for an ellipsis."""
     if width <= 0:
         return ""
     if cell_len(text) <= width:
@@ -547,11 +534,6 @@ def _fit(text: str, width: int) -> str:
 
 
 def _row(session: SessionOption, width: int) -> Option:
-    """Title on line one and aligned metadata on line two.
-
-    Both lines are pre-clipped. Textual otherwise wraps long titles while
-    measuring every session, which makes a long resume list slow to open.
-    """
     title_width = max(1, width - 3)
     meta_width = max(1, width - 3)
     title = _fit(session.first_message.replace("\n", " "), title_width)
@@ -566,7 +548,6 @@ def _row(session: SessionOption, width: int) -> Option:
 
 
 class ResumeApp(PaletteVariables, App[str | None]):
-    """Choose a session before the conversation UI is created."""
 
     CSS = RESUME_CSS
     BINDINGS = [
@@ -587,7 +568,6 @@ class ResumeApp(PaletteVariables, App[str | None]):
             yield Static("↑↓ select   Enter resume   Esc quit", id="resume-hint")
 
     def on_resize(self, event: events.Resize) -> None:
-        # Page padding is 2, row padding is 4, and the scrollbar takes 1.
         width = max(1, event.size.width - 7)
         if width == self._row_width:
             return
@@ -610,7 +590,6 @@ class ResumeApp(PaletteVariables, App[str | None]):
 
 
 class UpdateApp(PaletteVariables, App[bool]):
-    """Ask whether to install the newer published release."""
 
     CSS = RESUME_CSS + """
     #update-mark {
@@ -664,5 +643,4 @@ class UpdateApp(PaletteVariables, App[bool]):
 
 
 def ask_to_update(current: str, latest: str) -> bool:
-    """Show the update screen. False keeps the installed version."""
     return bool(run_guarded(UpdateApp(current, latest)))

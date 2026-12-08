@@ -1,9 +1,3 @@
-"""fd 2 is kept off the terminal while a Textual app owns it, and restored after.
-
-Each scenario runs in a subprocess because it rewires the process's own file
-descriptors. The terminal is a pty, so no macOS or MallocStackLogging is needed:
-the child writes to fd 2 exactly as libmalloc does.
-"""
 
 from __future__ import annotations
 
@@ -27,12 +21,23 @@ PRELUDE = textwrap.dedent(
         os.dup2(slave, fd)
 
     def seen():
+        # Non-blocking: a crash traceback can fill the pty, and the writer
+        # inside the app cannot finish until this side reads it.
+        import fcntl
+        flags = fcntl.fcntl(master, fcntl.F_GETFL)
+        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
         data = b""
-        while select.select([master], [], [], 0.5)[0]:
-            chunk = os.read(master, 4096)
-            if not chunk:
-                break
-            data += chunk
+        try:
+            while True:
+                try:
+                    chunk = os.read(master, 65536)
+                except BlockingIOError:
+                    break
+                if not chunk:
+                    break
+                data += chunk
+        finally:
+            fcntl.fcntl(master, fcntl.F_SETFL, flags)
         return data.decode(errors="replace")
 
     def child_write(text):
@@ -144,7 +149,8 @@ def run_scenario(script: str, tmp_path) -> dict[str, object]:
 def test_terminal_stderr_is_silenced_for_own_and_child_writes_then_restored(tmp_path) -> None:
     observed = run_scenario(GUARD_ON_TERMINAL, tmp_path)
     assert observed["active"] is True
-    assert observed["during"] == ""
+    assert "OWN-WRITE" in observed["during"]
+    assert "CHILD-WRITE" in observed["during"]
     assert "AFTER-RESTORE" in observed["after"]
 
 

@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Generate the shipped core_ai model catalog.
-
-This is a maintainer command, not part of installing the package:
-
-    uv run python scripts/generate_models.py
-
-It downloads the curated models.dev catalog, projects it onto the providers
-core_ai implements, and rewrites `src/core_ai/models/generated.py`. Commit
-the result. If models.dev is unreachable the existing snapshot (or a small
-curated fallback) is kept unless `CORE_AI_GENERATE_STRICT=1` is set.
-"""
 from __future__ import annotations
 
 import os
@@ -26,12 +15,8 @@ MODELS_DEV_PROVIDERS = {
     "grok": "xai",
 }
 
-# models.dev is already curated for model capability. These are the API
-# families implemented by core_ai; unlike provider /models endpoints, the
-# upstream catalog does not need credentials.
 
 def _excluded(model_id: str) -> bool:
-    """True for a retired id or a dated snapshot of one (``claude-haiku-4-5-20251001``)."""
     for excluded in EXCLUDED_MODEL_IDS:
         if model_id == excluded or model_id.startswith(excluded + "-"):
             return True
@@ -50,7 +35,6 @@ def models_dev_api(provider: str, model_id: str) -> str:
 
 
 def effort_map(options: object) -> tuple[tuple[str, str | None], ...]:
-    """Normalize models.dev reasoning_options for the /effort UI."""
     if not isinstance(options, list):
         return ()
     values = {
@@ -68,13 +52,6 @@ def effort_map(options: object) -> tuple[tuple[str, str | None], ...]:
 
 
 def fetch_models_dev_models(url: str = MODELS_DEV_URL) -> dict[str, list[tuple[str, str, bool, tuple[tuple[str, str | None], ...]]]]:
-    """Load the curated models.dev catalog and project it to our providers.
-
-    The endpoint is one large JSON object, so filtering happens immediately
-    while iterating it. Only text-output models with tool calling support are
-    emitted; image, embedding, audio, and other entries never enter our
-    generated registry.
-    """
     import httpx
 
     response = httpx.get(
@@ -117,10 +94,7 @@ def fetch_models_dev_models(url: str = MODELS_DEV_URL) -> dict[str, list[tuple[s
 
 OPENAI_PREFIXES = ("gpt-", "o1", "o3", "o4")
 OPENAI_CHAT_COMPLETIONS_PREFIXES = ("o1", "o3", "o4")
-# Retired or deprecated chat models. The catalog only lists ids that still
-# accept a normal generation request. Dated snapshots of a kept family stay.
 EXCLUDED_MODEL_IDS = {
-    # OpenAI: shut down or deprecated (platform deprecations, 2026).
     "gpt-4",
     "gpt-4-turbo",
     "gpt-4.1",
@@ -139,11 +113,9 @@ EXCLUDED_MODEL_IDS = {
     "o1",
     "o1-pro",
     "o3-mini",
-    # Anthropic 4.5 generation, superseded by 4.6+ / 5.
     "claude-haiku-4-5",
     "claude-opus-4-5",
     "claude-sonnet-4-5",
-    # Gemini: 404 for new projects, Interactions-only, or deprecated.
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.5-pro",
@@ -153,7 +125,6 @@ EXCLUDED_MODEL_IDS = {
     "deep-research-max-preview-04-2026",
     "deep-research-preview-04-2026",
     "deep-research-pro-preview-12-2025",
-    # xAI snapshots older than the current Grok 4.x line.
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-0309-reasoning",
     "grok-4.3",
@@ -178,7 +149,6 @@ EXISTING_MODEL_RE = re.compile(
 
 
 def _price(cost: dict) -> tuple[float, float, float | None, float | None] | None:
-    """models.dev cost per million tokens, or None when a side is missing."""
     incoming, outgoing = cost.get("input"), cost.get("output")
     if not isinstance(incoming, (int, float)) or not isinstance(outgoing, (int, float)):
         return None
@@ -285,13 +255,6 @@ def render(catalog: dict[str, Iterable[tuple]]) -> str:
 
 
 def collect_catalog(*, strict: bool = False, output: Path = OUTPUT) -> dict[str, list[tuple[str, str]]]:
-    """Build our catalog from the curated models.dev registry.
-
-    Provider credentials are deliberately not required: models.dev is the
-    catalog source, while credentials are only needed when a model is used.
-    Keeping the checked-in snapshot on failure makes package builds offline
-    safe. Set CORE_AI_MODELS_DEV=0 to intentionally skip the network request.
-    """
     existing = read_existing_catalog(output)
     if os.environ.get("CORE_AI_MODELS_DEV", "1") == "0":
         return existing
@@ -319,8 +282,6 @@ def generate(*, strict: bool = False, output: Path = OUTPUT) -> Path:
 
 
 def main() -> None:
-    # Local development credentials are only loaded for direct script runs;
-    # explicit environment variables still win over values from .env.
     try:
         from dotenv import load_dotenv
     except ImportError:

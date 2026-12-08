@@ -1,4 +1,3 @@
-"""Mouse selection must both extract and visibly highlight Rich transcript text."""
 
 import asyncio
 
@@ -10,18 +9,20 @@ from textual.containers import VerticalScroll
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.transcript import AssistantMessage, SelectableStatic, UserMessage
+from coding_agent.tui.blocks import Block, SelectableStatic
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
 from coding_agent.tui.process import TranscriptSurface
 
 
-def test_unchanged_stream_does_not_invalidate_layout(monkeypatch):
+def test_unchanged_stream_does_not_render_again(monkeypatch):
     message = AssistantMessage("visible", streaming=True)
-    invalidations = []
-    monkeypatch.setattr(message, "_invalidate_render_cache", lambda **kwargs: invalidations.append(kwargs))
+    list(message.compose())
+    shown = []
+    monkeypatch.setattr(Block, "show", lambda self, *args, **kwargs: shown.append(kwargs))
     message.set_content("visible", streaming=True)
-    assert invalidations == []
+    assert shown == []
     message.set_content("visible", streaming=False)
-    assert invalidations == [{"layout": True}]
+    assert shown == [{"final": True, "first": True}]
 
 
 def test_rich_transcript_mouse_drag_highlights_and_extracts():
@@ -36,7 +37,7 @@ def test_rich_transcript_mouse_drag_highlights_and_extracts():
         app = SelectionApp()
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            message = app.query_one(AssistantMessage)
+            message = app.query_one(AssistantMessage).query_one(Block)
             before = message.render_line(0)
             await pilot.mouse_down(message, offset=(0, 0))
             await pilot.hover(message, offset=(4, 0))
@@ -110,11 +111,6 @@ def test_mouse_release_copies_selection():
 
 
 def test_child_screen_mouse_release_copies_selection(tmp_path):
-    """A drag-select in a pushed SubagentScreen copies through the app.
-
-    ``copy_to_clipboard`` exists only on ``App``; the shared transcript surface
-    must reach it through ``self.app`` when it is mixed into a ``Screen``.
-    """
     record = SubagentRecord(
         agent_id="child", parent_id="parent", label="Inspector", prompt="copy me from the child"
     )
@@ -142,7 +138,6 @@ def test_child_screen_mouse_release_copies_selection(tmp_path):
 
 
 def test_child_screen_shows_artifacts_from_child_events(tmp_path):
-    """Artifact events reach the shared surface with state the Screen owns."""
     record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="write notes")
     entry = tmp_path / "artifacts" / "notes" / "v1" / "notes.md"
 

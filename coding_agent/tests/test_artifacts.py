@@ -1,4 +1,3 @@
-"""Session artifacts: the capture filter, each kind, versioning, the add-on and stdio."""
 
 from __future__ import annotations
 
@@ -39,7 +38,6 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width
 
 
 def png(width: int = 2, height: int = 2) -> bytes:
-    """A valid RGB png, built at test time so no binary is committed."""
     def chunk(tag: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
 
@@ -48,7 +46,6 @@ def png(width: int = 2, height: int = 2) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
-# Capture filter
 
 
 @pytest.mark.parametrize(
@@ -69,7 +66,6 @@ def test_kinds_are_exactly_html_csv_json_image() -> None:
     assert [kind.value for kind in ArtifactKind] == ["html", "csv", "json", "image"]
 
 
-# Each kind
 
 
 def test_single_html_file(tmp_path: Path) -> None:
@@ -152,7 +148,6 @@ def test_symlinks_are_not_captured(tmp_path: Path) -> None:
         snapshot_path(tmp_path / "link.csv", tmp_path)
 
 
-# Store
 
 
 def test_store_versions_by_sha256(tmp_path: Path) -> None:
@@ -194,7 +189,6 @@ def test_store_rejects_traversal_and_unknown_ids(tmp_path: Path) -> None:
     for relative in ("../../../secret", "v1/../../x"):
         with pytest.raises(ValueError):
             store.file("s1", aid, relative)
-    # A leading slash stays inside the artifact folder.
     with pytest.raises(KeyError):
         store.file("s1", aid, "/etc/passwd")
     with pytest.raises(KeyError):
@@ -208,7 +202,6 @@ def test_store_rejects_traversal_and_unknown_ids(tmp_path: Path) -> None:
     assert store.manifests("empty") == []
 
 
-# create_artifact validation
 
 
 @pytest.mark.parametrize("args", [
@@ -221,7 +214,6 @@ def test_create_artifact_invalid_arguments(args: dict) -> None:
         CreateArgs.model_validate(args)
 
 
-# Add-on
 
 
 def test_addon_skips_failed_calls_reads_and_other_files(tmp_path: Path) -> None:
@@ -267,7 +259,6 @@ def test_agent_run_emits_created_then_updated_and_serves_stdio(tmp_path: Path) -
               if event.event_type.startswith("artifact_")]
     assert [(name, body["title"], body["version"]) for name, body in events] == [
         ("artifact_created", "site", 1),
-        # Its stylesheet versions the whole site.
         ("artifact_updated", "site", 2),
         ("artifact_created", "data.csv", 1),
         ("artifact_updated", "data.csv", 2),
@@ -334,7 +325,6 @@ def test_site_of_finds_the_website_folder_below_the_workspace(tmp_path: Path) ->
     (tmp_path / "web" / "index.html").write_text("site")
     assert site_of(tmp_path / "web" / "img" / "logo.png", tmp_path) == tmp_path / "web"
     assert site_of(tmp_path / "web" / "app.css", tmp_path) == tmp_path / "web"
-    # The workspace itself is never a site; nor is anything outside it.
     assert site_of(tmp_path / "notes.css", tmp_path) is None
     assert site_of(tmp_path.parent / "x.css", tmp_path) is None
 
@@ -359,7 +349,6 @@ def test_tui_artifact_row_opens_the_entry(tmp_path: Path, monkeypatch: pytest.Mo
     assert opened == [entry.as_uri()] and click.stopped
 
 
-# Noise
 
 
 @pytest.mark.parametrize(
@@ -477,7 +466,6 @@ def test_patched_tracked_html_and_json_are_source_edits(tmp_path: Path) -> None:
         call = ToolCall(id="p", name=tool, arguments={"path": path})
         return [c.source for c in addon.snapshots(call, ToolResult(status="success", content="ok"))]
 
-    # Patching tracked html or json edits source; csv, untracked files, sites and writes still count.
     assert captured("patch", "page.html") == []
     assert captured("patch", "data.json") == []
     assert captured("patch", "rows.csv") == ["rows.csv"]
@@ -508,14 +496,8 @@ def test_resumed_tui_session_shows_its_artifact_rows(tmp_path: Path) -> None:
 
         _tools: dict[str, object] = {}
 
-        def mount_transcript_batch(self, widgets: list[object]) -> None:
-            del widgets
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
             self.rows = list(session.artifacts.values())
-
-        def finalize_transcript_history(self) -> None:
-            pass
 
     view = View()
     asyncio.run(load_session_history(resumed, view))

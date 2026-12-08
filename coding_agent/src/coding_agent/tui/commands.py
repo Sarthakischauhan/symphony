@@ -1,4 +1,3 @@
-"""Slash-command handlers for the TUI."""
 from __future__ import annotations
 
 import json
@@ -39,6 +38,7 @@ from coding_agent.tui.modals import ContextModal, ExtensionsModal, LearningModal
 from coding_agent.tui.panels import DiffModal
 from coding_agent.tui.startup import ProviderOnboardScreen
 from coding_agent.tui.theme import CONTENT_MODAL_CSS, ThemePalette, palette_for, selected_palette
+from coding_agent.tui.transcript import TranscriptSkeleton
 from core_ai import find_provider, get_provider
 from core_harness import estimate_text_tokens
 
@@ -57,7 +57,6 @@ def theme_entries(app: CodingAgentApp) -> tuple[ThemeEntry, ...]:
 
 
 def select_theme(app: CodingAgentApp, argument: str) -> None:
-    """Use the theme ``argument`` names and save it."""
     try:
         config = choose_theme(app.workspace, argument)
         palette = selected_palette(config, app.workspace)
@@ -72,7 +71,6 @@ def select_theme(app: CodingAgentApp, argument: str) -> None:
 
 
 def show_theme_picker(app: CodingAgentApp) -> None:
-    """Preview themes as the highlight moves; Enter saves one, Esc puts the old one back."""
     entries = theme_entries(app)
     previous: ThemePalette | None = app._palette
     note = OVERRIDE_NOTE if user_theme_path().is_file() else ""
@@ -90,7 +88,6 @@ BUSY_SWITCH_NOTICE = "Finish or cancel the current run before opening another co
 
 
 class SessionModal(ModalBase[None]):
-    """Durable session archive, including images saved beside the transcript."""
 
     CSS = CONTENT_MODAL_CSS
 
@@ -198,7 +195,6 @@ def show_effort_picker(app: CodingAgentApp) -> None:
 
 
 def show_installed(app: CodingAgentApp) -> None:
-    """Open the extensions screen for the running agent, or the saved setup when there is none."""
     agent = app._agent
     if agent is None:
         skills, plugins = discover(app.workspace)
@@ -211,7 +207,6 @@ def show_installed(app: CodingAgentApp) -> None:
 
 
 async def reload_project(app: CodingAgentApp) -> None:
-    """Reload environment-backed agent configuration in the current session."""
     previous_agent = app._agent
     previous_effort = previous_agent.harness.reasoning_effort if previous_agent is not None else None
     session_id = previous_agent.session_id if previous_agent is not None else app.session_id
@@ -273,8 +268,6 @@ async def reload_project(app: CodingAgentApp) -> None:
 async def start_new_session(app: CodingAgentApp) -> None:
     agent = app._agent
     assert agent is not None
-    # Background jobs and subagents belong to the conversation being left. Stop
-    # them and drop their queued results so they cannot answer into the new one.
     await agent.harness.shutdown_children()
     agent.harness.drain_child_results()
     session_id = str(uuid.uuid4())
@@ -293,7 +286,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
 
 
 async def resume_session(app: CodingAgentApp, session_id: str) -> None:
-    """Open a saved conversation in place, as ``symphony --resume`` would at startup."""
     agent = app._agent
     if agent is None:
         app.add_notice(OFFLINE_HINT, "error")
@@ -317,7 +309,6 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
             return
         app.exit((workspace, session_id))
         return
-    # Claim the session first: if another window owns it, nothing here has changed yet.
     try:
         app._claim_session(session_id)
     except RuntimeError:
@@ -328,8 +319,8 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     app.session_id = session_id
     agent.bind_session(session_id)
     app._ui_state.model_id = agent.harness.model_id
-    app.action_clear_transcript()
-    app.load_session_history()  # a worker: it paints the history as it loads
+    app.clear_transcript(TranscriptSkeleton())
+    app.load_session_history()
     app.query_one("#prompt").focus()
 
 
@@ -382,15 +373,6 @@ async def show_context(app: CodingAgentApp) -> None:
 
 
 async def compact_context(app: CodingAgentApp) -> None:
-    """Run the harness-mounted compactor on the saved conversation.
-
-    The agent emits ``compaction_*`` events. The presenter turns those into a
-    banner above the composer (starting, then compacted) and refreshes the
-    footer metrics. Call this from a worker: awaiting the model call on the
-    message pump freezes the screen until it returns. The refresh after the
-    await keeps the footer current even when no event changed the chrome
-    snapshot. The banner does not cover the transcript.
-    """
     try:
         before, after = await app._agent.compact_conversation()
     except RuntimeError as exc:
@@ -405,7 +387,6 @@ async def compact_context(app: CodingAgentApp) -> None:
 
 
 class CommandManager:
-    """Parse slash commands and run the matching handler."""
 
     def __init__(self, app: CodingAgentApp) -> None:
         self.app = app
@@ -506,8 +487,6 @@ class CommandManager:
         elif command == "personality":
             select_personality(app, argument) if argument else show_personality_picker(app)
         elif command == "compact":
-            # The model call can take a while. Awaiting it here holds the
-            # Textual message pump: the banner never paints and keys do nothing.
             app.run_worker(
                 compact_context(app), name="compact", exclusive=True, group="compact"
             )
@@ -559,16 +538,10 @@ async def reload_after_provider(app: CodingAgentApp) -> None:
     app.add_update(f"Providers ready · {labels}. Use /model to switch.")
 
 
-# --- /fork -------------------------------------------------------------------
-
 QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Send now or Edit it above the composer"
 
 
 async def fork_session(app: CodingAgentApp) -> None:
-    """Copy this conversation through its latest completed turn and switch into it.
-
-    An unfinished turn is not included.
-    """
     agent = app._agent
     if agent is None:
         app.add_notice(OFFLINE_HINT, "error")
@@ -581,7 +554,6 @@ async def fork_session(app: CodingAgentApp) -> None:
 
 
 async def _write_fork(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> str | None:
-    """The new session id, or None after telling the user why the fork failed."""
     try:
         new_id, _selected = await fork()
     except (ChildRunning, UnknownChild) as exc:
@@ -596,15 +568,6 @@ async def _write_fork(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[st
 
 
 async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> None:
-    """Run ``fork`` (``/fork``, or ``f`` on a finished subagent) and resume the new session.
-
-    Refused while a turn runs. The app stays busy for the whole fork, so a
-    message sent meanwhile is queued instead of starting a turn, and the new
-    session is always opened once it exists. ``_forking`` tells Esc there is
-    no run to cancel. A message queued during the fork is not sent on its
-    own: the new conversation's history is still loading, and the user wrote
-    it before seeing that conversation, so it waits in the queue row.
-    """
     if app._busy:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
@@ -615,7 +578,6 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
     finally:
         app._busy = app._forking = False
     if new_id is not None:
-        # No await between releasing busy and resume_session's own busy check.
         await resume_session(app, new_id)
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")

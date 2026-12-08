@@ -46,8 +46,10 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 | Module | Owns |
 | --- | --- |
 | `theme.py`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
-| `base.py`, `images.py`, `tools.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, the thinking renderer |
+| `base.py`, `images.py`, `tools.py`, `blocks.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, streamed text blocks and the selectable `Static`, the thinking renderer |
 | `transcript.py`, `tool_views.py`, `welcome.py` | Message rows, scrolling, tool-call widgets and drawer, the start card |
+
+Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the last blank line outside a code fence is settled: it mounts once as a `Block` of up to about 1,000 characters, which Textual renders and caches. Only the unfinished tail renders again on each paint, so a paint costs the same at the end of a long reply as at its start. Resuming shows a `TranscriptSkeleton` in place of the start card while `history.load_session_history` reads the session; it returns every row, oldest first, without mounting any, and `TranscriptScroll.restore` swaps the skeleton for them inside one `batch_update`, so the restored transcript appears in a single frame. Only the newest `PAGE_ROWS` rows mount. Older rows wait in `TranscriptScroll.earlier`, most as `LazyRow` descriptions that build their widget only when shown, until the reader scrolls near the top; a `BlockStream` creates its blocks on compose, and a mounted row is never unmounted. Tool cards stay real widgets, because a late update finds them through `_tools` and `TranscriptScroll.reveal` mounts them in place.
 | `process.py`, `events.py`, `sink.py` | The run process block, the event presenter and UI state, the Textual event sink |
 | `composer.py`, `chrome.py`, `modals.py`, `panels.py`, `history.py` | Prompt and menus, top bar and footer, dialogs, full-screen panels, history |
 | `runs.py`, `commands.py`, `app.py`, `startup.py` | Turn and subagent mixins, slash commands, the app that wires them, pre-TUI apps |

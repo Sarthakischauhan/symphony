@@ -1,4 +1,3 @@
-"""Resume keeps asynchronous work in cards rather than synthetic user prompts."""
 
 import asyncio
 import json
@@ -10,10 +9,16 @@ import pytest
 from core_ai.types import Message
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.subagents import SubagentWidget
-from coding_agent.tui.history import _history_widgets, load_session_history
+from coding_agent.tui.history import _history_widgets as _history_rows, load_session_history
+from coding_agent.tui.transcript import LazyRow, TranscriptScroll
+
 from coding_agent.tui.tool_views import BashToolWidget
 from coding_agent.tui.tool_views import CompletedRunSummary
 from coding_agent.tui.transcript import AssistantMessage, UserMessage
+
+
+def _history_widgets(messages, events):  # type: ignore[no-untyped-def]
+    return [row.build() if isinstance(row, LazyRow) else row for row in _history_rows(messages, events)]
 
 
 def _fixture():
@@ -164,6 +169,8 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
 
     async def run():
         async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
             app._agent = SimpleNamespace(
                 artifacts=None,
                 persistence=(store := Persistence()),
@@ -173,7 +180,7 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
                 harness=SimpleNamespace(model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
                 child_thread=_unknown_child,
             )
-            await load_session_history(app._agent, app)
+            await app.query_one(TranscriptScroll).restore(await load_session_history(app._agent, app))
             await app.restore_subagents()
             await pilot.pause()
             card = app.query_one(SubagentWidget)

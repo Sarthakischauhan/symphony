@@ -1,4 +1,3 @@
-"""The context window: token estimates, result bounding, compaction, and reports."""
 
 from __future__ import annotations
 
@@ -26,11 +25,8 @@ _REF_KEYS = ("path", "file", "filename", "target", "query", "pattern", "command"
 
 EmitEvent = Callable[[str, Dict[str, Any]], Awaitable[None]]
 
-# --- token estimates ----------------------------------------------------------------
-
 
 def estimate_text_tokens(text: str) -> int:
-    """Rough chars/4 estimate, used when the provider reports no usage."""
     return max(1, (len(text) + 3) // 4) if text else 0
 
 
@@ -60,7 +56,6 @@ def message_size_breakdown(messages: Sequence[Message]) -> List[Dict[str, Any]]:
 
 
 def bound_tool_result(text: str, *, max_chars: Optional[int]) -> str:
-    """Cap a tool result at insert time, keeping a 40/60 head/tail split around a marker."""
     if max_chars is None or len(text) <= max_chars:
         return text
     details = f"{len(text) - max_chars:,} chars omitted"
@@ -74,14 +69,7 @@ def bound_tool_result(text: str, *, max_chars: Optional[int]) -> str:
     return text[:head] + stamp + (text[-tail:] if tail else "")
 
 
-# --- tool-call protocol --------------------------------------------------------------
-
-
 def normalize_tool_protocol(messages: Sequence[Message]) -> List[Message]:
-    """Drop orphan tool results and assistant tool calls whose results are incomplete.
-
-    Ids are compared as strings: persisted conversations may hold integers.
-    """
     out: List[Message] = []
     index = 0
     while index < len(messages):
@@ -123,13 +111,11 @@ def _call_arguments(call: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _short(text: str, limit: int, keep: Optional[int] = None) -> str:
-    """Collapse whitespace; past ``limit`` chars keep ``keep`` (default ``limit - 1``) and add an ellipsis."""
     text = " ".join(text.split())
     return text[: limit - 1 if keep is None else keep] + "…" if len(text) > limit else text
 
 
 def _tool_ref(call: Dict[str, Any]) -> str:
-    """``name key=value`` for the first identifying argument, e.g. ``read_file path=a.py``."""
     arguments = _call_arguments(call)
     for key in _REF_KEYS:
         value = arguments.get(key)
@@ -155,11 +141,6 @@ def _tool_refs(messages: Sequence[Message]) -> Dict[str, str]:
 
 
 def with_turn_context(messages: List[Message], context: Optional[Mapping[str, str]]) -> List[Message]:
-    """The request for one model call, with add-on context as a user message before the latest ask.
-
-    The system message is never touched, so the provider's prefix cache keeps
-    hitting. ``messages`` itself (what is persisted and shown) is unchanged.
-    """
     blocks = [text for text in (context or {}).values() if text]
     if not blocks:
         return messages
@@ -170,9 +151,6 @@ def with_turn_context(messages: List[Message], context: Optional[Mapping[str, st
             return [*messages[:index], note, *messages[index:]]
     start = 1 if messages and messages[0].role == "system" else 0
     return [*messages[:start], note, *messages[start:]]
-
-
-# --- context report ------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -215,7 +193,6 @@ _ROLE_LABELS = {"system": "System", "user": "Messages", "assistant": "Assistant"
 
 
 def build_context_report(messages: List[Message], *, context_limit: Optional[int] = None) -> ContextReport:
-    """Per-role and per-message token estimates for the conversation sent to the model."""
     names = _tool_names(messages)
     tokens: Counter[str] = Counter()
     counts: Counter[str] = Counter()
@@ -241,13 +218,10 @@ def build_context_report(messages: List[Message], *, context_limit: Optional[int
     )
 
 
-# --- compaction policy ------------------------------------------------------------------
-
-
 class Compactor(Protocol):
     async def compact(self, messages: List[Message], *, turn: int, context_limit: Optional[int],
                       tokens_used: int, context_left: Optional[int]) -> List[Message]:
-        """Return a shorter message list that still carries the task."""
+        ...
 
 
 def compaction_header(dropped_messages: int, *, tokens: int) -> List[str]:
@@ -255,7 +229,6 @@ def compaction_header(dropped_messages: int, *, tokens: int) -> List[str]:
 
 
 def dropped_turn_facts(turns: Sequence[Sequence[Message]]) -> List[str]:
-    """Deterministic facts about dropped turns: what the user asked, tools used, paths seen."""
     flat = [message for turn in turns for message in turn]
     names, refs = _tool_names(flat), _tool_refs(flat)
     asks = [_short(text_from_content(m.content), 120, 117) for m in flat if m.role == "user"]
@@ -285,7 +258,6 @@ def summarize_dropped_turns(turns: Sequence[Sequence[Message]], *, tokens: int) 
 
 
 def compaction_target(target_tokens: Optional[int], context_limit: Optional[int]) -> Optional[int]:
-    """The token budget a compact aims for: a third of the window unless set."""
     if target_tokens is not None:
         return target_tokens
     return max(context_limit // 3, 1) if context_limit is not None else None
@@ -301,7 +273,6 @@ def _tool_count(blocks: Sequence[Sequence[Message]]) -> int:
 
 @dataclass
 class KeepDropPlan:
-    """``leading`` is the system prompt plus the pinned first task; blocks keep tool groups whole."""
 
     leading: List[Message] = field(default_factory=list)
     dropped: List[List[Message]] = field(default_factory=list)
@@ -324,7 +295,6 @@ class KeepDropPlan:
 
 
 def _blocks(messages: Sequence[Message]) -> List[List[Message]]:
-    """Split into atomic blocks: an assistant tool call stays with its results."""
     blocks: List[List[Message]] = []
     for message in messages:
         if message.role == "tool" and blocks and blocks[-1][0].role == "assistant" and blocks[-1][0].tool_calls:
@@ -335,10 +305,6 @@ def _blocks(messages: Sequence[Message]) -> List[List[Message]]:
 
 
 def _split_recent(blocks: List[List[Message]], keep_recent_tools: int) -> tuple[list, list]:
-    """Keep the suffix holding the latest tool results (plus the user ask before it).
-
-    Without any tools, keep the latest ``keep_recent_tools`` blocks.
-    """
     total = _tool_count(blocks)
     if total == 0:
         split = max(len(blocks) - keep_recent_tools, 0)
@@ -355,10 +321,6 @@ def _split_recent(blocks: List[List[Message]], keep_recent_tools: int) -> tuple[
 
 def plan_keep_drop(messages: List[Message], *, keep_recent_tools: int, target_tokens: Optional[int] = None,
                    context_limit: Optional[int] = None) -> KeepDropPlan:
-    """Keep the system prompt, the first real user ask, and the latest tool results; drop the rest.
-
-    The token target is best effort: recent tool results are never dropped.
-    """
     if keep_recent_tools < 1:
         raise ValueError("keep_recent_tools must be >= 1")
     valid = normalize_tool_protocol(messages)
@@ -382,7 +344,6 @@ def plan_keep_drop(messages: List[Message], *, keep_recent_tools: int, target_to
 
 
 class KeepSystemRecentCompactor:
-    """Apply ``plan_keep_drop`` and write a template summary; never calls a provider."""
 
     def __init__(self, keep_recent_tools: int = 32, target_tokens: Optional[int] = None) -> None:
         if keep_recent_tools < 1:
@@ -401,11 +362,7 @@ class KeepSystemRecentCompactor:
         return plan.assemble(plan.template_summary())
 
 
-# --- per-harness context state ---------------------------------------------------------
-
-
 class HarnessState:
-    """Message transitions, context limits, and when to warn or compact."""
 
     def __init__(self, *, context_limits: Optional[Dict[str, int]] = None, context_warn_threshold: Optional[int] = None,
                  context_compact_ratio: Optional[float] = None, compactor: Optional[Compactor] = None,
@@ -436,7 +393,6 @@ class HarnessState:
         messages.append(Message(role="tool", content=content, tool_call_id=tool_call.id))
 
     def context_limit(self, model_id: str) -> Optional[int]:
-        """Exact id, then bare model name, then the model catalog, then the longest known prefix."""
         name = model_id.split(":", 1)[-1]
         for key in (model_id, name):
             if key in self.context_limits:
@@ -464,7 +420,6 @@ class HarnessState:
 
     async def compact(self, messages: List[Message], *, turn: int, context_limit: Optional[int], tokens_used: int,
                       context_left: Optional[int], emit: EmitEvent, manual: bool = False) -> List[Message]:
-        """Run the compactor now between ``compaction_started``/``compaction_completed`` events."""
         if self.compactor is None:
             raise RuntimeError("no compactor is mounted on the harness state")
         flag = {"manual": True} if manual else {}

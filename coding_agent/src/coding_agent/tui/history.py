@@ -1,4 +1,3 @@
-"""Restore persisted conversation messages into a TUI transcript."""
 
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ from coding_agent.tui.tool_views import (
     snapshot_from_call,
 )
 from coding_agent.tui.tools import choose_completion_verb
-from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript import LazyRow, UserMessage
 from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
 
 if TYPE_CHECKING:
@@ -33,24 +32,11 @@ if TYPE_CHECKING:
 class HistoryView(Protocol):
     _tools: dict[str, ToolCallWidget]
 
-    def add_notice(self, text: str, tone: str = "info") -> None: ...
-
-    def mount_transcript_batch(self, widgets: list[Any]) -> None: ...
-
-    def prepend_transcript_batch(self, widgets: list[Any]) -> None: ...
-
     def reset_session_chrome(self, session: SessionChrome) -> None: ...
 
-    def finalize_transcript_history(self) -> None: ...
 
-    def add_artifact(self, title: str, detail: str, path: Path) -> None: ...
-
-
-async def load_session_history(agent: CodingAgent, view: HistoryView) -> None:
-    """Restore compact history with interactive child and background-job cards."""
+async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any]:
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
-    # Footer usage describes the active context projection, matching /context
-    # and the messages the next request will send.
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)
     view.reset_session_chrome(
         SessionChrome(
@@ -60,53 +46,15 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> None:
             artifacts=session_artifacts(agent),
         )
     )
-    view.add_notice(f"Resumed session · {agent.session_id}")
 
     store = agent.session_store
     events = await store.load_events(session_id=agent.session_id) if store is not None else []
     restored = _history_widgets(messages, events)
     view._tools.update((widget.call_id, widget) for widget in restored if isinstance(widget, ToolCallWidget))
-    slices = history_slices(restored)
-    view.mount_transcript_batch(slices[-1] if slices else [])
-    view.finalize_transcript_history()
-    return slices[:-1]
-
-
-def history_slices(
-    widgets: list[Any],
-    *,
-    initial_turns: int = 1,
-    slice_turns: int = 1,
-) -> list[list[Any]]:
-    """Split restored widgets so the newest turn can paint before older turns.
-
-    A user message starts a turn. The returned slices are oldest-first, and the
-    last one contains the newest ``initial_turns`` turns. This matches Codex's
-    bounded resume: the terminal becomes usable after the latest turn, while
-    the stored transcript and model context stay complete.
-    """
-    if initial_turns < 1 or slice_turns < 1:
-        raise ValueError("history slices must contain at least one turn")
-    boundaries = [
-        index for index, widget in enumerate(widgets)
-        if type(widget).__name__ == "UserMessage"
-    ]
-    if len(boundaries) <= initial_turns:
-        return [widgets] if widgets else []
-    selected = boundaries[-initial_turns]
-    older_boundaries = boundaries[:-initial_turns]
-    slices: list[list[Any]] = []
-    for offset in range(0, len(older_boundaries), slice_turns):
-        start = older_boundaries[offset]
-        next_offset = offset + slice_turns
-        end = older_boundaries[next_offset] if next_offset < len(older_boundaries) else selected
-        slices.append(widgets[start:end])
-    slices.append(widgets[selected:])
-    return slices
+    return restored
 
 
 def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
-    """The session's artifacts, one entry per artifact, from ``artifacts_list``."""
     if agent.artifacts is None:
         return {}
     store = agent.artifacts.store
@@ -132,8 +80,6 @@ def _history_widgets(
     from coding_agent.tui.tool_views import make_tool_widget
     from coding_agent.tui.transcript import AssistantMessage
 
-    # Parent journals can contain forwarded child events. They belong to the
-    # child screen, never to the parent's tool/thought reconstruction.
     events = [
         (kind, payload) for kind, payload in events or []
         if not payload.get("parent_id") or kind.startswith("agent_")
@@ -153,7 +99,7 @@ def _history_widgets(
     def flush_batch() -> None:
         if not batch:
             return
-        summary = ToolCallSummary(tuple(batch))
+        summary = LazyRow(ToolCallSummary, (tuple(batch),))
         if collecting:
             current_run.append(summary)
         else:
@@ -194,9 +140,6 @@ def _history_widgets(
             collecting = bool(run_id and run_id in collected_runs)
         arguments = fields.get("arguments") or {}
         if collecting and fields["tool_name"] == "bash" and not arguments.get("background"):
-            # A collected foreground Bash call is folded into the run summary.
-            # Keep its snapshot directly. Uncollected calls stay widgets because
-            # they are mounted and Textual requires widget ids.
             flush_batch()
             add_visible(snapshot_from_call(**{key: value for key, value in fields.items() if key != "run_id"}))
             return
@@ -224,7 +167,7 @@ def _history_widgets(
             flush_run()
             pending.clear()
             text, images = display_from_content(message.content)
-            restored.append(UserMessage(text, images=images))
+            restored.append(LazyRow(UserMessage, (text,), {"images": images}))
             collecting = bool(collected_runs)
         elif message.role == "assistant":
             content = text_from_content(message.content)
@@ -242,7 +185,7 @@ def _history_widgets(
                     collecting = bool(run_id and run_id in collected_runs)
             if content:
                 flush_batch()
-                add_visible(AssistantMessage(content, streaming=False))
+                add_visible(LazyRow(AssistantMessage, (content,)))
             if thoughts:
                 add_snapshot(thoughts.pop(0))
             for fields in calls:
@@ -276,11 +219,6 @@ def _history_widgets(
 def _completion_notifications(
     messages: list[Any], events: list[tuple[str, dict[str, Any]]],
 ) -> tuple[set[int], dict[str, str]]:
-    """Recognize legacy runtime user messages only for known children/jobs.
-
-    These messages remain in model context, but are not actual user prompts.
-    Correlation avoids hiding ordinary user text mentioning background work.
-    """
     children = {
         str(payload["child_id"]) for kind, payload in events
         if kind == "agent_spawned" and payload.get("child_id")
@@ -293,8 +231,6 @@ def _completion_notifications(
                 fields = _call_fields(call)
                 if fields["tool_name"] != "spawn_agent":
                     continue
-                # Older journals may lack agent_spawned events, but the spawn
-                # result still carries the child identity.
                 result = tool_results.get(fields["call_id"])
                 if result is None:
                     continue
@@ -325,12 +261,6 @@ def _completion_notifications(
 
 
 def _thoughts_from_events(events: list[tuple[str, dict[str, Any]]]) -> list[ThoughtSnapshot]:
-    """Restore completed thoughts from persisted events when they exist.
-
-    Live reasoning deltas are skipped by session persistence, so this only
-    reconstructs compact snapshots from completed thought payloads. History
-    never remounts live ReasoningWidget cards.
-    """
     thoughts: list[ThoughtSnapshot] = []
     for event_type, payload in events:
         if event_type not in {"reasoning_completed", "thought_completed"}:
@@ -344,11 +274,6 @@ def _thoughts_from_events(events: list[tuple[str, dict[str, Any]]]) -> list[Thou
 
 
 def _collected_run_ids(events: list[tuple[str, dict[str, Any]]]) -> set[str]:
-    """Runs whose persisted mid-run work was explicitly folded.
-
-    Empty means a legacy collected event had no run ID. Those journals cannot
-    distinguish runs, so resume keeps the historical session-wide fold.
-    """
     collected = [
         payload for event_type, payload in events
         if event_type in COLLECTABLE_EVENT_TYPES and is_collected(payload)
@@ -363,7 +288,6 @@ def _collected_run_ids(events: list[tuple[str, dict[str, Any]]]) -> set[str]:
 def _tool_fields_from_events(
     events: list[tuple[str, dict[str, Any]]],
 ) -> dict[str, dict[str, Any]]:
-    """Use persisted protocol arguments as the source of truth for history tools."""
     calls: dict[str, dict[str, Any]] = {}
     for event_type, payload in events:
         if event_type not in {"tool_call_started", "tool_execution_started", "tool_execution_completed", "agent_spawned"}:
@@ -426,7 +350,6 @@ def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> d
 def _run_completions_from_events(
     events: list[tuple[str, dict[str, Any]]],
 ) -> list[dict[str, str]]:
-    """Restore completed-run verb and duration from persisted run events."""
     completions: list[dict[str, str]] = []
     started: dict[str, float] = {}
     fallback_started: float | None = None
@@ -464,7 +387,6 @@ def _run_completions_from_events(
 
 
 def _folds_on_completion(item: Any) -> bool:
-    """Match the live completed-run rule for foreground cards."""
     from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ToolCallWidget
 
     return isinstance(item, ToolCallWidget) and (
@@ -480,34 +402,27 @@ def _fold_collected_run(
     verb: str = "",
     duration: str = "",
 ) -> list[Any]:
-    """Fold mid-run history into a completed-run collection, keep the final reply."""
     from coding_agent.tui.transcript import AssistantMessage
 
-    summary = CompletedRunSummary(
-        verb=verb or choose_completion_verb(),
-        duration=duration,
-    )
+    entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
     assistants: list[Any] = []
     cards: list[Any] = []
     for item in items:
-        if isinstance(item, AssistantMessage):
+        kind = item.kind if isinstance(item, LazyRow) else None
+        if kind is AssistantMessage:
             assistants.append(item)
-            continue
-        if isinstance(item, ToolCallSummary):
-            for entry in item.entries:
-                if isinstance(entry, ThoughtSnapshot):
-                    summary.add_thought(entry.title, entry.content, layout=False)
-                else:
-                    summary.add_call(entry, layout=False)
+        elif kind is ToolCallSummary:
+            entries.extend(item.args[0])
         elif isinstance(item, ToolCallSnapshot):
-            summary.add_call(item, layout=False)
+            entries.append(item)
         elif _folds_on_completion(item):
-            summary.add_call(item.snapshot(), layout=False)
+            entries.append(item.snapshot())
         else:
             cards.append(item)
     folded: list[Any] = list(cards)
-    if summary.entries:
-        folded.append(summary)
+    if entries:
+        summary = {"verb": verb or choose_completion_verb(), "duration": duration}
+        folded.append(LazyRow(CompletedRunSummary, (tuple(entries),), summary))
     if assistants:
         folded.append(assistants[-1])
     elif not folded:

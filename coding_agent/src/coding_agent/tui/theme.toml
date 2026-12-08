@@ -97,6 +97,9 @@ Screen {
     /* Keep scrollbars out of the way until the user interacts with them. */
     scrollbar-size: 1 1;
     scrollbar-size-vertical: 1;
+    /* Reserve the scrollbar's column: when the transcript first overflows,
+       every row would otherwise wrap and measure again one cell narrower. */
+    scrollbar-gutter: stable;
     scrollbar-color: transparent;
     scrollbar-color-hover: $panel-edge;
     scrollbar-color-active: $panel-edge-focus;
@@ -153,7 +156,7 @@ Screen {
 }
 
 .thinking-status {
-    width: auto;
+    width: 100%;
     max-width: 72;
     height: 1;
     margin: 0;

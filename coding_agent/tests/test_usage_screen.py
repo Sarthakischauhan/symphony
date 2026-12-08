@@ -71,7 +71,8 @@ def test_usage_opens_without_blocking_and_refreshes(monkeypatch, tmp_path: Path)
             await app._command_manager.run("/usage")
             await pilot.pause()
             assert isinstance(app.screen, UsageScreen)
-            assert "Loading" in str(app.screen.query_one("#usage-results", Static).render())
+            loading = str(app.screen.query_one("#usage-results", Static).render())
+            assert "Loading" in loading and "━" in loading
             gate.set()
             await pilot.pause()
             assert "42% used" in str(app.screen.query_one("#usage-results", Static).render())
@@ -81,5 +82,31 @@ def test_usage_opens_without_blocking_and_refreshes(monkeypatch, tmp_path: Path)
             await pilot.press("escape")
             await pilot.pause()
             assert not isinstance(app.screen, UsageScreen)
+
+    asyncio.run(run())
+
+
+def test_usage_failure_replaces_skeleton_and_refresh_retries(monkeypatch, tmp_path: Path):
+    calls = 0
+
+    async def fetch(provider, *, refresh=False):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("failed")
+        return QuotaResult(provider, (QuotaWindow("Weekly", 42),))
+
+    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai",))
+    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def run():
+        async with app.run_test() as pilot:
+            await app._command_manager.run("/usage")
+            await pilot.pause()
+            assert "Unable to load" in str(app.screen.query_one("#usage-results", Static).render())
+            await pilot.press("r")
+            await pilot.pause()
+            assert "42% used" in str(app.screen.query_one("#usage-results", Static).render())
 
     asyncio.run(run())
