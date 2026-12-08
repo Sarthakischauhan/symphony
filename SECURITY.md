@@ -40,9 +40,3 @@ historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
 served as attachments. See [the Web guide](docs/developer-guide.md#symphony-web).
-
-`symphony --server URL` attaches the TUI to a running Web server as another
-client of the same API. It accepts only `http://127.0.0.1:<port>` origins and
-sends the capability in the `X-Symphony-Token` header. The agent, its tools and
-its approval rules run in the server process; the TUI shows the server's
-approval prompts and sends the person's answer back. The trust model is Web's.
