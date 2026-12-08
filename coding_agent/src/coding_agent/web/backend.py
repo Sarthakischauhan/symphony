@@ -22,7 +22,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
-from core_harness import Answer, ControlPlaneEvent, EventSink, Interrupt
+from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessCancelled, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 from core_server.runs import RunRecord
 
@@ -97,6 +97,10 @@ class LiveSession:
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
             await agent.run(user_content(request.message, attachments))
+        except HarnessCancelled:
+            # The harness put run_cancelled on the run first; RunManager records
+            # the run as cancelled from that, as it does for a finished turn.
+            return
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:
