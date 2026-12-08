@@ -8,7 +8,6 @@ import httpx
 
 from core_ai.oauth.pkce import (
     decode_jwt_payload,
-    extract_callback,
     generate_pkce,
     generate_state,
     reject_state_mismatch,
@@ -152,10 +151,6 @@ def refresh_codex_token(
         refreshed.account_id = token.account_id
     require_chatgpt_account_id(refreshed)
     return refreshed
-
-
-def parse_codex_callback(value: str) -> tuple[str, str]:
-    return extract_callback(value)
 
 
 def codex_request_headers(token: OAuthToken) -> dict[str, str]:

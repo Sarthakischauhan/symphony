@@ -154,10 +154,6 @@ def _tool_refs(messages: Sequence[Message]) -> Dict[str, str]:
     return {call_id: _tool_ref(call) for call_id, call in _calls(messages)}
 
 
-def _is_cleared_tool_result(content: Content) -> bool:
-    return text_from_content(content).startswith(CLEARED_TOOL_RESULT_MARK)
-
-
 def with_turn_context(messages: List[Message], context: Optional[Mapping[str, str]]) -> List[Message]:
     """The request for one model call, with add-on context as a user message before the latest ask.
 
@@ -232,7 +228,7 @@ def build_context_report(messages: List[Message], *, context_limit: Optional[int
         is_tool = message.role == "tool"
         entries.append(ContextMessage(
             index=index, role=message.role, tokens=size, sent_tokens=size,
-            stubbed=is_tool and _is_cleared_tool_result(message.content),
+            stubbed=is_tool and text_from_content(message.content).startswith(CLEARED_TOOL_RESULT_MARK),
             tool_name=names.get(str(message.tool_call_id or "")) if is_tool else None,
             preview=_short(text_from_content(message.content), 72, 69),
         ))

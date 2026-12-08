@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Iterable
 
 OUTPUT = Path(__file__).resolve().parents[1] / "src/core_ai/models/generated.py"
 MODELS_DEV_URL = "https://models.dev/api.json"
@@ -217,125 +217,6 @@ FALLBACK_MODELS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-def _is_deprecated(model: dict) -> bool:
-    """Return true only when a provider explicitly marks a model unavailable."""
-    if model.get("deprecated") is True:
-        return True
-    for field in ("status", "lifecycle", "state"):
-        value = model.get(field)
-        if isinstance(value, str) and value.strip().lower() in DEPRECATED_STATUSES:
-            return True
-    return False
-
-
-def openai_api(model_id: str) -> str:
-    if model_id.startswith(OPENAI_CHAT_COMPLETIONS_PREFIXES):
-        return "chat_completions"
-    return "responses"
-
-
-def fetch_openai_models(api_key: str, base_url: str) -> list[tuple[str, str]]:
-    import httpx
-
-    response = httpx.get(
-        f"{base_url.rstrip('/')}/models",
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=30.0,
-    )
-    response.raise_for_status()
-    data = response.json().get("data", [])
-    return sorted(
-        (model_id, openai_api(model_id))
-        for model in data
-        if isinstance(model, dict)
-        and not _is_deprecated(model)
-        and isinstance((model_id := model.get("id")), str)
-        and model_id.startswith(OPENAI_PREFIXES)
-    )
-
-
-def fetch_anthropic_models(api_key: str, base_url: str) -> list[tuple[str, str]]:
-    import httpx
-
-    models: list[tuple[str, str]] = []
-    after_id: str | None = None
-    while True:
-        params: dict[str, str | int] = {"limit": 100}
-        if after_id:
-            params["after_id"] = after_id
-        response = httpx.get(
-            f"{base_url.rstrip('/')}/v1/models",
-            params=params,
-            headers={
-                "x-api-key": api_key,
-                "anthropic-version": "2023-06-01",
-            },
-            timeout=30.0,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        for model in payload.get("data", []):
-            if not isinstance(model, dict):
-                continue
-            if _is_deprecated(model):
-                continue
-            model_id = model.get("id")
-            if isinstance(model_id, str) and model_id.startswith("claude-"):
-                models.append((model_id, "messages"))
-        if not payload.get("has_more"):
-            break
-        after_id = payload.get("last_id")
-        if not after_id:
-            break
-    return sorted(set(models))
-
-
-def _gemini_supported(model: dict) -> bool:
-    methods = model.get("supportedGenerationMethods") or []
-    return "generateContent" in methods or "streamGenerateContent" in methods
-
-
-def fetch_gemini_models(api_key: str, base_url: str) -> list[tuple[str, str]]:
-    import httpx
-
-    models: list[tuple[str, str]] = []
-    page_token: str | None = None
-    while True:
-        params = {"key": api_key}
-        if page_token:
-            params["pageToken"] = page_token
-        response = httpx.get(
-            f"{base_url.rstrip('/')}/models",
-            params=params,
-            timeout=30.0,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        for model in payload.get("models", []):
-            if (
-                not isinstance(model, dict)
-                or _is_deprecated(model)
-                or not _gemini_supported(model)
-            ):
-                continue
-            name = model.get("name")
-            if not isinstance(name, str):
-                continue
-            model_id = name.removeprefix("models/")
-            lowered = model_id.lower()
-            if _excluded(model_id):
-                continue
-            if not model_id.startswith(GEMINI_ALLOWED_PREFIXES):
-                continue
-            if any(token in lowered for token in GEMINI_SKIP_TOKENS):
-                continue
-            models.append((model_id, "generate_content"))
-        page_token = payload.get("nextPageToken")
-        if not page_token:
-            break
-    return sorted(set(models))
-
-
 def read_existing_catalog(path: Path = OUTPUT) -> dict[str, list[tuple[str, str]]]:
     found: dict[str, list[tuple[str, str]]] = {
         "openai": [],
@@ -351,25 +232,6 @@ def read_existing_catalog(path: Path = OUTPUT) -> dict[str, list[tuple[str, str]
         if not models:
             found[provider] = list(FALLBACK_MODELS[provider])
     return found
-
-
-def load_provider_models(
-    provider: str,
-    fetch: Callable[[], list[tuple[str, str]]],
-    *,
-    existing: list[tuple[str, str]],
-    strict: bool,
-) -> list[tuple[str, str]]:
-    try:
-        models = fetch()
-        if models:
-            return models
-        if strict:
-            raise RuntimeError(f"{provider} returned no models")
-    except Exception:
-        if strict:
-            raise
-    return list(existing)
 
 
 def render(catalog: dict[str, Iterable[tuple]]) -> str:

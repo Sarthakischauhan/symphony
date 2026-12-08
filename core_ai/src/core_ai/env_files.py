@@ -34,7 +34,7 @@ def symphony_env_file() -> Path:
 
 
 def load_checkout_env() -> Path | None:
-    """Load the checkout ``.env`` over the process env, as importing a provider used to. Returns the file loaded."""
+    """Load the checkout ``.env`` over the process environment. Return the file loaded, or None."""
     path = checkout_env_file()
     if path is not None:
         from dotenv import load_dotenv

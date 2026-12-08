@@ -267,9 +267,6 @@ class RunExecutor:
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
 
-    async def execute(self, run_id: str, submission: RunSubmission, sink: EventSink) -> None:
-        await self.run(self.build(run_id, submission, sink), run_id, submission)
-
     def build(self, run_id: str, submission: RunSubmission, sink: EventSink) -> CoreHarness:
         config, request, context = self.config, submission.request, submission.context
         return CoreHarness(

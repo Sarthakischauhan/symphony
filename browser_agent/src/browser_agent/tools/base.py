@@ -44,13 +44,9 @@ def label(element: Element) -> str:
 
 def shown_value(element: Element) -> str:
     """``***`` for a filled secret; the real value otherwise."""
-    if element.value and (element.secret or _named_secret(element.name)):
+    if element.value and (element.secret or _SECRET_NAME.search(element.name)):
         return "***"
     return element.value
-
-
-def _named_secret(name: str) -> bool:
-    return bool(_SECRET_NAME.search(name))
 
 
 def index_of(args: dict[str, Any]) -> Optional[int]:

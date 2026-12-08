@@ -75,7 +75,7 @@ class LoginFlow:
         if provider == "anthropic" and anthropic_oauth.looks_like_setup_token(raw):
             token = anthropic_oauth.setup_token_from_paste(raw)
         elif provider == "openai":
-            code, state = openai_oauth.parse_codex_callback(raw)
+            code, state = openai_oauth.extract_callback(raw)
             token = openai_oauth.exchange_codex_code(
                 code,
                 verifier=self._verifier,

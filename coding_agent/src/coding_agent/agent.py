@@ -241,7 +241,7 @@ class CodingAgent(ChildThreads):
 
     @property
     def extension_diagnostics(self) -> tuple[Diagnostic, ...]:
-        """Problems and notices from plugins and skills, shown by /installed."""
+        """Problems and notices from plugins and skills."""
         return self.plugins.diagnostics + self.skills.diagnostics
 
     def _load_user_addons(self, reserved_names: Collection[str]) -> ExtensionSnapshot:
