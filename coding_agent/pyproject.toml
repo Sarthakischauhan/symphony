@@ -1,6 +1,6 @@
 [project]
 name = "symphony-code"
-version = "0.0.14"
+version = "0.0.15"
 description = "Symphony coding agent: workspace tools, JSONL sessions, and a Textual TUI on top of symphony-harness (import as coding_agent; run as `symphony`)"
 readme = "README.md"
 license = "MIT"
@@ -10,8 +10,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "symphony-core>=0.0.11",
-    "symphony-harness>=0.0.14",
+    "symphony-core>=0.0.12",
+    "symphony-harness>=0.0.15",
     # Symphony Web serves core_server's run routes.
     "symphony-server>=0.0.2",
     "pydantic>=2.12.0",

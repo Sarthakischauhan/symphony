@@ -72,11 +72,29 @@ def test_openrouter_stream_uses_chat_completions_and_attribution_headers(
     assert payload["max_tokens"] == 64
     assert "max_completion_tokens" not in payload
     assert "reasoning_effort" not in payload
+    assert "cache_control" not in payload
     assert headers["http-referer"] == "https://example.com"
     assert headers["x-title"] == "Example App"
     assert headers["x-openrouter-title"] == "Example App"
     assert events[0].delta == "Hi"
     assert events[-1].type == "done"
+
+
+def test_openrouter_claude_enables_automatic_cache() -> None:
+    payloads = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    async def collect() -> None:
+        provider = OpenRouterProvider(api_key="key", transport=httpx.MockTransport(handler))
+        async for _ in provider.stream("anthropic/claude-sonnet-4", [Message(role="user", content="Hi")]):
+            pass
+        await provider.aclose()
+
+    asyncio.run(collect())
+    assert payloads[0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_discover_openrouter_models_lists_ids() -> None:

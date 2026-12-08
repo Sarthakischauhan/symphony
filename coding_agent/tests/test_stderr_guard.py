@@ -1,12 +1,31 @@
+"""fd 2 is kept off the terminal while a Textual app owns it, and restored after.
+
+Each scenario runs in a subprocess because it rewires the process's own file
+descriptors. The terminal is a pty, so no macOS or MallocStackLogging is needed:
+the child writes to fd 2 exactly as libmalloc does. The app scenarios use ONE pty
+as stdin, stdout and stderr, which is a real terminal: Textual draws the screen on
+fd 2, so a guard that only silences fd 2 leaves the screen blank.
+"""
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
+import pty
+import select
+import struct
 import subprocess
 import sys
+import termios
 import textwrap
+import time
+from pathlib import Path
 
+import pyte
 import pytest
+
+from coding_agent.tui.composer import PROMPT_PLACEHOLDER
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a pty")
 
@@ -21,23 +40,12 @@ PRELUDE = textwrap.dedent(
         os.dup2(slave, fd)
 
     def seen():
-        # Non-blocking: a crash traceback can fill the pty, and the writer
-        # inside the app cannot finish until this side reads it.
-        import fcntl
-        flags = fcntl.fcntl(master, fcntl.F_GETFL)
-        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
         data = b""
-        try:
-            while True:
-                try:
-                    chunk = os.read(master, 65536)
-                except BlockingIOError:
-                    break
-                if not chunk:
-                    break
-                data += chunk
-        finally:
-            fcntl.fcntl(master, fcntl.F_SETFL, flags)
+        while select.select([master], [], [], 0.5)[0]:
+            chunk = os.read(master, 4096)
+            if not chunk:
+                break
+            data += chunk
         return data.decode(errors="replace")
 
     def child_write(text):
@@ -58,6 +66,8 @@ GUARD_ON_TERMINAL = PRELUDE + textwrap.dedent(
     with TerminalStderrGuard() as guard:
         os.write(2, b"OWN-WRITE\\n")
         child_write("CHILD-WRITE\\n")
+        sys.__stderr__.write("SCREEN-WRITE\\n")
+        sys.__stderr__.flush()
         during = seen()
         active = guard.active
     os.write(2, b"AFTER-RESTORE\\n")
@@ -97,32 +107,103 @@ RESTORED_AFTER_ERROR = PRELUDE + textwrap.dedent(
     """
 )
 
-APP_RUN = PRELUDE + textwrap.dedent(
+ROWS, COLS = 30, 100
+LEAVE_ALT_SCREEN = b"\x1b[?1049l"
+
+APP_SCRIPT = textwrap.dedent(
     """
-    from textual.app import App
+    import json, os, subprocess, sys
+    from coding_agent.tui.app import CodingAgentApp
     from coding_agent.tui.stderr_guard import run_guarded
+    from textual.app import App
 
-    class Quiet(App[str]):
-        def on_mount(self):
-            os.write(2, b"APP-OWN-WRITE\\n")
-            child_write("APP-CHILD-WRITE\\n")
-            self.exit("ok")
+    workspace, report, mode = sys.argv[1:4]
+    before = os.fstat(2)
+    stderr_before = sys.__stderr__
 
-    class Crashing(App[str]):
+    class Real(CodingAgentApp):
+        def on_ready(self):
+            self.set_timer(1.5, self.probe)
+
+        def probe(self):
+            os.write(2, b"OWN-WRITE-MARK\\n")
+            code = "import os; os.write(2, b'CHILD-WRITE-MARK\\\\n')"
+            subprocess.run([sys.executable, "-c", code], check=True)
+            self.set_timer(0.5, self.exit)
+
+    class Crashing(App[None]):
         def on_mount(self):
             raise RuntimeError("TRACEBACK-MARKER")
 
-    for fd in (0, 1, 2):
-        attach(fd)
-    os.environ["TERM"] = "xterm-256color"
-    result = run_guarded(Quiet())
-    quiet = seen()
-    run_guarded(Crashing())
-    crashed = seen()
-    os.write(2, b"AFTER-APP\\n")
-    finish(result=result, quiet=quiet, crashed=crashed, after=seen())
+    app = Real(workspace=workspace) if mode == "real" else Crashing()
+    run_guarded(app)
+    after = os.fstat(2)
+    json.dump(
+        {
+            "fd2_restored": (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino),
+            "stream_restored": sys.__stderr__ is stderr_before,
+        },
+        open(report, "w"),
+    )
     """
 )
+
+
+def run_on_pty(mode: str, tmp_path: Path) -> tuple[bytes, dict[str, bool]]:
+    """Run the app with one pty as stdin, stdout and stderr; return its output and report."""
+    home, workspace, report = tmp_path / "home", tmp_path / "workspace", tmp_path / "report.json"
+    home.mkdir()
+    workspace.mkdir()
+    env = {
+        "HOME": str(home),
+        "SYMPHONY_HOME": str(home / ".symphony"),
+        "PATH": "/usr/bin:/bin",
+        "TERM": "xterm-256color",
+        "LANG": "C.UTF-8",
+        "XAI_API_KEY": "not-a-real-key",
+        "SYMPHONY_NO_UPDATE_CHECK": "1",
+        "PYTHONPATH": ":".join(sys.path),
+    }
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+    child = subprocess.Popen(
+        [sys.executable, "-c", APP_SCRIPT, str(workspace), str(report), mode],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        env=env,
+        start_new_session=True,
+    )
+    os.close(slave)
+    output = b""
+    deadline = time.monotonic() + 60
+    try:
+        while time.monotonic() < deadline:
+            if select.select([master], [], [], 0.2)[0]:
+                try:
+                    chunk = os.read(master, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                output += chunk
+            elif child.poll() is not None:
+                break
+        child.wait(timeout=10)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        os.close(master)
+    assert child.returncode == 0, output.decode(errors="replace")
+    return output, json.loads(report.read_text())
+
+
+def screen_text(output: bytes) -> str:
+    """What the terminal showed just before the app left the alternate screen."""
+    screen = pyte.Screen(COLS, ROWS)
+    pyte.Stream(screen).feed(output.split(LEAVE_ALT_SCREEN)[0].decode(errors="replace"))
+    return "\n".join(screen.display)
 
 
 def run_scenario(script: str, tmp_path) -> dict[str, object]:
@@ -146,11 +227,10 @@ def run_scenario(script: str, tmp_path) -> dict[str, object]:
     return json.loads(done.stdout)
 
 
-def test_terminal_stderr_is_silenced_for_own_and_child_writes_then_restored(tmp_path) -> None:
+def test_fd_2_writes_are_silenced_but_sys_stderr_dunder_reaches_the_terminal_then_restored(tmp_path) -> None:
     observed = run_scenario(GUARD_ON_TERMINAL, tmp_path)
     assert observed["active"] is True
-    assert "OWN-WRITE" in observed["during"]
-    assert "CHILD-WRITE" in observed["during"]
+    assert observed["during"] == "SCREEN-WRITE\r\n"
     assert "AFTER-RESTORE" in observed["after"]
 
 
@@ -164,10 +244,15 @@ def test_stderr_is_restored_when_the_app_crashes(tmp_path) -> None:
     assert "AFTER-CRASH" in run_scenario(RESTORED_AFTER_ERROR, tmp_path)["after"]
 
 
-def test_run_guarded_silences_the_app_but_keeps_crash_tracebacks_visible(tmp_path) -> None:
-    observed = run_scenario(APP_RUN, tmp_path)
-    assert observed["result"] == "ok"
-    assert "APP-OWN-WRITE" not in observed["quiet"]
-    assert "APP-CHILD-WRITE" not in observed["quiet"]
-    assert "TRACEBACK-MARKER" in observed["crashed"]
-    assert "AFTER-APP" in observed["after"]
+def test_the_app_still_paints_on_a_terminal_and_stray_writes_stay_off_it(tmp_path) -> None:
+    output, report = run_on_pty("real", tmp_path)
+    assert PROMPT_PLACEHOLDER in screen_text(output)
+    assert b"OWN-WRITE-MARK" not in output
+    assert b"CHILD-WRITE-MARK" not in output
+    assert report == {"fd2_restored": True, "stream_restored": True}
+
+
+def test_a_crash_traceback_is_visible_and_fd_2_is_restored(tmp_path) -> None:
+    output, report = run_on_pty("crash", tmp_path)
+    assert b"TRACEBACK-MARKER" in output
+    assert report == {"fd2_restored": True, "stream_restored": True}

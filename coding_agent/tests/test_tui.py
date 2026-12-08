@@ -3759,6 +3759,13 @@ def test_dropped_image_paths_detects_quoted_and_file_urls(tmp_path: Path) -> Non
     assert dropped_image_paths("just a sentence") == []
 
 
+def test_dropped_image_paths_ignores_tilde_when_home_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A traceback paste like ``~/.local/bin`` is text when home cannot be resolved."""
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    assert dropped_image_paths('File "~/.local/bin/symphony", line 10\n^C') == []
+
+
 def test_build_user_content_keeps_string_without_images() -> None:
     assert build_user_content("hello", ()) == "hello"
 

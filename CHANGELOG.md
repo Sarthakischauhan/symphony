@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.15
+
+Release: `symphony-code` and `symphony-harness` 0.0.15, and `symphony-core` 0.0.12. `symphony-server` stays at 0.0.2.
+
+- OpenRouter Claude and Vercel AI Gateway enable automatic prompt caching, and Grok uses conversation affinity. Provider usage events report cache writes and reads, and the performance report distinguishes unknown cache counts.
+- The TUI stderr guard no longer blanks the screen. Textual draws to `sys.__stderr__` (fd 2); the guard now duplicates the real stderr and rebinds `sys.__stderr__` to that stream so the TUI paints, while fd 2 still goes to `/dev/null` so native writes and inherited children stay off the screen.
+
 ## 0.0.14
 
 Release: `symphony-code` and `symphony-harness` 0.0.14, `symphony-core` 0.0.11, and `symphony-server` 0.0.2.

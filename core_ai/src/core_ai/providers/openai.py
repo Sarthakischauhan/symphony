@@ -112,6 +112,9 @@ class OpenAIProvider(BaseProvider):
         await self._client.aclose()
 
 
+    def _chat_cache_options(self, model_name: str) -> Dict[str, Any]:
+        return {}
+
     async def _stream_chat(
         self,
         model_name: str,
@@ -137,6 +140,7 @@ class OpenAIProvider(BaseProvider):
                 payload["reasoning_effort"] = effort
         if self.sends_prompt_cache_key:
             payload["prompt_cache_key"] = prompt_cache_key(model_name, messages, tools)
+        payload.update(self._chat_cache_options(model_name))
 
         async with self._client.stream(
             "POST",
@@ -161,10 +165,15 @@ class OpenAIProvider(BaseProvider):
                         or usage.get("thinking_tokens")
                     )
                     prompt_details = usage.get("prompt_tokens_details") or {}
+                    cache_read = prompt_details.get("cached_tokens")
+                    if cache_read is None:
+                        # DeepSeek also exposes cache hits directly on usage.
+                        cache_read = usage.get("prompt_cache_hit_tokens")
                     yield StreamEvent(
                         type="usage",
                         prompt_tokens=usage.get("prompt_tokens"),
-                        cache_read_tokens=prompt_details.get("cached_tokens"),
+                        cache_read_tokens=cache_read,
+                        cache_write_tokens=prompt_details.get("cache_write_tokens"),
                         completion_tokens=usage.get("completion_tokens"),
                         reasoning_tokens=reasoning_tokens,
                         total_tokens=usage.get("total_tokens"),
@@ -330,6 +339,7 @@ class OpenAIProvider(BaseProvider):
                         type="usage",
                         prompt_tokens=usage.get("input_tokens"),
                         cache_read_tokens=input_details.get("cached_tokens"),
+                        cache_write_tokens=input_details.get("cache_write_tokens"),
                         completion_tokens=usage.get("output_tokens"),
                         reasoning_tokens=details.get("reasoning_tokens"),
                         total_tokens=usage.get("total_tokens"),

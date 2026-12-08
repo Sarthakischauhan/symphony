@@ -206,6 +206,53 @@ def test_grok_sends_conversation_header() -> None:
     assert captured["conversation"] == "session-123"
 
 
+def test_grok_automatic_affinity_tracks_opening_user_message() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    async def collect() -> None:
+        provider = GrokProvider(api_key="test", transport=httpx.MockTransport(handler))
+        opening = Message(role="user", content="private opening")
+        for messages in (
+            [opening],
+            [opening, Message(role="assistant", content="answer"), Message(role="user", content="next")],
+            [Message(role="user", content="different")],
+        ):
+            async for _ in provider.stream("grok-4.6", messages):
+                pass
+        await provider.aclose()
+
+    asyncio.run(collect())
+    ids = [request.headers["x-grok-conv-id"] for request in requests]
+    assert ids[0] == ids[1] != ids[2]
+    assert "private opening" not in ids[0]
+    assert all("prompt_cache_key" not in json.loads(request.content) for request in requests)
+
+
+@pytest.mark.parametrize("provider_header", [True, False])
+def test_grok_preserves_explicit_affinity_header_case_insensitively(provider_header: bool) -> None:
+    captured: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request.headers["x-grok-conv-id"])
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    async def collect() -> None:
+        headers = {"X-Grok-Conv-Id": "explicit-session"}
+        provider = GrokProvider(api_key="test", transport=httpx.MockTransport(handler),
+                                extra_headers=headers if provider_header else None)
+        async for _ in provider.stream("grok-4.6", [Message(role="user", content="Hi")],
+                                       extra_headers=None if provider_header else headers):
+            pass
+        await provider.aclose()
+
+    asyncio.run(collect())
+    assert captured == ["explicit-session"]
+
+
 def test_grok_unknown_models_use_chat_completions() -> None:
     assert GrokProvider._uses_chat_completions("grok-future") is True
     assert GrokProvider._is_reasoning_model("grok-future") is True
