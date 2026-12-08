@@ -34,5 +34,6 @@ The following are directions, not promises or currently shipped behavior. Confir
 - Improve usability and operational tooling for long-running and unattended agent sessions.
 - Continue evaluating provider compatibility and catalog refresh workflows.
 - Symphony Web: if the chat SDK adds adapter subscriptions and mid-run widget answers, move to the full `Chat` component. The composer props and token-driven widget chrome from chat-sdk#34 are already in use.
+- TUI as a server client (`symphony --server`): today it streams turns, approvals and interrupts. Still in-process only: slash commands that need the agent (`/model`, `/learning`, `/diff`, `/new`, resume), steering a running turn, image prompts, the subagent inspector, and the context limit in the footer. After that, start the server automatically for a plain `symphony` and make the in-process path the fallback, so another renderer can replace Textual against the same API.
 
 Update this page when a concrete roadmap item is selected; detailed implementation plans belong with the associated work, not in the user documentation.

@@ -239,10 +239,26 @@ class TurnSurface:
             self._update_composer_hint()
             prompt.focus()
 
-    async def _run_agent_turn(self, user_input: Content) -> HarnessResult:
+    async def _run_agent_turn(self, user_input: Content) -> HarnessResult | None:
+        if self._remote is not None:
+            await self._run_remote_turn(user_input)
+            return None
         assert self._agent is not None
         result = await self._agent.run(user_input)
         return result
+
+    async def _run_remote_turn(self, user_input: Content) -> None:
+        """One prompt on the server's session; its events arrive on the session stream."""
+        from coding_agent.tui.remote import RemoteError
+
+        assert self._remote is not None
+        try:
+            done = await self._remote.run(user_input)
+        except (RemoteError, ValueError) as exc:
+            # run_agent shows this on the composer banner, as for a local failure.
+            raise RuntimeError(str(exc)) from exc
+        if done.get("status") == "failed" and self._ui_state.detail != "failed":
+            raise RuntimeError(str(done.get("error") or "Run failed on the server"))
 
 
 

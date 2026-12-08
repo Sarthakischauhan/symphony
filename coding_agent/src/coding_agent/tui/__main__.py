@@ -51,6 +51,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="No human in the loop: auto-approve (deny rules still apply) and auto-answer ask_user",
     )
+    parser.add_argument(
+        "--server",
+        default=None,
+        metavar="URL",
+        help="Attach to a running `symphony web` (http://127.0.0.1:<port>/#<token>) instead of running the agent here",
+    )
     parser.set_defaults(enable_learning=None)
     return parser
 
@@ -66,6 +72,20 @@ def main() -> None:
     from pathlib import Path
 
     workspace = Path(args.workspace or ".").resolve()
+    if args.server is not None:
+        from coding_agent.tui.remote import parse_server_url
+
+        for flag, used in (("--resume", args.resume), ("--profile", args.profile), ("--unattended", args.unattended)):
+            if used:
+                parser.error(f"{flag} is not supported with --server yet")
+        try:
+            server = parse_server_url(args.server)
+        except ValueError as exc:
+            parser.error(str(exc))
+        from coding_agent.tui.app import run_tui
+
+        run_tui(workspace=workspace, model_id=args.model, server=server)
+        return
     if args.continue_run:
         if not args.resume:
             parser.error("--continue requires --resume")

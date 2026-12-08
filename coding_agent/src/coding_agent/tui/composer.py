@@ -720,7 +720,7 @@ class ComposerSurface:
             await self._run_slash_command(text)
             return
         images = event.input.take_images()
-        if self._agent is None:
+        if not self.connected:
             self.add_notice(OFFLINE_HINT, "error")
             return
         user_content = build_user_content(text, images)

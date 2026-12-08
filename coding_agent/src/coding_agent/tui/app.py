@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from coding_agent.config.config import CodingAgentConfig
     from coding_agent.tui.commands import CommandManager
     from coding_agent.tui.events import EventPresenter
+    from coding_agent.tui.remote import RemoteSession, ServerAddress
     from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.sink import TextualEventSink
     from coding_agent.tui.theme import ThemeDocument, ThemePalette
@@ -201,9 +202,13 @@ class CodingAgentApp(
         enable_learning: Optional[bool] = None,
         unattended: bool = False,
         profile_name: Optional[str] = None,
+        server: Optional[ServerAddress] = None,
     ) -> None:
         super().__init__()
         self.profile_name = profile_name
+        # With a server, this window is its client and builds no agent of its own.
+        self.server = server
+        self._remote: Optional[RemoteSession] = None
         self.workspace = Path(workspace).resolve()
         self.model_id = model_id
         self.session_id = session_id
@@ -364,11 +369,7 @@ class CodingAgentApp(
         # the queue behind this callback, so none are lost.
         self.call_after_refresh(self._start_agent)
 
-    def _start_agent(self) -> None:
-        """Build the agent and fill the chrome that depends on it."""
-        topbar = self.query_one("#topbar", TopBar)
-        from coding_agent.addons.persistence.jsonl import JsonlPersistence
-        from coding_agent.agent import build_agent
+    def _make_presenter(self) -> None:
         from coding_agent.tui.events import EventPresenter
 
         self._presenter = EventPresenter(
@@ -379,6 +380,23 @@ class CodingAgentApp(
             schedule_flush=self._schedule_stream_flush,
             saved_costs=self.saved_costs,
         )
+
+    @property
+    def connected(self) -> bool:
+        """A turn can run: an agent in this process, or a session on a server."""
+        return self._agent is not None or self._remote is not None
+
+    def _start_agent(self) -> None:
+        """Build the agent and fill the chrome that depends on it."""
+        if self.server is not None:
+            self._make_presenter()
+            self.run_worker(self._connect_server(self.server), exclusive=True, group="remote-connect")
+            return
+        topbar = self.query_one("#topbar", TopBar)
+        from coding_agent.addons.persistence.jsonl import JsonlPersistence
+        from coding_agent.agent import build_agent
+
+        self._make_presenter()
         # Outside the try: a broken config.json is not an offline provider.
         config = self.config
         try:
@@ -440,6 +458,43 @@ class CodingAgentApp(
             self.load_session_history()
         self.query_one("#prompt", PromptInput).focus()
 
+    async def _connect_server(self, server: ServerAddress) -> None:
+        """Open a session on ``server`` and follow its event stream for the life of the window."""
+        from coding_agent.tui.events import HarnessEvent
+        from coding_agent.tui.remote import RemoteError, RemoteSession
+
+        remote = RemoteSession(server)
+        try:
+            info = await remote.info()
+            await remote.open(session_id=self.session_id, model=self.model_id)
+        except RemoteError as exc:
+            await remote.close()
+            self._set_status("")
+            self.add_notice(f"Offline · {exc}", "error")
+            return
+        self._remote = remote
+        self.session_id = remote.session_id
+        self._ui_state.model_id = remote.model
+        self._ui_state.phase = "idle"
+        self._ui_state.detail = "ready"
+        if info.get("path"):
+            # Tools run in the server's workspace; show that one.
+            self.workspace = Path(str(info["path"]))
+        self.query_one("#topbar", TopBar).set_context(self.workspace, remote.model)
+        if self._presenter is not None:
+            self._presenter.refresh_chrome()
+        self.add_notice(f"Connected · {server.origin} · session {remote.session_id[:8]}", "success")
+        self.query_one("#prompt", PromptInput).focus()
+        try:
+            await remote.follow(lambda name, payload: self.post_message(HarnessEvent(name, payload)))
+        except RemoteError as exc:
+            self.add_notice(f"Disconnected · {exc}", "error")
+        else:
+            self.add_notice(f"Disconnected · {server.origin} closed the session stream", "warning")
+        if self._remote is remote:
+            self._remote = None
+        await remote.close()
+
     async def _refresh_model_catalog(self) -> None:
         import httpx
         from core_ai.models.discovery import refresh_models
@@ -491,6 +546,8 @@ class CodingAgentApp(
 
     def submit_op(self, op: Op) -> bool:
         """Send one operation to the agent's harness. True when it landed."""
+        if self._remote is not None:
+            return self._submit_remote_op(op)
         if self._agent is not None:
             return bool(self._agent.harness.submit(op))
         from core_harness import Answer
@@ -499,6 +556,33 @@ class CodingAgentApp(
         if isinstance(op, Answer):
             return self.sink.interaction.answer(op.request_id, op.value)
         return False
+
+    def _submit_remote_op(self, op: Op) -> bool:
+        """Send an answer or interrupt to the server's run in progress; True when there is one to send it to."""
+        from core_harness import Answer, Interrupt
+
+        remote = self._remote
+        if remote is None or not remote.run_id:
+            return False
+        if isinstance(op, Answer):
+            request = remote.answer(op.request_id, op.value)
+        elif isinstance(op, Interrupt):
+            request = remote.interrupt()
+        else:
+            # Steering a run in progress has no route yet; the turn stays queued.
+            return False
+
+        async def send() -> None:
+            from coding_agent.tui.remote import RemoteError
+
+            try:
+                if not await request:
+                    self.add_notice("The server had nothing waiting for that.", "warning")
+            except RemoteError as exc:
+                self.add_notice(str(exc), "error")
+
+        self.run_worker(send(), exclusive=False, group="remote-op")
+        return True
 
     def _cancel_active_run(self, reason: str) -> None:
         """Stop the agent turn. ``reason`` is reported on ``run_cancelled``."""
@@ -604,6 +688,9 @@ class CodingAgentApp(
             self._cancel_active_run("quit")
         if self._agent is not None:
             await self._agent.shutdown()
+        if self._remote is not None:
+            remote, self._remote = self._remote, None
+            await remote.close()
 
 
 def run_tui(
@@ -614,9 +701,14 @@ def run_tui(
     enable_learning: Optional[bool] = None,
     unattended: bool = False,
     profile_name: Optional[str] = None,
+    server: Optional[ServerAddress] = None,
 ) -> None:
     """Load environment configuration and launch the terminal UI."""
     workspace = Path(workspace).resolve()
+    if server is not None:
+        # The server holds the providers and the agent; nothing to configure here.
+        run_guarded(CodingAgentApp(workspace=workspace, model_id=model_id, session_id=session_id, server=server))
+        return
     load_provider_env(workspace)
     if not has_configured_provider():
         from coding_agent.tui.startup import OnboardApp

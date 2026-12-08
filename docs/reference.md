@@ -21,6 +21,7 @@ uv run --package symphony-code symphony [options]
 | `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
+| `--server URL` | Attach to a running `symphony web` instead of running the agent in this process. Pass the URL it prints (`http://127.0.0.1:<port>/#<token>`), or the origin with `SYMPHONY_SERVER_TOKEN` set. Not yet combined with `--resume`, `--profile` or `--unattended` |
 
 Daily controls are in the [TUI guide](user-guide.md#use-the-terminal-interface); interactive commands are in the [slash-command reference](#slash-commands).
 
