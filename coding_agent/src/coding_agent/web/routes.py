@@ -29,10 +29,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.protocols.requests import git_branch, session_records, session_summaries
 from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, run_context
 from coding_agent.web.stream import StreamGone, parse_cursor
 from coding_agent.web.guard import ARTIFACT_ROUTE, MAX_ATTACHMENTS, MAX_IMAGE_BYTES
+from coding_agent.welcome_art import installed_version, load_art
 
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 # Artifact files run in an opaque origin with scripts but nothing of the app:
@@ -123,7 +125,7 @@ def create_web_router(
     backend: CodingAgentBackend,
     config: ServerConfig,
     *,
-    static: Path,
+    static: Optional[Path],
     uploads: Path,
     origin: str,
     artifact_token: str,
@@ -146,11 +148,18 @@ def create_web_router(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/api/info")
-    def info() -> dict[str, str]:
+    def info(dirty: bool = False) -> dict[str, object]:
+        """The workspace and its git branch; ``dirty=true`` also runs ``git status`` for uncommitted changes."""
+        from coding_agent.tui.chrome import read_git_dirty
+
         path = backend.workspace
         home = Path.home()
         display = f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
-        return {"path": str(path), "display": display, "name": path.name, "branch": git_branch(path)}
+        branch = git_branch(path)
+        reply: dict[str, object] = {"path": str(path), "display": display, "name": path.name, "branch": branch}
+        if dirty:
+            reply["dirty"] = bool(branch) and read_git_dirty(path)
+        return reply
 
     @router.get("/api/sessions")
     async def sessions() -> list[dict[str, object]]:
@@ -218,6 +227,25 @@ def create_web_router(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    @router.get("/api/sessions/{session_id}/welcome")
+    def session_welcome(session_id: uuid.UUID) -> dict[str, object]:
+        """What a held session loaded, for a client's start screen: the facts the TUI's welcome card shows."""
+        live = backend.sessions.get(str(session_id))
+        if live is None:
+            raise HTTPException(status_code=409, detail="Resume session first")
+        agent = live.agent
+        harness = agent.harness
+        return {
+            "version": installed_version(),
+            "agents_md": (backend.workspace / "AGENTS.md").is_file(),
+            "skills": len(agent.skills.registry.skills),
+            "plugins": sum(1 for plugin in agent.plugins.plugins if plugin.enabled),
+            "personality": ensure_spawn_settings(backend.workspace).personality or "",
+            "art": load_art(backend.workspace),
+            "model": harness.model_id,
+            "context_limit": harness.state.context_limit(harness.model_id),
+        }
 
     @router.get("/api/sessions/{session_id}/checkpoints")
     async def session_checkpoints(session_id: uuid.UUID) -> dict[str, object]:
@@ -306,6 +334,9 @@ def create_web_router(
     @router.get("/{asset:path}")
     def frontend(asset: str) -> Response:
         if asset.startswith("api/") or asset == "api":
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        if static is None:
+            # A headless server (`symphony serve`, or the one `symphony` starts) has no page.
             return JSONResponse({"detail": "Not found"}, status_code=404)
         root = static.resolve()
         path = (root / (asset or "index.html")).resolve()

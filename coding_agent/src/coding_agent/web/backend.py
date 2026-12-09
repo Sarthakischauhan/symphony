@@ -22,7 +22,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
-from core_harness import Answer, ControlPlaneEvent, EventSink, Interrupt
+from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessCancelled, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 from core_server.runs import RunRecord
 
@@ -97,6 +97,10 @@ class LiveSession:
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
             await agent.run(user_content(request.message, attachments))
+        except HarnessCancelled:
+            # The harness put run_cancelled on the run first; RunManager records
+            # the run as cancelled from that, as it does for a finished turn.
+            return
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:
@@ -106,14 +110,18 @@ class LiveSession:
 class CodingAgentBackend:
     """``RunBackend`` and ``RunControl`` for the sessions Symphony Web holds."""
 
-    def __init__(self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None) -> None:
+    def __init__(
+        self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None, client: str = CLIENT
+    ) -> None:
         self.workspace = workspace
+        # Whose sessions these are: ``web`` for the browser, ``tui`` for the terminal client.
+        self.client = client
         self.model = model
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
         # The web client's sessions, read for history.
-        self.store = JsonlPersistence(sessions_dir(client=CLIENT))
-        self.store.client = CLIENT
+        self.store = JsonlPersistence(sessions_dir(client=client))
+        self.store.client = client
         self._opening = asyncio.Lock()
         self._closed = False
         # Tasks that put each run's end on its session stream.
@@ -133,7 +141,7 @@ class CodingAgentBackend:
             if session_id is not None and session_id in self.sessions:
                 return self.sessions[session_id]
             sid = session_id or str(uuid.uuid4())
-            lease = claim_session(sid, workspace=self.workspace, kind=CLIENT, model_id=model or self.model or "")
+            lease = claim_session(sid, workspace=self.workspace, kind=self.client, model_id=model or self.model or "")
             try:
                 sink = SessionSink(sid)
                 sink.saved = len(await self.store.load_events(session_id=sid))
@@ -148,7 +156,7 @@ class CodingAgentBackend:
     def _build(self, session_id: str, model: str | None, sink: SessionSink) -> CodingAgent:
         try:
             agent = build_agent(
-                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=CLIENT
+                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client
             )
         except Exception as exc:
             raise AgentStartError(
@@ -156,6 +164,10 @@ class CodingAgentBackend:
             ) from exc
         commands.load_state(agent)
         sink.fields.bind(agent)
+        # As the Textual app does: the session keeps the workspace it started in (for --resume, /session).
+        remember = getattr(agent.session_store, "remember_workspace", None)
+        if remember is not None and agent.session_id:
+            remember(agent.session_id, self.workspace)
         return agent
 
     async def submit(self, submission: RunSubmission) -> RunRecord:
@@ -198,13 +210,35 @@ class CodingAgentBackend:
     async def interrupt(self, run_id: str) -> bool:
         """Stop the run's turn, or its slash command, or cancel it while queued. False once it has finished."""
         live = self._running(run_id)
-        if live is not None and live.agent.harness.submit(Interrupt()):
+        # A client's interrupt is a person cancelling, reported as the TUI reports Esc.
+        if live is not None and live.agent.harness.submit(Interrupt("user_cancel")):
             return True
         record = await self.manager.get(run_id)
         if record.status not in {"queued", "running"}:
             return False
         # A slash command runs outside the harness, so its task is cancelled instead.
         return (await self.manager.cancel(run_id)).status == "cancelled"
+
+    async def close(self, session_id: str) -> bool:
+        """Leave one session: stop its run and subagents, end its stream, shut its agent down and release it.
+
+        False when this server does not hold it.
+        """
+        live = self.sessions.pop(session_id, None)
+        if live is None:
+            return False
+        if live.running:
+            await self.manager.cancel(live.running)
+        live.sink.stream.close()
+        try:
+            await live.agent.harness.shutdown_children()
+            live.agent.harness.drain_child_results()
+            await live.agent.shutdown()
+        except Exception:
+            logger.exception("Session %s did not shut down cleanly", session_id)
+        finally:
+            live.lease.release()
+        return True
 
     def close_streams(self) -> None:
         """End every session stream so uvicorn can stop without waiting on open readers."""

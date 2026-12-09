@@ -40,3 +40,5 @@ historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
 served as attachments. See [the Web guide](docs/developer-guide.md#symphony-web).
+
+`symphony` itself now runs the same server for its terminal client (`symphony serve` runs it alone), with the same loopback-only binding and per-launch capability, which it passes to the client it starts through the environment. The agent, its tools and its approval and deny rules run in the server process; the client shows the server's approval prompts and sends the person's answer back. An interrupt from a client is reported as `user_cancel`. `symphony --classic` keeps the agent in the TUI's own process.

@@ -20,6 +20,7 @@ import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Optional
 from types import FrameType
 
 import uvicorn
@@ -35,6 +36,7 @@ from coding_agent.web.assets import AssetsError, resolve_static
 from coding_agent.web.backend import CodingAgentBackend, run_context
 from coding_agent.web.guard import WebGuard
 from coding_agent.web.routes import create_web_router
+from coding_agent.web.terminal import create_terminal_router
 
 # uvicorn waits this long for open event streams before it stops the server.
 # The same wait the old per-session worker processes got to exit.
@@ -45,12 +47,17 @@ def create_app(
     workspace: Path,
     model: str | None,
     *,
-    static: Path,
+    static: Optional[Path],
     origin: str,
     token: str,
+    client: str = "web",
 ) -> FastAPI:
-    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``."""
-    backend = CodingAgentBackend(workspace, model)
+    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``.
+
+    ``static`` is the built frontend, or None for the API alone. ``client`` names
+    whose sessions it opens and lists (``web`` or ``tui``).
+    """
+    backend = CodingAgentBackend(workspace, model, client=client)
     registry = build_default_registry()
 
     async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:
@@ -85,6 +92,8 @@ def create_app(
     # Added last, so it runs first.
     app.add_middleware(WebGuard, origin=origin, token=token)
     app.include_router(create_router(config, run_backend=backend, prefix="/api"))
+    # Before the web routes, whose last route serves any GET path as a page asset.
+    app.include_router(create_terminal_router(backend))
     app.include_router(
         create_web_router(
             backend,

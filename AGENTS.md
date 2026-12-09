@@ -35,8 +35,13 @@ uv run ruff check .        # lint; CI runs exactly this
 uv run pytest -m "not slow" -n auto   # fast parallel subset; CI runs everything
 git config core.hooksPath .githooks   # enable the conventional commit message hook
 uv build --package symphony-core -o dist   # same build CI and releases run
-uv run --package symphony-code symphony    # launch the TUI
+uv run --package symphony-code symphony    # launch the TUI (local server + native client)
+cd coding_agent/native-tui && npm ci && npm test && npm run build   # the native client (Node 24+)
 ```
+
+`symphony` serves the agent to the native client in `coding_agent/native-tui`, which must draw what
+the Textual interface (`symphony --classic`) draws. When you change a Textual widget's look or an
+event's presentation, change the client to match.
 
 Tests do not need provider keys. Keep it that way: mock providers, never call
 a live API from a test. Commit subjects must use Conventional Commits, for example

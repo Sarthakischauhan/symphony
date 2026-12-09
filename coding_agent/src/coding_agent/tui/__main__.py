@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="No human in the loop: auto-approve (deny rules still apply) and auto-answer ask_user",
     )
+    parser.add_argument(
+        "--classic",
+        action="store_true",
+        help="Run the Textual interface with the agent in this process, instead of the native client and local server",
+    )
     parser.set_defaults(enable_learning=None)
     return parser
 
@@ -74,6 +79,28 @@ def main() -> None:
         from coding_agent.run.cli import continue_interrupted
 
         raise SystemExit(continue_interrupted(workspace, model=args.model))
+    # The native client and its local server cover a plain launch; the options it
+    # does not carry yet, and first-run onboarding, keep the Textual interface.
+    classic = args.classic or args.profile or args.unattended or args.enable_learning is not None
+    if not classic:
+        from core_ai import has_configured_provider
+
+        from coding_agent.config.credentials import load_provider_env
+        from coding_agent.serve import client_command, resume_with_client, run_with_client
+
+        load_provider_env(workspace)
+        command = client_command() if has_configured_provider() else None
+        if command is not None and args.resume:
+            import asyncio
+
+            from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+            from coding_agent.tui.startup import load_session_options
+
+            if not asyncio.run(load_session_options(JsonlPersistence(sessions_dir(client="tui")))):
+                parser.error("no saved sessions found")
+            raise SystemExit(resume_with_client(workspace, args.model, command))
+        if command is not None:
+            raise SystemExit(run_with_client(workspace, args.model, command))
     session_id = None
     if args.resume:
         import asyncio

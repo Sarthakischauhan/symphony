@@ -1,6 +1,6 @@
 """The ``symphony`` command: route subcommands, else open the TUI.
 
-Each subcommand is imported only when chosen, so ``web``, ``stdio``, ``acp``,
+Each subcommand is imported only when chosen, so ``web``, ``serve``, ``attach``, ``stdio``, ``acp``,
 ``bench``, ``run``, ``skills``, ``plugins`` and ``themes`` never load Textual or ``coding_agent.tui``.
 ``doctor`` loads the theme parser only when ``~/.symphony/theme.toml`` exists.
 ``--version`` and ``--help`` import neither Textual nor the agent.
@@ -62,6 +62,14 @@ def main() -> None:
         from coding_agent.web.server import main as web_main
 
         raise SystemExit(web_main(sys.argv[2:]))
+    if command == "serve":
+        from coding_agent.serve import serve_main
+
+        raise SystemExit(serve_main(sys.argv[2:]))
+    if command == "attach":
+        from coding_agent.serve import attach_main
+
+        raise SystemExit(attach_main(sys.argv[2:]))
     if command == "stdio":
         from coding_agent.protocols.stdio import main as stdio_main
 
