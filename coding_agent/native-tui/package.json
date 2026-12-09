@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "node src/main.ts",
+    "demo:generative": "node src/generative-demo.ts",
     "build": "scriptc build src/main.ts -o dist/symphony-tui",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p ."

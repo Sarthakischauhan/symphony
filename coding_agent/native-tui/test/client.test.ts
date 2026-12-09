@@ -4,6 +4,7 @@ import { test } from "node:test"
 
 import { createTestApp } from "tui"
 
+import { adjustSlider, drawSlider } from "../src/generative.ts"
 import { renderMarkdown } from "../src/markdown.ts"
 import { createState } from "../src/state.ts"
 import { draw, type ViewModel } from "../src/view.ts"
@@ -38,6 +39,31 @@ function viewModel(presenter: ReturnType<typeof createState>): ViewModel {
     dirty: false,
   }
 }
+
+test("generative slider adjusts within its bounds and draws its value", () => {
+  const spec = { label: "Traffic", min: 0, max: 100, step: 5, value: 100, unit: "%" }
+  assert.equal(adjustSlider(spec, 1).value, 100)
+  assert.equal(adjustSlider(spec, -1).value, 95)
+  assert.equal(adjustSlider({ ...spec, value: 0 }, -1).value, 0)
+  const app = createTestApp({ columns: 40, rows: 2, view: (frame) => drawSlider(frame, 0, 0, 30, spec, true) })
+  assert.match(app.screen()[0], /Traffic.*100%/)
+})
+
+test("generative slider preserves fractional steps and exact bounds", () => {
+  const spec = { label: "Small", min: 0, max: 0.000000025, step: 0.00000001, value: 0 }
+  assert.equal(adjustSlider(spec, 1).value, 0.00000001)
+  assert.equal(adjustSlider({ ...spec, value: 0.00000002 }, 1).value, spec.max)
+  const decimal = { ...spec, max: 1, step: 0.1, value: 0.2 }
+  assert.equal(adjustSlider(decimal, 1).value, 0.3)
+})
+
+test("generative slider positions unicode labels by terminal width and retains values in narrow layouts", () => {
+  const spec = { label: "流量", min: 0, max: 100, step: 5, value: 50, unit: "%" }
+  const app = createTestApp({ columns: 30, rows: 2, view: (frame) => drawSlider(frame, 0, 0, 16, spec, true) })
+  assert.match(app.screen()[0], /流量.*50%/)
+  const narrow = createTestApp({ columns: 15, rows: 2, view: (frame) => drawSlider(frame, 0, 0, 8, spec, true) })
+  assert.match(narrow.screen()[0], /50%/)
+})
 
 test("markdown renders as Rich does", () => {
   const rows = renderMarkdown("# Title\n\n- one\n- two\n\n1. x\n\n> quote", 20).map((row) => row.map((part) => part.text).join("").trimEnd())

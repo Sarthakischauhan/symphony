@@ -9,6 +9,10 @@ npm run dev            # needs SYMPHONY_SERVER_URL and SYMPHONY_SERVER_TOKEN; `s
 npm run build          # dist/symphony-tui, which `symphony` prefers
 ```
 
+### Generative UI experiment
+
+Run `npm run demo:generative` for a standalone rollout tuner inspired by [bypane](https://github.com/vladzima/bypane). Use ↑/↓ to select a slider, ←/→ to adjust it, and Enter to display the chosen state. This is a local prototype: values are illustrative, and it does not connect to the agent, send a prompt, or execute generated code. The reusable slider accepts a declarative spec in `src/generative.ts`.
+
 Needs Node 24+; the build needs clang and a linker. npm 11 asks before running scriptc's postinstall, which links its bundled toolchain: `npm install-scripts approve scriptc`, or run `node node_modules/scriptc/scripts/install-native.mjs`.
 
 | File | What it holds |
