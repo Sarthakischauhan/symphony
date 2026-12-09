@@ -130,7 +130,7 @@ Before the first message, a card at the top shows whether the workspace has an `
 
 ### The conversation
 
-Type a request in the composer and press Enter. While a run is active, the transcript shows model output and tool activity; approval or question prompts appear when interaction is needed. Review changes in your project—the transcript is a record of activity, not a substitute for checking the result.
+Type a request in the composer and press Enter. While a run is active, the transcript shows model output and tool activity. Approval or question prompts appear when interaction is needed. Review the changes in your project. The transcript records activity, but it does not replace checking the result.
 
 ### Tool activity
 
@@ -227,7 +227,7 @@ Older Symphony releases can reject settings written by a newer release, includin
 
 ### Tool approvals
 
-By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, and web searches. The coding-agent approval add-on—not the generic harness—implements these prompts. Deny rules are checked first and block a matching tool call; otherwise allow patterns skip a prompt. `approvals.deny` applies in every mode; `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session and is not necessarily a persistent config edit.
+By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, and web searches. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
 
 Patterns match the bash command or the file path. A web search is matched as `web_search:<query>`, so a bash rule such as `git *` never applies to a search. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt.
 

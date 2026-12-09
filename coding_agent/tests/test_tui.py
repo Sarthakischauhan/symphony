@@ -1,4 +1,3 @@
-"""Smoke tests for the Textual TUI scaffold (no live API)."""
 
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from rich.console import Console
+from rich.console import Console, Group
 from addon_fakes import no_user_addons
 from rich.style import Style
 from rich.text import Text
@@ -91,13 +90,13 @@ from coding_agent.tui.chrome import display_workspace_path, read_git_branch, top
 from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.composer import SlashMenu
 from coding_agent.tui.events import RunMetrics, UiRunState
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.blocks import Block
+from coding_agent.tui.transcript import AssistantMessage, LazyRow, UserMessage
 from coding_agent.tui.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
 from coding_agent.tui.transcript import TranscriptScroll
 
 
 def _static_text(widget: Static) -> str:
-    """Plain text of a Static's current content (a Rich renderable or text)."""
     console = Console(width=200, record=True, file=io.StringIO())
     console.print(widget.content)
     return console.export_text()
@@ -559,8 +558,6 @@ def test_topbar_shows_lab_mark_instead_of_auth_emoji(
             assert "Background" not in cleared
             assert cleared.rstrip().endswith("grok-4-fast")
 
-            # No agent is configured here, so the click reports that instead of
-            # opening an empty picker. The hit has to land on the model side.
             await pilot.click("#topbar", offset=(70, 0))
             await pilot.pause()
             assert any("offline" in str(notice.render()).lower() for notice in app.query(".notice"))
@@ -758,7 +755,6 @@ def test_theme_edit_repaints_without_restart(
             assert app.query_one("#topbar").styles.background.hex == "#123456"
             assert app.query_one("#status").styles.background.hex == "#123456"
 
-            # A broken save must not replace the theme that is already on screen.
             home_theme.write_text("this is not toml", encoding="utf-8")
             app._reload_theme_if_changed()
             await pilot.pause()
@@ -781,9 +777,13 @@ def _render_plain(renderable: Any, *, width: int) -> str:
     return console.file.getvalue()
 
 
+def _built(rows: list[Any]) -> list[Any]:
+    return [row.build() if isinstance(row, LazyRow) else row for row in rows]
+
+
 def _thought_text(body: Widget) -> str:
-    """The Thought body's displayed text, unwrapped, without trailing padding."""
-    lines = _render_plain(body.render(), width=400).splitlines()
+    blocks = [block.render() for block in body.query(Block) if block.display]
+    lines = _render_plain(Group(*blocks), width=400).splitlines()
     return "\n".join(line.rstrip() for line in lines).strip()
 
 
@@ -965,7 +965,6 @@ def test_dropped_image_becomes_clickable_chip(
 def test_image_drop_attaches_when_transcript_is_focused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A file drop on the transcript attaches to the composer, not only when it is focused."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     image_path = tmp_path / "shot.png"
     image_path.write_bytes(
@@ -991,7 +990,6 @@ def test_image_drop_attaches_when_transcript_is_focused(
             assert prompt.images[0].filename == "shot.png"
             assert prompt.has_focus is False
 
-            # Ordinary text still belongs to the focused widget, not the composer.
             await app.on_event(events.Paste("just a sentence"))
             await pilot.pause()
             assert "just a sentence" not in prompt.value
@@ -1088,7 +1086,7 @@ def test_diff_modal_shows_file_names_and_change_stats(
         async with app.run_test() as pilot:
             app.push_screen(DiffModal(tmp_path))
             await pilot.pause()
-            await app.workers.wait_for_complete()  # git diff runs in a worker
+            await app.workers.wait_for_complete()
             await pilot.pause()
 
             card = app.screen.query_one(DiffFileCard)
@@ -1117,7 +1115,7 @@ def test_resume_app_selects_with_arrow_keys() -> None:
     asyncio.run(_run())
 
 
-def test_history_loader_returns_older_turns_and_mounts_only_latest() -> None:
+def test_history_loader_returns_every_row_without_mounting() -> None:
     class Persistence:
         async def load_resume(self, *, session_id: str):
             messages = [
@@ -1137,13 +1135,7 @@ def test_history_loader_returns_older_turns_and_mounts_only_latest() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1158,10 +1150,10 @@ def test_history_loader_returns_older_turns_and_mounts_only_latest() -> None:
         ),
     )
     view = View()
-    older = asyncio.run(load_session_history(agent, view))
+    rows = _built(asyncio.run(load_session_history(agent, view)))
 
-    assert [widget.message_text for widget in view.mounted] == ["latest task", "latest answer"]
-    assert [[widget.message_text for widget in group] for group in older] == [["old task", "old answer"]]
+    assert [widget.message_text for widget in rows] == ["old task", "old answer", "latest task", "latest answer"]
+    assert view.mounted == []
 
 
 def test_uncollected_foreground_bash_stays_mountable() -> None:
@@ -1187,13 +1179,7 @@ def test_uncollected_foreground_bash_stays_mountable() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1205,7 +1191,7 @@ def test_uncollected_foreground_bash_stays_mountable() -> None:
         harness=SimpleNamespace(model_id="model", state=SimpleNamespace(context_limit=lambda _: 100)),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
     assert all(hasattr(widget, "id") for widget in view.mounted)
 
 
@@ -1233,13 +1219,7 @@ def test_history_hides_compaction_summary() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1254,7 +1234,7 @@ def test_history_hides_compaction_summary() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
 
     assert [type(widget).__name__ for widget in view.mounted] == [
         "UserMessage",
@@ -1296,14 +1276,8 @@ def test_history_uses_compacted_projection_for_context_metrics() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            pass
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
             self.metrics = (session.tokens_used, session.context_limit)
-
-        def finalize_transcript_history(self) -> None:
-            pass
 
     agent = SimpleNamespace(
         artifacts=None,
@@ -1359,13 +1333,7 @@ def test_history_resume_folds_tools_into_explored() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1380,7 +1348,7 @@ def test_history_resume_folds_tools_into_explored() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
 
     kinds = [type(widget).__name__ for widget in view.mounted]
     assert kinds[0] == "UserMessage"
@@ -1448,13 +1416,7 @@ def test_history_resume_splits_explored_on_interleaved_assistant_text() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1469,7 +1431,7 @@ def test_history_resume_splits_explored_on_interleaved_assistant_text() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
 
     kinds = [type(widget).__name__ for widget in view.mounted]
     assert kinds == [
@@ -1585,13 +1547,7 @@ def test_history_resume_honours_collected_mid_run_events() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1606,7 +1562,7 @@ def test_history_resume_honours_collected_mid_run_events() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
 
     kinds = [type(widget).__name__ for widget in view.mounted]
     assert kinds == ["UserMessage", "CompletedRunSummary", "AssistantMessage"]
@@ -1701,13 +1657,7 @@ def test_history_resume_uses_persisted_protocol_arguments() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1722,7 +1672,7 @@ def test_history_resume_uses_persisted_protocol_arguments() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
     summary = next(widget for widget in view.mounted if isinstance(widget, CompletedRunSummary))
     summary.toggle()
     rendered = summary.render().plain
@@ -1774,13 +1724,7 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
 
         _tools: dict[str, Any] = {}
 
-        def mount_transcript_batch(self, widgets: list[Any]) -> None:
-            self.mounted.extend(widgets)
-
         def reset_session_chrome(self, session: SessionChrome) -> None:
-            pass
-
-        def finalize_transcript_history(self) -> None:
             pass
 
     agent = SimpleNamespace(
@@ -1795,7 +1739,7 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
         ),
     )
     view = View()
-    asyncio.run(load_session_history(agent, view))
+    view.mounted.extend(_built(asyncio.run(load_session_history(agent, view))))
 
     kinds = [type(widget).__name__ for widget in view.mounted]
     assert "ReasoningWidget" not in kinds
@@ -1811,7 +1755,6 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
 def test_text_then_tools_then_text_keeps_stream_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Assistant text stays in the run timeline so later tools cannot leapfrog it."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
 
@@ -1871,7 +1814,6 @@ def test_text_then_tools_then_text_keeps_stream_order(
                 for item in app._process.timeline_items()
                 if type(item).__name__ not in {"ThinkingStatus", "ProcessComplete"}
             ]
-            # Only the final reply stays outside the completed work collection.
             assert kinds == ["CompletedRunSummary", "AssistantMessage"]
             messages = [
                 item
@@ -1894,7 +1836,6 @@ def test_text_then_tools_then_text_keeps_stream_order(
 def test_streaming_assistant_updates_one_plain_text_widget(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Streaming deltas update one bubble rather than adding one per delta."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
 
@@ -1917,7 +1858,7 @@ def test_streaming_assistant_updates_one_plain_text_widget(
     asyncio.run(_run())
 
 
-def test_finished_assistant_does_not_reparse_markdown(
+def test_streamed_assistant_parses_each_settled_block_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -1934,18 +1875,22 @@ def test_finished_assistant_does_not_reparse_markdown(
     async def _run() -> None:
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.set_assistant("# Hello\n\nworld", new=True)
+            app.set_assistant("# Hello\n\nwor", new=True)
             await pilot.pause()
-            assert parsed == []
+            assert parsed.count("# Hello") == 1
+            app.set_assistant("# Hello\n\nworld")
+            await pilot.pause()
+            assert parsed.count("# Hello") == 1
             app.finish_assistant()
             await pilot.pause()
-            assert parsed == ["# Hello\n\nworld"]
+            assert parsed[-1] == "world"
+            settled = len(parsed)
             app.mount_transcript(UserMessage("next"))
             assert app._presenter is not None
             app._presenter.refresh_chrome()
             app.finish_assistant()
             await pilot.pause()
-            assert parsed == ["# Hello\n\nworld"]
+            assert len(parsed) == settled
 
     asyncio.run(_run())
 
@@ -1998,6 +1943,23 @@ def test_resume_options_use_existing_persistence_api() -> None:
     assert options[0].message_count == 4
 
 
+def test_resume_options_skip_sessions_with_no_messages() -> None:
+
+    class Persistence:
+        async def list_sessions(self) -> list[SessionSummary]:
+            return [
+                SessionSummary(session_id="empty", updated_at="2026-08-12T17:00:00+00:00"),
+                SessionSummary(session_id="saved", updated_at="2026-08-12T16:00:00+00:00"),
+            ]
+
+        async def load_transcript(self, *, session_id: str) -> list[Message]:
+            return [] if session_id == "empty" else [Message(role="user", content="Fix the login flow")]
+
+    options = asyncio.run(load_session_options(Persistence(), closed_only=False))
+
+    assert [option.session_id for option in options] == ["saved"]
+
+
 def test_resume_title_clipping_has_linear_measurement_cost(monkeypatch) -> None:
     from coding_agent.tui import startup as resume
 
@@ -2020,7 +1982,6 @@ def test_resume_title_clipping_has_linear_measurement_cost(monkeypatch) -> None:
 
 
 def test_resume_rows_keep_metadata_on_second_line() -> None:
-    # Relative to now, so the "66d ago" label does not drift with the calendar.
     updated = (datetime.now(timezone.utc) - timedelta(days=66, hours=1)).isoformat()
     sessions = [
         SessionOption(f"session-{index:04d}", updated, "A" * 300, index)
@@ -2228,8 +2189,6 @@ def test_tui_maps_stream_usage_and_read_file_events(
             )
             await pilot.pause()
 
-            # Usage is coalesced on a timer; extra voice/approval surfaces can
-            # make pilot.pause return before that interval has elapsed.
             app._presenter.flush_stream_paints()
             thinking = app.query_one(ThinkingStatus)
             group = app.query_one(ToolCallSummary)
@@ -2259,7 +2218,6 @@ def test_tui_maps_stream_usage_and_read_file_events(
                 },
             )
             await pilot.pause()
-            # Completed thoughts and tools are collected, with their content retained.
             assert not list(app.query(ReasoningWidget))
             summary = app.query_one(CompletedRunSummary)
             assert summary.call_ids == ["read-1", "bash-1"]
@@ -2410,21 +2368,16 @@ def test_bash_card_uses_timeline_header_and_stays_after_the_stretch(
             prompt = app.query_one("#prompt", PromptInput)
             await pilot.click(header)
             await pilot.pause()
-            # A live command stays in the transcript; it does not open a card.
             assert bash.collapsed
             assert not isinstance(app.screen, ToolCallModal)
-            # The click focuses the header, which hides the composer caret.
-            # Focus returns to the prompt so the caret stays visible.
             assert prompt.has_focus
 
             app.update_tool("bash-1", status="done", result="clean")
             app.set_assistant("Command finished.", new=True)
             await pilot.pause()
-            # The widget is not folded away: it stays, mounted once.
             assert app.query_one(BashToolWidget) is bash
             assert bash.status == "done"
             assert not list(app.query(ToolCallSummary))
-            # A click opens the finished card in place, like Grok Build.
             await pilot.click(header)
             await pilot.pause()
             assert not bash.collapsed
@@ -2432,7 +2385,6 @@ def test_bash_card_uses_timeline_header_and_stays_after_the_stretch(
             await pilot.click(header)
             await pilot.pause()
             assert bash.collapsed
-            # A double-click opens the full details instead.
             await pilot.click(header, times=2)
             await pilot.pause()
             assert isinstance(app.screen, ToolCallModal)
@@ -2515,7 +2467,6 @@ def test_tool_timeline_columns_align_across_rows_and_cards(
 
             group = app.query_one(ToolCallSummary)
             assert group.call_ids == ["search-1", "read-1"]
-            # The patch card ended the stretch, so the group folded.
             assert not group.is_expanded
             group.toggle()
             assert group.render().plain.splitlines()[1:] == [
@@ -2603,7 +2554,6 @@ def test_tool_and_thought_blocks_get_one_row_margin(
             assert group.call_ids == ["read-1"]
             assert tuple(group.styles.margin) == block
             assert tuple(bash.styles.margin) == block
-            # Adjacent margins collapse to one blank row between blocks.
             assert group.region.y - thought.region.bottom == 1
             assert bash.region.y - group.region.bottom == 1
 
@@ -2613,7 +2563,6 @@ def test_tool_and_thought_blocks_get_one_row_margin(
 def test_mouse_wheel_releases_transcript_anchor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Scrolling up with the wheel must stick. A later layout must not jump back."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
 
@@ -2636,14 +2585,10 @@ def test_mouse_wheel_releases_transcript_anchor(
             assert transcript.scroll_y < parked
             assert not transcript.is_anchored or transcript._anchor_released
 
-            # Later composer paints must not re-pin the tail.
             app.query_one("#composer").refresh(layout=True)
             await pilot.pause()
             assert transcript.scroll_y < parked
 
-            # A wheel tick during the follow animation must not be computed
-            # from the animation's end target, and a later re-anchor must not
-            # drag the reader back down.
             transcript.scroll_home(animate=False, force=True)
             await pilot.pause()
             transcript.anchor()
@@ -2729,7 +2674,6 @@ def test_reasoning_and_queued_prompt_render_markup_literally(
 def test_reasoning_delta_paints_visible_thought_body(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A reasoning_delta stream becomes Thought body text, not only duration chrome."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
 
@@ -2813,8 +2757,6 @@ def test_reasoning_delta_paints_visible_thought_body(
 def test_reasoning_title_uses_only_a_standalone_markdown_heading(
     content: str, expected_title: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Duration is part of the title, but elapsed wall-clock time is irrelevant
-    # to this heading-parsing assertion and can vary under CI load.
     monkeypatch.setattr("coding_agent.tui.process.monotonic", lambda: 0.0)
     thought = ReasoningWidget(content)
     thought.complete()
@@ -2822,8 +2764,6 @@ def test_reasoning_title_uses_only_a_standalone_markdown_heading(
 
 
 def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gemini sends each thought complete after thinking silently, so the
-    paint-to-close gap is near zero. Time it from the turn, end at its text."""
     from coding_agent.tui.process import TranscriptSurface
 
     now = [100.0]
@@ -2839,10 +2779,10 @@ def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: py
             self.mounted.append(widget)
 
     surface = Surface()
-    surface._thought_since = 100.0  # what set_churning stamps at turn start
+    surface._thought_since = 100.0
     now[0] = 104.0
     surface.set_reasoning("**Exploring**\n\nfirst", new=True)
-    now[0] = 104.1  # the next event closes it a moment later
+    now[0] = 104.1
     surface.finish_reasoning()
     now[0] = 106.5
     surface.set_reasoning("**Inspecting**\n\nsecond", new=True)
@@ -2948,7 +2888,7 @@ def test_at_file_selector_uses_existing_composer_menu(
             prompt = app.query_one("#prompt")
             prompt.value = "Review @tur"
             await pilot.pause()
-            await app.workers.wait_for_complete()  # the @ index walks in a worker
+            await app.workers.wait_for_complete()
             await pilot.pause()
 
             menu = app.query_one("#slash-menu", SlashMenu)
@@ -2987,7 +2927,7 @@ def test_file_selector_scrolls_to_keep_selection_visible(
             prompt = app.query_one("#prompt")
             prompt.value = "Review @file_"
             await pilot.pause()
-            await app.workers.wait_for_complete()  # the @ index walks in a worker
+            await app.workers.wait_for_complete()
             await pilot.pause()
 
             menu = app.query_one("#slash-menu", SlashMenu)
@@ -3079,13 +3019,10 @@ def test_permission_question_has_distinct_secure_design(
             assert menu.has_class("permission-menu")
             assert menu.selected_value == "Allow once"
             assert menu.highlighted == menu._option_offset
-            # A title that says what is asked, the tool on the border, the exact subject.
             assert str(menu.options[0].prompt) == " Run this command?"
             assert menu.border_title == "Bash"
             assert "$ uv run pytest" in str(menu.options[1].prompt)
-            # Each choice says what it does; "Always allow" is not just for this command.
             assert "just this call" in str(menu.options[menu._option_offset].prompt)
-            # The card sits directly above the composer.
             assert menu.region.bottom <= app.query_one("#composer").region.y
             assert app.query_one("#prompt").value == ""
 
@@ -3134,7 +3071,6 @@ def test_approval_enter_submits_highlighted_always_allow(
             answered = app.sink.interaction.pending[request_id]
             prompt = app.query_one("#prompt", PromptInput)
             assert prompt.submit_on_enter
-            # Enter used to submit the empty prompt / "Allow once" default.
             prompt.action_submit()
             await pilot.pause()
 
@@ -3717,7 +3653,7 @@ def test_context_overview_handles_unknown_and_exceeded_limits() -> None:
     text = exceeded._render_meters().plain
     assert "200.0%" in text
     assert "Remaining       ~0" in text
-    assert text.count("■ ") == 101  # 100 grid cells and one category legend
+    assert text.count("■ ") == 101
 
 
 def test_patch_events_render_a_diff_card_in_place(
@@ -3767,7 +3703,6 @@ def test_patch_events_render_a_diff_card_in_place(
             await pilot.pause()
             await pilot.click(widget.query_one(".tool-call-header"))
             await pilot.pause()
-            # A live patch stays in the transcript; its diff opens after it finishes.
             assert widget.collapsed
             assert not isinstance(app.screen, ToolCallModal)
 
@@ -3786,14 +3721,12 @@ def test_patch_events_render_a_diff_card_in_place(
             assert widget.status == "done"
             await pilot.click(widget.query_one(".tool-call-header"))
             await pilot.pause()
-            # In place: the card's body shows the diff.
             assert not widget.collapsed
             assert '+    return f"hello {name}"' in _static_text(widget._body)
             await pilot.click(widget.query_one(".tool-call-header"), times=2)
             await pilot.pause()
             assert isinstance(app.screen, ToolCallModal)
             detail = _static_text(app.screen.query_one("#tool-detail", Static))
-            # The diff gutter shows the sign apart from the code.
             assert '+     return f"hello {name}"' in detail
             assert "patched src/greeting.py" in detail
 
@@ -4060,7 +3993,6 @@ def test_live_group_starts_folded_under_one_counted_header(
 
             assert not list(app.query(ToolCallWidget))
             group = app.query_one(ToolCallSummary)
-            # Folded from the start: one counted header for the whole run.
             assert not group.is_expanded
             assert group.render().plain == "Read 12 files"
             group.toggle()
@@ -4087,7 +4019,6 @@ def test_live_group_starts_folded_under_one_counted_header(
 def test_explored_splits_on_interleaved_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """3 tools → text → 5 tools becomes fold(3), text, fold(5) after the next interrupt."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
 
@@ -4177,7 +4108,6 @@ def test_explored_splits_on_reasoning(
 def test_explored_rows_track_running_calls_in_place(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Running calls are rows of the open group; finishing one only changes its text."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
     call_ids = [f"call-{index}" for index in range(5)]
@@ -4204,7 +4134,6 @@ def test_explored_rows_track_running_calls_in_place(
             await pilot.pause()
             assert not group.is_expanded
 
-            # Calls that finish after the stretch closed still update in place.
             app.update_tool("call-1", status="done", result="ok")
             app.update_tool("call-0", status="failed", result="boom")
             await pilot.pause()
@@ -4277,7 +4206,6 @@ def test_unsuccessful_run_keeps_work_visible(
 
     async def _run() -> None:
         async with app.run_test() as pilot:
-            # The presenter starts with the agent, after the first paint.
             await pilot.pause()
             app._presenter.handle("run_started", {})
             app.set_reasoning("Work before interruption")
@@ -4340,7 +4268,6 @@ def test_explored_renders_folded_tool_snapshots_inline(
 
 
 def _span_colour(rendered: Text, fragment: str, after: int) -> Style:
-    """Return the style of the first span after ``after`` whose text is ``fragment``."""
     for span in rendered.spans:
         if span.start >= after and rendered.plain[span.start : span.end] == fragment:
             assert isinstance(span.style, Style)
@@ -4394,13 +4321,10 @@ def test_expanded_explored_rows_split_guide_verb_and_args(
             verb = _span_colour(rendered, "Read", after)
             args = _span_colour(rendered, " f0.py", after)
             failed_verb = _span_colour(rendered, "Read", rendered.plain.index("└"))
-            # Guide and args share the muted row tone; a passed call's verb
-            # sits one step brighter; a failed call's verb is danger.
             assert _hex(guide) == muted
             assert _hex(args) == muted
             assert _hex(verb) == foreground_muted
             assert _hex(failed_verb) == danger
-            # Brighter than before: not dim, and never bold under the bold header.
             for style in (guide, verb, args, failed_verb):
                 assert not style.dim
                 assert style.bold is False
@@ -4427,7 +4351,7 @@ def test_assistant_markdown_is_selectable_as_rendered_text(tmp_path: Path) -> No
 
             rendered = app.screen.get_selected_text()
             assert rendered is None
-            selected = assistant.get_selection(
+            selected = assistant.query_one(Block).get_selection(
                 Selection(Offset(0, 0), Offset(80, 2))
             )
             assert selected is not None
@@ -4475,7 +4399,7 @@ def test_selection_below_one_line_tool_summary_is_empty(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
-def test_finalized_history_keeps_full_conversation_visible(
+def test_history_keeps_full_conversation_visible(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -4492,7 +4416,6 @@ def test_finalized_history_keeps_full_conversation_visible(
                 tool.set_result("ok")
                 app.mount_transcript(ToolCallSummary([tool.snapshot()]))
 
-            app.finalize_transcript_history()
             await pilot.pause()
 
             assert [message.message_text for message in app.query(UserMessage)] == [

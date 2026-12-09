@@ -8,7 +8,6 @@ import httpx
 
 from core_ai.oauth.pkce import (
     decode_jwt_payload,
-    extract_callback,
     generate_pkce,
     generate_state,
     reject_state_mismatch,
@@ -28,13 +27,11 @@ JWT_AUTH_CLAIM = "https://api.openai.com/auth"
 
 
 def is_codex_base_url(value: str) -> bool:
-    """True when `value` is the ChatGPT Codex Responses host."""
     normalized = (value or "").strip().rstrip("/").lower()
     return "/backend-api/codex" in normalized
 
 
 def require_chatgpt_account_id(token: OAuthToken) -> str:
-    """Return the ChatGPT account id, extracting it from JWTs when needed."""
     account_id = (token.account_id or "").strip() or chatgpt_account_id(
         token.access_token, token.id_token
     )
@@ -98,7 +95,6 @@ def build_authorize_url(*, challenge: str, state: str) -> str:
 
 
 def start_codex_pkce() -> tuple[str, str, str]:
-    """Return `(authorize_url, verifier, state)`."""
     verifier, challenge = generate_pkce()
     state = generate_state()
     return build_authorize_url(challenge=challenge, state=state), verifier, state
@@ -152,10 +148,6 @@ def refresh_codex_token(
         refreshed.account_id = token.account_id
     require_chatgpt_account_id(refreshed)
     return refreshed
-
-
-def parse_codex_callback(value: str) -> tuple[str, str]:
-    return extract_callback(value)
 
 
 def codex_request_headers(token: OAuthToken) -> dict[str, str]:

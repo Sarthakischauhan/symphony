@@ -1,4 +1,3 @@
-"""The subagent screen's composer: replies while the child runs, `f` forks once it has finished."""
 
 import asyncio
 from pathlib import Path
@@ -16,9 +15,6 @@ from coding_agent.tui.transcript import Notice
 
 
 async def _open_gated_child(app: CodingAgentApp, pilot, tmp_path: Path, registry: GatedChildRegistry):
-    """Attach a real agent with one running child to an offline app, then open the child."""
-    # Startup is deferred until after the first refresh; let it finish before
-    # installing the offline test agent so it cannot overwrite our agent.
     await pilot.pause()
     agent = gated_agent(tmp_path, registry, sink=app.sink)
     app._agent = agent
@@ -56,7 +52,6 @@ def test_child_screen_reuses_main_composer_and_replies_while_running(monkeypatch
             assert app.screen_stack[0].query_one("#prompt", PromptInput).menus is app
             assert composer.display and prompt.has_focus
             assert "Enter sends" in str(screen.query_one("#child-back").render())
-            # "q" and "f" are text here, not the screen's close and fork keys.
             await pilot.press(*"Focus on the queue")
             await pilot.press("enter")
             await pilot.pause()
@@ -145,7 +140,7 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
 
     async def run():
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.pause()  # Allow deferred startup to finish before replacing the agent.
+            await pilot.pause()
             agent = gated_agent(tmp_path, registry, sink=app.sink)
             app._agent = agent
             app.session_id = agent.session_id
@@ -160,8 +155,6 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
             assert [summary.session_id for summary in await store.list_sessions()] == before
             app._busy = False
 
-            # A message sent while the fork is written is queued, not started;
-            # after the switch it waits, visibly, until the user sends it.
             fork_session_call = store.fork_session
             busy_during_fork = []
 
@@ -175,7 +168,7 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
 
             monkeypatch.setattr(store, "fork_session", fork_and_watch)
             await fork_session(app)
-            await pilot.pause()  # Transcript mounts are processed asynchronously.
+            await pilot.pause()
             assert busy_during_fork == [True]
             assert app.session_id != parent_session and not app._busy
             assert any(f"Forked · {app.session_id[:8]}" in text for text in _notices(app))
@@ -200,7 +193,7 @@ def test_escape_during_a_fork_neither_cancels_nor_leaves_a_banner(monkeypatch, t
 
     async def run():
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.pause()  # Allow deferred startup to finish before replacing the agent.
+            await pilot.pause()
             agent = gated_agent(tmp_path, registry, sink=app.sink)
             app._agent = agent
             app.session_id = agent.session_id
@@ -221,5 +214,6 @@ def test_escape_during_a_fork_neither_cancels_nor_leaves_a_banner(monkeypatch, t
             await _wait_for(pilot, lambda: any(f"Forked · {app.session_id[:8]}" in text for text in _notices(app)))
             assert seen == [(False, "", False)]
             assert not overlay.display and not app.sink.cancelled
+            await app.workers.wait_for_complete()
 
     asyncio.run(run())

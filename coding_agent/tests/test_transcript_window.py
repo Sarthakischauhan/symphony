@@ -1,24 +1,27 @@
-"""A long transcript mounts only the rows near the viewport.
-
-Rows away from it wait unmounted in ``ParkedRows`` spacers that keep their
-place in the scroll range; scrolling mounts the rows it reaches.
-"""
 
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from textual.pilot import Pilot
 from textual.widget import Widget
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript import TranscriptScroll
+from coding_agent.tui.transcript import (
+    PAGE_ROWS,
+    AssistantMessage,
+    EarlierRows,
+    LazyRow,
+    Notice,
+    Row,
+    TranscriptScroll,
+    TranscriptSkeleton,
+    UserMessage,
+)
 from coding_agent.tui.welcome import Welcome
-from coding_agent.tui.transcript import DeferredMarkdown
-from coding_agent.tui.transcript import PARK_DELAY_S, ROW_GAP, ParkedRows, estimated_height
 
 SIZE = (110, 40)
 ROWS = 300
@@ -37,138 +40,122 @@ def _history(count: int) -> list[Widget]:
     return rows
 
 
-def _append(app: CodingAgentApp, count: int) -> list[Widget]:
-    """Append rows the way a live session does; return them in order."""
-    rows: list[Widget] = []
-    with app.batch_update():
-        for index in range(count // 2):
-            user = UserMessage(f"Question {index}: what does module_{index}.py do?")
-            app._mount_transcript(user)
-            app.set_assistant(f"**Answer {index}.** " + "It parses and writes files. " * 6, new=True)
-            app.finish_assistant()
-            assert app._assistant is not None
-            rows += [user, app._assistant]
-    return rows
+def _shown(transcript: TranscriptScroll) -> list[Widget]:
+    return [child for child in transcript.children if isinstance(child, (UserMessage, AssistantMessage))]
 
 
 def _ordered(transcript: TranscriptScroll) -> list[Widget]:
-    """Every message row, mounted or parked, in transcript order."""
-    rows: list[Widget] = []
-    for child in transcript.children:
-        rows.extend(child.rows if isinstance(child, ParkedRows) else [child])
+    rows = [*transcript.earlier, *_shown(transcript)]
     return [row for row in rows if isinstance(row, (UserMessage, AssistantMessage))]
 
 
+def _restore(app: CodingAgentApp, rows: list[Row]) -> None:
+    app.query_one("#transcript", TranscriptScroll).prepend_rows(rows)
+
+
 async def _settle(pilot: Pilot[None]) -> None:
-    """Let rows mount, then let the rows far from the viewport park."""
-    for _ in range(3):
-        await pilot.pause()
-    await pilot.pause(PARK_DELAY_S * 2)
-    for _ in range(3):
+    for _ in range(4):
         await pilot.pause()
 
 
-def _shown(row: Widget) -> bool:
-    return row.parent is not None
-
-
-def _rows(transcript: TranscriptScroll) -> tuple[list[Widget], list[Widget]]:
-    """Mounted message rows, and the message rows every spacer holds, in order.
-
-    Without a provider the app also adds an offline notice; it is not counted.
-    """
-    mounted: list[Widget] = []
-    parked: list[Widget] = []
-    for child in transcript.children:
-        if isinstance(child, ParkedRows):
-            parked.extend(row for row in child.rows if isinstance(row, (UserMessage, AssistantMessage)))
-        elif isinstance(child, (UserMessage, AssistantMessage)):
-            mounted.append(child)
-    return mounted, parked
-
-
-def _in_view(transcript: TranscriptScroll, row: Widget) -> bool:
-    region = row.virtual_region
-    return region.bottom > transcript.scroll_y and region.y < transcript.scroll_y + transcript.size.height
-
-
-def test_a_long_transcript_mounts_only_the_rows_near_its_end(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    app = _app(monkeypatch, tmp_path)
-
-    async def run() -> None:
-        async with app.run_test(size=SIZE) as pilot:
-            rows = _append(app, ROWS)
-            first, last = rows[0], rows[-1]
-            await _settle(pilot)
-            transcript = app.query_one("#transcript", TranscriptScroll)
-            mounted, parked = _rows(transcript)
-            assert _ordered(transcript) == rows
-            assert len(mounted) < ROWS // 5
-            assert _shown(last) and _in_view(transcript, last)
-            assert not _shown(first)
-
-    asyncio.run(run())
-
-
-def test_scrolling_mounts_the_rows_it_reaches_and_parks_the_far_ones(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    app = _app(monkeypatch, tmp_path)
-
-    async def run() -> None:
-        async with app.run_test(size=SIZE) as pilot:
-            rows = _append(app, ROWS)
-            first, last = rows[0], rows[-1]
-            await _settle(pilot)
-            transcript = app.query_one("#transcript", TranscriptScroll)
-            transcript.scroll_home(animate=False)
-            await _settle(pilot)
-            assert _shown(first) and _in_view(transcript, first)
-            assert not _shown(last)
-            mounted, parked = _rows(transcript)
-            assert _ordered(transcript) == rows
-            assert len(mounted) < ROWS // 5
-
-            transcript.scroll_end(animate=False)
-            await _settle(pilot)
-            assert _shown(last) and _in_view(transcript, last)
-            assert not _shown(first)
-            assert _ordered(transcript) == rows
-
-    asyncio.run(run())
-
-
-def test_resumed_history_mounts_only_its_newest_rows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_resumed_history_mounts_only_its_newest_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     app = _app(monkeypatch, tmp_path)
     rows = _history(ROWS)
 
     async def run() -> None:
         async with app.run_test(size=SIZE) as pilot:
-            app.mount_transcript_batch(rows[-10:])
-            app.prepend_transcript_batch(rows[:-10])
+            _restore(app, rows)
             await _settle(pilot)
             transcript = app.query_one("#transcript", TranscriptScroll)
-            mounted, parked = _rows(transcript)
-            assert len(mounted) < ROWS // 5
+            assert _shown(transcript) == rows[-PAGE_ROWS:]
             assert _ordered(transcript) == rows
-            assert _shown(rows[-1]) and not _shown(rows[0])
+            header = transcript.children[0]
+            assert isinstance(header, EarlierRows)
+            assert f"{ROWS - PAGE_ROWS:,} earlier rows" in str(header.render())
 
     asyncio.run(run())
 
 
-def test_rows_never_shown_never_parse_their_markdown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_waiting_rows_never_render(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     app = _app(monkeypatch, tmp_path)
     rows = _history(ROWS)
 
     async def run() -> None:
         async with app.run_test(size=SIZE) as pilot:
-            app.mount_transcript_batch(rows)
+            _restore(app, rows)
             await _settle(pilot)
             oldest, newest = rows[1], rows[-1]
             assert isinstance(oldest, AssistantMessage) and isinstance(newest, AssistantMessage)
-            assert isinstance(oldest._markdown, DeferredMarkdown) and isinstance(newest._markdown, DeferredMarkdown)
-            assert oldest._markdown._built is None
-            assert newest._markdown._built is not None
+            assert oldest.parent is None and oldest._tail is None
+            assert newest._tail is not None and newest._tail._cache is not None
+
+    asyncio.run(run())
+
+
+def test_scrolling_to_the_top_shows_a_page_and_keeps_the_reader_in_place(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = _app(monkeypatch, tmp_path)
+    rows = _history(ROWS)
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            _restore(app, rows)
+            await _settle(pilot)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            transcript.release_anchor()
+            reading = rows[-PAGE_ROWS]
+            transcript.scroll_to(y=reading.virtual_region.y, animate=False, immediate=True)
+            await _settle(pilot)
+            assert _shown(transcript) == rows[-2 * PAGE_ROWS :]
+            assert _ordered(transcript) == rows
+            assert reading.virtual_region.y == transcript.scroll_y
+
+    asyncio.run(run())
+
+
+def test_clicking_the_header_shows_a_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    app = _app(monkeypatch, tmp_path)
+    rows = _history(PAGE_ROWS + 4)
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            _restore(app, rows)
+            await _settle(pilot)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            transcript.scroll_home(animate=False, immediate=True)
+            await _settle(pilot)
+            assert _shown(transcript) == rows
+            assert not transcript.query(EarlierRows)
+
+            app.action_clear_transcript()
+            _restore(app, rows)
+            await _settle(pilot)
+            header = transcript.query_one(EarlierRows)
+            header.on_click(SimpleNamespace(stop=lambda: None))  # type: ignore[arg-type]
+            await _settle(pilot)
+            assert _shown(transcript) == rows
+            assert header.parent is None
+
+    asyncio.run(run())
+
+
+def test_live_rows_all_stay_mounted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            rows: list[Widget] = []
+            for index in range(60):
+                user = UserMessage(f"Question {index}")
+                app._mount_transcript(user)
+                app.set_assistant(f"Answer {index}", new=True)
+                app.finish_assistant()
+                rows += [user, app._assistant]
+            await _settle(pilot)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            assert _shown(transcript) == rows
+            assert not transcript.earlier
 
     asyncio.run(run())
 
@@ -181,29 +168,21 @@ def test_the_welcome_leaves_with_the_first_row_and_returns_on_clear(
     async def run() -> None:
         async with app.run_test(size=SIZE) as pilot:
             transcript = app.query_one("#transcript", TranscriptScroll)
-            assert isinstance(transcript.welcome, Welcome)
+            assert isinstance(transcript.placeholder, Welcome)
             app._mount_transcript(UserMessage("hello"))
             await _settle(pilot)
-            assert transcript.welcome is None
+            assert transcript.placeholder is None
             assert not app.query(Welcome)
             app.action_clear_transcript()
             await _settle(pilot)
-            assert isinstance(transcript.welcome, Welcome)
-            assert list(app.query(Welcome)) == [transcript.welcome]
+            assert isinstance(transcript.placeholder, Welcome)
+            assert list(app.query(Welcome)) == [transcript.placeholder]
             assert not app.query(UserMessage)
 
     asyncio.run(run())
 
 
-def test_estimated_height_wraps_text_to_the_width() -> None:
-    row = UserMessage("x" * 100)
-    wide, narrow = estimated_height(row, 203), estimated_height(row, 53)
-    assert wide == 1 + ROW_GAP
-    assert narrow == 2 + ROW_GAP
-
-
-def test_a_late_update_shows_a_parked_restored_card_in_its_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Resume registers older tool cards; one that finishes while parked mounts where it belongs."""
+def test_a_late_update_shows_a_waiting_restored_card_in_its_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from coding_agent.tui.tool_views import make_tool_widget
 
     app = _app(monkeypatch, tmp_path)
@@ -214,43 +193,74 @@ def test_a_late_update_shows_a_parked_restored_card_in_its_place(monkeypatch: py
             card.set_arguments({"command": "sleep 100", "background": True}, "")
             history = [UserMessage("start a job"), card, *_history(ROWS)]
             app._tools["bg-1"] = card
-            app.prepend_transcript_batch(history)
+            _restore(app, history)
             await _settle(pilot)
             transcript = app.query_one("#transcript", TranscriptScroll)
-            assert card.parent is None
+            assert card.parent is None and card in transcript.earlier
             app.update_tool("bg-1", tool_name="bash", status="done", result="finished")
             await _settle(pilot)
             assert card.parent is transcript
-            assert not any(isinstance(child, ParkedRows) and card in child.rows for child in transcript.children)
-            ordered = [child for child in transcript.children if not isinstance(child, ParkedRows)]
+            assert transcript.earlier == history[:1]
+            ordered = list(transcript.children)
             assert ordered.index(card) < ordered.index(history[-1])
-            transcript.scroll_home(animate=False)
-            await _settle(pilot)
-            assert _shown(history[0])
 
     asyncio.run(run())
 
 
-def test_a_selected_row_stays_mounted_when_scrolled_far_away(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Textual drops unmounted widgets from a selection, so selected rows never park."""
-    from textual.selection import Selection
-
+def test_resume_swaps_the_skeleton_for_every_row_in_order(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     app = _app(monkeypatch, tmp_path)
+    rows = _history(8)
+
+    async def fake_load(agent: object, view: CodingAgentApp) -> list[Row]:
+        transcript = view.query_one("#transcript", TranscriptScroll)
+        assert isinstance(transcript.placeholder, TranscriptSkeleton)
+        return rows
+
+    async def no_subagents() -> None:
+        return None
+
+    monkeypatch.setattr("coding_agent.tui.history.load_session_history", fake_load)
 
     async def run() -> None:
         async with app.run_test(size=SIZE) as pilot:
-            rows = _append(app, ROWS)
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            agent = SimpleNamespace(session_id="resumed", harness=SimpleNamespace(shutdown_children=no_subagents))
+            app._agent = agent  # type: ignore[assignment]
+            monkeypatch.setattr(app, "restore_subagents", no_subagents)
+            app.clear_transcript(TranscriptSkeleton())
+            await app.load_session_history().wait()
             await _settle(pilot)
             transcript = app.query_one("#transcript", TranscriptScroll)
-            transcript.scroll_home(animate=False)
+            assert _shown(transcript) == rows
+            assert transcript.placeholder is None
+            assert not app.query(TranscriptSkeleton)
+            assert any("Resumed session" in str(row.render()) for row in transcript.query(Notice))
+            app._agent = None
+
+    asyncio.run(run())
+
+
+def test_waiting_lazy_rows_are_built_only_when_shown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    app = _app(monkeypatch, tmp_path)
+    built: list[str] = []
+
+    def user(text: str) -> UserMessage:
+        built.append(text)
+        return UserMessage(text)
+
+    rows = [LazyRow(user, (f"Question {index}",)) for index in range(PAGE_ROWS * 3)]
+
+    async def run() -> None:
+        async with app.run_test(size=SIZE) as pilot:
+            _restore(app, rows)
             await _settle(pilot)
-            app.screen.selections = {rows[0]: Selection(None, None)}
-            await pilot.pause()
-            selected = app.screen.get_selected_text()
-            assert selected and "Question 0" in selected
-            transcript.scroll_end(animate=False)
+            transcript = app.query_one("#transcript", TranscriptScroll)
+            assert built == [f"Question {index}" for index in range(PAGE_ROWS * 2, PAGE_ROWS * 3)]
+            assert transcript.earlier == rows[: PAGE_ROWS * 2]
+            transcript.show_earlier()
             await _settle(pilot)
-            assert _shown(rows[0]) and not _shown(rows[2])
-            assert app.screen.get_selected_text() == selected
+            assert len(built) == PAGE_ROWS * 2
+            assert [row.message_text for row in _shown(transcript)] == [f"Question {index}" for index in range(PAGE_ROWS, PAGE_ROWS * 3)]
 
     asyncio.run(run())

@@ -1,4 +1,3 @@
-"""Coding agent built on core_harness."""
 
 from __future__ import annotations
 
@@ -59,11 +58,6 @@ _PROJECT_INSTRUCTION_BYTES = 8_000
 
 
 def _project_instructions(workspace: Path) -> str:
-    """``AGENTS.md`` from the workspace, capped, as fx loads project instructions.
-
-    The user's own message outranks this text. A symlink or an unreadable file
-    contributes nothing rather than failing the session.
-    """
     path = Path(workspace) / "AGENTS.md"
     if path.is_symlink() or not path.is_file():
         return ""
@@ -92,7 +86,6 @@ def default_addons(
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
 ) -> list:
-    """Persistence, AI compaction, spawn_agent and (when a loop is given) learning."""
     compaction = compaction or CompactionConfig()
     addons: list = [
         PersistenceAddon(persistence),
@@ -106,7 +99,6 @@ def default_addons(
 
 
 class CodingAgent(ChildThreads):
-    """Workspace tools, persisted conversation, and optional post-run learning."""
 
     def __init__(
         self,
@@ -186,7 +178,6 @@ class CodingAgent(ChildThreads):
             self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended
         )
         addons.append(self.approval)
-        # Artifacts live beside the session's transcript, so only a JSONL store keeps them.
         self.artifacts: Optional[ArtifactsAddon] = (
             ArtifactsAddon(ArtifactStore(self.persistence.root), self.workspace)
             if isinstance(self.persistence, JsonlPersistence) else None
@@ -209,8 +200,6 @@ class CodingAgent(ChildThreads):
             addons=addons,
         )
         self.bash_jobs.bind(self.harness)
-        # User addons come last so built-in names (tools, commands, addons) win
-        # and the tool list keeps one order across reloads.
         self.user_addons = UserAddonRuntime(
             builtin_tool_names=tuple(self.harness.tools),
             reserved_names=tuple(addon.name for addon in self.harness.addons),
@@ -229,7 +218,6 @@ class CodingAgent(ChildThreads):
         self.apply_system_prompt()
 
     def discover_extensions(self) -> None:
-        """Find plugins, then skills (plugin skills included). Reads files only; runs no plugin code."""
         self.plugins = (
             resolve_plugins(self.workspace) if self.config.plugins.enabled else PluginSet()
         )
@@ -241,15 +229,12 @@ class CodingAgent(ChildThreads):
 
     @property
     def extension_diagnostics(self) -> tuple[Diagnostic, ...]:
-        """Problems and notices from plugins and skills, shown by /installed."""
         return self.plugins.diagnostics + self.skills.diagnostics
 
     def _load_user_addons(self, reserved_names: Collection[str]) -> ExtensionSnapshot:
-        """User addons plus the addons of enabled plugins. Enablement is checked in ``discover_extensions``."""
         return load_user_addons(reserved_names, plugin_roots=self.plugins.addon_roots)
 
     def reload_extensions(self) -> str:
-        """Re-read plugins and skills (after install, enable, disable…), refresh the prompt, reload addons."""
         saved = ensure_spawn_settings(self.workspace)
         self.config.skills, self.config.plugins = saved.skills, saved.plugins
         self.discover_extensions()
@@ -270,7 +255,6 @@ class CodingAgent(ChildThreads):
         self.tools[:] = [tool for tool in self.tools if all(tool is not item for item in addon_tools)]
 
     def reload_user_addons(self) -> str:
-        """Rebuild user addons between turns; queue the reload during a run."""
         if self._active_runs:
             self.user_addons.reload_pending = True
             return "Addon reload queued · it applies when the current run ends."
@@ -281,7 +265,6 @@ class CodingAgent(ChildThreads):
         return notice
 
     def dispose_user_addons(self) -> None:
-        """Detach this agent's user addons (the TUI rebuilds the agent on /reload)."""
         self._unsubscribe_addons()
         self.user_addons.dispose()
 
@@ -295,7 +278,6 @@ class CodingAgent(ChildThreads):
         profile: str = "",
         **_: Any,
     ) -> ChildConfig:
-        """Children share the parent sink and skip ApprovalAddon (deny-only fork when unattended)."""
         del prompt, label
         turns = max(1, int(max_turns)) if max_turns else None
         child_profile = load_agent_profile(self.workspace, profile) if profile else None
@@ -315,27 +297,22 @@ class CodingAgent(ChildThreads):
             tool_names=child_profile.tools if child_profile else None,
             max_turns=turns,
             sink=self.sink,
-            # Children skip learning: only the parent observes runs.
             addon_factory=self._child_addons,
         )
 
     @property
     def session_store(self) -> Optional[JsonlPersistence]:
-        """The on-disk store behind this agent; None for a store that keeps nothing on disk."""
         return self.persistence if isinstance(self.persistence, JsonlPersistence) else None
 
     def _session_dir(self, session_id: str) -> Optional[Path]:
-        """Where ``session_id`` keeps its files; None for a store that is not on disk."""
         store = self.session_store
         return store.session_dir(session_id) if store is not None else None
 
     def session_costs(self, session_id: str) -> dict[str, float]:
-        """The saved per-model cost of ``session_id``; empty for a store that does not record cost."""
         store = self.session_store
         return store.session_costs(session_id) if store is not None else {}
 
     def bind_session(self, session_id: str) -> None:
-        """Make ``session_id`` the active session for this agent, its harness and its learning store."""
         self.session_id = session_id
         self.harness.session_id = session_id
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
@@ -365,7 +342,6 @@ class CodingAgent(ChildThreads):
         conversation: Optional[List[Message]] = None,
         session_id: Optional[str] = None,
     ) -> HarnessResult:
-        """Run the agent. Rejected OAuth tokens are refreshed inside the provider."""
         self._active_runs += 1
         try:
             return await self._run_turns(user_input, conversation=conversation, session_id=session_id)
@@ -414,8 +390,6 @@ class CodingAgent(ChildThreads):
                 session_id=session_id or self.session_id,
             )
         except BaseException:
-            # Persisted partial context is available even when the turn stopped.
-            # Capture is fail-open and may be retried from its durable job later.
             if self.learning_loop is not None:
                 try:
                     partial = await self.persistence.load_conversation(session_id=session_id or self.session_id)
@@ -426,11 +400,9 @@ class CodingAgent(ChildThreads):
         return result
 
     def _checkpoint_metadata(self) -> dict[str, Any]:
-        """Goal (first prompt) and live background jobs."""
         return {"goal": self.goal, "background_jobs": self.bash_jobs.running()}
 
     def apply_system_prompt(self) -> None:
-        """Recompose ``harness.system_prompt`` from base, project, skills and personality."""
         skills = self.skills.catalog.text if self.config.skills.enabled else ""
         self.harness.system_prompt = compose_system_prompt(
             self.base_system_prompt,
@@ -440,28 +412,18 @@ class CodingAgent(ChildThreads):
         )
 
     async def wait_for_learning(self) -> None:
-        """Drain the current memory capture worker; failed jobs remain durable."""
         if self.learning_loop is not None:
             await self.learning_loop.wait()
 
     async def shutdown_learning(self) -> None:
-        """Stop capture execution without discarding durable jobs."""
         if self.learning_loop is not None:
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
-        """Stop learning capture, then close the providers' pooled connections."""
         await self.shutdown_learning()
         await self.registry.aclose()
 
     async def compact_conversation(self) -> tuple[int, int]:
-        """Compact the persisted conversation through the harness-mounted compactor.
-
-        Emits ``compaction_started`` / ``compaction_completed`` (``manual`` set)
-        with message and estimated token counts, fires ``on_compact`` for the
-        other add-ons, and persists the result. Returns
-        ``(messages_before, messages_after)``.
-        """
         state = self.harness.state
         if state.compactor is None:
             raise RuntimeError("No compactor is mounted on the harness.")
@@ -499,7 +461,6 @@ class CodingAgent(ChildThreads):
         return (before, len(compacted))
 
     async def context_report(self) -> ContextReport:
-        """Stored conversation vs the payload that would be sent to the model."""
         messages = await self.persistence.load_conversation(session_id=self.session_id)
         messages = [Message(role="system", content=self.harness.system_prompt),
                     *(message for message in messages if message.role != "system")]
@@ -520,7 +481,6 @@ def build_agent(
     client: str = "",
     profile_name: Optional[str] = None,
 ) -> CodingAgent:
-    """Build a coding agent from whatever provider credentials are available."""
     from core_ai import build_default_registry, default_model_id
 
     registry = build_default_registry()
@@ -546,7 +506,6 @@ def build_agent(
         persistence=store,
     )
     store.client = client
-    # Journal the same widget fields the hosts add (protocol 3).
     store.fields = EventFields()
     store.fields.bind(agent)
     return agent

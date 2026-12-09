@@ -1,4 +1,3 @@
-"""Thinking and Thought blocks render markdown instead of raw markers."""
 
 from __future__ import annotations
 
@@ -7,7 +6,7 @@ import io
 from pathlib import Path
 
 import pytest
-from rich.console import Console, RenderableType
+from rich.console import Console, Group, RenderableType
 from rich.segment import Segment
 from rich.style import Style
 
@@ -16,8 +15,9 @@ from coding_agent.tui.tool_views import ToolCallSummary
 from coding_agent.tui.tool_views import ThoughtSnapshot, ToolCallSnapshot
 from coding_agent.tui.process import ReasoningWidget
 from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.blocks import Block, BlockStream, close_dangling_markers
 from coding_agent.tui.process import ReasoningBody
-from coding_agent.tui.thinking import close_dangling_markers, render_thinking, thinking_plain_text
+from coding_agent.tui.thinking import render_thinking, thinking_plain_text
 
 SIZE = (100, 30)
 THOUGHT = (
@@ -33,6 +33,10 @@ RAW_MARKERS = ("**", "`", "*", "##")
 def _app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodingAgentApp:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     return CodingAgentApp(workspace=tmp_path)
+
+
+def _shown(stream: BlockStream) -> RenderableType:
+    return Group(*(block.render() for block in stream.query(Block) if block.display))
 
 
 def _segments(renderable: RenderableType, width: int = 100) -> list[Segment]:
@@ -63,7 +67,7 @@ def test_completed_thought_renders_bold_italic_code_and_list(
             await pilot.pause()
 
             body = app.query_one(ReasoningWidget).query_one(ReasoningBody)
-            rendered = body.render()
+            rendered = _shown(body)
             plain = _plain(rendered)
             for marker in RAW_MARKERS:
                 assert marker not in plain
@@ -76,7 +80,6 @@ def test_completed_thought_renders_bold_italic_code_and_list(
             assert _style_of(segments, "Tracing the retry path").bold
             assert _style_of(segments, "loader").italic
             assert _style_of(segments, "Next step").bold
-            # Emphasis only: the prose keeps the widget's muted CSS colour.
             assert _style_of(segments, "Tracing the retry path").color is None
             assert _style_of(segments, "loader").color is None
             code = _style_of(segments, "read()")
@@ -100,7 +103,6 @@ def test_thought_preview_rows_in_a_group_strip_markers() -> None:
         assert "*" not in preview
         assert "Tracing the retry path · The loader wraps read() in a retry helper." in preview
     assert "├ Checking the caller" in expanded
-    # The preview stays one compact line per thought.
     assert len(collapsed.splitlines()) == 2
 
 
@@ -156,21 +158,20 @@ def test_unclosed_bold_mid_stream_renders_and_corrects_itself(
             await pilot.pause()
             thought = app.query_one(ReasoningWidget)
             body = thought.query_one(ReasoningBody)
-            plain = _plain(body.render())
+            plain = _plain(_shown(body))
             assert plain == "Tracing the re"
-            assert _style_of(_segments(body.render()), "Tracing the re").bold
+            assert _style_of(_segments(_shown(body)), "Tracing the re").bold
             assert body.size.height == 1
 
             app.set_reasoning("**Tracing the retry path** with `read(", new=False)
             await pilot.pause()
-            assert _plain(body.render()) == "Tracing the retry path with read("
+            assert _plain(_shown(body)) == "Tracing the retry path with read("
             assert body.size.height == 1
 
             app.set_reasoning(THOUGHT, new=False)
             await pilot.pause()
-            plain = _plain(body.render())
+            plain = _plain(_shown(body))
             assert "**" not in plain and "`" not in plain
-            # Heading, blank, prose, blank, two items, blank, heading.
             assert body.size.height == len(plain.splitlines()) == 8
 
     asyncio.run(_run())
@@ -203,13 +204,13 @@ def test_thought_body_updates_in_place_across_chunks(
                 await pilot.pause()
                 assert app.query_one(ReasoningWidget) is thought
                 assert thought.query_one(ReasoningBody) is body
-                assert list(thought.walk_children()) == children
+                assert set(children) <= set(thought.walk_children())
 
             app.finish_reasoning()
             await pilot.pause()
             assert app.query_one(ReasoningWidget) is thought
             assert thought.query_one(ReasoningBody) is body
-            assert list(thought.walk_children()) == children
-            assert "**" not in _plain(body.render())
+            assert set(children) <= set(thought.walk_children())
+            assert "**" not in _plain(_shown(body))
 
     asyncio.run(_run())

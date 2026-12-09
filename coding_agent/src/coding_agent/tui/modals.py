@@ -1,4 +1,3 @@
-"""Modal screens: the shared modal base, questions, cost and usage, context, learning, extensions, artifacts and the theme picker."""
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +24,7 @@ from coding_agent.addons.plugins.resolve import ResolvedPlugin
 from coding_agent.addons.skills.args import render_args
 from coding_agent.addons.skills.catalog import CatalogEntry, SkillCatalog
 from coding_agent.extensions.diagnostics import Diagnostic
-from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll, loading_skeleton
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import (
     CONTEXT_MODAL_CSS,
@@ -38,7 +37,6 @@ from core_harness import ContextReport
 
 
 class CostBreakdownScreen(ModalBase[None]):
-    """One row per model, most expensive first, plus the session total."""
 
     CSS = """
     CostBreakdownScreen { align: center middle; background: rgba(0, 0, 0, 0.52); }
@@ -119,7 +117,7 @@ class UsageScreen(ModalBase[None]):
             yield ModalCloseButton("Esc", id="modal-close")
             yield Static("Provider usage", id="usage-title")
             with ModalScroll(id="usage-body"):
-                yield Static("Loading provider usage…", id="usage-results", markup=False)
+                yield Static(loading_skeleton("Loading provider usage…"), id="usage-results", markup=False)
             yield Static("R refresh   ·   Esc close", id="usage-hint")
 
     def on_mount(self) -> None:
@@ -129,15 +127,19 @@ class UsageScreen(ModalBase[None]):
         self._load(True)
 
     def _load(self, refresh: bool) -> None:
-        self.query_one("#usage-results", Static).update("Loading provider usage…")
+        self.query_one("#usage-results", Static).update(loading_skeleton("Loading provider usage…"))
         self.run_worker(self._fetch(refresh), group="usage", exclusive=True)
 
     async def _fetch(self, refresh: bool) -> None:
-        providers = configured_provider_ids()
-        results = await asyncio.gather(*(quota_service.get(provider, refresh=refresh) for provider in providers))
+        try:
+            providers = configured_provider_ids()
+            results = await asyncio.gather(*(quota_service.get(provider, refresh=refresh) for provider in providers))
+            content = self._format(results)
+        except Exception:
+            content = Text("Unable to load provider usage. Press R to retry.")
         if not self.is_mounted:
             return
-        self.query_one("#usage-results", Static).update(self._format(results))
+        self.query_one("#usage-results", Static).update(content)
 
     @staticmethod
     def _format(results: list[QuotaResult]) -> Text:
@@ -178,7 +180,6 @@ _ROLE_TOKENS = {
 
 
 class ContextModal(ModalBase[None]):
-    """Estimated conversation usage and current extension inventory."""
 
     CSS = CONTEXT_MODAL_CSS
 
@@ -266,7 +267,6 @@ def _human_date(value: str) -> str:
 
 
 class LearningCard(Container):
-    """A diff-modal-style lesson row with a compact header and body."""
 
     def __init__(self, lesson: Lesson, index: int) -> None:
         self.lesson = lesson
@@ -307,7 +307,6 @@ class LearningCard(Container):
 
 
 class LearningModal(ModalBase[None]):
-    """Memory inspector separating current-session provenance from global facts."""
 
     CSS = LEARNING_MODAL_CSS
 
@@ -359,7 +358,6 @@ _STATE_LABEL = {"full": "ON", "name-only": "NAME ONLY", "manual": "MANUAL", "off
 
 
 def _skill_card(entry: CatalogEntry):
-    """One skill: name, how the catalog lists it and what that costs, description, args, path."""
     skill = entry.skill
     cost = f" · {entry.tokens} tok" if entry.tokens else ""
     with Vertical(classes="extension-card"):
@@ -376,7 +374,6 @@ def _skill_card(entry: CatalogEntry):
 
 
 def _plugin_card(plugin: ResolvedPlugin):
-    """One plugin: name, scope, enabled state, description, addon status, skipped parts, and root."""
     with Vertical(classes="extension-card"):
         with Horizontal(classes="extension-card-header"):
             yield Static(f"{plugin.name} {plugin.version}".strip(), classes="extension-name", markup=False)
@@ -394,7 +391,6 @@ def _plugin_card(plugin: ResolvedPlugin):
 
 
 class ExtensionsModal(ModalBase[None]):
-    """Show the skills and plugins available to this workspace, what they cost, and what was skipped."""
     CSS = EXTENSIONS_MODAL_CSS
 
     def __init__(
@@ -452,7 +448,6 @@ SAMPLE_CODE = '''def load(path):
 
 @dataclass(frozen=True)
 class ThemeEntry:
-    """One row of the picker. ``palette`` is None for Symphony's default theme."""
 
     name: str
     detail: str
@@ -460,7 +455,6 @@ class ThemeEntry:
 
 
 class ThemePickerScreen(ModalBase[str | None]):
-    """Choose a theme by name; ``preview`` is called with each highlighted entry's palette."""
 
     def __init__(
         self,

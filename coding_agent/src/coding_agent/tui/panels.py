@@ -1,4 +1,3 @@
-"""Full-screen panels: the diff viewer, the @-file selector and the agent dashboard."""
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +20,7 @@ from textual.worker import get_current_worker
 from coding_agent.addons.persistence.active import ActiveSession, list_active
 from coding_agent.resources.usage import sample_usage
 from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
-from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll, loading_skeleton
 from coding_agent.tui.theme import DIFF_MODAL_CSS, SYMPHONY_COLORS
 from coding_agent.tui.tool_views import diff_stats
 
@@ -39,11 +38,8 @@ GIT_DIFF_TIMEOUT_S = 10.0
 
 
 def read_workspace_diff(workspace: Path) -> str:
-    """Return the current workspace diff, or a user-facing failure message."""
     try:
         result = subprocess.run(
-            # Context is intentional: the modal is a code review surface, not just a
-            # change counter. It also makes the line-number gutter useful.
             ["git", "-C", str(workspace), "diff", "--unified=3", "--", "."],
             check=False,
             capture_output=True,
@@ -63,7 +59,6 @@ def read_workspace_diff(workspace: Path) -> str:
 
 
 def split_diff(diff_text: str) -> list[tuple[str, str]]:
-    """Split a Git diff into a path and body for each changed file."""
     files: list[tuple[str, str]] = []
     path = ""
     lines: list[str] = []
@@ -85,9 +80,6 @@ def split_diff(diff_text: str) -> list[tuple[str, str]]:
 
 
 def _numbered_diff(body: str) -> Text:
-    """Render a unified patch with the compact gutter used by the diff modal."""
-    # Diff rows must stay on one terminal line. Wrapping long generated source
-    # makes continuation rows look like unnumbered diff lines.
     rendered = Text(no_wrap=True, overflow="crop")
     hunks = [match for line in body.splitlines() if (match := _HUNK_RE.match(line))]
     number_width = max(
@@ -95,8 +87,6 @@ def _numbered_diff(body: str) -> Text:
         *(len(match.group(1)) for match in hunks),
         *(len(match.group(3)) for match in hunks),
     )
-    # A patch can start with a hunk header followed by no context. Keep the
-    # gutter stable and reserve one extra column for the change marker.
     old_line = new_line = 0
 
     for source in body.splitlines():
@@ -104,8 +94,6 @@ def _numbered_diff(body: str) -> Text:
         if match:
             old_line = int(match.group(1))
             new_line = int(match.group(3))
-            # Keep the hunk marker aligned with the source below it. The section
-            # name is retained because it is useful when scanning a large file.
             rendered.append(" " * (number_width + 5), style=SYMPHONY_COLORS["muted"])
             rendered.append(source, style="bold " + SYMPHONY_COLORS["function"])
             rendered.append("\n")
@@ -144,12 +132,10 @@ def _numbered_diff(body: str) -> Text:
 
 
 class DiffFileCard(Container):
-    """One changed file with its compact header and patch."""
 
     def __init__(self, path: str, body: str, *, patch: Text | None = None) -> None:
         self.path = path
         self.body = body
-        # ``patch`` is the rendered body when a worker already built it.
         self.patch = patch
         self.additions, self.deletions = diff_stats(body.splitlines())
         super().__init__(classes="diff-file-card")
@@ -166,7 +152,6 @@ class DiffFileCard(Container):
         yield Static(patch, classes="diff-patch", markup=False)
 
     def toggle_collapsed(self) -> bool:
-        """Toggle this card and return whether it is now collapsed."""
         collapsed = self.has_class("collapsed")
         if collapsed:
             self.remove_class("collapsed")
@@ -177,7 +162,6 @@ class DiffFileCard(Container):
 
 
 class DiffModal(ModalBase[None]):
-    """Fullscreen modal for inspecting one changed file at a time."""
 
     CSS = DIFF_MODAL_CSS
     BINDINGS = [
@@ -195,11 +179,7 @@ class DiffModal(ModalBase[None]):
         self._cards: list[DiffFileCard] = []
 
     def compose(self):  # type: ignore[no-untyped-def]
-        # git diff can take seconds on a large tree. It runs in a worker after
-        # mount; the frame and a loading state paint first.
         with Container(id="diff-pane", classes="modal-pane"):
-            # Keep the left side compact, then use a dedicated spacer to pin the
-            # file count and close affordance to the right edge.
             yield Horizontal(
                 Static("diff", id="diff-title"),
                 Static("", id="diff-path"),
@@ -228,7 +208,6 @@ class DiffModal(ModalBase[None]):
         self.run_worker(self._read_diff, thread=True, group="workspace-diff", exit_on_error=False)
 
     def _read_diff(self) -> None:
-        """Worker thread: run git, split and render the patches, then hand off."""
         diff_text = read_workspace_diff(self.workspace)
         files = split_diff(diff_text)
         patches = [_numbered_diff(file_body) for _path, file_body in files]
@@ -239,7 +218,7 @@ class DiffModal(ModalBase[None]):
         self, diff_text: str, files: list[tuple[str, str]], patches: list[Text]
     ) -> None:
         if not self.is_attached:
-            return  # closed while git was running
+            return
         self._file_data = files
         body = self.query_one("#diff-body", ModalScroll)
         await self.query_one("#diff-loading", EmptyState).remove()
@@ -265,7 +244,6 @@ class DiffModal(ModalBase[None]):
                 await asyncio.sleep(0)
 
     def on_key(self, event: events.Key) -> None:
-        """Keep modal shortcuts active while the scroll container has focus."""
         actions = {
             "n": self.action_next_file,
             "p": self.action_previous_file,
@@ -332,12 +310,6 @@ class _IndexedFile:
 
 
 class WorkspaceFileIndex:
-    """Walk the workspace once, then filter in memory until invalidated.
-
-    The TUI calls ``rebuild`` from a worker thread and filters the last
-    finished walk with ``cached_matches`` meanwhile, so a large tree never
-    walks on the UI thread. ``matches`` stays synchronous for other callers.
-    """
 
     def __init__(self, workspace: str | Path) -> None:
         self.workspace = Path(workspace).resolve()
@@ -348,17 +320,14 @@ class WorkspaceFileIndex:
 
     @property
     def fresh(self) -> bool:
-        """True when the last walk finished after the last ``invalidate``."""
         return self._fresh
 
     def invalidate(self) -> None:
-        """Mark the walk stale. The old entries keep serving until a rebuild lands."""
         with self._lock:
             self._generation += 1
             self._fresh = False
 
     def rebuild(self) -> bool:
-        """Walk the workspace; safe off the UI thread. False if invalidated meanwhile."""
         with self._lock:
             generation = self._generation
         entries = _scan_workspace(self.workspace)
@@ -373,7 +342,6 @@ class WorkspaceFileIndex:
         return self.cached_matches(query) or ()
 
     def cached_matches(self, query: str) -> tuple[FileOption, ...] | None:
-        """Rank the last finished walk, or ``None`` before the first one."""
         entries = self._entries
         if entries is None:
             return None
@@ -381,7 +349,6 @@ class WorkspaceFileIndex:
 
 
 def active_file_mention(value: str) -> tuple[int, str] | None:
-    """Return the active mention's start and query when the cursor is at its end."""
     match = _ACTIVE_MENTION.search(value)
     if match is None:
         return None
@@ -389,7 +356,6 @@ def active_file_mention(value: str) -> tuple[int, str] | None:
 
 
 def complete_file_mention(value: str, path: str) -> tuple[str, int]:
-    """Replace the active ``@query`` while preserving the rest of the prompt."""
     active = active_file_mention(value)
     if active is None:
         completed = f"{value}@{path} "
@@ -405,7 +371,6 @@ def file_matches(
     *,
     index: WorkspaceFileIndex | None = None,
 ) -> tuple[FileOption, ...]:
-    """Return gitignore-aware file matches ranked by path relevance."""
     if index is None or index.workspace != Path(workspace).resolve():
         index = WorkspaceFileIndex(workspace)
     return index.matches(query)
@@ -473,7 +438,6 @@ class _Sample:
 
 
 class AgentDashboard(ModalBase[None]):
-    """Small list of every live Symphony agent and its resource use."""
 
     CSS = """
     AgentDashboard { align: center middle; background: #000000 60%; }
@@ -485,9 +449,10 @@ class AgentDashboard(ModalBase[None]):
         self.harness = harness
         self.jobs = jobs
         self._samples: dict[int, _Sample] = {}
+        self._refresh_worker = None
 
     def compose(self):  # type: ignore[no-untyped-def]
-        yield OptionList(id="agent-dashboard")
+        yield OptionList(Option(loading_skeleton("Loading agents and background tasks…"), disabled=True), id="agent-dashboard")
 
     def on_mount(self) -> None:
         self.query_one(OptionList).border_title = "Agents & background tasks · CPU  RAM  disk · Esc back"
@@ -496,12 +461,11 @@ class AgentDashboard(ModalBase[None]):
         self.query_one(OptionList).focus()
 
     def _schedule_refresh(self) -> None:
-        if not self.is_attached:
+        if not self.is_attached or (self._refresh_worker is not None and not self._refresh_worker.is_finished):
             return
-        self.run_worker(
+        self._refresh_worker = self.run_worker(
             self._collect_and_apply,
             thread=True,
-            exclusive=True,
             group="agent-dashboard-refresh",
             exit_on_error=False,
         )
@@ -550,8 +514,19 @@ class AgentDashboard(ModalBase[None]):
                 options.add_option(Option(prompt, id=option_id))
             options.highlighted = min(highlighted or 0, options.option_count - 1)
 
+    def _show_refresh_error(self) -> None:
+        if self.is_attached:
+            options = self.query_one(OptionList)
+            options.clear_options()
+            options.add_option(Option("Unable to load agents and background tasks; retrying…", disabled=True))
+
     def _collect_and_apply(self) -> None:
-        rows, next_samples = self._collect_rows()
+        try:
+            rows, next_samples = self._collect_rows()
+        except Exception:
+            if not get_current_worker().is_cancelled and self.is_attached:
+                self.app.call_from_thread(self._show_refresh_error)
+            return
         if not get_current_worker().is_cancelled and self.is_attached:
             self.app.call_from_thread(self._apply_rows, rows, next_samples)
 
@@ -598,7 +573,6 @@ class AgentDashboard(ModalBase[None]):
 
 
 class JobLogScreen(ModalBase[None]):
-    """Scrollable, bounded live output for a background command."""
 
     CSS = """
     JobLogScreen { align: center middle; background: #000000 60%; }

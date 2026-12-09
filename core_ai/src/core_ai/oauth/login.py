@@ -10,16 +10,11 @@ from core_ai.oauth import anthropic as anthropic_oauth
 from core_ai.oauth import openai_codex as openai_oauth
 from core_ai.oauth import xai as xai_oauth
 from core_ai.oauth.callback import start_callback_server
+from core_ai.oauth.pkce import extract_callback
 from core_ai.oauth.types import LoginCancelled, LoginPrompt, OAuthToken, supports_oauth
 
 
 class LoginFlow:
-    """In-flight subscription login for one provider.
-
-    `wait()` blocks until the browser/device flow finishes, the user pastes a
-    callback, or `close()` cancels. Safe to call `complete_from_paste` from
-    another thread (the TUI input handler).
-    """
 
     def __init__(
         self,
@@ -43,7 +38,6 @@ class LoginFlow:
         self._server_thread: threading.Thread | None = None
 
     def start_loopback(self) -> bool:
-        """Bind `localhost:1455` for the ChatGPT redirect. Returns False if busy."""
         if self.prompt.provider_id != "openai":
             return False
         try:
@@ -75,7 +69,7 @@ class LoginFlow:
         if provider == "anthropic" and anthropic_oauth.looks_like_setup_token(raw):
             token = anthropic_oauth.setup_token_from_paste(raw)
         elif provider == "openai":
-            code, state = openai_oauth.parse_codex_callback(raw)
+            code, state = extract_callback(raw)
             token = openai_oauth.exchange_codex_code(
                 code,
                 verifier=self._verifier,
@@ -188,7 +182,6 @@ def start_login(
     bind_loopback: bool = True,
     client: httpx.Client | None = None,
 ) -> LoginFlow:
-    """Start a subscription login for OpenAI, Anthropic, or xAI."""
     if not supports_oauth(provider_id):
         raise ValueError(f"No subscription login for provider: {provider_id}")
     if provider_id == "openai":

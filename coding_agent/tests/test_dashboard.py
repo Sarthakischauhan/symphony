@@ -1,8 +1,8 @@
-"""The agent dashboard lists live processes in the subagent-list layout."""
 
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 
 from textual.app import App
@@ -52,6 +52,61 @@ def test_dashboard_lists_agents_and_closes(monkeypatch) -> None:
             await pilot.press("escape")
             await pilot.pause()
             assert not isinstance(app.screen, AgentDashboard)
+
+    asyncio.run(_run())
+
+
+def test_dashboard_slow_worker_is_not_cancelled(monkeypatch) -> None:
+    gate = threading.Event()
+    started = threading.Event()
+    calls = []
+
+    def collect(self):
+        calls.append(1)
+        started.set()
+        gate.wait(timeout=5)
+        from rich.text import Text
+        return [(Text("finished"), "finished")], {}
+
+    monkeypatch.setattr(AgentDashboard, "_collect_rows", collect)
+
+    async def _run() -> None:
+        app = Host()
+        try:
+            async with app.run_test() as pilot:
+                await asyncio.to_thread(started.wait, 2)
+                options = app.screen.query_one("#agent-dashboard")
+                assert "━" in options.get_option_at_index(0).prompt.plain
+                await pilot.pause(1.2)
+                assert len(calls) == 1
+                gate.set()
+                await pilot.pause(0.2)
+                assert options.get_option_at_index(0).prompt.plain == "finished"
+        finally:
+            gate.set()
+
+    asyncio.run(_run())
+
+
+def test_dashboard_failure_retries(monkeypatch) -> None:
+    calls = []
+
+    def collect(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("failed")
+        return [], {}
+
+    monkeypatch.setattr(AgentDashboard, "_collect_rows", collect)
+
+    async def _run() -> None:
+        app = Host()
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            options = app.screen.query_one("#agent-dashboard")
+            assert "Unable to load" in str(options.get_option_at_index(0).prompt)
+            await pilot.pause(1.1)
+            assert "No agents are running" in str(options.get_option_at_index(0).prompt)
 
     asyncio.run(_run())
 

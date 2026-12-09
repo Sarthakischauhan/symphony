@@ -1,4 +1,3 @@
-"""Mermaid fences in the TUI: drawn with termaid when the `diagrams` extra is installed, plain code otherwise."""
 
 from __future__ import annotations
 
@@ -11,7 +10,7 @@ from rich.console import Console
 
 from coding_agent.tui import mermaid
 from coding_agent.tui.mermaid import render_mermaid
-from coding_agent.tui.transcript import DeferredMarkdown
+from coding_agent.tui.transcript import render_markdown
 
 REPLY = "Flow:\n\n```mermaid\ngraph LR\n  A --> B\n```\n\nDone."
 TWO_FENCES = REPLY + "\n\n```mermaid\ngraph TB\n  C --> D\n```\n"
@@ -22,7 +21,7 @@ def _clear_termaid_cache() -> None:
     mermaid._termaid_renderer.cache_clear()
 
 
-def rendered(markdown: DeferredMarkdown) -> str:
+def rendered(markdown: object) -> str:
     console = Console(width=80, record=True, color_system=None)
     console.print(markdown)
     return console.export_text()
@@ -30,7 +29,6 @@ def rendered(markdown: DeferredMarkdown) -> str:
 
 def test_termaid_is_only_in_the_diagrams_extra() -> None:
     termaid = [req for req in requires("symphony-code") or () if req.startswith("termaid")]
-    # Installed metadata may quote the marker either way.
     assert termaid and all(req.replace("'", '"').endswith('; extra == "diagrams"') for req in termaid)
 
 
@@ -42,13 +40,12 @@ def test_mermaid_fence_draws_a_diagram_with_termaid() -> None:
 
 
 def test_mermaid_fence_stays_a_code_block_without_termaid(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A None entry makes `import termaid` raise ImportError, as when the extra is not installed.
     monkeypatch.setitem(sys.modules, "termaid", None)
     mermaid._termaid_renderer.cache_clear()
     prose, diagrams = render_mermaid(REPLY)
     assert diagrams == ()
     assert prose == REPLY
-    text = rendered(DeferredMarkdown(REPLY))
+    text = rendered(render_markdown(REPLY))
     assert "graph LR" in text and "A --> B" in text and "Done." in text
     assert "Could not render diagram" not in text
 

@@ -1,4 +1,3 @@
-"""App mixin for running turns: the exclusive agent-turn worker and harness event routing."""
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +14,7 @@ from coding_agent.tui.chrome import (
     running_background_tasks,
 )
 from coding_agent.tui.composer import PromptInput
+from coding_agent.tui.transcript import Notice, TranscriptScroll
 
 if TYPE_CHECKING:
     from core_ai.types import Content
@@ -27,14 +27,8 @@ STREAM_PAINT_INTERVAL_S = 1 / 15
 
 
 class TurnSurface:
-    """Harness event routing and the exclusive agent-turn worker."""
 
     def _set_status(self, _value: str) -> None:
-        """Repaint the footer from run state; the header only when the model changes.
-
-        Usage events refresh this often. Re-reading git and rebuilding the
-        top bar on every token made the composer stutter during a live run.
-        """
         hint = footer_hint(
             question_pending=self._pending_question_id is not None,
             metrics=self._ui_state.metrics,
@@ -47,7 +41,6 @@ class TurnSurface:
                 hint=hint,
                 workspace=display_workspace_path(self.workspace),
             ),
-            # The footer has fixed width/height; metrics only change its paint.
             layout=False,
         )
         model_id = self._ui_state.model_id or self.model_id or ""
@@ -56,9 +49,6 @@ class TurnSurface:
             self.query_one("#topbar", TopBar).set_context(self.workspace, model_id)
 
     def _schedule_stream_flush(self, callback: Callable[[], None]) -> None:
-        """Coalesce stream paints to keep Markdown/widget work bounded."""
-        # A structural event can drain paints before this timer fires. Keep
-        # the newest generation's callback rather than stranding its updates.
         self._stream_flush_callback = callback
         if self._stream_flush_timer is not None:
             return
@@ -73,11 +63,6 @@ class TurnSurface:
         self._stream_flush_timer = self.set_timer(STREAM_PAINT_INTERVAL_S, _run)
 
     def reset_session_chrome(self, session: SessionChrome) -> None:
-        """Show one session's usage, spend, artifacts and background tasks in the bars.
-
-        The one path for ``/new`` and resume: the footer reads the run state this
-        replaces, the top bar gets the artifact and task counts, and both repaint here.
-        """
         self._ui_state.restore_session(
             tokens_used=session.tokens_used,
             context_limit=session.context_limit,
@@ -94,18 +79,12 @@ class TurnSurface:
             return
         from coding_agent.tui.history import load_session_history
 
-        older_slices = await load_session_history(self._agent, self)
-        # The loader has painted the newest turn. Add the rest in one update
-        # so Textual does not repaint an intermediate transcript for every turn.
-        if older_slices:
-            with self.batch_update():
-                for older in older_slices:
-                    self.prepend_transcript_batch(older)
-                self.finalize_transcript_history()
+        rows = await load_session_history(self._agent, self)
+        resumed = Notice(f"Resumed session · {self._agent.session_id}")
+        await self.query_one("#transcript", TranscriptScroll).restore([*rows, resumed])
         await self.restore_subagents()
 
     def _collect_run_events(self, payload: Mapping[str, Any]) -> None:
-        """Tag mid-run journal events as collected after the final output."""
         if self._agent is None:
             return
         store = self._agent.session_store
@@ -130,7 +109,6 @@ class TurnSurface:
         self.run_worker(_persist, exclusive=False, group="collect_run_events")
 
     def saved_costs(self, session_id: str) -> dict[str, float]:
-        """Per-model cost saved for ``session_id``, or for the live session when it is empty."""
         if self._agent is None:
             return {}
         session_id = session_id or self._agent.session_id
@@ -173,7 +151,6 @@ class TurnSurface:
             self._collect_run_events(payload)
 
     def background_task_count(self) -> int:
-        """Live background jobs and subagents across the agent's sessions; 0 before an agent exists."""
         if self._agent is None:
             return 0
         return running_background_tasks(self._agent.harness.child_tasks)
@@ -196,14 +173,10 @@ class TurnSurface:
         except Exception as exc:  # noqa: BLE001
             if self._presenter is not None:
                 self._presenter.flush_stream_to_log()
-            # run_failed already raised the composer banner. Anything else
-            # that escaped the harness, including SSL, uses that same banner.
             if self._ui_state.detail != "failed" and self._presenter is not None:
                 self._presenter._show_banner("run_failed", {"message": str(exc)})
         finally:
             if generation != self._run_generation:
-                # A newer turn already started; do not clobber its busy state
-                # or dispatch the queue a second time.
                 return
             child_question_pending = bool(
                 self._pending_question_id and self._pending_question_agent_id
@@ -215,8 +188,6 @@ class TurnSurface:
                 and cancel_reason not in {"user_cancel", "quit"}
             )
             if dispatch_queued:
-                # Skip the idle chrome/focus pass — it forced a full layout
-                # immediately before the next turn mounted more widgets.
                 self.call_after_refresh(self._start_turn, self.pop_queued_turn())
                 return
             if self._presenter is not None:

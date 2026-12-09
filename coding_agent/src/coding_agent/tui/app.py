@@ -1,4 +1,3 @@
-"""A conversation-first Textual interface for the Symphony coding agent."""
 
 from __future__ import annotations
 
@@ -48,7 +47,7 @@ from coding_agent.tui.theme import (
     selected_palette,
     theme_signature,
 )
-from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll
+from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, TranscriptSkeleton
 from coding_agent.tui.welcome import Welcome, WelcomeSummary
 from core_ai import has_configured_provider
 
@@ -65,11 +64,6 @@ if TYPE_CHECKING:
 
 
 def _paste_might_be_images(text: str) -> bool:
-    """True when a paste is short enough to be a file drop naming an image.
-
-    No filesystem access. Ordinary text, including large pastes, fails here
-    on length or on a missing image suffix.
-    """
     if not text or len(text) > 4096:
         return False
     lowered = text.lower()
@@ -89,10 +83,8 @@ _IMAGE_DROP_SUFFIXES = (
 
 
 class ThemeSurface:
-    """Applies the saved theme, ``/theme`` choices and theme.toml edits to the running app."""
 
     def _restore_selected_theme(self) -> None:
-        """Apply the theme saved in config. One that no longer exists falls back to the default with a notice."""
         if saved_theme() == DEFAULT_THEME:
             return
         try:
@@ -104,21 +96,11 @@ class ThemeSurface:
             self.show_theme(palette)
 
     def show_theme(self, palette: ThemePalette | None) -> None:
-        """Repaint the TUI with a plugin theme's palette (None is Symphony's default).
-
-        The user's own theme.toml still wins, so this may change nothing on screen.
-        Text already in the transcript keeps the colors it was written with.
-        """
         self._palette = palette
         self._apply_document(load_active_theme(palette))
         self._theme_signature = theme_signature()
 
     def _reload_theme_if_changed(self) -> None:
-        """Repaint when ~/.symphony/theme.toml (or the packaged fallback) changes.
-
-        A half-written or invalid file is ignored so a save in progress does
-        not blank the running session. The previous theme stays up.
-        """
         signature = theme_signature()
         if signature is None or signature == self._theme_signature:
             return
@@ -131,26 +113,19 @@ class ThemeSurface:
 
     def _apply_document(self, document: ThemeDocument) -> None:
         publish_theme(document)
-        # ANSI themes hand their terminal colors to the terminal; others convert them to RGB.
         palette = effective_palette(self._palette)
         self.ansi_color = palette is not None and palette.ansi
-        # A console copies a theme's styles when it is pushed, so push the updated one again.
         self.console.pop_theme()
         self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
-        # reparse() rereads whatever is already stored. Replace the app's source
-        # first, or an edit to the CSS body never reaches the widgets. Widget and
-        # screen sources stay: an open picker keeps its own styles.
         sources = self.stylesheet.source
         for key in [key for key, source in sources.items() if source.content == self._applied_css]:
             del sources[key]
         self.stylesheet.add_source(document.app_css, is_default_css=True)
         self._applied_css = document.app_css
-        # Screen CSS names the palette as $palette-* variables; give them the new colors.
         self.stylesheet.set_variables(self.get_css_variables())
         self.stylesheet.reparse()
         for screen in self.screen_stack:
             self.stylesheet.update(screen)
-            # Code views bake their colours in when built, so rebuild an open drawer.
             from coding_agent.tui.tool_views import ToolCallModal
 
             if isinstance(screen, ToolCallModal):
@@ -172,10 +147,8 @@ class CodingAgentApp(
     PaletteVariables,
     App[tuple[Path, str] | None],
 ):
-    """Full-screen chat transcript backed by core_harness events."""
 
     CSS = APP_CSS
-    # Keep terminal mouse drag selection enabled for transcript content.
     ALLOW_SELECT = True
 
     BINDINGS = [
@@ -216,26 +189,20 @@ class CodingAgentApp(
             overrides["unattended"] = True
         self._config_overrides = overrides or None
         self._agent: Optional[CodingAgent] = None
-        # The session this window holds; another process cannot open it meanwhile.
         self._session_lease: SessionLease | None = None
         self._busy = False
-        # True while /fork or ``f`` writes a fork: busy, but with no run to cancel.
         self._forking = False
-        # Set once the agent is built; the start screen reads it.
         self.welcome_summary: WelcomeSummary | None = None
         self._escape_confirm_until = 0.0
         self._reload_queued = False
-        # Prompts submitted while a turn is running are dispatched FIFO.
         self._queued_turns: list[QueuedTurn] = []
         self._init_runtime_state()
 
     def queue_turn(self, turn: QueuedTurn) -> None:
-        """Add a follow-up prompt and refresh the queue control."""
         self._queued_turns.append(turn)
         self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
 
     def pop_queued_turn(self) -> QueuedTurn:
-        """Remove and return the oldest queued prompt."""
         turn = self._queued_turns.pop(0)
         self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
         return turn
@@ -268,14 +235,12 @@ class CodingAgentApp(
 
     @cached_property
     def config(self) -> CodingAgentConfig:
-        """Saved settings with this launch's overrides. pydantic loads here, after the first paint."""
         from coding_agent.config.config import ensure_spawn_settings
 
         return ensure_spawn_settings(self.workspace, overrides=self._config_overrides)
 
     @cached_property
     def sink(self) -> TextualEventSink:
-        """The agent's event sink, bound to this app. core_harness loads here, with the agent."""
         from coding_agent.tui.sink import TextualEventSink
 
         sink = TextualEventSink(workspace=self.workspace)
@@ -284,17 +249,11 @@ class CodingAgentApp(
 
     @cached_property
     def _command_manager(self) -> CommandManager:
-        """Slash-command handlers, loaded with their screens on the first command."""
         from coding_agent.tui.commands import CommandManager
 
         return CommandManager(self)
 
     def _fatal_error(self) -> None:
-        """Exit with one line instead of Textual's full traceback and locals.
-
-        The traceback stays in the dev console. The terminal the user returns
-        to shows the exception type and message only.
-        """
         error = self._exception
         if error is None:
             summary = "Symphony crashed."
@@ -308,9 +267,6 @@ class CodingAgentApp(
         self.panic(summary)
 
     async def on_event(self, event: events.Event) -> None:
-        # Textual delivers paste only to the focused widget, so a drop on the
-        # transcript never reaches the composer. Claim image drops here, before
-        # that forward, and leave every other event on the normal path.
         if (
             isinstance(event, events.Paste)
             and not event.is_forwarded
@@ -320,12 +276,6 @@ class CodingAgentApp(
         await super().on_event(event)
 
     def _attach_dropped_images(self, text: str) -> bool:
-        """Attach a dropped image path when focus is not the composer.
-
-        Returns True only when this paste was consumed. Non-image pastes,
-        modal screens, and a focused composer return False with no filesystem
-        work beyond the existing path check for a short image-like paste.
-        """
         if len(self.screen_stack) != 1 or not _paste_might_be_images(text):
             return False
         paths = dropped_image_paths(text)
@@ -343,12 +293,11 @@ class CodingAgentApp(
 
     def compose(self) -> ComposeResult:
         yield TopBar(id="topbar", background_tasks=self.background_task_count)
-        yield TranscriptScroll(id="transcript", welcome=Welcome(self.workspace))
+        placeholder = TranscriptSkeleton() if self.session_id and self._resumed else Welcome(self.workspace)
+        yield TranscriptScroll(id="transcript", placeholder=placeholder)
         yield SlashMenu(id="slash-menu")
         yield ComposerOverlay()
         yield QueuedPrompt(id="queued-prompt-row")
-        # Approval choices sit directly above the composer, where the eye is
-        # when the agent stops to ask.
         yield SlashMenu(id="approval-menu")
         yield Composer(id="composer", menus=self)
         yield StatusBar(id="status")
@@ -360,12 +309,9 @@ class CodingAgentApp(
         topbar.set_context(self.workspace, self.model_id or os.getenv("OPENAI_MODEL", ""))
         self._update_composer_hint()
         self.query_one("#prompt", PromptInput).focus()
-        # Paint the composer first. Keys typed while the agent builds wait in
-        # the queue behind this callback, so none are lost.
         self.call_after_refresh(self._start_agent)
 
     def _start_agent(self) -> None:
-        """Build the agent and fill the chrome that depends on it."""
         topbar = self.query_one("#topbar", TopBar)
         from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
@@ -379,7 +325,6 @@ class CodingAgentApp(
             schedule_flush=self._schedule_stream_flush,
             saved_costs=self.saved_costs,
         )
-        # Outside the try: a broken config.json is not an offline provider.
         config = self.config
         try:
             self._agent = build_agent(
@@ -450,7 +395,7 @@ class CodingAgentApp(
         try:
             await refresh_models(agent.registry.namespaces())
         except (ValueError, OSError, TimeoutError, httpx.HTTPError):
-            return  # The shipped catalog remains available offline.
+            return
         if self._agent is agent:
             self._model_options = model_options(agent.registry.namespaces())
 
@@ -465,7 +410,6 @@ class CodingAgentApp(
         self.show_cost_breakdown()
 
     def show_cost_breakdown(self) -> None:
-        """Open the per-model spend for this session, from a click on the cost."""
         from coding_agent.tui.modals import CostBreakdownScreen
 
         costs = self._ui_state.metrics.model_costs
@@ -474,14 +418,12 @@ class CodingAgentApp(
         self.push_screen(CostBreakdownScreen(costs))
 
     def show_artifacts(self) -> None:
-        """Open the latest version of each session artifact in a list."""
         from coding_agent.tui.transcript import ArtifactsScreen
 
         if self._session_artifacts:
             self.push_screen(ArtifactsScreen(list(self._session_artifacts.values())))
 
     def show_model_picker(self) -> None:
-        """Open the same model list as ``/model``, from a click on the model name."""
         from coding_agent.tui.commands import show_model_picker
 
         if self._agent is None:
@@ -490,25 +432,20 @@ class CodingAgentApp(
         show_model_picker(self)
 
     def submit_op(self, op: Op) -> bool:
-        """Send one operation to the agent's harness. True when it landed."""
         if self._agent is not None:
             return bool(self._agent.harness.submit(op))
         from core_harness import Answer
 
-        # No agent yet: a question can still be waiting on the TUI's own port.
         if isinstance(op, Answer):
             return self.sink.interaction.answer(op.request_id, op.value)
         return False
 
     def _cancel_active_run(self, reason: str) -> None:
-        """Stop the agent turn. ``reason`` is reported on ``run_cancelled``."""
         from core_harness import Interrupt
 
         self.sink.request_cancel(reason)
         if self.submit_op(Interrupt(reason)):
             return
-        # The worker is outside ``harness.run`` (a slash command, or between
-        # turns). Group must match ``run_agent``.
         self.workers.cancel_group(self, "run_agent")
         for worker in list(self.workers):
             if worker.name == "run_agent" and not worker.is_finished:
@@ -516,7 +453,6 @@ class CodingAgentApp(
 
     @property
     def _run_cancellable(self) -> bool:
-        """Esc has a turn to cancel: busy for a run, not for a fork being written."""
         return self._busy and not self._forking
 
     def action_cancel_run(self) -> None:
@@ -558,7 +494,6 @@ class CodingAgentApp(
         self.exit()
 
     def action_escape(self) -> None:
-        """Close a modal or menu at once; a running turn needs a second Esc within 3s."""
         if self._run_cancellable and not isinstance(self.screen, ModalScreen) \
                 and time.monotonic() > self._escape_confirm_until:
             self._escape_confirm_until = time.monotonic() + 3.0
@@ -576,11 +511,6 @@ class CodingAgentApp(
         ))
 
     def _claim_session(self, session_id: str) -> None:
-        """Hold ``session_id`` instead of the current session; ``RuntimeError`` if another process has it.
-
-        The new session is claimed before the old one is let go, so a refused
-        claim leaves this window holding what it held.
-        """
         held = self._session_lease
         if held is not None and held.session_id == session_id:
             return
@@ -615,7 +545,6 @@ def run_tui(
     unattended: bool = False,
     profile_name: Optional[str] = None,
 ) -> None:
-    """Load environment configuration and launch the terminal UI."""
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
     if not has_configured_provider():
