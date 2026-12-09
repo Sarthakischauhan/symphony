@@ -19,6 +19,33 @@ type Welcome = {
 
 type Info = { path: string; display: string; name: string; branch: string }
 
+type Option = { id: string; label: string; description: string }
+
+type Command = { name: string; usage: string; description: string; argument: string }
+
+type Catalog = {
+  commands: Command[]
+  models: Option[]
+  personalities: Option[]
+  efforts: Option[]
+  supports_effort: boolean
+  current: { model: string; personality: string; effort: string }
+}
+
+// One row Rich laid out on the server: segments of text with a style.
+type RichRow = { t: string; s: { fg?: string; bg?: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; dim?: boolean; link?: string } }[]
+
+type ToolViews = {
+  card: RichRow[]
+  title: RichRow[]
+  request: RichRow[]
+  facts: RichRow[]
+  views: string[]
+  view: number
+  body: RichRow[]
+  plain: string
+}
+
 class ServerError extends Error {}
 
 function createClient(origin: string, token: string) {
@@ -26,6 +53,8 @@ function createClient(origin: string, token: string) {
   let sessionId = ""
   let cursor = ""
   let runId = ""
+  // Ends the stream in view when the client moves to another session.
+  let streaming: AbortController | null = null
   const waiting = new Map<string, (done: Payload) => void>()
 
   async function request(method: string, path: string, body?: unknown) {
@@ -63,8 +92,11 @@ function createClient(origin: string, token: string) {
 
   // Read the session's SSE stream until it ends; `done` frames settle runs.
   async function follow(handle: Handler) {
+    const controller = new AbortController()
+    streaming = controller
     const response = await fetch(`${origin}/api/sessions/${sessionId}/events?after=${encodeURIComponent(cursor)}`, {
       headers: { "x-symphony-token": token, accept: "text/event-stream" },
+      signal: controller.signal,
     })
     if (!response.ok || response.body === null) {
       throw new ServerError(`event stream: ${response.status}`)
@@ -169,8 +201,33 @@ function createClient(origin: string, token: string) {
     return Boolean(reply.interrupted)
   }
 
+  // Follow another session from its current end: after /new, /fork or a resume.
+  async function useSession(id: string) {
+    const view = await request("GET", `/api/sessions/${id}`)
+    // Switch in one step, so the stream that restarts reads the new session from its end.
+    streaming?.abort()
+    streaming = null
+    sessionId = id
+    cursor = `${id}:${String(view.hold)}:${Number(view.cursor ?? 0)}`
+    for (const [run, settle] of waiting) {
+      settle({ run_id: run, status: "failed", error: "Session changed" })
+    }
+    waiting.clear()
+    runId = ""
+  }
+
   return {
     answer,
+    catalog: async () => (await request("GET", `/api/sessions/${sessionId}/catalog`)) as unknown as Catalog,
+    close: async (id: string) => request("POST", `/api/sessions/${id}/close`, {}),
+    command: async (command: string, argument: string, width: number, metrics: Record<string, unknown>) =>
+      ((await request("POST", `/api/sessions/${sessionId}/command`, { command, argument, width, metrics })).effects ?? []) as Payload[],
+    history: async () => (await request("GET", `/api/sessions/${sessionId}/history`)) as unknown as { items: Payload[]; chrome: Payload },
+    tool: async (record: Payload, width: number, view = 0, wrap = false) =>
+      (await request("POST", `/api/sessions/${sessionId}/tool`, { record, width, view, wrap })) as unknown as ToolViews,
+    files: async (query: string, refresh = false) =>
+      (await request("GET", `/api/sessions/${sessionId}/files?query=${encodeURIComponent(query)}${refresh ? "&refresh=true" : ""}`)) as unknown as { path: string; description: string }[],
+    useSession,
     follow,
     info: async () => (await request("GET", "/api/info")) as unknown as Info,
     interrupt,
@@ -190,4 +247,4 @@ function createClient(origin: string, token: string) {
 type Client = ReturnType<typeof createClient>
 
 export { createClient, ServerError }
-export type { Client, Info, Payload, Welcome }
+export type { Catalog, Client, Command, Info, Option, Payload, RichRow, ToolViews, Welcome }

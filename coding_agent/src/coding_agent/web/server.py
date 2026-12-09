@@ -36,6 +36,7 @@ from coding_agent.web.assets import AssetsError, resolve_static
 from coding_agent.web.backend import CodingAgentBackend, run_context
 from coding_agent.web.guard import WebGuard
 from coding_agent.web.routes import create_web_router
+from coding_agent.web.terminal import create_terminal_router
 
 # uvicorn waits this long for open event streams before it stops the server.
 # The same wait the old per-session worker processes got to exit.
@@ -91,6 +92,8 @@ def create_app(
     # Added last, so it runs first.
     app.add_middleware(WebGuard, origin=origin, token=token)
     app.include_router(create_router(config, run_backend=backend, prefix="/api"))
+    # Before the web routes, whose last route serves any GET path as a page asset.
+    app.include_router(create_terminal_router(backend))
     app.include_router(
         create_web_router(
             backend,

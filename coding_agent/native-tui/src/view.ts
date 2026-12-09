@@ -4,23 +4,48 @@
 // composer.py's approval card, and the transcript rows of process.py,
 // tool_views.py and transcript.py.
 
-import { type Frame, paint, text, widthOf } from "tui"
+import { type Color, type Frame, paint, text, widthOf } from "tui"
 
-import type { Welcome } from "./api.ts"
+import type { RichRow, Welcome } from "./api.ts"
+import type { Menu } from "./menu.ts"
 import { renderMarkdown } from "./markdown.ts"
 import { APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, WORKING_COLORS } from "./palette.ts"
 import { grouped } from "./state.ts"
 import type { AppState, Entry, Item, Question, Thinking, ToolCall } from "./state.ts"
 import { cropRow, lookup, rowWidth, wrapText } from "./text.ts"
+import { cardSummary, clip, headerTarget, toolHeader, toolLabel } from "./tools.ts"
 import type { Row, Style } from "./text.ts"
 
 const PAGE = 3
 const GUTTER = 3
 const BG = colors.background
 
-type Block = { rows: Row[]; top: number; bottom: number; x: number }
+// What a click on a transcript row does: open a card or a fold, or answer a recent-session row.
+type Click =
+  | { kind: "tool"; call: ToolCall }
+  | { kind: "fold"; item: Extract<Item, { kind: "group" | "summary" }> }
+  | { kind: "recent"; index: number }
 
-type Recent = { title: string; age: string }
+type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click }
+
+// A rendered Rich row from the server as styled segments.
+function richRow(row: RichRow): Row {
+  return row.map((part) => ({ text: part.t, style: part.s }))
+}
+
+type Recent = { id: string; title: string; age: string }
+
+type Line = { x: number; row: Row; click?: Click }
+
+// Something the mouse can press, where it was drawn.
+type Hit = {
+  kind: "approval" | "menu" | "transcript" | "send-now" | "edit-queued"
+  y: number
+  x: number
+  columns: number
+  choice: number
+  click?: Click
+}
 
 type ViewModel = {
   state: AppState["state"]
@@ -31,6 +56,8 @@ type ViewModel = {
   scroll: number
   composerRows: number
   now: number
+  menu: Menu | null
+  queued: string[]
 }
 
 const TIPS: [string, string][] = [
@@ -136,7 +163,9 @@ function contextChips(welcome: Welcome | null, agentsMd: boolean | null, width: 
 }
 
 // The start card: a rounded accent box with the logo, the tagline and what the session loaded.
-function welcomeRows(model: ViewModel, width: number, height: number) {
+function welcomeRows(model: ViewModel, width: number, height: number): Line[] {
+  // The rows of the recent list, by identity, and the session each opens.
+  const opens = new Map<Row, number>()
   const welcome = model.welcome
   const art = welcome?.art ?? []
   const artWidth = Math.max(0, ...art.map((line) => widthOf(line)))
@@ -150,6 +179,12 @@ function welcomeRows(model: ViewModel, width: number, height: number) {
     const sideBySide = recentRows > 0 && inner - artWidth - 3 >= 36
     const identity: Row[] = [...gradient(art), tagline, []]
     const recent = recentRows ? recentLines(model.recent.slice(0, recentRows), sideBySide ? inner - artWidth - 3 : inner) : []
+    const marks = new Map<Row, number>()
+    recent.forEach((row, index) => {
+      if (index > 0) {
+        marks.set(row, index - 1)
+      }
+    })
     let body: Row[]
     if (sideBySide) {
       identity.push(...contextChips(welcome, agentsMd, artWidth))
@@ -158,7 +193,12 @@ function welcomeRows(model: ViewModel, width: number, height: number) {
       for (let index = 0; index < rows; index++) {
         const left = identity[index] ?? []
         const right = recent[index] ?? []
-        body.push([...left, { text: " ".repeat(Math.max(0, artWidth - rowWidth(left)) + 3), style: { fg: colors.muted } }, ...right])
+        const joined: Row = [...left, { text: " ".repeat(Math.max(0, artWidth - rowWidth(left)) + 3), style: { fg: colors.muted } }, ...right]
+        const mark = marks.get(right)
+        if (mark !== undefined) {
+          marks.set(joined, mark)
+        }
+        body.push(joined)
       }
     } else {
       identity.push(...contextChips(welcome, agentsMd, inner))
@@ -178,7 +218,12 @@ function welcomeRows(model: ViewModel, width: number, height: number) {
       rows.push(padded([]))
     }
     for (const row of body) {
-      rows.push(padded(row))
+      const line = padded(row)
+      const mark = marks.get(row)
+      if (mark !== undefined) {
+        opens.set(line, mark)
+      }
+      rows.push(line)
     }
     for (let index = 0; index < pad; index++) {
       rows.push(padded([]))
@@ -200,8 +245,13 @@ function welcomeRows(model: ViewModel, width: number, height: number) {
       break
     }
   }
+  const lines = (rows: Row[]): Line[] =>
+    rows.map((row) => {
+      const index = opens.get(row)
+      return index === undefined ? { x: 0, row } : { x: 0, row, click: { kind: "recent", index } }
+    })
   if (chosen === null) {
-    return [...gradient(art), ...contextChips(welcome, agentsMd, width)]
+    return lines([...gradient(art), ...contextChips(welcome, agentsMd, width)])
   }
   const rows: Row[] = [[], ...chosen]
   if (1 + chosen.length + 2 <= height) {
@@ -213,9 +263,10 @@ function welcomeRows(model: ViewModel, width: number, height: number) {
       { text: ` ${rest}`, style: { fg: colors.muted } },
     ], width))
   }
-  return rows
+  return lines(rows)
 }
 
+// Recent sessions, and which row opens which: index -1 for the heading.
 function recentLines(recent: Recent[], width: number) {
   const lines: Row[] = [[{ text: "Recent", style: { fg: colors.accent, bold: true } }, { text: "  click to open", style: { fg: colors.muted } }]]
   for (const session of recent) {
@@ -225,73 +276,6 @@ function recentLines(recent: Recent[], width: number) {
     lines.push([...title, { text: " ".repeat(Math.max(0, room - rowWidth(title)) + 2), style: {} }, { text: age, style: { fg: colors.muted } }])
   }
   return lines
-}
-
-function headerTarget(summary: string) {
-  const textValue = summary.split(/\s+/).join(" ").trim()
-  if (!textValue) {
-    return ""
-  }
-  const space = textValue.indexOf(" ")
-  const head = space < 0 ? textValue : textValue.slice(0, space)
-  const rest = space < 0 ? "" : textValue.slice(space + 1)
-  if (head.includes("/") || head.startsWith("~") || head.startsWith(".")) {
-    const leaf = head.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop()?.trim() ?? ""
-    if (leaf) {
-      return rest ? `${leaf} ${rest}`.trim() : leaf
-    }
-  }
-  return textValue
-}
-
-const TOOL_LABELS: Record<string, string> = {
-  bash: "Bash",
-  search: "Search",
-  web_search: "Web Search",
-  write_file: "Write",
-  generate_image: "Image",
-  patch: "Update",
-  read_file: "Read",
-  save_artifact: "Save Artifact",
-}
-
-function toolLabel(name: string) {
-  return lookup(TOOL_LABELS, name, "") || name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()).replace(/\B\w+/g, (word) => word.toLowerCase())
-}
-
-function compactJson(args: Record<string, unknown>) {
-  return Object.keys(args).length ? JSON.stringify(args) : ""
-}
-
-function toolDetail(call: ToolCall) {
-  const args = call.args
-  if (call.name === "bash") {
-    return String(args.command ?? call.raw)
-  }
-  if (call.name === "search" || call.name === "web_search") {
-    return String(args.query ?? args.pattern ?? compactJson(args))
-  }
-  if (["write_file", "generate_image", "read_file", "save_artifact", "patch"].includes(call.name)) {
-    const path = String(args.path ?? "")
-    if (path) {
-      return path
-    }
-  }
-  return compactJson(args) || call.raw
-}
-
-function clip(value: string, limit: number) {
-  return value.length <= limit ? value : `${value.slice(0, limit)}…`
-}
-
-function toolHeader(call: ToolCall): Row {
-  const color = lookup({ preparing: literal.toolLive, running: literal.toolLive, done: literal.toolDone, failed: literal.failed }, call.status, literal.toolTarget)
-  const row: Row = [{ text: toolLabel(call.name), style: { fg: color, bold: true } }]
-  const target = headerTarget(clip(toolDetail(call), 140))
-  if (target) {
-    row.push({ text: ` ${target}`, style: { fg: literal.toolTarget } })
-  }
-  return row
 }
 
 const KINDS: Record<string, string[]> = {
@@ -365,9 +349,9 @@ function nestedRows(calls: ToolCall[]) {
     const row: Row = [
       { text: last ? "└" : "├", style: { fg: colors.muted } },
       { text: " ", style: {} },
-      { text: toolLabel(call.name), style: { fg: color } },
+      { text: call.label || toolLabel(call.name)[0], style: { fg: color } },
     ]
-    const target = headerTarget(clip(toolDetail(call), 300))
+    const target = headerTarget(call.detail || clip(cardSummary(call), 300))
     if (target) {
       row.push({ text: ` ${target}`, style: { fg: colors.muted } })
     }
@@ -410,8 +394,21 @@ function itemBlock(item: Item, width: number, now: number): Block | null {
     case "thinking":
       return item.thinking.visible ? { rows: [cropRow(thinkingRow(item.thinking, now), Math.min(72 - GUTTER, inner))], top: 0, bottom: 0, x: GUTTER } : null
     case "tool": {
-      const rows = wrapText(toolHeader(item.call), inner)
-      return { rows, top: 1, bottom: 1, x: GUTTER }
+      const call = item.call
+      const rows = wrapText(toolHeader(call), inner)
+      const live = call.status === "preparing" || call.status === "running"
+      const tail = live ? [...call.tail, ...(call.partial.text ? [call.partial] : [])].slice(-6) : []
+      if (tail.length) {
+        // A fixed six-row window of what the command is printing, under its header.
+        for (let index = 0; index < 6; index++) {
+          const line = tail[index]
+          rows.push(line ? cropRow([{ text: line.text, style: { fg: line.stream === "stderr" ? literal.failed : colors.muted } }], inner - 1) : [])
+        }
+      }
+      if (call.expanded && !live && call.body !== null) {
+        rows.push(...call.body.map(richRow))
+      }
+      return { rows, top: 1, bottom: 1, x: GUTTER, click: { kind: "tool", call } }
     }
     case "group":
     case "summary": {
@@ -426,7 +423,7 @@ function itemBlock(item: Item, width: number, now: number): Block | null {
       if (item.expanded) {
         rows.push(...nestedRows(item.calls).map((row) => cropRow(row, inner)))
       }
-      return { rows, top: 1, bottom: 1, x: GUTTER }
+      return { rows, top: 1, bottom: 1, x: GUTTER, click: { kind: "fold", item } }
     }
     case "assistant":
       return {
@@ -466,7 +463,7 @@ function transcriptBlocks(entries: Entry[], width: number, now: number) {
 
 // Lay blocks out top to bottom; neighbouring margins collapse to the larger, as Textual's do.
 function layoutRows(blocks: Block[]) {
-  const rows: { x: number; row: Row }[] = []
+  const rows: Line[] = []
   let previousBottom = -1
   for (const block of blocks) {
     const gap = previousBottom < 0 ? block.top : Math.max(previousBottom, block.top)
@@ -474,7 +471,7 @@ function layoutRows(blocks: Block[]) {
       rows.push({ x: 0, row: [] })
     }
     for (const row of block.rows) {
-      rows.push({ x: block.x, row })
+      rows.push({ x: block.x, row, click: block.click })
     }
     previousBottom = block.bottom
   }
@@ -516,49 +513,29 @@ function approvalHeaders(question: Question): Row[] {
   return headers
 }
 
-// The approval card (or question menu) above the composer: its rows and the selected row.
-function questionMenu(question: Question) {
-  if (question.kind === "approval") {
-    const headers = approvalHeaders(question)
-    const choices = question.choices.map((choice): Row => {
-      const known = lookup(APPROVAL_CHOICES, choice, { color: literal.questionChoice, meaning: "" })
-      const color = known.color
-      const meaning = known.meaning
-      const row: Row = [{ text: " ", style: {} }, { text: choice.padEnd(14), style: { fg: color, bold: true } }]
-      if (meaning) {
-        row.push({ text: meaning, style: { fg: literal.approvalSize } })
-      }
-      return row
-    })
-    const hint: Row = [{ text: " ↑↓ choose  ·  Enter confirm  ·  Esc deny", style: { fg: literal.menuHint } }]
-    const label = lookup(APPROVAL_TOOLS, question.tool, { label: "", title: "", prefix: "" }).label || "Permission"
-    return { headers, choices, hint, label, approval: true }
-  }
-  const headers: Row[] = [[{ text: `?  ${question.question}`, style: { fg: literal.questionHeading, bold: true } }]]
-  const choices = question.choices.map((choice, index): Row => {
-    const row: Row = [{ text: `   ${index + 1}. ${choice}`, style: { fg: literal.questionChoice } }]
-    const description = lookup(question.descriptions, choice, "")
-    if (description) {
-      row.push({ text: `  — ${description}`, style: { fg: literal.questionDescription } })
+// The approval card above the composer: its rows.
+function approvalCard(question: Question) {
+  const headers = approvalHeaders(question)
+  const choices = question.choices.map((choice): Row => {
+    const known = lookup(APPROVAL_CHOICES, choice, { color: literal.questionChoice, meaning: "" })
+    const row: Row = [{ text: " ", style: {} }, { text: choice.padEnd(14), style: { fg: known.color, bold: true } }]
+    if (known.meaning) {
+      row.push({ text: known.meaning, style: { fg: literal.approvalSize } })
     }
     return row
   })
-  const hint: Row = [
-    {
-      text: question.choices.length ? "   ↑/↓ select  ·  Enter choose  ·  type a custom answer" : "   Type an answer  ·  Enter submit",
-      style: { fg: literal.menuHint },
-    },
-  ]
-  return { headers, choices, hint, label: "", approval: false }
+  const hint: Row = [{ text: " ↑↓ choose  ·  Enter confirm  ·  Esc deny", style: { fg: literal.menuHint } }]
+  const label = lookup(APPROVAL_TOOLS, question.tool, { label: "", title: "", prefix: "" }).label || "Permission"
+  return { headers, choices, hint, label }
 }
 
-function drawBorderBox(frame: Frame, x: number, y: number, width: number, height: number, color: string, title?: string, titleStyle?: Style) {
-  const border = { fg: color }
+function drawBorderBox(frame: Frame, x: number, y: number, width: number, height: number, color: string, title?: string, titleStyle?: Style, bg?: string) {
+  const border = { fg: color, bg }
   let top: Row = [{ text: `╭${"─".repeat(width - 2)}╮`, style: border }]
   if (title) {
     top = [
       { text: "╭─", style: border },
-      { text: ` ${title} `, style: titleStyle ?? border },
+      { text: ` ${title} `, style: { ...(titleStyle ?? border), bg } },
       { text: `${"─".repeat(Math.max(0, width - 5 - widthOf(title)))}╮`, style: border },
     ]
   }
@@ -661,56 +638,127 @@ function topbarRow(model: string, width: number): Row {
   return name ? cropRow([{ text: name, style: { fg: colors.accent, bold: true } }], width >= 60 ? width - 20 : Math.floor(width / 2)) : []
 }
 
-// Draw the whole screen. Returns where the composer's field is, for the textarea.
+// Option rows in a menu box: padding, a highlighted row on the overlay color, and a scrollbar
+// when they overflow. Returns the rows' screen positions for clicks.
+// Textual's vertical scrollbar (ScrollBarRender.render_bar): the thumb is placed in eighths of a
+// cell, with partial blocks at its two ends.
+const BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", " "]
+
+function scrollbar(frame: Frame, x: number, y: number, size: number, virtualSize: number, position: number, back: string, bar: string) {
+  const cells = Array.from({ length: size }, () => ({ char: " ", fg: back, bg: back }))
+  if (size && virtualSize && size !== virtualSize) {
+    const thumb = Math.max(1, size / (virtualSize / size))
+    const at = (size - thumb) * (position / (virtualSize - size))
+    const start = Math.floor(at * BARS.length)
+    const end = start + Math.ceil(thumb * BARS.length)
+    const startIndex = Math.floor(Math.max(0, start) / BARS.length)
+    const startBar = Math.max(0, start) % BARS.length
+    const endIndex = Math.floor(Math.max(0, end) / BARS.length)
+    const endBar = Math.max(0, end) % BARS.length
+    for (let index = startIndex; index < Math.min(endIndex, size); index++) {
+      cells[index] = { char: " ", fg: back, bg: bar }
+    }
+    if (startIndex < size && BARS[BARS.length - 1 - startBar] !== " ") {
+      cells[startIndex] = { char: BARS[BARS.length - 1 - startBar], fg: bar, bg: back }
+    }
+    if (endIndex < size && BARS[BARS.length - 1 - endBar] !== " ") {
+      cells[endIndex] = { char: BARS[BARS.length - 1 - endBar], fg: back, bg: bar }
+    }
+  }
+  cells.forEach((cell, row) => {
+    text(frame, x, y + row, cell.char, { fg: cell.fg as Color, bg: cell.bg as Color })
+  })
+}
+
+function drawOptions(
+  frame: Frame,
+  box: { x: number; y: number; columns: number; rows: number },
+  lines: { row: Row; choice: number }[],
+  selected: number,
+  surface: string,
+  rowPad: number,
+  offset: number,
+  boldHighlight: boolean,
+) {
+  const width = box.columns
+  const visible = lines.slice(offset, offset + box.rows)
+  const scrollable = lines.length > box.rows
+  const columns = scrollable ? width - 1 : width
+  const hits: { y: number; choice: number }[] = []
+  visible.forEach((line, index) => {
+    const y = box.y + index
+    const highlight = line.choice >= 0 && line.choice === selected
+    const bg = highlight ? colors.overlay : surface
+    paint(frame, { x: box.x, y, columns, rows: 1 }, { bg: bg as Color })
+    const row = line.row.map((part) => ({ text: part.text, style: { ...part.style, bg, bold: part.style.bold || (highlight && boldHighlight) || undefined } }))
+    drawRow(frame, box.x + rowPad, y, cropRow(row, columns - rowPad * 2), columns - rowPad * 2)
+    if (line.choice >= 0) {
+      hits.push({ y, choice: line.choice })
+    }
+  })
+  if (scrollable) {
+    scrollbar(frame, box.x + width - 1, box.y, box.rows, lines.length, offset, surface, colors.accent)
+  }
+  return hits
+}
+
+// Draw the whole screen. Returns where the composer's field is, for the textarea, and what
+// the mouse can press.
 function draw(frame: Frame, model: ViewModel) {
   const { state } = model
   const W = frame.rect.columns
   const H = frame.rect.rows
   const inner = W - PAGE * 2
   paint(frame, frame.rect, { bg: BG })
+  const hits: Hit[] = []
 
   // Top bar: row 1, the model on the right.
   rightAlign(frame, W - PAGE, 1, topbarRow(state.model, inner))
 
-  // Bottom up: footer, composer, approval card, banner.
+  // Bottom up, in Textual's order: footer, composer, approval card, queued row, banner, menu.
   const footerY = H - 1
   drawRow(frame, PAGE, footerY, footerRow(state, model.workspace, inner), inner)
   const composerRows = Math.max(1, Math.min(10, model.composerRows))
   const composerTop = H - 2 - (composerRows + 2)
   drawBorderBox(frame, PAGE, composerTop, inner, composerRows + 2, colors.panelEdgeFocus)
   let bottom = composerTop
-  let menu: { y: number; choices: number } | null = null
-  if (state.question !== null) {
-    const built = questionMenu(state.question)
-    const rows = built.headers.length + built.choices.length + 1
-    const height = Math.min(rows + 2, built.approval ? 16 : 14)
-    const top = bottom - height - (built.approval ? 0 : 1)
-    const color = built.approval ? literal.approvalBorder : colors.edge
-    if (!built.approval) {
-      paint(frame, { x: PAGE, y: top, columns: inner, rows: height }, { bg: colors.surface })
+
+  const question = state.question
+  if (question !== null && question.kind === "approval") {
+    const card = approvalCard(question)
+    const lines = [
+      ...card.headers.map((row) => ({ row: [{ text: "", style: { fg: literal.menuPadding } }, ...row], choice: -1 })),
+      ...card.choices.map((row, index) => ({ row, choice: index })),
+      { row: card.hint, choice: -1 },
+    ]
+    const height = Math.min(lines.length + 2, 16)
+    const top = bottom - height
+    drawBorderBox(frame, PAGE, top, inner, height, literal.approvalBorder, card.label, { fg: literal.approvalTitle, bold: true })
+    const box = { x: PAGE + 2, y: top + 1, columns: inner - 4, rows: height - 2 }
+    for (const hit of drawOptions(frame, box, lines, question.selected, BG, 1, 0, false)) {
+      hits.push({ kind: "approval", y: hit.y, x: box.x, columns: box.columns, choice: hit.choice })
     }
-    drawBorderBox(frame, PAGE, top, inner, height, color, built.label || undefined, { fg: literal.approvalTitle, bold: true })
-    const optionX = PAGE + 2
-    const optionWidth = inner - 4
-    const surface = built.approval ? BG : colors.surface
-    let y = top + 1
-    const line = (row: Row, highlight: boolean, padStyle: Style) => {
-      const bg = highlight ? colors.overlay : surface
-      drawRow(frame, optionX, y, [{ text: " ", style: { ...padStyle, bg } }, ...row.map((part) => ({ text: part.text, style: { ...part.style, bg } }))], optionWidth)
-      if (highlight) {
-        const used = 1 + rowWidth(row)
-        paint(frame, { x: optionX + used, y, columns: Math.max(0, optionWidth - used), rows: 1 }, { bg })
-      }
-      y++
-    }
-    for (const header of built.headers) {
-      line(header, false, { fg: literal.menuPadding })
-    }
-    menu = { y, choices: built.choices.length }
-    built.choices.forEach((choice, index) => line(choice, index === state.question!.selected, { fg: colors.foreground }))
-    line(built.hint, false, { fg: literal.menuPadding })
     bottom = top
   }
+
+  if (model.queued.length) {
+    const y = bottom - 1
+    const count = model.queued.length > 1 ? ` (${model.queued.length})` : ""
+    const preview = model.queued[0].split(/\r?\n/).join(" ")
+    const send = { label: "Send now", width: 10 }
+    const edit = { label: "Edit", width: 9 }
+    const textWidth = inner - send.width - edit.width
+    drawRow(frame, PAGE, y, cropRow([{ text: `Queued${count}: ${preview}`, style: { fg: colors.muted } }], textWidth, false), textWidth)
+    let x = PAGE + textWidth
+    for (const button of [send, edit]) {
+      const left = Math.floor((button.width - widthOf(button.label)) / 2)
+      drawRow(frame, x + left, y, [{ text: button.label, style: { fg: colors.accent, bold: true } }], button.width - left)
+      hits.push({ kind: button === send ? "send-now" : "edit-queued", y, x, columns: button.width, choice: -1 })
+      x += button.width
+    }
+    bottom = y
+  }
+
   if (state.banner !== null && state.banner.until > model.now) {
     const top = bottom - 1 - 4
     paint(frame, { x: PAGE, y: top, columns: inner, rows: 4 }, { bg: colors.overlay })
@@ -722,12 +770,42 @@ function draw(frame: Frame, model: ViewModel) {
     bottom = top
   }
 
+  const menu = model.menu
+  let menuBox: { rows: number } | null = null
+  if (menu !== null) {
+    const files = menu.kind === "files"
+    const lines = [
+      ...menu.headers.map((row) => ({ row, choice: -1 })),
+      ...menu.choices.map((row, index) => ({ row, choice: index })),
+      { row: menu.hint, choice: -1 },
+    ]
+    const visible = Math.min(lines.length, 9)
+    const height = visible + 3
+    const top = bottom - height - (files ? 1 : 0)
+    paint(frame, { x: PAGE, y: top, columns: inner, rows: height }, { bg: colors.surface })
+    drawBorderBox(frame, PAGE, top, inner, height, colors.edge, undefined, undefined, colors.surface)
+    const box = { x: PAGE + 2, y: top + 2, columns: inner - 4, rows: visible }
+    // Keep the highlighted row in view, as the option list scrolls to it.
+    const at = menu.headers.length + menu.selected
+    if (at < menu.offset) {
+      menu.offset = at
+    } else if (at >= menu.offset + visible) {
+      menu.offset = at - visible + 1
+    }
+    menu.offset = Math.max(0, Math.min(menu.offset, lines.length - visible))
+    for (const hit of drawOptions(frame, box, lines, menu.selected, colors.surface, files ? 1 : 0, menu.offset, true)) {
+      hits.push({ kind: "menu", y: hit.y, x: box.x, columns: box.columns, choice: hit.choice })
+    }
+    menuBox = { rows: visible }
+    bottom = top
+  }
+
   // Transcript: rows 2 to the top of whatever sits above the composer, less one row of padding.
   const transcriptTop = 2
   const transcriptHeight = Math.max(0, bottom - 1 - transcriptTop)
-  let lines: { x: number; row: Row }[]
+  let lines: Line[]
   if (state.entries.length === 0) {
-    lines = welcomeRows(model, inner, transcriptHeight).map((row) => ({ x: 0, row }))
+    lines = welcomeRows(model, inner, transcriptHeight)
   } else {
     lines = layoutRows(transcriptBlocks(state.entries, inner, model.now))
   }
@@ -736,16 +814,19 @@ function draw(frame: Frame, model: ViewModel) {
   for (let row = 0; row < transcriptHeight && offset + row < lines.length; row++) {
     const line = lines[offset + row]
     drawRow(frame, PAGE + line.x, transcriptTop + row, line.row, inner - line.x)
+    if (line.click) {
+      hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click })
+    }
   }
 
   return {
     field: { x: PAGE + 3, y: composerTop + 1, columns: inner - 6, rows: composerRows },
-    menu,
+    hits,
+    menuRows: menuBox?.rows ?? 0,
     maxScroll,
     transcriptHeight,
   }
 }
 
-export { draw, formatCost, toolLabel }
-export type { Recent, ViewModel }
-
+export { draw, formatCost, richRow }
+export type { Click, Hit, Recent, ViewModel }

@@ -32,6 +32,8 @@ function viewModel(presenter: ReturnType<typeof createState>): ViewModel {
     scroll: 0,
     composerRows: 1,
     now: 0,
+    menu: null,
+    queued: [],
   }
 }
 

@@ -215,6 +215,27 @@ class CodingAgentBackend:
         # A slash command runs outside the harness, so its task is cancelled instead.
         return (await self.manager.cancel(run_id)).status == "cancelled"
 
+    async def close(self, session_id: str) -> bool:
+        """Leave one session: stop its run and subagents, end its stream, shut its agent down and release it.
+
+        False when this server does not hold it.
+        """
+        live = self.sessions.pop(session_id, None)
+        if live is None:
+            return False
+        if live.running:
+            await self.manager.cancel(live.running)
+        live.sink.stream.close()
+        try:
+            await live.agent.harness.shutdown_children()
+            live.agent.harness.drain_child_results()
+            await live.agent.shutdown()
+        except Exception:
+            logger.exception("Session %s did not shut down cleanly", session_id)
+        finally:
+            live.lease.release()
+        return True
+
     def close_streams(self) -> None:
         """End every session stream so uvicorn can stop without waiting on open readers."""
         for live in self.sessions.values():

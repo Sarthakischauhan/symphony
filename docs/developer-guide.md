@@ -1206,6 +1206,16 @@ the run queue is full it answers 503 with `Retry-After: 1`, as `POST /api/runs`
 does, and removes the staged images.
 `/api/info` names the workspace path and git branch.
 
+The terminal client (`symphony`'s native client) adds routes on a held session, from
+`web/terminal.py`: `GET /api/sessions/{id}/catalog` (slash commands, models, personalities and
+efforts for the composer's menus), `POST /api/sessions/{id}/command` (`{command, argument, width,
+metrics}`; answers `{effects}`, the notices, pickers, screens, chrome changes and session switches
+the Textual interface would show for that slash command), `GET /api/sessions/{id}/history` (a
+resumed session's transcript as the Textual interface rebuilds it), `GET /api/sessions/{id}/files`
+(`@` completion; `refresh=true` walks the workspace again), `POST /api/sessions/{id}/tool` (a tool
+card's body and detail views, rendered by the Textual widgets as styled rows) and
+`POST /api/sessions/{id}/close` (stops holding the session).
+
 The model and reasoning effort picked in the composer apply to each run: the
 agent switches models through `select_model`, and an unknown model or an
 effort the model does not support fails that run with its reason, leaving the

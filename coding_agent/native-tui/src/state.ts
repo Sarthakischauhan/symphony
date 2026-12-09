@@ -3,11 +3,12 @@
 // UiRunState) and of the transcript operations in process.py, so the same
 // events put the same rows on screen as the Textual interface.
 
-import type { Payload } from "./api.ts"
+import type { Payload, RichRow } from "./api.ts"
 import { lookup } from "./text.ts"
 
 type Phase = "idle" | "thinking" | "streaming" | "tool" | "paused" | "waiting"
 type Tone = "info" | "warning" | "error" | "success"
+
 
 type Metrics = {
   promptTokens: number
@@ -32,6 +33,23 @@ type ToolCall = {
   result: string
   verb: string
   reason: string
+  exitCode: number | null
+  duration: number | null
+  // The protocol's summary of a finished call: lines, matches, added, removed, start_line.
+  summary: Payload | null
+  // From a folded snapshot (resumed history): its row text, computed by the server.
+  label: string
+  detail: string
+  resultText: string
+  // A finished call as the server needs it to draw the card's body and details.
+  record: Payload | null
+  // The last lines a running Bash command printed, and the line it is still writing.
+  tail: { stream: string; text: string }[]
+  partial: { stream: string; text: string }
+  startedAt: number
+  // Whether the card is open in the transcript, and its body as the server rendered it.
+  expanded: boolean
+  body: RichRow[] | null
 }
 
 type Thinking = {
@@ -65,6 +83,9 @@ type Question = {
   tool: string
   selected: number
   descriptions: Record<string, string>
+  // Several choices can be checked with Space; the answer is a JSON list of them.
+  multi: boolean
+  fallback: string
 }
 
 const CHURNING_VERBS = [
@@ -81,6 +102,56 @@ const COMPLETION_VERBS = [
 ]
 
 const EXPLORE_TOOLS = new Set(["read_file", "search", "web_search"])
+const TAIL_LINES = 6
+const TAIL_CHARS = 4096
+
+function newCall(id: string, name: string): ToolCall {
+  return {
+    id, name, args: {}, raw: "", status: "preparing", result: "", verb: "", reason: "",
+    exitCode: null, duration: null, summary: null, label: "", detail: "", resultText: "", record: null,
+    tail: [], partial: { stream: "stdout", text: "" }, startedAt: performance.now() / 1000, expanded: false, body: null,
+  }
+}
+
+// A finished call as the server's tool route takes it.
+function recordOf(call: ToolCall): Payload {
+  if (call.record !== null) {
+    return call.record
+  }
+  return {
+    call_id: call.id,
+    tool_name: call.name,
+    arguments: call.args,
+    raw_arguments: call.raw,
+    result: call.result,
+    status: call.status,
+    exit_code: call.exitCode,
+    duration: call.duration,
+    summary: call.summary,
+  }
+}
+
+// A folded snapshot or record from resumed history, as a call.
+function callFromHistory(entry: Payload): ToolCall {
+  const record = (entry.record ?? null) as Payload | null
+  const call = newCall(String(entry.id ?? record?.call_id ?? "tool"), String(entry.name ?? record?.tool_name ?? "tool"))
+  call.status = (String(entry.status ?? record?.status ?? "done") as ToolCall["status"])
+  call.label = String(entry.label ?? "")
+  call.detail = String(entry.detail ?? "")
+  call.resultText = String(entry.result ?? "")
+  call.verb = String(entry.verb ?? "")
+  call.reason = String(entry.reason ?? "")
+  if (record !== null) {
+    call.record = record
+    call.args = (record.arguments ?? {}) as Record<string, unknown>
+    call.raw = String(record.raw_arguments ?? "")
+    call.result = String(record.result ?? "")
+    call.exitCode = typeof record.exit_code === "number" ? record.exit_code : null
+    call.duration = typeof record.duration === "number" ? record.duration : null
+    call.summary = (record.summary ?? null) as Payload | null
+  }
+  return call
+}
 
 function pick<T>(items: readonly T[]) {
   return items[Math.floor(Math.random() * items.length)]
@@ -416,7 +487,7 @@ function createState() {
     const id = String(payload.tool_call_id ?? "tool")
     let call = state.tools.get(id)
     if (call === undefined) {
-      call = { id, name: String(payload.tool_name ?? "tool"), args: {}, raw: "", status: "preparing", result: "", verb: "", reason: "" }
+      call = newCall(id, String(payload.tool_name ?? "tool"))
       state.tools.set(id, call)
     }
     return call
@@ -624,7 +695,30 @@ function createState() {
       const status = String(payload.status ?? "")
       call.status = ["error", "cancelled", "timeout"].includes(status) || (!status && String(payload.result ?? "").startsWith("error:")) ? "failed" : "done"
       call.result = String(payload.result ?? "")
+      call.duration = typeof payload.duration_ms === "number" ? payload.duration_ms / 1000 : Math.max(0, performance.now() / 1000 - call.startedAt)
+      call.exitCode = typeof payload.exit_code === "number" ? payload.exit_code : null
+      call.summary = payload.summary && typeof payload.summary === "object" ? (payload.summary as Payload) : null
+      call.body = null
       updateTool(call)
+    },
+    tool_execution_output(payload) {
+      const chunk = String(payload.delta ?? "")
+      if (!chunk) {
+        return
+      }
+      const call = callFor(payload)
+      const stream = payload.stream === "stderr" ? "stderr" : "stdout"
+      // A stream switch ends the partial line; only the newest characters of a long line are kept.
+      if (call.partial.text && stream !== call.partial.stream) {
+        call.tail.push(call.partial)
+        call.partial = { stream, text: "" }
+      }
+      const lines = (call.partial.text + chunk).split("\n")
+      call.partial = { stream, text: lines.pop()!.slice(-TAIL_CHARS) }
+      for (const line of lines.slice(-TAIL_LINES)) {
+        call.tail.push({ stream, text: line.slice(-TAIL_CHARS) })
+      }
+      call.tail = call.tail.slice(-TAIL_LINES)
     },
     usage(payload) {
       state.usageEstimated ||= Boolean(payload.estimated)
@@ -721,6 +815,8 @@ function createState() {
         tool: String(payload.tool_name ?? ""),
         selected: Math.max(0, choices.indexOf(fallback)),
         descriptions,
+        multi: Boolean(payload.multi_select),
+        fallback,
       }
     },
   }
@@ -734,7 +830,7 @@ function createState() {
     const handler = lookup<((payload: Payload) => void) | null>(handlers, event, null)
     if (handler !== null) {
       handler(payload)
-    } else if (!["artifact_created", "artifact_updated", "artifact_deleted", "agent_spawned", "agent_completed", "agent_failed", "reasoning_delta", "tool_execution_output", "auto_decision"].includes(event)) {
+    } else if (!["artifact_created", "artifact_updated", "artifact_deleted", "agent_spawned", "agent_completed", "agent_failed", "reasoning_delta", "auto_decision"].includes(event)) {
       addNotice(`${event} · ${previewText(payload)}`)
     }
     changed()
@@ -752,15 +848,58 @@ function createState() {
     changed()
   }
 
+  // A resumed conversation, as the server rebuilt it from the saved history. Textual loads it
+  // after the switch: the history goes above what was written meanwhile, and the notice last.
+  function loadHistory(items: Payload[], sessionId: string) {
+    const meanwhile = state.entries
+    state.entries = []
+    for (const item of items) {
+      const kind = String(item.kind ?? "")
+      const calls = () =>
+        ((item.entries ?? []) as Payload[]).filter((entry) => entry.kind === "call").map(callFromHistory)
+      if (kind === "user") {
+        mountTranscript({ kind: "user", text: String(item.text ?? "") })
+      } else if (kind === "assistant") {
+        mountTranscript({ kind: "assistant", text: String(item.text ?? ""), streaming: false })
+      } else if (kind === "group") {
+        mountTranscript({ kind: "group", calls: calls(), expanded: false })
+      } else if (kind === "summary") {
+        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: calls(), expanded: false })
+      } else if (kind === "tool") {
+        const call = callFromHistory({ record: item.record, verb: item.verb, reason: item.reason })
+        state.tools.set(call.id, call)
+        mountTranscript({ kind: "tool", call })
+      } else if (kind === "notice") {
+        mountTranscript({ kind: "notice", text: String(item.text ?? ""), tone: (String(item.tone ?? "info") as Tone) })
+      }
+    }
+    state.entries.push(...meanwhile)
+    mountTranscript({ kind: "notice", text: `Resumed session · ${sessionId}`, tone: "info" })
+    changed()
+  }
+
+  // An empty transcript and run state, for a cleared screen or another session.
+  function reset() {
+    state.entries = []
+    state.process = null
+    state.assistant = null
+    state.openGroup = null
+    state.tools.clear()
+    state.question = null
+    state.streamText = ""
+    state.assistantOpen = false
+    changed()
+  }
+
   function endTurn() {
     state.busy = false
     changed()
   }
 
-  return { addNotice, changed, endTurn, handle, showBanner, startTurn, state }
+  return { addNotice, changed, endTurn, handle, loadHistory, reset, showBanner, startTurn, state }
 }
 
 type AppState = ReturnType<typeof createState>
 
-export { compactTokens, createState, duration, EXPLORE_TOOLS, grouped }
+export { compactTokens, createState, duration, EXPLORE_TOOLS, grouped, recordOf }
 export type { AppState, Entry, Item, Metrics, Phase, Process, Question, Thinking, ToolCall }

@@ -1,6 +1,6 @@
 # Symphony native terminal client
 
-The terminal client that `symphony` starts, built with Vercel's [`tui`](https://github.com/vercel-labs/tui) and compiled to one native executable with [scriptc](https://www.npmjs.com/package/scriptc). It is a client of the local Symphony server: it follows a session's events over SSE (`GET /api/sessions/<id>/events`) and sends prompts, answers and interrupts to the run routes. It draws the screen cell for cell as the Textual interface (`coding_agent/tui`) does.
+The terminal client that `symphony` starts, built with Vercel's [`tui`](https://github.com/vercel-labs/tui) and compiled to one native executable with [scriptc](https://www.npmjs.com/package/scriptc). It is a client of the local Symphony server: it follows a session's events over SSE (`GET /api/sessions/<id>/events`) sends prompts, answers and interrupts to the run routes, and asks the server's terminal routes for slash commands, menus, saved history and tool card bodies. It draws the screen cell for cell as the Textual interface (`coding_agent/tui`) does.
 
 ```sh
 npm ci
@@ -13,7 +13,9 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 
 | File | What it holds |
 | --- | --- |
-| `src/main.ts` | The app loop, keys, the composer and the turn queue |
+| `src/main.ts` | The app loop, keys, mouse, the composer, slash commands and the turn queue |
+| `src/menu.ts` | The menu above the composer: commands, pickers, `@` files and question choices |
+| `src/tools.ts` | Tool card labels, headers and summaries |
 | `src/api.ts` | HTTP and SSE client for the server |
 | `src/state.ts` | Run state and transcript model; a port of `tui/events.py`'s presenter |
 | `src/view.ts` | Draws every region at the cells the Textual layout uses |
