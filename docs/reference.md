@@ -10,7 +10,7 @@ The default command opens Symphony Code. `symphony-code` and `coding-agent-tui` 
 
 Like opencode, `symphony` runs as a local server and a terminal client. It binds a free `127.0.0.1` port, starts the native terminal client (`coding_agent/native-tui`, built with Vercel's [`tui`](https://github.com/vercel-labs/tui) and compiled with scriptc) on your terminal, and serves the agent to it over HTTP and SSE until the client exits. The client uses the same routes as `symphony web`. While the client owns the terminal, the server's own output goes to `~/.symphony/logs/server.log`.
 
-The native client is used when one is available: `SYMPHONY_TUI_BIN`, a compiled client in the package, the checkout's `coding_agent/native-tui/dist/symphony-tui`, or the checkout's TypeScript under Node 24 or later. Otherwise, and with `--classic`, `--resume`, `--profile`, `--unattended`, `--no-learning`, or before any provider is configured, Symphony opens the Textual interface with the agent in-process.
+The native client is used when one is available: `SYMPHONY_TUI_BIN`, a compiled client in the package, the checkout's `coding_agent/native-tui/dist/symphony-tui`, or the checkout's TypeScript under Node 24 or later. Otherwise, and with `--classic`, `--profile`, `--unattended`, `--no-learning`, or before any provider is configured, Symphony opens the Textual interface with the agent in-process. `--resume` shows the native picker first; a session saved in another workspace is served from that workspace.
 
 ```sh
 uv run --package symphony-code symphony [options]

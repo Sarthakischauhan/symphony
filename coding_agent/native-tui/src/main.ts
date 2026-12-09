@@ -3,11 +3,14 @@
 // runs it against a server already up. Everything on screen is drawn from
 // the session's event stream and the server's terminal routes.
 
+import { writeFileSync } from "node:fs"
+
 import { type Frame, type Key, matchesShortcut, runApp, Textarea, text } from "tui"
 
 import { type Catalog, createClient, type Payload } from "./api.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
-import { colors } from "./palette.ts"
+import { applyPalette, colors } from "./palette.ts"
+import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
 import { createState, recordOf, type ToolCall } from "./state.ts"
 import { draw, type Hit, type Recent, type ViewModel } from "./view.ts"
 
@@ -39,6 +42,10 @@ let checked = new Set<string>()
 let setPrompt: ((value: string) => void) | null = null
 let columns = 100
 let reloadQueued = false
+// The modal screen on top, if any, and the size its page was laid out for.
+let open: OpenScreen | null = null
+let pageSize = ""
+let screenRows = 30
 
 // Python's date.toordinal(), so the first tip matches the Textual card's.
 const today = new Date()
@@ -55,6 +62,8 @@ const model: ViewModel = {
   now: 0,
   menu: null,
   queued: queue,
+  branch: "",
+  dirty: false,
 }
 
 function now() {
@@ -165,6 +174,9 @@ function prompt(value: string) {
 // Keys the composer sees before its text field: the menus, and Ctrl+Enter.
 function composerKeys(key: Key) {
   lastInput = now()
+  if (open !== null) {
+    return screenKey(key)
+  }
   if (matchesShortcut(key, "ctrl+enter")) {
     submitPrompt(draft)
     return true
@@ -281,6 +293,15 @@ const app = runApp({
           }
           frame.cursor = null
         }
+        screenRows = frame.rect.rows
+        if (open !== null) {
+          const size = `${frame.rect.columns}x${frame.rect.rows}`
+          if (open.page !== null && size !== pageSize) {
+            void screenAction("")
+          }
+          drawScreen(frame, open)
+          frame.cursor = null
+        }
       },
     )
   },
@@ -358,7 +379,7 @@ function onKey(key: Key, frame: Frame) {
     return true
   }
   if (matchesShortcut(key, "ctrl+b")) {
-    void runCommand("dashboard", "")
+    void openScreen("dashboard", "")
     return true
   }
   return false
@@ -366,6 +387,20 @@ function onKey(key: Key, frame: Frame) {
 
 function onMouse(key: Key, frame: Frame) {
   const mouse = key.mouse!
+  if (open !== null) {
+    if (mouse.action === "scroll-up" || mouse.action === "scroll-down") {
+      for (let step = 0; step < 3; step++) {
+        scrollKey(open, mouse.action === "scroll-up" ? "up" : "down")
+      }
+      frame.redraw()
+    } else if (mouse.action === "press" && mouse.button === "left") {
+      const action = screenHit(open, mouse.x, mouse.y)
+      if (action !== null) {
+        void screenAction(action)
+      }
+    }
+    return true
+  }
   const hit = hits.find((item) => item.y === mouse.y && mouse.x >= item.x && mouse.x < item.x + item.columns)
   if (mouse.action === "scroll-up" || mouse.action === "scroll-down") {
     const step = mouse.action === "scroll-up" ? -1 : 1
@@ -621,8 +656,16 @@ async function applyEffect(effect: Payload) {
     await refreshCatalog()
   } else if (type === "prompt") {
     void runTurn(String(effect.text ?? ""))
+  } else if (type === "quit") {
+    quit()
+  } else if (type === "resume") {
+    await resumePicked(String(effect.session_id), String(effect.workspace ?? ""))
+  } else if (type === "command") {
+    await runCommand(String(effect.command), String(effect.argument ?? ""))
+  } else if (type === "palette") {
+    applyPalette(effect.colors as Record<string, string>)
   } else if (type === "screen") {
-    presenter.addNotice(`/${String(effect.screen)} is not drawn by the native client yet.`, "warning")
+    await openScreen(String(effect.screen), String(effect.argument ?? ""))
   }
 }
 
@@ -645,6 +688,95 @@ async function refreshCatalog() {
     catalog = null
   }
   refreshMenu()
+}
+
+// --- modal screens ----------------------------------------------------------------------
+
+async function openScreen(name: string, argument: string) {
+  open = { name, argument, state: {}, page: null, offset: 0, value: "" }
+  await screenAction("")
+}
+
+// The open screen's next page after `action` ("" lays the same page out again), or closing it.
+async function screenAction(action: string) {
+  const current = open
+  if (current === null) {
+    return
+  }
+  const columns = process.stdout.columns || 100
+  const rows = process.stdout.rows || screenRows
+  pageSize = `${columns}x${rows}`
+  let reply: Awaited<ReturnType<typeof client.screen>>
+  try {
+    reply = await client.screen(current.name, current.argument, columns, rows, current.state, action)
+  } catch (error) {
+    open = null
+    presenter.addNotice((error as Error).message, "error")
+    app.redraw()
+    return
+  }
+  if (open !== current) {
+    return
+  }
+  if (reply.close) {
+    open = null
+    for (const effect of reply.effects ?? []) {
+      await applyEffect(effect)
+    }
+  } else if (reply.page !== undefined) {
+    for (const effect of reply.effects ?? []) {
+      await applyEffect(effect)
+    }
+    const first = current.page === null
+    const step = current.state.step
+    current.page = reply.page
+    current.state = reply.state ?? current.state
+    // A new step of a wizard starts with an empty field.
+    if (current.state.step !== step || reply.page.input === null) {
+      current.value = ""
+    }
+    if (first || reply.page.scroll?.reset) {
+      current.offset = reply.page.scroll?.offset ?? 0
+    }
+  }
+  app.redraw()
+}
+
+// Keys while a screen is open: it takes all of them but quitting.
+function screenKey(key: Key) {
+  const current = open!
+  if (matchesShortcut(key, "ctrl+c") || matchesShortcut(key, "ctrl+q")) {
+    return false
+  }
+  const name = key.name === "char" ? (key.ctrl ? `ctrl+${key.base}` : key.text.toLowerCase()) : key.name
+  const keys = current.page?.keys ?? {}
+  if (name === "escape") {
+    void screenAction(keys.escape ?? "close")
+    return true
+  }
+  const field = current.page?.input ?? null
+  if (field !== null) {
+    if (name === "enter") {
+      current.state.value = current.value
+    } else if (key.name === "paste" || (key.name === "char" && !key.ctrl && !key.alt)) {
+      current.value += key.text.replace(/[\r\n]/g, "")
+      app.redraw()
+      return true
+    } else if (key.name === "backspace") {
+      current.value = current.value.slice(0, -1)
+      app.redraw()
+      return true
+    }
+  }
+  const action = keys[name]
+  if (action !== undefined) {
+    void screenAction(action)
+    return true
+  }
+  if (scrollKey(current, name)) {
+    app.redraw()
+  }
+  return true
 }
 
 // Follow another session from its current end.
@@ -687,6 +819,30 @@ async function refreshRecent() {
 }
 
 // --- the event stream -------------------------------------------------------------------
+
+// The top bar's branch, and its dirty mark, which Textual probes every two seconds.
+setInterval(() => {
+  void client
+    .info(true)
+    .then((info) => {
+      if (info.branch !== model.branch || Boolean(info.dirty) !== model.dirty) {
+        model.branch = info.branch
+        model.dirty = Boolean(info.dirty)
+        app.redraw()
+      }
+    })
+    .catch(() => {})
+}, 2_000)
+
+// Screens with live numbers (the dashboard) ask to be laid out again every so often.
+let refreshedAt = 0
+setInterval(() => {
+  const refresh = open?.page?.refresh ?? 0
+  if (refresh > 0 && now() - refreshedAt >= refresh) {
+    refreshedAt = now()
+    void screenAction("")
+  }
+}, 250)
 
 // Animate the live status (the churning clock, the shimmer) while a run is in flight.
 setInterval(() => {
@@ -736,26 +892,50 @@ async function follow() {
   }
 }
 
+let serverPath = ""
+
+// `symphony --resume`: the picker comes first. A session from this workspace opens here; one from
+// another goes back to the launcher, which serves that workspace instead.
+async function resumePicked(id: string, saved: string) {
+  const pick = process.env.SYMPHONY_TUI_PICK ?? ""
+  if (saved && saved !== serverPath && pick) {
+    writeFileSync(pick, id)
+    quit()
+    return
+  }
+  await openSession(id)
+}
+
+async function openSession(resume: string | undefined) {
+  const opened = await client.open(process.env.SYMPHONY_TUI_MODEL || undefined, resume)
+  state.model = opened.model
+  const welcome = await client.welcome()
+  model.welcome = welcome
+  state.metrics.contextLimit = typeof welcome.context_limit === "number" ? welcome.context_limit : null
+  if (resume !== undefined) {
+    await loadHistory(opened.sessionId)
+  }
+  await refreshCatalog()
+  await refreshRecent()
+  app.redraw()
+  void follow()
+}
+
 async function start() {
   try {
     const info = await client.info()
+    serverPath = info.path
     workspace = displayPath(info.path)
-    const resume = process.env.SYMPHONY_TUI_SESSION || undefined
-    const opened = await client.open(process.env.SYMPHONY_TUI_MODEL || undefined, resume)
-    state.model = opened.model
-    const welcome = await client.welcome()
-    model.welcome = welcome
-    state.metrics.contextLimit = typeof welcome.context_limit === "number" ? welcome.context_limit : null
-    if (resume !== undefined) {
-      await loadHistory(opened.sessionId)
+    model.branch = info.branch
+    if (process.env.SYMPHONY_TUI_PICK) {
+      await openScreen("resume", "")
+      return
     }
-    await refreshCatalog()
-    await refreshRecent()
+    await openSession(process.env.SYMPHONY_TUI_SESSION || undefined)
   } catch (error) {
     presenter.addNotice(`Offline · ${(error as Error).message}`, "error")
+    app.redraw()
   }
-  app.redraw()
-  void follow()
 }
 
 void start()

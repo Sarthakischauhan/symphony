@@ -1214,7 +1214,15 @@ the Textual interface would show for that slash command), `GET /api/sessions/{id
 resumed session's transcript as the Textual interface rebuilds it), `GET /api/sessions/{id}/files`
 (`@` completion; `refresh=true` walks the workspace again), `POST /api/sessions/{id}/tool` (a tool
 card's body and detail views, rendered by the Textual widgets as styled rows) and
-`POST /api/sessions/{id}/close` (stops holding the session).
+`POST /api/sessions/{id}/close` (stops holding the session). `POST /api/sessions/{id}/screen`
+(`{screen, argument, columns, rows, state, action}`, from `web/screens.py`) lays out one of the
+Textual interface's modal screens (`context`, `session`, `installed`, `learning`, `diff`, `usage`,
+`dashboard`, `theme`, `login`) for the client's terminal size: a page of fills, borders and styled
+rows, one scrolling region the client scrolls itself, an optional text field, and the keys and
+clicks that come back as `action`s. It answers `{page, state}` while the screen is open, and
+`{close, effects}` when it closes. `POST /api/screen` does the same for `resume`, the
+`symphony --resume` picker, before any session is open. `GET /api/info?dirty=true` adds whether the
+worktree has uncommitted changes, for the top bar.
 
 The model and reasoning effort picked in the composer apply to each run: the
 agent switches models through `select_model`, and an unknown model or an

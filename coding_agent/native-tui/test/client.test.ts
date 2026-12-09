@@ -34,6 +34,8 @@ function viewModel(presenter: ReturnType<typeof createState>): ViewModel {
     now: 0,
     menu: null,
     queued: [],
+    branch: "",
+    dirty: false,
   }
 }
 

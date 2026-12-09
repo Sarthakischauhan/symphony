@@ -3,6 +3,8 @@
 // GET /api/sessions/<id>/events; prompts, answers and interrupts go back as
 // JSON to core_server's run routes.
 
+import type { Page } from "./screens.ts"
+
 type Payload = Record<string, unknown>
 type Handler = (event: string, payload: Payload) => void
 
@@ -17,7 +19,7 @@ type Welcome = {
   context_limit: number | null
 }
 
-type Info = { path: string; display: string; name: string; branch: string }
+type Info = { path: string; display: string; name: string; branch: string; dirty?: boolean }
 
 type Option = { id: string; label: string; description: string }
 
@@ -223,13 +225,20 @@ function createClient(origin: string, token: string) {
     command: async (command: string, argument: string, width: number, metrics: Record<string, unknown>) =>
       ((await request("POST", `/api/sessions/${sessionId}/command`, { command, argument, width, metrics })).effects ?? []) as Payload[],
     history: async () => (await request("GET", `/api/sessions/${sessionId}/history`)) as unknown as { items: Payload[]; chrome: Payload },
+    screen: async (screen: string, argument: string, columns: number, rows: number, state: Record<string, unknown>, action: string) =>
+      (await request("POST", sessionId ? `/api/sessions/${sessionId}/screen` : "/api/screen", { screen, argument, columns, rows, state, action })) as unknown as {
+        page?: Page
+        state?: Record<string, unknown>
+        close?: boolean
+        effects?: Payload[]
+      },
     tool: async (record: Payload, width: number, view = 0, wrap = false) =>
       (await request("POST", `/api/sessions/${sessionId}/tool`, { record, width, view, wrap })) as unknown as ToolViews,
     files: async (query: string, refresh = false) =>
       (await request("GET", `/api/sessions/${sessionId}/files?query=${encodeURIComponent(query)}${refresh ? "&refresh=true" : ""}`)) as unknown as { path: string; description: string }[],
     useSession,
     follow,
-    info: async () => (await request("GET", "/api/info")) as unknown as Info,
+    info: async (dirty = false) => (await request("GET", dirty ? "/api/info?dirty=true" : "/api/info")) as unknown as Info,
     interrupt,
     open,
     run,

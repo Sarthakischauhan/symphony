@@ -104,6 +104,16 @@ class ToolBody(BaseModel):
     wrap: bool = False
 
 
+class ScreenBody(BaseModel):
+    screen: str
+    argument: str = ""
+    columns: int = Field(default=100, ge=10, le=1000)
+    rows: int = Field(default=30, ge=5, le=500)
+    # What the page was showing (a tab, a highlighted row), as the page last sent it.
+    state: dict[str, Any] = Field(default_factory=dict)
+    action: str = ""
+
+
 # --- effects a command sends back -------------------------------------------------------
 
 
@@ -194,6 +204,24 @@ def create_terminal_router(backend: Any) -> APIRouter:
         if refresh:
             index.invalidate()
         return [{"path": item.path, "description": item.description} for item in index.matches(query)[:200]]
+
+    @router.post("/api/screen")
+    async def picker(body: ScreenBody) -> dict[str, Any]:
+        """Screens shown before a session is open: ``resume``, the ``symphony --resume`` picker."""
+        from coding_agent.web.screens import resume_action
+
+        if body.screen != "resume":
+            raise HTTPException(status_code=404, detail=f"No screen {body.screen} outside a session")
+        return await resume_action(backend.store, body.columns, body.rows, body.state, body.action)
+
+    @router.post("/api/sessions/{session_id}/screen")
+    async def screen_page(session_id: str, body: ScreenBody) -> dict[str, Any]:
+        """A Textual modal screen as a page the client draws, or what closing it does (see ``screens``)."""
+        from coding_agent.web.screens import screen
+
+        live = live_for(session_id)
+        return await screen(live.agent, backend.workspace, body.screen, body.argument, body.columns, body.rows,
+                            body.state, body.action)
 
     @router.post("/api/sessions/{session_id}/tool")
     def tool(session_id: str, body: ToolBody) -> dict[str, Any]:

@@ -79,3 +79,69 @@ def test_a_tool_card_is_the_textual_card_for_its_record(server):
     assert plain(views["title"])[0].startswith("Bash echo hi")
     assert any("hi" in line for line in plain(views["body"]))
     assert plain(views["request"]) == ["$ echo hi"]
+
+
+def screen(web, sid, name, action="", state=None, columns=112, rows=34):
+    path = f"/api/sessions/{sid}/screen" if sid else "/api/screen"
+    status, body = request(web, path, {"screen": name, "columns": columns, "rows": rows, "state": state or {},
+                                       "action": action})
+    assert status == 200, body
+    return body
+
+
+def texts(page):
+    """Every row the page draws, as plain text."""
+    rows = ["".join(part["t"] for part in op["row"]) for op in page["ops"] if op["op"] == "text"]
+    if page["scroll"]:
+        rows += ["".join(part["t"] for part in line) for line in page["scroll"]["lines"]]
+    return rows
+
+
+def test_screens_come_back_as_pages_the_client_draws(server):
+    sid = open_session(server)
+    context = screen(server, sid, "context")["page"]
+    assert context["backdrop"] == {"dim": 0.52}
+    # The Textual pane: 82% of 112 columns by 78% of 34 rows, centered.
+    border = next(op for op in context["ops"] if op["op"] == "border")
+    assert (border["x"], border["y"], border["columns"], border["rows"]) == (10, 4, 91, 26)
+    assert any(row.strip().startswith("Skills  ·") for row in texts(context))
+    assert {"x": 95, "y": 6, "columns": 3, "rows": 1, "action": "close"} in context["hits"]
+    learning = screen(server, sid, "learning", "tab:1")
+    assert learning["state"]["tab"] == 1 and learning["page"]["keys"]["left"] == "tab:0"
+    assert any("Session archive" in row for row in texts(screen(server, sid, "session")["page"]))
+    assert screen(server, sid, "diff", "next")["page"]["keys"]["n"] == "next"
+    assert screen(server, sid, "context", "close") == {"close": True, "effects": []}
+
+
+def test_the_theme_picker_previews_and_restores_the_palette(server):
+    sid = open_session(server)
+    opened = screen(server, sid, "theme")
+    assert any(row.strip().startswith("Theme  ·  ↑↓ preview") for row in texts(opened["page"]))
+    closed = screen(server, sid, "theme", "cancel", state=opened["state"])
+    assert closed["close"] is True and closed["effects"][0]["type"] == "palette"
+    assert closed["effects"][0]["colors"]["background"] == "#0a0a0a"
+
+
+def test_the_provider_wizard_walks_its_steps_on_the_server(server):
+    sid = open_session(server)
+    pick = screen(server, sid, "login")
+    assert any(row.strip() == "Add a provider" for row in texts(pick["page"]))
+    method = screen(server, sid, "login", "choose", state=pick["state"])
+    assert method["state"]["step"] == "method"
+    assert any(row.strip().startswith("› Sign in with ChatGPT") for row in texts(method["page"]))
+    back = screen(server, sid, "login", "back", state=method["state"])
+    assert back["state"]["step"] == "pick"
+    assert screen(server, sid, "login", "back", state=back["state"])["close"] is True
+
+
+def test_the_resume_picker_needs_no_session(server):
+    sid = open_session(server)
+    assert status_of(server, start(server, sid, "Say hello"))["status"] == "completed"
+    # A session a live window holds is left out, as Textual's picker does; closing it lists it.
+    assert not any("Say hello" in row for row in texts(screen(server, None, "resume")["page"]))
+    assert request(server, f"/api/sessions/{sid}/close", {"session_id": sid})[0] == 200
+    picker = screen(server, None, "resume")["page"]
+    assert any("Say hello" in row for row in texts(picker))
+    chosen = screen(server, None, "resume", "choose")
+    assert chosen["close"] is True and chosen["effects"][0]["type"] == "resume"
+    assert screen(server, None, "resume", "close")["effects"] == [{"type": "quit"}]

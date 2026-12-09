@@ -148,11 +148,18 @@ def create_web_router(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/api/info")
-    def info() -> dict[str, str]:
+    def info(dirty: bool = False) -> dict[str, object]:
+        """The workspace and its git branch; ``dirty=true`` also runs ``git status`` for uncommitted changes."""
+        from coding_agent.tui.chrome import read_git_dirty
+
         path = backend.workspace
         home = Path.home()
         display = f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
-        return {"path": str(path), "display": display, "name": path.name, "branch": git_branch(path)}
+        branch = git_branch(path)
+        reply: dict[str, object] = {"path": str(path), "display": display, "name": path.name, "branch": branch}
+        if dirty:
+            reply["dirty"] = bool(branch) and read_git_dirty(path)
+        return reply
 
     @router.get("/api/sessions")
     async def sessions() -> list[dict[str, object]]:

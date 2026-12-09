@@ -164,6 +164,10 @@ class CodingAgentBackend:
             ) from exc
         commands.load_state(agent)
         sink.fields.bind(agent)
+        # As the Textual app does: the session keeps the workspace it started in (for --resume, /session).
+        remember = getattr(agent.session_store, "remember_workspace", None)
+        if remember is not None and agent.session_id:
+            remember(agent.session_id, self.workspace)
         return agent
 
     async def submit(self, submission: RunSubmission) -> RunRecord:

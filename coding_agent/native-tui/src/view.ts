@@ -18,7 +18,7 @@ import type { Row, Style } from "./text.ts"
 
 const PAGE = 3
 const GUTTER = 3
-const BG = colors.background
+
 
 // What a click on a transcript row does: open a card or a fold, or answer a recent-session row.
 type Click =
@@ -58,6 +58,8 @@ type ViewModel = {
   now: number
   menu: Menu | null
   queued: string[]
+  branch: string
+  dirty: boolean
 }
 
 const TIPS: [string, string][] = [
@@ -79,7 +81,7 @@ const NOTICE = { info: "#707070", warning: "#d7a84b", error: "#e06c75", success:
 function toInput(style: Style) {
   return {
     fg: (style.fg ?? "default") as `#${string}`,
-    bg: (style.bg ?? BG) as `#${string}`,
+    bg: (style.bg ?? colors.background) as `#${string}`,
     bold: style.bold,
     italic: style.italic,
     underline: style.underline,
@@ -702,6 +704,24 @@ function drawOptions(
   return hits
 }
 
+// The banner's hint line, with its first ctrl+key chord in bold (BannerOverlay._hint_markup).
+function bannerHint(hint: string): Row {
+  const style = { fg: colors.foreground, bg: colors.overlay }
+  const index = hint.toLowerCase().indexOf("ctrl+")
+  if (index < 0) {
+    return [{ text: hint, style }]
+  }
+  let end = index + 5
+  while (end < hint.length && /[A-Za-z0-9]/.test(hint[end])) {
+    end++
+  }
+  return [
+    { text: hint.slice(0, index), style },
+    { text: hint.slice(index, end), style: { ...style, bold: true } },
+    { text: hint.slice(end), style },
+  ]
+}
+
 // Draw the whole screen. Returns where the composer's field is, for the textarea, and what
 // the mouse can press.
 function draw(frame: Frame, model: ViewModel) {
@@ -709,11 +729,19 @@ function draw(frame: Frame, model: ViewModel) {
   const W = frame.rect.columns
   const H = frame.rect.rows
   const inner = W - PAGE * 2
-  paint(frame, frame.rect, { bg: BG })
+  paint(frame, frame.rect, { bg: colors.background })
   const hits: Hit[] = []
 
-  // Top bar: row 1, the model on the right.
-  rightAlign(frame, W - PAGE, 1, topbarRow(state.model, inner))
+  // Top bar: row 1, the branch on the left and the model on the right.
+  const model_ = topbarRow(state.model, inner)
+  rightAlign(frame, W - PAGE, 1, model_)
+  if (model.branch) {
+    const branch: Row = [{ text: "⎇ ", style: { fg: colors.number, bold: true } }, { text: model.branch, style: { fg: colors.foreground } }]
+    if (model.dirty) {
+      branch.push({ text: " *", style: { fg: colors.number, bold: true } })
+    }
+    drawRow(frame, PAGE, 1, cropRow(branch, Math.max(1, inner - rowWidth(model_))), inner)
+  }
 
   // Bottom up, in Textual's order: footer, composer, approval card, queued row, banner, menu.
   const footerY = H - 1
@@ -735,7 +763,7 @@ function draw(frame: Frame, model: ViewModel) {
     const top = bottom - height
     drawBorderBox(frame, PAGE, top, inner, height, literal.approvalBorder, card.label, { fg: literal.approvalTitle, bold: true })
     const box = { x: PAGE + 2, y: top + 1, columns: inner - 4, rows: height - 2 }
-    for (const hit of drawOptions(frame, box, lines, question.selected, BG, 1, 0, false)) {
+    for (const hit of drawOptions(frame, box, lines, question.selected, colors.background, 1, 0, false)) {
       hits.push({ kind: "approval", y: hit.y, x: box.x, columns: box.columns, choice: hit.choice })
     }
     bottom = top
@@ -766,7 +794,7 @@ function draw(frame: Frame, model: ViewModel) {
       drawRow(frame, PAGE, top + row, [{ text: "█", style: { fg: colors.string, bg: colors.overlay } }], 1)
     }
     drawRow(frame, PAGE + 3, top + 1, [{ text: state.banner.title, style: { fg: colors.string, bold: true, bg: colors.overlay } }], inner - 5)
-    drawRow(frame, PAGE + 3, top + 2, [{ text: state.banner.hint, style: { fg: colors.foreground, bg: colors.overlay } }], inner - 5)
+    drawRow(frame, PAGE + 3, top + 2, bannerHint(state.banner.hint), inner - 5)
     bottom = top
   }
 

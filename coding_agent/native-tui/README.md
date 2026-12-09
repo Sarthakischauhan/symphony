@@ -16,6 +16,7 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 | `src/main.ts` | The app loop, keys, mouse, the composer, slash commands and the turn queue |
 | `src/menu.ts` | The menu above the composer: commands, pickers, `@` files and question choices |
 | `src/tools.ts` | Tool card labels, headers and summaries |
+| `src/screens.ts` | Draws the modal screens the server lays out (`web/screens.py`), scrolls them and dims what is under them |
 | `src/api.ts` | HTTP and SSE client for the server |
 | `src/state.ts` | Run state and transcript model; a port of `tui/events.py`'s presenter |
 | `src/view.ts` | Draws every region at the cells the Textual layout uses |

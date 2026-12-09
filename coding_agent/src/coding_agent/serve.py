@@ -135,13 +135,23 @@ class LocalServer:
             self._server.should_exit = True
 
 
-def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str]) -> int:
-    """Serve ``workspace`` to a native client on this terminal until it exits; its exit status."""
+def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str], *,
+                    session: Optional[str] = None, pick: Optional[Path] = None) -> int:
+    """Serve ``workspace`` to a native client on this terminal until it exits; its exit status.
+
+    ``session`` opens that saved session. ``pick`` starts the client on the resume picker; a session it
+    picks from another workspace is written to that file instead, for the caller to serve from there.
+    """
     from coding_agent.config.credentials import load_provider_env
 
     load_provider_env(workspace)
     server = LocalServer(workspace, model)
-    child = subprocess.Popen([*command], env=server.client_env(), cwd=workspace)
+    env = server.client_env()
+    if session:
+        env["SYMPHONY_TUI_SESSION"] = session
+    if pick is not None:
+        env["SYMPHONY_TUI_PICK"] = str(pick)
+    child = subprocess.Popen([*command], env=env, cwd=workspace)
     # The client owns the terminal from here: send this process's output to the log.
     log = open(_log_file(), "a", buffering=1, encoding="utf-8")
     for stream in (sys.stdout, sys.stderr):
@@ -170,6 +180,26 @@ def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str
             child.terminate()
         log.close()
     return child.wait()
+
+
+def resume_with_client(workspace: Path, model: Optional[str], command: Sequence[str]) -> int:
+    """``symphony --resume``: the native resume picker, then the session it picks, in that session's workspace."""
+    import tempfile
+
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+
+    with tempfile.TemporaryDirectory(prefix="symphony-pick-") as folder:
+        pick = Path(folder) / "session"
+        status = run_with_client(workspace, model, command, pick=pick)
+        chosen = pick.read_text(encoding="utf-8").strip() if pick.is_file() else ""
+    if not chosen:
+        return status
+    saved = JsonlPersistence(sessions_dir(client="tui")).session_workspace(chosen)
+    target = Path(saved).resolve() if saved else workspace
+    if not target.is_dir():
+        print(f"symphony: session workspace no longer exists: {target}", file=sys.__stderr__)
+        return 2
+    return run_with_client(target, model, command, session=chosen)
 
 
 def parse_attach_url(url: str, env: Optional[dict[str, str]] = None) -> tuple[str, str]:
