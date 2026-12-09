@@ -9,7 +9,7 @@ import type { Question } from "./state.ts"
 import { lookup } from "./text.ts"
 import type { Row } from "./text.ts"
 
-type MenuKind = "commands" | "models" | "personalities" | "efforts" | "files" | "question"
+type MenuKind = "commands" | "models" | "personalities" | "efforts" | "files" | "question" | "form"
 
 type Menu = {
   kind: MenuKind

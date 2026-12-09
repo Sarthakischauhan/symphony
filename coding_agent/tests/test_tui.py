@@ -3053,6 +3053,68 @@ def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_generative_ui_json_fallback(tmp_path: Path) -> None:
+    import json
+    from coding_agent.tools.generative_ui import GenerativeUITool
+
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            task = asyncio.create_task(GenerativeUITool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Settings", "description": "Choose settings", "fields": [
+                    {"id": "name", "label": "Name", "type": "text"},
+                    {"id": "color", "label": "Color", "type": "select", "options": [{"label": "Red", "value": "r"}]},
+                    {"id": "enabled", "label": "Enabled", "type": "checkbox"},
+                ],
+            }))
+            for _ in range(30):
+                await pilot.pause()
+                if app._pending_question_id:
+                    break
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert "JSON object" in menu._question_text
+            assert "Red='r'" in menu._question_text
+            await app.answer_question('{"name":""}')
+            assert app._pending_question_id and not task.done()
+            assert app.query_one("#prompt").text == '{"name":""}'
+            await app.answer_question('{"name":"Ada","color":"r","enabled":true}')
+            assert json.loads(await asyncio.wait_for(task, 2)) == {"values": {"name": "Ada", "color": "r", "enabled": True}}
+
+    asyncio.run(_run())
+
+
+def test_generative_ui_escape_cancels_pending_run(tmp_path: Path) -> None:
+    from coding_agent.tools.generative_ui import GenerativeUITool
+
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            app._busy = True
+            task = asyncio.create_task(GenerativeUITool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Settings", "fields": [{"id": "name", "label": "Name", "type": "text"}],
+            }))
+            for _ in range(30):
+                await pilot.pause()
+                if app._pending_question_id:
+                    break
+            assert app._pending_question_id
+            await pilot.press("escape")
+            assert not app.sink.cancelled and not task.done()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.sink.cancelled
+            assert app._pending_question_id is None
+            assert not app.query_one("#slash-menu", SlashMenu).display
+            # Cancellation dismisses the interaction directly, not through form validation.
+            with pytest.raises(ValueError, match="JSON object"):
+                await asyncio.wait_for(task, 2)
+            assert not app.sink.interaction.pending
+
+    asyncio.run(_run())
+
+
 def test_permission_question_has_distinct_secure_design(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

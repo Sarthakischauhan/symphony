@@ -907,6 +907,13 @@ Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
 }
 ```
 
+Symphony Code's `generative_ui` tool also emits this event with
+`kind: "generative_ui"` and a `ui` object containing the validated title,
+optional description, and field definitions. The answer value is a JSON object
+string keyed by field ID; the tool validates the submitted values before
+returning them to the model. An empty answer cancels the request with an error.
+This interaction is not an approval and does not authorize side effects.
+
 ### `config_changed` (conditional)
 
 Emitted by a product add-on when runtime config changes. `symphony-code`

@@ -9,6 +9,7 @@ from core_harness import Tool
 
 from coding_agent.config.config import ToolsConfig
 from coding_agent.tools.ask_user import AskUserTool
+from coding_agent.tools.generative_ui import GenerativeUITool
 from coding_agent.tools.create_artifact import CreateArtifactTool
 from coding_agent.tools.update_artifact import UpdateArtifactTool
 from coding_agent.tools.delete_artifact import DeleteArtifactTool
@@ -36,6 +37,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     SearchTool,
     WebSearchTool,
     AskUserTool,
+    GenerativeUITool,
 )
 
 
@@ -51,6 +53,7 @@ def build_tools(
     tools_config = config or ToolsConfig()
     configured = {
         AskUserTool: {"unattended": unattended},
+        GenerativeUITool: {"unattended": unattended},
         BashTool: {"config": tools_config.bash, "jobs": bash_jobs},
         ReadFileTool: {"config": tools_config.read_file},
         SearchTool: {"config": tools_config.search},

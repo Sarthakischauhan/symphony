@@ -13,6 +13,18 @@ To run the current `main` branch instead of the published release, clone the rep
 
 `symphony`, `symphony-code`, and `coding-agent-tui` are aliases for the same terminal application. Configure a provider on first launch, or set credentials beforehand. See the [installation guide](../docs/user-guide.md#install-symphony) and [quickstart](../docs/user-guide.md#your-first-coding-task).
 
+## Generated forms in the classic terminal UI
+
+When an agent requests a generated form, the classic TUI displays its fields and
+accepts a single JSON object in the composer, keyed by field ID. Text, textarea,
+and select values are strings (select uses the option **value**, not its label);
+number and slider values are JSON numbers; checkboxes are `true` or `false`;
+and multiselect values are arrays of option values. Omit optional fields you do
+not want to supply. Slider values must match the displayed range and step. For
+example: `{"name":"Ada","enabled":true,"colors":["red"]}`. Invalid submissions
+stay in the composer for correction. Generated forms are requests for input, not
+tool approvals; do not enter secrets.
+
 ## Use the library
 
 From the repository workspace:

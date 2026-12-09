@@ -333,6 +333,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `bash` | Run a shell command |
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
+| `generative_ui` | Request values through a declarative interactive form |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
@@ -352,6 +353,13 @@ mark choices and Enter to submit. Type a custom answer and press Enter instead
 when the options do not fit. Other hosts receive one question event at a time;
 for a multi-select question, an answer may be a JSON array of labels or a custom
 text answer. In unattended mode the tool does not wait for input.
+
+`generative_ui` requests a form with text, textarea, number, checkbox, select,
+multiselect, and bounded slider fields. It validates submitted values and returns
+them to the model; it does not approve actions. Forms require a human and fail
+in unattended mode. Hosts receive a `question_asked` event with kind
+`generative_ui` and a declarative `ui` payload; the normal answer is a JSON
+object string mapping field IDs to values. An empty answer cancels the form.
 
 ### Paths and shell commands
 

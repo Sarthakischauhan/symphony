@@ -5,6 +5,7 @@
 
 import type { Payload, RichRow } from "./api.ts"
 import { lookup } from "./text.ts"
+import { createForm, type Form } from "./form.ts"
 
 type Phase = "idle" | "thinking" | "streaming" | "tool" | "paused" | "waiting"
 type Tone = "info" | "warning" | "error" | "success"
@@ -86,6 +87,7 @@ type Question = {
   // Several choices can be checked with Space; the answer is a JSON list of them.
   multi: boolean
   fallback: string
+  form: Form | null
 }
 
 const CHURNING_VERBS = [
@@ -817,6 +819,7 @@ function createState() {
         descriptions,
         multi: Boolean(payload.multi_select),
         fallback,
+        form: kind === "generative_ui" ? createForm(payload.ui) : null,
       }
     },
   }

@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs"
 import { type Frame, type Key, matchesShortcut, runApp, Textarea, text } from "tui"
 
 import { type Catalog, createClient, type Payload } from "./api.ts"
+import { formMenu, formMoveOption, formSubmission, formToggle } from "./form.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
 import { applyPalette, colors } from "./palette.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
@@ -39,6 +40,7 @@ let filesQuery: string | null = null
 let filesStale = true
 let menu: Menu | null = null
 let checked = new Set<string>()
+let formSavedDraft: string | null = null
 let setPrompt: ((value: string) => void) | null = null
 let columns = 100
 let reloadQueued = false
@@ -104,7 +106,9 @@ function displayPath(path: string) {
 function refreshMenu() {
   const question = state.question
   let next: Menu | null = null
-  if (question !== null && question.kind !== "approval") {
+  if (question?.form) {
+    next = formMenu(question.form)
+  } else if (question !== null && question.kind !== "approval") {
     next = questionMenu(question, checked)
   } else if (question === null) {
     const mention = activeMention(draft)
@@ -128,7 +132,7 @@ function refreshMenu() {
   }
   // Keep the highlight when the same list is shown again.
   if (next !== null && menu !== null && next.kind === menu.kind && next.values.join("\n") === menu.values.join("\n")) {
-    next.selected = menu.selected
+    if (next.kind !== "form") next.selected = menu.selected
     next.offset = menu.offset
   }
   menu = next
@@ -171,13 +175,50 @@ function prompt(value: string) {
   refreshMenu()
 }
 
+// The terminal parser represents modified Enter as newline for CSI-u and
+// modifyOtherKeys, while other input sources may report it as enter.
+function isCtrlEnter(key: Key) {
+  return matchesShortcut(key, "ctrl+enter") || matchesShortcut(key, "ctrl+newline")
+}
+
 // Keys the composer sees before its text field: the menus, and Ctrl+Enter.
 function composerKeys(key: Key) {
   lastInput = now()
   if (open !== null) {
     return screenKey(key)
   }
-  if (matchesShortcut(key, "ctrl+enter")) {
+  const form = state.question?.form
+  if (form) {
+    if (matchesShortcut(key, "escape")) { void answer(""); return true }
+    const field = form.fields[form.selected]
+    if (isCtrlEnter(key)) {
+      if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = draft
+      const value = formSubmission(form)
+      if (value !== null) { void answer(value) }
+      else refreshMenu()
+      return true
+    }
+    if (matchesShortcut(key, "up") || matchesShortcut(key, "down") || matchesShortcut(key, "tab")) {
+      if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = draft
+      const step = matchesShortcut(key, "up") ? -1 : 1
+      form.selected = (form.selected + step + form.fields.length) % form.fields.length
+      const next = form.fields[form.selected]
+      form.option = Math.max(0, next.options.findIndex(o => o.value === form.values[next.id]))
+      prompt(["text", "textarea", "number"].includes(next.type) ? String(form.values[next.id]) : "")
+      return true
+    }
+    if (matchesShortcut(key, "left") || matchesShortcut(key, "right")) {
+      if (["select", "multiselect", "slider"].includes(field.type)) {
+        formMoveOption(form, matchesShortcut(key, "left") ? -1 : 1); refreshMenu(); return true
+      }
+    }
+    if (matchesShortcut(key, "space") && ["checkbox", "multiselect"].includes(field.type)) {
+      formToggle(form); refreshMenu(); return true
+    }
+    if (matchesShortcut(key, "enter") && field.type !== "textarea") return true
+    return !["text", "textarea", "number"].includes(field.type)
+  }
+  if (isCtrlEnter(key)) {
     submitPrompt(draft)
     return true
   }
@@ -260,6 +301,11 @@ const app = runApp({
         style: draft ? { fg: colors.foreground, bg: colors.background } : { bg: colors.background },
         onValueChange: (value) => {
           draft = value
+          const form = state.question?.form
+          if (form) {
+            const field = form.fields[form.selected]
+            if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = value
+          }
           lastInput = now()
           refreshMenu()
         },
@@ -339,6 +385,10 @@ function onKey(key: Key, frame: Frame) {
     return true
   }
   if (matchesShortcut(key, "escape") || matchesShortcut(key, "ctrl+x")) {
+    if (matchesShortcut(key, "escape") && state.question?.form) {
+      void answer("")
+      return true
+    }
     const question = state.question
     if (question !== null && question.kind === "approval") {
       void answer(question.choices.includes("Deny") ? "Deny" : "")
@@ -488,6 +538,11 @@ async function answer(value: string) {
     return
   }
   state.question = null
+  if (question.form && formSavedDraft !== null) {
+    const saved = formSavedDraft
+    formSavedDraft = null
+    prompt(saved)
+  }
   checked = new Set()
   closeMenu()
   state.phase = "thinking"
@@ -868,6 +923,12 @@ function onEvent(event: string, payload: Payload) {
   presenter.handle(event, payload)
   if (state.question !== asking) {
     checked = new Set()
+    const form = state.question?.form
+    if (form) {
+      formSavedDraft = draft
+      const field = form.fields[0]
+      prompt(["text", "textarea", "number"].includes(field.type) ? String(form.values[field.id]) : "")
+    }
     refreshMenu()
   }
   app.redraw()

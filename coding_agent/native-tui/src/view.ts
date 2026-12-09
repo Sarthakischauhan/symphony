@@ -581,7 +581,7 @@ function footerRow(state: AppState["state"], workspace: string, width: number): 
   const approvalShown = question !== null && question.kind === "approval"
   let hint = formatCost(state.metrics.sessionCost)
   if (question !== null) {
-    hint = approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
+    hint = question.form ? "Ctrl+Enter submit   ↑↓ field   Esc cancel" : approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
   }
   const percent = contextPercent(state)
   const label = percent !== null ? `${percent}% context` : "context unknown"
