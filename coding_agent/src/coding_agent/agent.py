@@ -169,6 +169,7 @@ class CodingAgent(ChildThreads):
             unattended=self.unattended,
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
+            generative_ui=self.config.generative_ui,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -519,6 +520,7 @@ def build_agent(
     config: Optional[SettingsSource] = None,
     client: str = "",
     profile_name: Optional[str] = None,
+    generative_ui: bool = False,
 ) -> CodingAgent:
     """Build a coding agent from whatever provider credentials are available."""
     from core_ai import build_default_registry, default_model_id
@@ -528,6 +530,8 @@ def build_agent(
     overrides: dict[str, Any] = {}
     if enable_learning is not None:
         overrides["learning"] = {"enabled": enable_learning}
+    if generative_ui:
+        overrides["generative_ui"] = True
     resolved = ensure_spawn_settings(
         workspace,
         config=loaded,

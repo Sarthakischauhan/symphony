@@ -21,6 +21,7 @@ from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryToo
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
+from coding_agent.tools.show_ui import ShowUiTool
 from coding_agent.tools.web_search import WebSearchTool
 from coding_agent.tools.write_file import WriteFileTool
 
@@ -40,6 +41,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     AskUserTool,
     GenerativeUITool,
     WidgetTool,
+    ShowUiTool,
 )
 
 
@@ -51,11 +53,13 @@ def build_tools(
     unattended: bool = False,
     bash_jobs: BashJobs | None = None,
     learning_store: object | None = None,
+    generative_ui: bool = False,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
     configured = {
         AskUserTool: {"unattended": unattended},
         GenerativeUITool: {"unattended": unattended},
+        ShowUiTool: {"unattended": unattended},
         BashTool: {"config": tools_config.bash, "jobs": bash_jobs},
         ReadFileTool: {"config": tools_config.read_file},
         SearchTool: {"config": tools_config.search},
@@ -69,6 +73,8 @@ def build_tools(
         skipped |= {MemoryTool, MemorySearchTool, MemoryGetTool}
     if not tools_config.web_search.enabled:
         skipped.add(WebSearchTool)
+    if not generative_ui:
+        skipped.add(ShowUiTool)
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)
     return [
         tool_class(workspace, **configured.get(tool_class, {})).as_harness_tool()

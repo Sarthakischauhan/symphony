@@ -11,6 +11,7 @@ import { type Catalog, createClient, type Payload } from "./api.ts"
 import { actionMessage, focusRow, interactive, submission, widgetKey, type Action, type Widget } from "./widgets/widget.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
 import { applyPalette, colors } from "./palette.ts"
+import type { Placement, UiCard } from "./cards.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
 import { createState, recordOf, type ToolCall } from "./state.ts"
 import { draw, type Hit, type Recent, type ViewModel } from "./view.ts"
@@ -47,6 +48,16 @@ let reloadQueued = false
 let open: OpenScreen | null = null
 let pageSize = ""
 let screenRows = 30
+// The frame being drawn, for keys that move the focus, and whether it goes back to the composer.
+let currentFrame: Frame | null = null
+let focusPrompt = false
+// json-render, loaded once the client is up (see loadGenui).
+type Genui = {
+  draw: (frame: Frame, placements: Placement[], onChange: () => void, onExit: (card: UiCard, outcome: unknown) => void) => void
+  firstFocus: (frame: Frame, card: UiCard) => string | null
+}
+let genui: Genui | null = null
+let genuiError = ""
 
 // Python's date.toordinal(), so the first tip matches the Textual card's.
 const today = new Date()
@@ -187,15 +198,48 @@ function focusWidget(widget: Widget | null) {
   model.reveal = widget !== null
 }
 
-// Ctrl+O: into the newest widget, then on to older ones, then back out to the composer.
+// What Ctrl+O can move into, oldest first: live widgets, and show_ui cards that still take input.
+type Target = { kind: "widget"; widget: Widget } | { kind: "card"; card: UiCard; id: string }
+
+function targetsInView() {
+  const found: Target[] = []
+  for (const entry of state.entries) {
+    for (const item of entry.kind === "process" ? entry.items : [entry]) {
+      if (item.kind === "widget" && interactive(item.widget)) {
+        found.push({ kind: "widget", widget: item.widget })
+      } else if (item.kind === "ui" && item.card.status !== "done" && currentFrame !== null && genui !== null) {
+        const focus = genui.firstFocus
+        const id = focus(currentFrame, item.card)
+        if (id !== null) {
+          found.push({ kind: "card", card: item.card, id })
+        }
+      }
+    }
+  }
+  return found
+}
+
+// The card that has the keys, if any: tui's focus is on one of its parts.
+function focusedCard(targets: Target[]) {
+  const focused = currentFrame?.focused ?? "prompt"
+  return targets.findIndex((target) => target.kind === "card" && focused.startsWith(target.id.slice(0, target.id.indexOf(":") + 1)))
+}
+
+// Ctrl+O: into the newest widget or card, then on to older ones, then back out to the composer.
 function cycleWidgets() {
-  const widgets = widgetsInView()
-  if (!widgets.length) {
-    presenter.showBanner("No live widgets", "An agent shows them with the widget tool", 2)
+  const targets = targetsInView()
+  if (!targets.length) {
+    presenter.showBanner("No live widgets", "An agent shows them with the widget and show_ui tools", 2)
     return
   }
-  const at = model.focus === null ? -1 : widgets.indexOf(model.focus)
-  focusWidget(at === 0 ? null : at < 0 ? widgets[widgets.length - 1] : widgets[at - 1])
+  const card = focusedCard(targets)
+  const at = card >= 0 ? card : model.focus === null ? -1 : targets.findIndex((target) => target.kind === "widget" && target.widget === model.focus)
+  const next = at === 0 ? null : at < 0 ? targets[targets.length - 1] : targets[at - 1]
+  focusWidget(next !== null && next.kind === "widget" ? next.widget : null)
+  if (currentFrame !== null) {
+    currentFrame.focused = next !== null && next.kind === "card" ? next.id : "prompt"
+  }
+  app.redraw()
 }
 
 function runAction(widget: Widget, action: Action) {
@@ -374,6 +418,31 @@ const app = runApp({
         pageRows = Math.max(1, layout.transcriptHeight - 1)
         hits = layout.hits
         Textarea.Field(root, layout.field)
+        currentFrame = frame
+        drawCards(frame, layout.cards)
+        if (state.focusCard !== null && genuiError) {
+          // Without json-render the run's wait is answered as a question, in words.
+          const card = state.focusCard
+          state.focusCard = null
+          state.question = {
+            requestId: card.requestId, question: card.title, choices: [], kind: "", tool: "show_ui",
+            selected: 0, descriptions: {}, multi: false, fallback: "", widget: null,
+          }
+          card.requestId = ""
+        }
+        if (state.focusCard !== null && genui !== null) {
+          const focus = genui.firstFocus
+          const id = focus(frame, state.focusCard)
+          if (id !== null) {
+            focusWidget(null)
+            frame.focused = id
+            state.focusCard = null
+          }
+        }
+        if (focusPrompt) {
+          frame.focused = "prompt"
+          focusPrompt = false
+        }
         // The composer takes keys first, Tab included, as the Textual composer does.
         for (const item of frame.focusables) {
           if (item.root === "prompt") {
@@ -434,6 +503,16 @@ function onKey(key: Key, frame: Frame) {
   }
   if (matchesShortcut(key, "ctrl+c") || matchesShortcut(key, "ctrl+q") || matchesShortcut(key, "ctrl+d")) {
     quit()
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+o") && frame.focused !== "prompt") {
+    cycleWidgets()
+    return true
+  }
+  if (matchesShortcut(key, "escape") && frame.focused !== "prompt") {
+    // Esc in an interface hands the keys back to the composer; the interface stays as it is.
+    frame.focused = "prompt"
+    frame.redraw()
     return true
   }
   if (matchesShortcut(key, "escape") || matchesShortcut(key, "ctrl+x")) {
@@ -619,6 +698,46 @@ async function answer(value: string) {
   }
   refreshMenu()
   app.redraw()
+}
+
+function drawCards(frame: Frame, placements: Placement[]) {
+  if (placements.length || state.cards.size) {
+    loadGenui()
+  }
+  if (genui !== null) {
+    const draw = genui.draw
+    draw(frame, placements, () => app.redraw(), cardExited)
+    return
+  }
+  for (const { card, rect, clip } of placements) {
+    const lines = [
+      `◆ ${card.title || "Interface"}`,
+      genuiError ? "This build cannot draw interfaces: json-render does not run natively here yet." : "Loading…",
+      card.requestId ? "The run waits on it; answer in the composer." : "",
+    ]
+    lines.forEach((line, index) => {
+      const y = rect.y + index
+      if (line && y >= clip.top && y < clip.bottom && index < rect.rows) {
+        text(frame, rect.x, y, line.slice(0, rect.columns), { fg: index ? colors.muted : colors.accent, bg: colors.background, bold: index === 0 })
+      }
+    })
+  }
+}
+
+// A show_ui card ran its exit action: a waiting one answers the run with its result and state.
+function cardExited(card: UiCard, outcome: unknown) {
+  focusPrompt = true
+  const requestId = card.requestId
+  if (!requestId) {
+    return
+  }
+  card.requestId = ""
+  const result = (outcome ?? {}) as { result?: unknown; state?: unknown }
+  state.phase = "thinking"
+  void client
+    .answer(requestId, JSON.stringify({ result: result.result ?? null, state: result.state ?? {} }))
+    .catch((error: Error) => presenter.addNotice(error.message, "error"))
+    .finally(() => app.redraw())
 }
 
 // --- prompts and the queue ------------------------------------------------------------
@@ -1067,6 +1186,29 @@ async function start() {
     presenter.addNotice(`Offline · ${(error as Error).message}`, "error")
     app.redraw()
   }
+}
+
+// json-render, loaded the first time a card shows. Natively its zod and core run in a Node island
+// (scriptc's libnode pack), so a session without cards never starts Node; a build that cannot load
+// it still runs, and draws each card as a note instead.
+let genuiLoading = false
+
+function loadGenui() {
+  if (genuiLoading) {
+    return
+  }
+  genuiLoading = true
+  void import("./genui.ts")
+    .then((module) => {
+      const draw = module.drawCards
+      const firstFocus = module.firstFocus
+      genui = { draw, firstFocus }
+      app.redraw()
+    })
+    .catch((error: Error) => {
+      genuiError = error.message.split("\n")[0] || "json-render failed to load"
+      app.redraw()
+    })
 }
 
 void start()

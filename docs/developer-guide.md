@@ -1243,6 +1243,17 @@ clicks that come back as `action`s. It answers `{page, state}` while the screen 
 `symphony --resume` picker, before any session is open. `GET /api/info?dirty=true` adds whether the
 worktree has uncommitted changes, for the top bar.
 
+Generative UI: the server builds the agent with `generative_ui` (a runtime-only config flag, like
+`unattended`) when its client is the terminal client, which adds the `show_ui` tool
+(`tools/show_ui.py`). Its arguments are a title, a json-render spec and `wait`. The spec is checked
+for a root, known component types and existing children; `wait` needs an element bound to the `exit`
+action. The client draws the card from the call's arguments in `tool_execution_started`
+(`native-tui/src/cards.ts` lays it out, `genui.ts` runs it with `@json-render/tui`). A waiting card
+asks through `request_user_input` with `ui_spec` and `ui_title` in the metadata, so the
+`question_asked` event carries them; the client answers with
+`{"result": ..., "state": ...}` as JSON when the card's exit action runs. A client that cannot draw
+cards shows the question as text, and a typed answer comes back to the model as `{"answer": ...}`.
+
 The model and reasoning effort picked in the composer apply to each run: the
 agent switches models through `select_model`, and an unknown model or an
 effort the model does not support fails that run with its reason, leaving the

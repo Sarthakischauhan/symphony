@@ -16,6 +16,8 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 | `src/main.ts` | The app loop, keys, mouse, the composer, slash commands and the turn queue |
 | `src/menu.ts` | The menu above the composer: commands, pickers, `@` files and question choices |
 | `src/tools.ts` | Tool card labels, headers and summaries |
+| `src/cards.ts` | Lays out `show_ui` cards (json-render specs) in the transcript: their height, keys and theme |
+| `src/genui.ts` | Runs and draws the cards with `@json-render/tui`, loaded the first time a card shows |
 | `src/screens.ts` | Draws the modal screens the server lays out (`web/screens.py`), scrolls them and dims what is under them |
 | `src/api.ts` | HTTP and SSE client for the server |
 | `src/state.ts` | Run state and transcript model; a port of `tui/events.py`'s presenter |
@@ -30,3 +32,16 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 Each component is one file. A display block (`src/widgets/display/`) exports a `DisplayKind`: its `layout` (`card` boxes sit side by side, `inline` ones share a line, `line` ones take full rows), `parse` to check and normalize the agent's object, and `render` to draw rows at a width. A control (`src/widgets/controls/`) exports a `ControlKind`: its first value, how it draws, how ←/→ and Space change it, its value in expressions, and what it submits. Both contracts live in `src/widgets/kit.ts` with the shared tones and gradients. Register the component by type name in `src/widgets/registry.ts`, then allow the type in `coding_agent/tools/generative_ui.py` (`UIBlock` or `UIField.type`) so the server accepts it.
 
 See the [CLI reference](../../docs/reference.md#symphony-serve-and-symphony-attach) and `plan.md` for what the client does not draw yet.
+
+## Generative UI and the native build
+
+`show_ui` cards run on `@json-render/tui` 0.24.0, pinned, which asks for `tui ^0.2.1`; this client
+runs it on `tui` 0.4.1, so `.npmrc` sets `legacy-peer-deps`. `npm run build` first runs
+`scripts/patch-json-render.mjs`, which rewrites the two spots of the package's source that scriptc 0.5.2
+cannot compile (stream consumption with `Promise.race`, and the agent-list override for `tui/agent`);
+this client uses neither. zod and json-render's core do not compile natively yet, so scriptc runs them
+in a Node island from the `@scriptc/libnode-linux-x64-gnu` pack (a dev dependency; macOS arm64 needs
+`@scriptc/libnode-darwin-arm64`). The binary loads that library from `node_modules` the first time a
+card shows, so a compiled client still needs the checkout's `node_modules`; a session without cards
+never starts Node. Without the pack, cards are drawn as a short note and a waiting one is answered as
+a text question.

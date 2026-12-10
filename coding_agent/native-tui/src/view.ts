@@ -7,6 +7,7 @@
 import { type Color, type Frame, paint, text, widthOf } from "tui"
 
 import type { RichRow, Welcome } from "./api.ts"
+import { cardHeight, type Placement, type UiCard } from "./cards.ts"
 import type { Menu } from "./menu.ts"
 import { frameWidget, type Target } from "./widgets/frame.ts"
 import type { Widget } from "./widgets/widget.ts"
@@ -29,7 +30,7 @@ type Click =
   | { kind: "recent"; index: number }
   | { kind: "widget"; widget: Widget; target: Target | null }
 
-type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click; clicks?: (Click | undefined)[] }
+type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click; clicks?: (Click | undefined)[]; ui?: UiCard }
 
 // A rendered Rich row from the server as styled segments.
 function richRow(row: RichRow): Row {
@@ -38,7 +39,7 @@ function richRow(row: RichRow): Row {
 
 type Recent = { id: string; title: string; age: string }
 
-type Line = { x: number; row: Row; click?: Click }
+type Line = { x: number; row: Row; click?: Click; ui?: UiCard; uiRow?: number }
 
 // Something the mouse can press, where it was drawn.
 type Hit = {
@@ -449,6 +450,11 @@ function itemBlock(item: Item, width: number, now: number, focus: Widget | null 
     }
     case "complete":
       return { rows: [cropRow([{ text: `✓  ${item.title}`, style: { fg: literal.processComplete } }], inner)], top: 0, bottom: 0, x: GUTTER }
+    case "ui": {
+      // The interface's rows, kept blank here; main draws the live card into them.
+      const height = cardHeight(item.card, inner)
+      return { rows: Array.from({ length: height }, (): Row => []), top: 1, bottom: 1, x: GUTTER, ui: item.card }
+    }
     case "runSummary": {
       const content = width - 1 - 1 - 4
       const body: Row[] = [
@@ -486,7 +492,7 @@ function layoutRows(blocks: Block[]) {
       rows.push({ x: 0, row: [] })
     }
     block.rows.forEach((row, index) => {
-      rows.push({ x: block.x, row, click: block.clicks?.[index] ?? block.click })
+      rows.push({ x: block.x, row, click: block.clicks?.[index] ?? block.click, ui: block.ui, uiRow: block.ui ? index : undefined })
     })
     previousBottom = block.bottom
   }
@@ -871,10 +877,28 @@ function draw(frame: Frame, model: ViewModel) {
       hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click, left: PAGE + line.x })
     }
   }
+  // Where each show_ui card lands, for the ones with any row in view.
+  const cards: Placement[] = []
+  lines.forEach((line, index) => {
+    if (line.ui === undefined || line.uiRow !== 0) {
+      return
+    }
+    const height = lines.slice(index).findIndex((next, at) => at > 0 && (next.ui !== line.ui || next.uiRow === 0))
+    const rows = height < 0 ? lines.length - index : height
+    const y = transcriptTop + index - offset
+    if (y + rows > transcriptTop && y < transcriptTop + transcriptHeight) {
+      cards.push({
+        card: line.ui,
+        rect: { x: PAGE + line.x, y, columns: inner - line.x, rows },
+        clip: { top: transcriptTop, bottom: transcriptTop + transcriptHeight },
+      })
+    }
+  })
 
   return {
     field: { x: PAGE + 3, y: composerTop + 1, columns: inner - 6, rows: composerRows },
     hits,
+    cards,
     menuRows: menuBox?.rows ?? 0,
     maxScroll,
     scroll: maxScroll - offset,

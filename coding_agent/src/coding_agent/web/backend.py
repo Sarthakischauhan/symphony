@@ -156,7 +156,9 @@ class CodingAgentBackend:
     def _build(self, session_id: str, model: str | None, sink: SessionSink) -> CodingAgent:
         try:
             agent = build_agent(
-                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client
+                workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client,
+                # Only the native terminal client draws show_ui interfaces.
+                generative_ui=self.client == "tui",
             )
         except Exception as exc:
             raise AgentStartError(

@@ -336,6 +336,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `ask_user` | Request human input when the interface supports it |
 | `generative_ui` | Request values through a declarative interactive form |
 | `widget` | Show, update or remove a live widget in the transcript |
+| `show_ui` | Draw a small interface in the chat: a table, chart, form or choice (the native terminal client only) |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
@@ -389,6 +390,19 @@ values as JSON; it waits in the queue while a run or question is in progress.
 Widgets are display and input only: a button press is an ordinary user message,
 not an approval. The classic interface shows a one-line notice for each widget,
 and a resumed session redraws widgets from their saved tool calls.
+
+### Interfaces in the chat
+
+In `symphony`'s native terminal client the model also has `show_ui`: it describes a small interface as a
+[json-render](https://json-render.dev) spec (stacks, text, Markdown, tables, lists, checkboxes, tabs,
+inputs, buttons, meters, sparklines, charts, scroll areas, dialogs and drawings) and the client draws it
+inline in the transcript, in your theme's colors. Colors come from tones (`success`, `destructive`,
+`muted` and the rest); hex colors in a spec are dropped. A card the model only shows returns at once. A
+card it waits on (a form, a choice) takes the keys when it appears: Tab and the arrow keys move inside
+it, Enter and Space press and pick, and Esc hands the keys back to the composer. `Ctrl+O` moves into
+cards as it does into widgets: the newest first, then older ones, then back to the composer. Its exit button returns the result and the card's state to
+the model. Resumed sessions show their cards again. `symphony --classic`, Web and headless runs do not
+offer the tool; in an unattended run a waiting card fails at once.
 
 ### Paths and shell commands
 
