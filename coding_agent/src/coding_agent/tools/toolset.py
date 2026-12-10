@@ -10,6 +10,7 @@ from core_harness import Tool
 from coding_agent.config.config import ToolsConfig
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.generative_ui import GenerativeUITool
+from coding_agent.tools.widget import WidgetTool
 from coding_agent.tools.create_artifact import CreateArtifactTool
 from coding_agent.tools.update_artifact import UpdateArtifactTool
 from coding_agent.tools.delete_artifact import DeleteArtifactTool
@@ -38,6 +39,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     WebSearchTool,
     AskUserTool,
     GenerativeUITool,
+    WidgetTool,
 )
 
 

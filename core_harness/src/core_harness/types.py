@@ -204,6 +204,8 @@ class ControlPlaneEventType(str, Enum):
     ARTIFACT_CREATED = "artifact_created"
     ARTIFACT_UPDATED = "artifact_updated"
     ARTIFACT_DELETED = "artifact_deleted"
+    WIDGET_SHOWN = "widget_shown"
+    WIDGET_REMOVED = "widget_removed"
 
 
 class ControlPlaneEvent(BaseModel):

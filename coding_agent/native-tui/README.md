@@ -22,5 +22,11 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 | `src/view.ts` | Draws every region at the cells the Textual layout uses |
 | `src/markdown.ts`, `src/highlight.ts` | Assistant Markdown as Rich renders it, and code highlighting |
 | `src/palette.ts` | `tui/theme.toml`'s palette and the widgets' literal colors |
+| `src/widgets/` | Live widgets drawn as cards in the transcript (the `widget` tool and `generative_ui` forms) |
+| `src/expr.ts` | The interpreter for widgets' `{{expressions}}`; agent text never runs as code |
+
+### Adding a widget component
+
+Each component is one file. A display block (`src/widgets/display/`) exports a `DisplayKind`: its `layout` (`card` boxes sit side by side, `inline` ones share a line, `line` ones take full rows), `parse` to check and normalize the agent's object, and `render` to draw rows at a width. A control (`src/widgets/controls/`) exports a `ControlKind`: its first value, how it draws, how ←/→ and Space change it, its value in expressions, and what it submits. Both contracts live in `src/widgets/kit.ts` with the shared tones and gradients. Register the component by type name in `src/widgets/registry.ts`, then allow the type in `coding_agent/tools/generative_ui.py` (`UIBlock` or `UIField.type`) so the server accepts it.
 
 See the [CLI reference](../../docs/reference.md#symphony-serve-and-symphony-attach) and `plan.md` for what the client does not draw yet.

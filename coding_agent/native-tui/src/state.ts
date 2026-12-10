@@ -5,7 +5,7 @@
 
 import type { Payload, RichRow } from "./api.ts"
 import { lookup } from "./text.ts"
-import { createForm, type Form } from "./form.ts"
+import { createWidget, updateWidget, type Widget } from "./widgets/widget.ts"
 
 type Phase = "idle" | "thinking" | "streaming" | "tool" | "paused" | "waiting"
 type Tone = "info" | "warning" | "error" | "success"
@@ -72,6 +72,7 @@ type Item =
   | { kind: "summary"; verb: string; duration: string; calls: ToolCall[]; expanded: boolean }
   | { kind: "complete"; title: string }
   | { kind: "runSummary"; label: string; text: string; event: string }
+  | { kind: "widget"; widget: Widget }
 
 type Process = { kind: "process"; items: Item[]; completed: boolean; thinking: Thinking }
 type Entry = Item | Process
@@ -87,7 +88,7 @@ type Question = {
   // Several choices can be checked with Space; the answer is a JSON list of them.
   multi: boolean
   fallback: string
-  form: Form | null
+  widget: Widget | null
 }
 
 const CHURNING_VERBS = [
@@ -203,7 +204,9 @@ function compactTokens(value: number) {
 }
 
 function grouped(value: number) {
-  return Math.trunc(value).toLocaleString("en-US")
+  const whole = Math.trunc(value)
+  const digits = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return whole < 0 ? `-${digits}` : digits
 }
 
 function previewText(value: unknown, limit = 160) {
@@ -232,6 +235,7 @@ function createState() {
     assistant: null as Extract<Item, { kind: "assistant" }> | null,
     openGroup: null as Extract<Item, { kind: "group" }> | null,
     tools: new Map<string, ToolCall>(),
+    widgets: new Map<string, Widget>(),
     question: null as Question | null,
     banner: null as { title: string; hint: string; until: number } | null,
     busy: false,
@@ -337,6 +341,31 @@ function createState() {
     }
   }
 
+  function placeWidget(widget: Widget) {
+    const item: Item = { kind: "widget", widget }
+    if (state.busy && state.process !== null && !state.process.completed) {
+      hideThinking()
+      processItem(item)
+    } else {
+      mountTranscript(item)
+    }
+  }
+
+  // A widget the agent declared: a new card, or the same id redrawn in place.
+  function showWidget(spec: unknown, reset: boolean) {
+    const id = spec && typeof spec === "object" ? String((spec as Payload).id ?? "") : ""
+    const existing = id ? state.widgets.get(id) : undefined
+    if (existing !== undefined) {
+      updateWidget(existing, spec, reset)
+      return
+    }
+    const widget = createWidget(spec)
+    if (widget !== null) {
+      state.widgets.set(widget.id, widget)
+      placeWidget(widget)
+    }
+  }
+
   function addNotice(text: string, tone: Tone = "info") {
     const notice: Item = { kind: "notice", text, tone }
     if (state.busy && state.process !== null) {
@@ -352,6 +381,9 @@ function createState() {
 
   function updateTool(call: ToolCall) {
     const process = state.process
+    if ((call.name === "widget" || call.name === "generative_ui") && call.status !== "failed") {
+      return
+    }
     if (!EXPLORE_TOOLS.has(call.name)) {
       if (process !== null && process.completed && (call.status === "done" || call.status === "failed")) {
         absorbLate(call)
@@ -819,7 +851,23 @@ function createState() {
         descriptions,
         multi: Boolean(payload.multi_select),
         fallback,
-        form: kind === "generative_ui" ? createForm(payload.ui) : null,
+        widget: null,
+      }
+      if (kind === "generative_ui") {
+        const widget = createWidget(payload.ui, "ask", String(payload.request_id ?? ""))
+        if (widget !== null) {
+          state.question.widget = widget
+          placeWidget(widget)
+        }
+      }
+    },
+    widget_shown(payload) {
+      showWidget(payload.widget, payload.widget && typeof payload.widget === "object" ? (payload.widget as Payload).reset === true : false)
+    },
+    widget_removed(payload) {
+      const widget = state.widgets.get(String(payload.id ?? ""))
+      if (widget !== undefined) {
+        widget.status = "closed"
       }
     },
   }
@@ -867,11 +915,17 @@ function createState() {
       } else if (kind === "group") {
         mountTranscript({ kind: "group", calls: calls(), expanded: false })
       } else if (kind === "summary") {
-        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: calls(), expanded: false })
+        const folded = calls()
+        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: folded.filter((call) => call.name !== "widget"), expanded: false })
+        folded.filter((call) => call.name === "widget" && call.status !== "failed").forEach((call) => replayWidget(call.args))
       } else if (kind === "tool") {
         const call = callFromHistory({ record: item.record, verb: item.verb, reason: item.reason })
         state.tools.set(call.id, call)
-        mountTranscript({ kind: "tool", call })
+        if ((call.name === "widget" || call.name === "generative_ui") && call.status !== "failed") {
+          replayWidget(call.args)
+        } else {
+          mountTranscript({ kind: "tool", call })
+        }
       } else if (kind === "notice") {
         mountTranscript({ kind: "notice", text: String(item.text ?? ""), tone: (String(item.tone ?? "info") as Tone) })
       }
@@ -881,6 +935,17 @@ function createState() {
     changed()
   }
 
+  function replayWidget(args: Record<string, unknown>) {
+    if (args.remove === true) {
+      const widget = state.widgets.get(String(args.id ?? ""))
+      if (widget !== undefined) {
+        widget.status = "closed"
+      }
+      return
+    }
+    showWidget(args, args.reset === true)
+  }
+
   // An empty transcript and run state, for a cleared screen or another session.
   function reset() {
     state.entries = []
@@ -888,6 +953,7 @@ function createState() {
     state.assistant = null
     state.openGroup = null
     state.tools.clear()
+    state.widgets.clear()
     state.question = null
     state.streamText = ""
     state.assistantOpen = false

@@ -151,6 +151,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
+| Move into the newest live widget, then older ones (native client) | `Ctrl+O` |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
 
@@ -334,6 +335,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
 | `generative_ui` | Request values through a declarative interactive form |
+| `widget` | Show, update or remove a live widget in the transcript |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
@@ -354,12 +356,39 @@ when the options do not fit. Other hosts receive one question event at a time;
 for a multi-select question, an answer may be a JSON array of labels or a custom
 text answer. In unattended mode the tool does not wait for input.
 
-`generative_ui` requests a form with text, textarea, number, checkbox, select,
-multiselect, and bounded slider fields. It validates submitted values and returns
+`generative_ui` requests a form of input fields: text, textarea, number,
+checkbox (drawn as a switch), select, segmented (inline pills), multiselect,
+bounded slider (with an optional unit), and rating (1 to 10 stars). Optional
+display blocks sit above the fields: stat, meter, sparkline, badge, text,
+divider, and steps cards. Blocks and fields take a tone (`default`, `primary`,
+`success`, `warn`, `danger`, `info`, `muted`, or `#rrggbb`), and block text,
+values, and tones may embed `{{expressions}}` over field IDs that the native
+client recomputes as you edit, for example `"${{replicas * 38}}/mo"`. The
+client parses expressions with its own small interpreter (arithmetic,
+comparisons, `&&`, `||`, `!`, ternaries, string literals and the helpers `min`,
+`max`, `clamp`, `round`, `floor`, `ceil`, `abs`, `fixed`, `upper`, `lower`,
+`len`); it never runs agent text as code. `submit_label` names the submit
+button. The native client draws the form as a card inline in the transcript and
+moves the keyboard into it. It validates submitted values and returns
 them to the model; it does not approve actions. Forms require a human and fail
 in unattended mode. Hosts receive a `question_asked` event with kind
 `generative_ui` and a declarative `ui` payload; the normal answer is a JSON
 object string mapping field IDs to values. An empty answer cancels the form.
+
+`widget` shows the same blocks and fields as a live card in the transcript
+without blocking the run. The agent calls it again with the same `id` to update
+the card in place (your field values stay unless it passes `reset: true`) and
+with `remove: true` to close it. A widget with fields gets a Send button unless
+it declares its own `actions`. In the native client, press `Ctrl+O` to move into
+the newest live widget (again for older ones, and once more to return to the
+composer), or click it. Inside a widget, ↑/↓ and Tab move between rows, ←/→
+adjust a control or choose a button, Space toggles, typing edits a text field,
+Enter presses the first button, and Esc leaves. Pressing a button sends a chat
+message such as `[widget tuner] apply · Rollout tuner` followed by the field
+values as JSON; it waits in the queue while a run or question is in progress.
+Widgets are display and input only: a button press is an ordinary user message,
+not an approval. The classic interface shows a one-line notice for each widget,
+and a resumed session redraws widgets from their saved tool calls.
 
 ### Paths and shell commands
 

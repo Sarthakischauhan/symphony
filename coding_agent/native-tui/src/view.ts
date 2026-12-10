@@ -8,6 +8,8 @@ import { type Color, type Frame, paint, text, widthOf } from "tui"
 
 import type { RichRow, Welcome } from "./api.ts"
 import type { Menu } from "./menu.ts"
+import { frameWidget, type Target } from "./widgets/frame.ts"
+import type { Widget } from "./widgets/widget.ts"
 import { renderMarkdown } from "./markdown.ts"
 import { APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, WORKING_COLORS } from "./palette.ts"
 import { grouped } from "./state.ts"
@@ -25,8 +27,9 @@ type Click =
   | { kind: "tool"; call: ToolCall }
   | { kind: "fold"; item: Extract<Item, { kind: "group" | "summary" }> }
   | { kind: "recent"; index: number }
+  | { kind: "widget"; widget: Widget; target: Target | null }
 
-type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click }
+type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click; clicks?: (Click | undefined)[] }
 
 // A rendered Rich row from the server as styled segments.
 function richRow(row: RichRow): Row {
@@ -45,6 +48,8 @@ type Hit = {
   columns: number
   choice: number
   click?: Click
+  // Where the row's text starts, for clicks inside it.
+  left?: number
 }
 
 type ViewModel = {
@@ -60,6 +65,9 @@ type ViewModel = {
   queued: string[]
   branch: string
   dirty: boolean
+  // The widget the keyboard is in, and whether to scroll its focused row into view.
+  focus: Widget | null
+  reveal: boolean
 }
 
 const TIPS: [string, string][] = [
@@ -380,7 +388,7 @@ function thinkingRow(thinking: Thinking, now: number): Row {
 }
 
 // One transcript item as rows, with its CSS margins.
-function itemBlock(item: Item, width: number, now: number): Block | null {
+function itemBlock(item: Item, width: number, now: number, focus: Widget | null = null): Block | null {
   const inner = width - GUTTER
   switch (item.kind) {
     case "user": {
@@ -434,6 +442,11 @@ function itemBlock(item: Item, width: number, now: number): Block | null {
         bottom: 1,
         x: GUTTER,
       }
+    case "widget": {
+      const framed = frameWidget(item.widget, Math.min(inner, 110), item.widget === focus)
+      const clicks = framed.targets.map((target): Click => ({ kind: "widget", widget: item.widget, target }))
+      return { rows: framed.rows, top: 1, bottom: 1, x: GUTTER, clicks }
+    }
     case "complete":
       return { rows: [cropRow([{ text: `✓  ${item.title}`, style: { fg: literal.processComplete } }], inner)], top: 0, bottom: 0, x: GUTTER }
     case "runSummary": {
@@ -449,12 +462,12 @@ function itemBlock(item: Item, width: number, now: number): Block | null {
   }
 }
 
-function transcriptBlocks(entries: Entry[], width: number, now: number) {
+function transcriptBlocks(entries: Entry[], width: number, now: number, focus: Widget | null = null) {
   const blocks: Block[] = []
   for (const entry of entries) {
     const items = entry.kind === "process" ? entry.items : [entry]
     for (const item of items) {
-      const block = itemBlock(item, width, now)
+      const block = itemBlock(item, width, now, focus)
       if (block) {
         blocks.push(block)
       }
@@ -472,9 +485,9 @@ function layoutRows(blocks: Block[]) {
     for (let index = 0; index < gap; index++) {
       rows.push({ x: 0, row: [] })
     }
-    for (const row of block.rows) {
-      rows.push({ x: block.x, row, click: block.click })
-    }
+    block.rows.forEach((row, index) => {
+      rows.push({ x: block.x, row, click: block.clicks?.[index] ?? block.click })
+    })
     previousBottom = block.bottom
   }
   return rows
@@ -571,7 +584,8 @@ function formatCost(amount: number) {
     return "$0.00"
   }
   if (amount >= 0.01) {
-    return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const [whole, cents] = amount.toFixed(2).split(".")
+    return `$${grouped(Number(whole))}.${cents}`
   }
   return `$${amount.toFixed(4)}`
 }
@@ -581,7 +595,7 @@ function footerRow(state: AppState["state"], workspace: string, width: number): 
   const approvalShown = question !== null && question.kind === "approval"
   let hint = formatCost(state.metrics.sessionCost)
   if (question !== null) {
-    hint = question.form ? "Ctrl+Enter submit   ↑↓ field   Esc cancel" : approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
+    hint = question.widget ? "ctrl+o widget   ⏎ submit   esc leave" : approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
   }
   const percent = contextPercent(state)
   const label = percent !== null ? `${percent}% context` : "context unknown"
@@ -692,7 +706,7 @@ function drawOptions(
     const highlight = line.choice >= 0 && line.choice === selected
     const bg = highlight ? colors.overlay : surface
     paint(frame, { x: box.x, y, columns, rows: 1 }, { bg: bg as Color })
-    const row = line.row.map((part) => ({ text: part.text, style: { ...part.style, bg, bold: part.style.bold || (highlight && boldHighlight) || undefined } }))
+    const row = line.row.map((part) => ({ text: part.text, style: { ...part.style, bg: part.style.bg ?? bg, bold: part.style.bold || (highlight && boldHighlight) || undefined } }))
     drawRow(frame, box.x + rowPad, y, cropRow(row, columns - rowPad * 2), columns - rowPad * 2)
     if (line.choice >= 0) {
       hits.push({ y, choice: line.choice })
@@ -835,15 +849,26 @@ function draw(frame: Frame, model: ViewModel) {
   if (state.entries.length === 0) {
     lines = welcomeRows(model, inner, transcriptHeight)
   } else {
-    lines = layoutRows(transcriptBlocks(state.entries, inner, model.now))
+    lines = layoutRows(transcriptBlocks(state.entries, inner, model.now, model.focus))
   }
   const maxScroll = Math.max(0, lines.length - transcriptHeight)
-  const offset = Math.max(0, maxScroll - Math.min(model.scroll, maxScroll))
+  let offset = Math.max(0, maxScroll - Math.min(model.scroll, maxScroll))
+  const focus = model.focus
+  if (model.reveal && focus !== null) {
+    const owned = (line: Line) => line.click?.kind === "widget" && line.click.widget === focus
+    const first = lines.findIndex(owned)
+    const row = lines.findIndex((line) => owned(line) && line.click?.kind === "widget" && line.click.target !== null && (line.click.target.focus === focus.focus || (line.click.target.focus < 0 && focus.focus >= focus.fields.length)))
+    if (first >= 0) {
+      const want = row >= 0 ? row : first
+      if (want < offset) offset = Math.max(0, Math.min(first, want - 1))
+      else if (want >= offset + transcriptHeight) offset = Math.min(maxScroll, want - transcriptHeight + 2)
+    }
+  }
   for (let row = 0; row < transcriptHeight && offset + row < lines.length; row++) {
     const line = lines[offset + row]
     drawRow(frame, PAGE + line.x, transcriptTop + row, line.row, inner - line.x)
     if (line.click) {
-      hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click })
+      hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click, left: PAGE + line.x })
     }
   }
 
@@ -852,6 +877,7 @@ function draw(frame: Frame, model: ViewModel) {
     hits,
     menuRows: menuBox?.rows ?? 0,
     maxScroll,
+    scroll: maxScroll - offset,
     transcriptHeight,
   }
 }

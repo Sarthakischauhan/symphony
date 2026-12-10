@@ -1029,14 +1029,16 @@ class QuestionSurface:
                 lines = [form.title, form.description, "Enter one JSON object keyed by field ID; omit optional fields."]
                 for field in form.fields:
                     detail = f"{field.id}: {field.label} ({field.type}, {'required' if field.required else 'optional'})"
-                    if field.type in ("select", "multiselect"):
+                    if field.type in ("select", "multiselect", "segmented"):
                         detail += " — " + ", ".join(f"{o.label}={o.value!r}" for o in field.options)
                     if field.type == "slider":
                         detail += f" — min {field.min}, max {field.max}, step {field.step}, default {field.default}"
+                    if field.type == "rating":
+                        detail += f" — whole number from 1 to {int(field.max)}"
                     if field.placeholder:
                         detail += f" — {field.placeholder}"
                     lines.append(detail)
-                lines.append('Types: text/textarea and select = JSON string; number/slider = number; checkbox = true/false; multiselect = array of option values.')
+                lines.append('Types: text/textarea, select and segmented = JSON string; number/slider/rating = number; checkbox = true/false; multiselect = array of option values.')
                 question = "\n".join(line for line in lines if line)
             choices = []
             default = ""

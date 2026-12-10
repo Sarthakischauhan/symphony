@@ -17,13 +17,16 @@ To run the current `main` branch instead of the published release, clone the rep
 
 When an agent requests a generated form, the classic TUI displays its fields and
 accepts a single JSON object in the composer, keyed by field ID. Text, textarea,
-and select values are strings (select uses the option **value**, not its label);
-number and slider values are JSON numbers; checkboxes are `true` or `false`;
+select, and segmented values are strings (they use the option **value**, not its
+label); number, slider, and rating values are JSON numbers (a rating is a whole
+number of stars); checkboxes are `true` or `false`;
 and multiselect values are arrays of option values. Omit optional fields you do
 not want to supply. Slider values must match the displayed range and step. For
 example: `{"name":"Ada","enabled":true,"colors":["red"]}`. Invalid submissions
-stay in the composer for correction. Generated forms are requests for input, not
-tool approvals; do not enter secrets.
+stay in the composer for correction. The classic TUI does not draw a form's display
+blocks; the native client draws the whole form as a card in the transcript. Live
+widgets from the `widget` tool appear in the classic TUI only as a one-line notice. Generated forms are
+requests for input, not tool approvals; do not enter secrets.
 
 ## Use the library
 

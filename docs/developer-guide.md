@@ -415,6 +415,15 @@ follow-up with the same type. Identity fields (`run_id`, `session_id`,
 
 The coding agent emits `artifact_created` and `artifact_updated` with the artifact manifest and an absolute entry `path`. `artifact_deleted` carries `id`, the removed artifact ID. These events are conditional on session artifact storage.
 
+### Widget events
+
+Symphony Code's `widget` tool emits `widget_shown` with `widget` (the validated
+`id`, `title`, `description`, `blocks`, `fields`, `actions` and `reset`) and the
+`tool_call_id`. Emitting it again with the same `id` updates that widget in
+place. `widget_removed` carries `id` and `tool_call_id`. Hosts that do not draw
+widgets may ignore both. User actions are not events: the native client sends
+them as ordinary user messages that start with `[widget <id>]`.
+
 ### `run_started`
 
 ```json
@@ -909,7 +918,10 @@ Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
 
 Symphony Code's `generative_ui` tool also emits this event with
 `kind: "generative_ui"` and a `ui` object containing the validated title,
-optional description, and field definitions. The answer value is a JSON object
+optional description, `submit_label`, display `blocks`, and field definitions.
+Blocks are display-only and are never submitted; their strings may contain
+`{{expression}}` templates that hosts may evaluate over the current field
+values or show verbatim. The answer value is a JSON object
 string keyed by field ID; the tool validates the submitted values before
 returning them to the model. An empty answer cancels the request with an error.
 This interaction is not an approval and does not authorize side effects.

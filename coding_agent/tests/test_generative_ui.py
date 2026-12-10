@@ -52,3 +52,54 @@ def test_invalid_schema_and_unattended(tmp_path):
     assert "generative_ui" in {tool.name for tool in build_tools(tmp_path)}
     with pytest.raises(ValueError, match="no human"):
         asyncio.run(GenerativeUITool(str(tmp_path), unattended=True).execute(sink=EventSink(), args=form()))
+
+
+def panel():
+    return {"title": "Tuner", "submit_label": "Apply", "blocks": [
+        {"type": "stat", "label": "Cost", "value": "${{replicas * 38}}", "delta": "+4", "tone": "success"},
+        {"type": "meter", "label": "Exposure", "value": "{{canary}}", "unit": "%",
+         "tone": "{{canary > 50 ? 'danger' : 'info'}}"},
+        {"type": "sparkline", "label": "p95", "values": [1, 3, 2], "tone": "#ff6ac1"},
+        {"type": "badge", "text": "beta"}, {"type": "text", "content": "hi"}, {"type": "divider"},
+        {"type": "steps", "items": [{"label": "Plan", "status": "done"}, {"label": "Ship"}]},
+    ], "fields": [
+        {"id": "replicas", "label": "Replicas", "type": "slider", "min": 1, "max": 16, "step": 1,
+         "default": 4, "unit": "pods", "tone": "primary"},
+        {"id": "canary", "label": "Canary", "type": "number"},
+        {"id": "region", "label": "Region", "type": "segmented",
+         "options": [{"label": "US", "value": "us"}, {"label": "EU", "value": "eu"}]},
+        {"id": "stars", "label": "Confidence", "type": "rating", "max": 5},
+    ]}
+
+
+def test_panel_blocks_and_new_fields_round_trip():
+    form = GenerativeUIArgs.model_validate(panel())
+    dumped = form.model_dump()
+    assert [block["type"] for block in dumped["blocks"]] == ["stat", "meter", "sparkline", "badge", "text", "divider", "steps"]
+    assert dumped["blocks"][6]["items"][1]["status"] == "pending"
+    assert dumped["fields"][3]["max"] == 5
+    assert validate_submission(form, json.dumps({"replicas": 5, "canary": 30, "region": "eu", "stars": 4})) == {
+        "replicas": 5, "canary": 30, "region": "eu", "stars": 4}
+    for bad in ({"stars": 6}, {"stars": 4.0}, {"stars": True}, {"region": "asia"}):
+        with pytest.raises(ValueError):
+            validate_submission(form, json.dumps({"replicas": 5, "canary": 30, "region": "eu", "stars": 4} | bad))
+
+
+@pytest.mark.parametrize("change", [
+    lambda data: data["blocks"][0].update(tone="red"),
+    lambda data: data["blocks"][0].update(type="script"),
+    lambda data: data["blocks"][1].update(min=10, max=5),
+    lambda data: data["blocks"][2].update(values=[1]),
+    lambda data: data["blocks"][3].update(text="\x1b]52;c;x\x07"),
+    lambda data: data["fields"][3].update(max=11),
+    lambda data: data["fields"][3].update(default=0),
+    lambda data: data["fields"][3].update(step=1),
+    lambda data: data["fields"][2].update(unit="x"),
+    lambda data: data["fields"][2].update(options=[]),
+    lambda data: data.update(blocks=[{"type": "badge", "text": "x"}] * 25),
+])
+def test_panel_rejects_bad_specs(change):
+    data = panel()
+    change(data)
+    with pytest.raises(ValidationError):
+        GenerativeUIArgs.model_validate(data)

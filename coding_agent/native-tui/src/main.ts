@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs"
 import { type Frame, type Key, matchesShortcut, runApp, Textarea, text } from "tui"
 
 import { type Catalog, createClient, type Payload } from "./api.ts"
-import { formMenu, formMoveOption, formSubmission, formToggle } from "./form.ts"
+import { actionMessage, focusRow, interactive, submission, widgetKey, type Action, type Widget } from "./widgets/widget.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
 import { applyPalette, colors } from "./palette.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
@@ -40,7 +40,6 @@ let filesQuery: string | null = null
 let filesStale = true
 let menu: Menu | null = null
 let checked = new Set<string>()
-let formSavedDraft: string | null = null
 let setPrompt: ((value: string) => void) | null = null
 let columns = 100
 let reloadQueued = false
@@ -66,6 +65,8 @@ const model: ViewModel = {
   queued: queue,
   branch: "",
   dirty: false,
+  focus: null,
+  reveal: false,
 }
 
 function now() {
@@ -106,8 +107,8 @@ function displayPath(path: string) {
 function refreshMenu() {
   const question = state.question
   let next: Menu | null = null
-  if (question?.form) {
-    next = formMenu(question.form)
+  if (question?.widget) {
+    next = null
   } else if (question !== null && question.kind !== "approval") {
     next = questionMenu(question, checked)
   } else if (question === null) {
@@ -132,7 +133,7 @@ function refreshMenu() {
   }
   // Keep the highlight when the same list is shown again.
   if (next !== null && menu !== null && next.kind === menu.kind && next.values.join("\n") === menu.values.join("\n")) {
-    if (next.kind !== "form") next.selected = menu.selected
+    next.selected = menu.selected
     next.offset = menu.offset
   }
   menu = next
@@ -169,6 +170,82 @@ function chooseMenu(submit: boolean) {
   return true
 }
 
+// --- widgets in the transcript --------------------------------------------------------
+
+function widgetsInView() {
+  const found: Widget[] = []
+  for (const entry of state.entries) {
+    for (const item of entry.kind === "process" ? entry.items : [entry]) {
+      if (item.kind === "widget" && interactive(item.widget)) found.push(item.widget)
+    }
+  }
+  return found
+}
+
+function focusWidget(widget: Widget | null) {
+  model.focus = widget
+  model.reveal = widget !== null
+}
+
+// Ctrl+O: into the newest widget, then on to older ones, then back out to the composer.
+function cycleWidgets() {
+  const widgets = widgetsInView()
+  if (!widgets.length) {
+    presenter.showBanner("No live widgets", "An agent shows them with the widget tool", 2)
+    return
+  }
+  const at = model.focus === null ? -1 : widgets.indexOf(model.focus)
+  focusWidget(at === 0 ? null : at < 0 ? widgets[widgets.length - 1] : widgets[at - 1])
+}
+
+function runAction(widget: Widget, action: Action) {
+  if (widget.mode === "ask") {
+    if (state.question?.widget !== widget) return
+    if (action.id === "cancel") {
+      widget.status = "cancelled"
+      focusWidget(null)
+      void answer("")
+      return
+    }
+    const values = submission(widget)
+    if (values === null) {
+      model.reveal = true
+      return
+    }
+    widget.status = "submitted"
+    focusWidget(null)
+    void answer(values)
+    return
+  }
+  const values = submission(widget)
+  if (values === null) {
+    model.reveal = true
+    return
+  }
+  widget.status = "sent"
+  widget.sent = action.label
+  sendMessage(actionMessage(widget, action, values))
+}
+
+function widgetKeys(key: Key) {
+  const widget = model.focus
+  if (widget === null) return false
+  if (!interactive(widget)) {
+    focusWidget(null)
+    return false
+  }
+  if (matchesShortcut(key, "ctrl+c") || matchesShortcut(key, "ctrl+q") || matchesShortcut(key, "ctrl+d")) return false
+  if (matchesShortcut(key, "ctrl+o")) {
+    cycleWidgets()
+    return true
+  }
+  const effect = widgetKey(widget, key)
+  if (effect.kind === "blur") focusWidget(null)
+  else if (effect.kind === "action") runAction(widget, effect.action)
+  else model.reveal = true
+  return true
+}
+
 function prompt(value: string) {
   draft = value
   setPrompt?.(value)
@@ -187,36 +264,12 @@ function composerKeys(key: Key) {
   if (open !== null) {
     return screenKey(key)
   }
-  const form = state.question?.form
-  if (form) {
-    if (matchesShortcut(key, "escape")) { void answer(""); return true }
-    const field = form.fields[form.selected]
-    if (isCtrlEnter(key)) {
-      if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = draft
-      const value = formSubmission(form)
-      if (value !== null) { void answer(value) }
-      else refreshMenu()
-      return true
-    }
-    if (matchesShortcut(key, "up") || matchesShortcut(key, "down") || matchesShortcut(key, "tab")) {
-      if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = draft
-      const step = matchesShortcut(key, "up") ? -1 : 1
-      form.selected = (form.selected + step + form.fields.length) % form.fields.length
-      const next = form.fields[form.selected]
-      form.option = Math.max(0, next.options.findIndex(o => o.value === form.values[next.id]))
-      prompt(["text", "textarea", "number"].includes(next.type) ? String(form.values[next.id]) : "")
-      return true
-    }
-    if (matchesShortcut(key, "left") || matchesShortcut(key, "right")) {
-      if (["select", "multiselect", "slider"].includes(field.type)) {
-        formMoveOption(form, matchesShortcut(key, "left") ? -1 : 1); refreshMenu(); return true
-      }
-    }
-    if (matchesShortcut(key, "space") && ["checkbox", "multiselect"].includes(field.type)) {
-      formToggle(form); refreshMenu(); return true
-    }
-    if (matchesShortcut(key, "enter") && field.type !== "textarea") return true
-    return !["text", "textarea", "number"].includes(field.type)
+  if (widgetKeys(key)) {
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+o")) {
+    cycleWidgets()
+    return true
   }
   if (isCtrlEnter(key)) {
     submitPrompt(draft)
@@ -301,11 +354,6 @@ const app = runApp({
         style: draft ? { fg: colors.foreground, bg: colors.background } : { bg: colors.background },
         onValueChange: (value) => {
           draft = value
-          const form = state.question?.form
-          if (form) {
-            const field = form.fields[form.selected]
-            if (["text", "textarea", "number"].includes(field.type)) form.values[field.id] = value
-          }
           lastInput = now()
           refreshMenu()
         },
@@ -319,6 +367,10 @@ const app = runApp({
         model.composerRows = Math.max(1, Math.min(10, root.api.rows(columns)))
         const layout = draw(frame, model)
         maxScroll = layout.maxScroll
+        if (model.reveal) {
+          scroll = layout.scroll
+          model.reveal = false
+        }
         pageRows = Math.max(1, layout.transcriptHeight - 1)
         hits = layout.hits
         Textarea.Field(root, layout.field)
@@ -385,10 +437,6 @@ function onKey(key: Key, frame: Frame) {
     return true
   }
   if (matchesShortcut(key, "escape") || matchesShortcut(key, "ctrl+x")) {
-    if (matchesShortcut(key, "escape") && state.question?.form) {
-      void answer("")
-      return true
-    }
     const question = state.question
     if (question !== null && question.kind === "approval") {
       void answer(question.choices.includes("Deny") ? "Deny" : "")
@@ -478,7 +526,23 @@ function onMouse(key: Key, frame: Frame) {
     editQueued()
   } else if (hit.kind === "transcript" && hit.click !== undefined) {
     const click = hit.click
-    if (click.kind === "fold") {
+    if (click.kind === "widget") {
+      const widget = click.widget
+      if (interactive(widget)) {
+        model.focus = widget
+        const target = click.target
+        if (target !== null && target.focus >= 0) {
+          focusRow(widget, target.focus)
+        } else if (target !== null) {
+          const x = mouse.x - (hit.left ?? hit.x) - 1
+          const button = target.buttons.find((b) => x >= b.x && x < b.x + b.columns)
+          if (button !== undefined) {
+            focusRow(widget, widget.fields.length + button.index)
+            runAction(widget, widget.actions[button.index])
+          }
+        }
+      }
+    } else if (click.kind === "fold") {
       click.item.expanded = !click.item.expanded
       presenter.changed()
     } else if (click.kind === "tool") {
@@ -538,10 +602,9 @@ async function answer(value: string) {
     return
   }
   state.question = null
-  if (question.form && formSavedDraft !== null) {
-    const saved = formSavedDraft
-    formSavedDraft = null
-    prompt(saved)
+  if (question.widget !== null) {
+    if (question.widget.status === "waiting") question.widget.status = value ? "submitted" : "cancelled"
+    if (model.focus === question.widget) focusWidget(null)
   }
   checked = new Set()
   closeMenu()
@@ -591,6 +654,15 @@ function submitPrompt(value: string) {
     return
   }
   void runTurn(textValue)
+}
+
+// A message from a widget: never an answer to a pending question.
+function sendMessage(value: string) {
+  if (state.busy || state.question !== null) {
+    queue.push(value)
+    return
+  }
+  void runTurn(value)
 }
 
 function sendQueuedNow() {
@@ -923,11 +995,9 @@ function onEvent(event: string, payload: Payload) {
   presenter.handle(event, payload)
   if (state.question !== asking) {
     checked = new Set()
-    const form = state.question?.form
-    if (form) {
-      formSavedDraft = draft
-      const field = form.fields[0]
-      prompt(["text", "textarea", "number"].includes(field.type) ? String(form.values[field.id]) : "")
+    const widget = state.question?.widget
+    if (widget) {
+      focusWidget(widget)
     }
     refreshMenu()
   }

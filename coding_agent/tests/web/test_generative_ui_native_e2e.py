@@ -1,9 +1,10 @@
-"""Real loopback server and native terminal round-trip, without provider credentials.
+"""Real loopback server and native terminal round-trips, without provider credentials.
 
 Run: uv run pytest -q coding_agent/tests/web/test_generative_ui_native_e2e.py
 Requires Node 24+ and `cd coding_agent/native-tui && npm ci`.
 """
 
+import contextlib
 import fcntl
 import json
 import os
@@ -33,11 +34,58 @@ FORM = {
         {"id": "replicas", "label": "Replicas", "type": "slider", "min": 1, "max": 10, "step": 1, "default": 3},
     ],
 }
+WIDGET = {
+    "id": "tuner",
+    "title": "Rollout tuner",
+    "blocks": [{"type": "stat", "label": "Cost", "value": "${{replicas * 38}}/mo", "tone": "success"}],
+    "fields": [
+        {"id": "replicas", "label": "Replicas", "type": "slider", "min": 1, "max": 10, "step": 1, "default": 3},
+        {"id": "region", "label": "Region", "type": "segmented",
+         "options": [{"label": "US", "value": "us"}, {"label": "EU", "value": "eu"}]},
+    ],
+    "actions": [{"id": "apply", "label": "Apply"}],
+}
 
 
-@pytest.mark.slow
-@pytest.mark.skipif(os.name != "posix", reason="requires a Unix PTY")
-def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch):
+class Terminal:
+    def __init__(self, process, master, registry):
+        import pyte
+
+        self.process, self.master, self.registry = process, master, registry
+        self.screen = pyte.Screen(120, 40)
+        self.stream = pyte.ByteStream(self.screen)
+        self.output = bytearray()
+
+    def text(self):
+        return "\n".join(self.screen.display)
+
+    def has_line(self, *parts):
+        return any(all(part in line for part in parts) for line in self.screen.display)
+
+    def write(self, data: bytes):
+        os.write(self.master, data)
+
+    def wait_for(self, predicate, description, timeout=25):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            if self.process.poll() is not None:
+                break
+            ready, _, _ = select.select([self.master], [], [], 0.1)
+            if ready:
+                try:
+                    chunk = os.read(self.master, 65536)
+                    self.output.extend(chunk)
+                    self.stream.feed(chunk)
+                except OSError:
+                    break
+        pytest.fail(f"Timed out waiting for {description}; exit={self.process.poll()}; screen:\n" + self.text()
+                    + f"\nterminal tail={bytes(self.output[-2000:])!r}")
+
+
+@contextlib.contextmanager
+def native_terminal(tmp_path, monkeypatch, scripts):
     node = shutil.which("node")
     if not node or not (NATIVE / "node_modules").is_dir():
         pytest.skip("requires Node 24+ and native-tui npm dependencies")
@@ -45,7 +93,7 @@ def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch
     if major < 24:
         pytest.skip("native client requires Node 24+")
 
-    registry = ScriptedRegistry({"make a form": [[("generative_ui", FORM)]]})
+    registry = ScriptedRegistry(scripts)
     registry.namespaces = lambda: ["fake"]
     monkeypatch.setattr(core_ai, "build_default_registry", lambda: registry)
     monkeypatch.setattr(core_ai, "default_model_id", lambda registry, model: "fake:test")
@@ -65,51 +113,10 @@ def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch
     process = subprocess.Popen([node, str(NATIVE / "src/main.ts")], stdin=slave, stdout=slave, stderr=slave,
                                env=env, cwd=NATIVE, start_new_session=True)
     os.close(slave)
-    output = bytearray()
-    import pyte
-    screen = pyte.Screen(120, 40)
-    stream = pyte.ByteStream(screen)
-
-    def wait_for(predicate, description, timeout=25):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if predicate():
-                return
-            if process.poll() is not None:
-                break
-            ready, _, _ = select.select([master], [], [], 0.1)
-            if ready:
-                try:
-                    chunk = os.read(master, 65536)
-                    output.extend(chunk)
-                    stream.feed(chunk)
-                except OSError:
-                    break
-        pytest.fail(f"Timed out waiting for {description}; exit={process.poll()}; screen:\n" + "\n".join(screen.display) + f"\nterminal tail={bytes(output[-2000:])!r}")
-
+    terminal = Terminal(process, master, registry)
     try:
-        # Submit through the client so it tracks the run used to answer the form.
-        wait_for(lambda: bool(web.backend.sessions) and "Ask Symphony" in "\n".join(screen.display), "native composer")
-        os.write(master, b"make a form")
-        wait_for(lambda: "make a form" in "\n".join(screen.display), "prompt text")
-        os.write(master, b"\r")
-        wait_for(lambda: "Ctrl+Enter submit" in "\n".join(screen.display), "interactive form")
-        os.write(master, b"checkout")
-        wait_for(lambda: "Service name *: checkout" in "\n".join(screen.display), "service text")
-        os.write(master, b"\t")
-        # Selection uses a distinct background; wait for its rendered change.
-        wait_for(lambda: any("Replicas *:" in line and screen.buffer[y][6].bg == "262626"
-                             for y, line in enumerate(screen.display)), "slider selection")
-        os.write(master, b"\x1b[C")  # increment slider from 3 to 4
-        wait_for(lambda: any("Replicas *:" in line and "  4  (1–10)" in line
-                             for line in screen.display), "slider value 4")
-        os.write(master, b"\x1b[13;5u")  # Kitty CSI-u Ctrl+Enter
-        wait_for(lambda: any(m.role == "tool" for call in registry.calls for m in call),
-                 "tool result reaching the model")
-        tool_messages = [m for call in registry.calls for m in call if m.role == "tool"]
-        from core_ai.content import text_from_content
-
-        assert json.loads(text_from_content(tool_messages[-1].content)) == {"values": {"service": "checkout", "replicas": 4}}
+        terminal.wait_for(lambda: bool(web.backend.sessions) and "Ask Symphony" in terminal.text(), "native composer")
+        yield terminal
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
@@ -120,3 +127,59 @@ def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch
             process.wait(timeout=5)
         os.close(master)
         web.close()
+
+
+def submit(terminal: Terminal, prompt: str):
+    terminal.write(prompt.encode())
+    terminal.wait_for(lambda: prompt in terminal.text(), "prompt text")
+    terminal.write(b"\r")
+
+
+def tool_messages(registry):
+    from core_ai.content import text_from_content
+
+    return [text_from_content(m.content) for call in registry.calls for m in call if m.role == "tool"]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(os.name != "posix", reason="requires a Unix PTY")
+def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch):
+    with native_terminal(tmp_path, monkeypatch, {"make a form": [[("generative_ui", FORM)]]}) as terminal:
+        submit(terminal, "make a form")
+        terminal.wait_for(lambda: "waiting for you" in terminal.text(), "inline form widget")
+        assert "Generative Ui" not in terminal.text()
+        terminal.write(b"checkout")
+        terminal.wait_for(lambda: terminal.has_line("Service name *", "▏checkout"), "service text")
+        terminal.write(b"\t")
+        terminal.wait_for(lambda: terminal.has_line("▌ Replicas *"), "slider focus")
+        terminal.write(b"\x1b[C")
+        terminal.wait_for(lambda: terminal.has_line("Replicas *", " 4   1–10"), "slider value 4")
+        terminal.write(b"\x1b[13;5u")  # Kitty CSI-u Ctrl+Enter
+        terminal.wait_for(lambda: tool_messages(terminal.registry), "tool result reaching the model")
+        assert json.loads(tool_messages(terminal.registry)[-1]) == {"values": {"service": "checkout", "replicas": 4}}
+        terminal.wait_for(lambda: "✓ submitted" in terminal.text(), "submitted widget")
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(os.name != "posix", reason="requires a Unix PTY")
+def test_live_widget_sends_actions_as_messages(tmp_path, monkeypatch):
+    from core_ai.content import text_from_content
+
+    with native_terminal(tmp_path, monkeypatch, {"show a widget": [[("widget", WIDGET)]]}) as terminal:
+        submit(terminal, "show a widget")
+        terminal.wait_for(lambda: "Rollout tuner" in terminal.text() and "$114/mo" in terminal.text(), "inline widget")
+        terminal.wait_for(lambda: "all done" in terminal.text(), "run finished")
+        terminal.write(b"\x0f")  # Ctrl+O
+        terminal.wait_for(lambda: terminal.has_line("▌ Replicas *"), "widget focus")
+        terminal.write(b"\x1b[C\x1b[C")
+        terminal.wait_for(lambda: "$190/mo" in terminal.text(), "live expression")
+        terminal.write(b"\x1b[B\x1b[C")
+        terminal.wait_for(lambda: terminal.has_line("▌ Region"), "segment focus")
+        terminal.write(b"\r")
+        def widget_messages():
+            return [text_from_content(m.content) for call in terminal.registry.calls for m in call
+                    if m.role == "user" and text_from_content(m.content).startswith("[widget tuner]")]
+
+        terminal.wait_for(widget_messages, "widget action reaching the model")
+        assert widget_messages()[-1] == '[widget tuner] apply · Rollout tuner\n{"replicas":5,"region":"eu"}'
+        terminal.wait_for(lambda: "[widget tuner] apply" in terminal.text(), "widget message in the transcript")
