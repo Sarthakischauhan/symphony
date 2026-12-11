@@ -8,10 +8,10 @@ import { writeFileSync } from "node:fs"
 import { type Frame, type Key, matchesShortcut, runApp, Textarea, text } from "tui"
 
 import { type Catalog, createClient, type Payload } from "./api.ts"
-import { actionMessage, focusRow, interactive, submission, widgetKey, type Action, type Widget } from "./widgets/widget.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
 import { applyPalette, colors } from "./palette.ts"
-import type { Placement, UiCard } from "./cards.ts"
+import type { Placement, UiCard } from "./ui/cards.ts"
+import type { Hooks } from "./ui/render.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
 import { createState, recordOf, type ToolCall } from "./state.ts"
 import { draw, type Hit, type Recent, type ViewModel } from "./view.ts"
@@ -53,7 +53,7 @@ let currentFrame: Frame | null = null
 let focusPrompt = false
 // json-render, loaded once the client is up (see loadGenui).
 type Genui = {
-  draw: (frame: Frame, placements: Placement[], onChange: () => void, onExit: (card: UiCard, outcome: unknown) => void) => void
+  draw: (frame: Frame, placements: Placement[], hooks: Hooks) => void
   firstFocus: (frame: Frame, card: UiCard) => string | null
 }
 let genui: Genui | null = null
@@ -76,8 +76,7 @@ const model: ViewModel = {
   queued: queue,
   branch: "",
   dirty: false,
-  focus: null,
-  reveal: false,
+  reveal: null,
 }
 
 function now() {
@@ -118,9 +117,7 @@ function displayPath(path: string) {
 function refreshMenu() {
   const question = state.question
   let next: Menu | null = null
-  if (question?.widget) {
-    next = null
-  } else if (question !== null && question.kind !== "approval") {
+  if (question !== null && question.kind !== "approval") {
     next = questionMenu(question, checked)
   } else if (question === null) {
     const mention = activeMention(draft)
@@ -181,37 +178,20 @@ function chooseMenu(submit: boolean) {
   return true
 }
 
-// --- widgets in the transcript --------------------------------------------------------
+// --- interfaces in the transcript ----------------------------------------------------
 
-function widgetsInView() {
-  const found: Widget[] = []
-  for (const entry of state.entries) {
-    for (const item of entry.kind === "process" ? entry.items : [entry]) {
-      if (item.kind === "widget" && interactive(item.widget)) found.push(item.widget)
-    }
-  }
-  return found
-}
-
-function focusWidget(widget: Widget | null) {
-  model.focus = widget
-  model.reveal = widget !== null
-}
-
-// What Ctrl+O can move into, oldest first: live widgets, and show_ui cards that still take input.
-type Target = { kind: "widget"; widget: Widget } | { kind: "card"; card: UiCard; id: string }
+// What Ctrl+O can move into, oldest first: generate_ui cards that still take input.
+type Target = { card: UiCard; id: string }
 
 function targetsInView() {
   const found: Target[] = []
   for (const entry of state.entries) {
     for (const item of entry.kind === "process" ? entry.items : [entry]) {
-      if (item.kind === "widget" && interactive(item.widget)) {
-        found.push({ kind: "widget", widget: item.widget })
-      } else if (item.kind === "ui" && item.card.status !== "done" && currentFrame !== null && genui !== null) {
+      if (item.kind === "ui" && item.card.status !== "done" && currentFrame !== null && genui !== null) {
         const focus = genui.firstFocus
         const id = focus(currentFrame, item.card)
         if (id !== null) {
-          found.push({ kind: "card", card: item.card, id })
+          found.push({ card: item.card, id })
         }
       }
     }
@@ -222,72 +202,23 @@ function targetsInView() {
 // The card that has the keys, if any: tui's focus is on one of its parts.
 function focusedCard(targets: Target[]) {
   const focused = currentFrame?.focused ?? "prompt"
-  return targets.findIndex((target) => target.kind === "card" && focused.startsWith(target.id.slice(0, target.id.indexOf(":") + 1)))
+  return targets.findIndex((target) => focused.startsWith(target.id.slice(0, target.id.indexOf(":") + 1)))
 }
 
-// Ctrl+O: into the newest widget or card, then on to older ones, then back out to the composer.
-function cycleWidgets() {
+// Ctrl+O: into the newest card, then on to older ones, then back out to the composer.
+function cycleCards() {
   const targets = targetsInView()
   if (!targets.length) {
-    presenter.showBanner("No live widgets", "An agent shows them with the widget and show_ui tools", 2)
+    presenter.showBanner("No live interfaces", "An agent draws them with the generate_ui tool", 2)
     return
   }
-  const card = focusedCard(targets)
-  const at = card >= 0 ? card : model.focus === null ? -1 : targets.findIndex((target) => target.kind === "widget" && target.widget === model.focus)
+  const at = focusedCard(targets)
   const next = at === 0 ? null : at < 0 ? targets[targets.length - 1] : targets[at - 1]
-  focusWidget(next !== null && next.kind === "widget" ? next.widget : null)
+  model.reveal = next !== null ? next.card : null
   if (currentFrame !== null) {
-    currentFrame.focused = next !== null && next.kind === "card" ? next.id : "prompt"
+    currentFrame.focused = next !== null ? next.id : "prompt"
   }
   app.redraw()
-}
-
-function runAction(widget: Widget, action: Action) {
-  if (widget.mode === "ask") {
-    if (state.question?.widget !== widget) return
-    if (action.id === "cancel") {
-      widget.status = "cancelled"
-      focusWidget(null)
-      void answer("")
-      return
-    }
-    const values = submission(widget)
-    if (values === null) {
-      model.reveal = true
-      return
-    }
-    widget.status = "submitted"
-    focusWidget(null)
-    void answer(values)
-    return
-  }
-  const values = submission(widget)
-  if (values === null) {
-    model.reveal = true
-    return
-  }
-  widget.status = "sent"
-  widget.sent = action.label
-  sendMessage(actionMessage(widget, action, values))
-}
-
-function widgetKeys(key: Key) {
-  const widget = model.focus
-  if (widget === null) return false
-  if (!interactive(widget)) {
-    focusWidget(null)
-    return false
-  }
-  if (matchesShortcut(key, "ctrl+c") || matchesShortcut(key, "ctrl+q") || matchesShortcut(key, "ctrl+d")) return false
-  if (matchesShortcut(key, "ctrl+o")) {
-    cycleWidgets()
-    return true
-  }
-  const effect = widgetKey(widget, key)
-  if (effect.kind === "blur") focusWidget(null)
-  else if (effect.kind === "action") runAction(widget, effect.action)
-  else model.reveal = true
-  return true
 }
 
 function prompt(value: string) {
@@ -308,11 +239,8 @@ function composerKeys(key: Key) {
   if (open !== null) {
     return screenKey(key)
   }
-  if (widgetKeys(key)) {
-    return true
-  }
   if (matchesShortcut(key, "ctrl+o")) {
-    cycleWidgets()
+    cycleCards()
     return true
   }
   if (isCtrlEnter(key)) {
@@ -411,9 +339,9 @@ const app = runApp({
         model.composerRows = Math.max(1, Math.min(10, root.api.rows(columns)))
         const layout = draw(frame, model)
         maxScroll = layout.maxScroll
-        if (model.reveal) {
+        if (model.reveal !== null) {
           scroll = layout.scroll
-          model.reveal = false
+          model.reveal = null
         }
         pageRows = Math.max(1, layout.transcriptHeight - 1)
         hits = layout.hits
@@ -425,8 +353,8 @@ const app = runApp({
           const card = state.focusCard
           state.focusCard = null
           state.question = {
-            requestId: card.requestId, question: card.title, choices: [], kind: "", tool: "show_ui",
-            selected: 0, descriptions: {}, multi: false, fallback: "", widget: null,
+            requestId: card.requestId, question: card.title, choices: [], kind: "", tool: "generate_ui",
+            selected: 0, descriptions: {}, multi: false, fallback: "",
           }
           card.requestId = ""
         }
@@ -434,7 +362,7 @@ const app = runApp({
           const focus = genui.firstFocus
           const id = focus(frame, state.focusCard)
           if (id !== null) {
-            focusWidget(null)
+            model.reveal = state.focusCard
             frame.focused = id
             state.focusCard = null
           }
@@ -506,7 +434,7 @@ function onKey(key: Key, frame: Frame) {
     return true
   }
   if (matchesShortcut(key, "ctrl+o") && frame.focused !== "prompt") {
-    cycleWidgets()
+    cycleCards()
     return true
   }
   if (matchesShortcut(key, "escape") && frame.focused !== "prompt") {
@@ -605,23 +533,7 @@ function onMouse(key: Key, frame: Frame) {
     editQueued()
   } else if (hit.kind === "transcript" && hit.click !== undefined) {
     const click = hit.click
-    if (click.kind === "widget") {
-      const widget = click.widget
-      if (interactive(widget)) {
-        model.focus = widget
-        const target = click.target
-        if (target !== null && target.focus >= 0) {
-          focusRow(widget, target.focus)
-        } else if (target !== null) {
-          const x = mouse.x - (hit.left ?? hit.x) - 1
-          const button = target.buttons.find((b) => x >= b.x && x < b.x + b.columns)
-          if (button !== undefined) {
-            focusRow(widget, widget.fields.length + button.index)
-            runAction(widget, widget.actions[button.index])
-          }
-        }
-      }
-    } else if (click.kind === "fold") {
+    if (click.kind === "fold") {
       click.item.expanded = !click.item.expanded
       presenter.changed()
     } else if (click.kind === "tool") {
@@ -681,10 +593,6 @@ async function answer(value: string) {
     return
   }
   state.question = null
-  if (question.widget !== null) {
-    if (question.widget.status === "waiting") question.widget.status = value ? "submitted" : "cancelled"
-    if (model.focus === question.widget) focusWidget(null)
-  }
   checked = new Set()
   closeMenu()
   state.phase = "thinking"
@@ -706,7 +614,7 @@ function drawCards(frame: Frame, placements: Placement[]) {
   }
   if (genui !== null) {
     const draw = genui.draw
-    draw(frame, placements, () => app.redraw(), cardExited)
+    draw(frame, placements, { changed: () => app.redraw(), exited: cardExited, sent: cardSent })
     return
   }
   for (const { card, rect, clip } of placements) {
@@ -724,7 +632,15 @@ function drawCards(frame: Frame, placements: Placement[]) {
   }
 }
 
-// A show_ui card ran its exit action: a waiting one answers the run with its result and state.
+// A card's send action ran: the agent hears of it as a message, after any run in progress, and the
+// keys go back to the composer, as after a message the user typed. Ctrl+O goes back into the card.
+function cardSent(card: UiCard, name: string, values: unknown) {
+  focusPrompt = true
+  sendMessage(`[ui ${card.id}] ${name} ${JSON.stringify(values ?? {})}`)
+  app.redraw()
+}
+
+// A generate_ui card ran its exit action: a waiting one answers the run with its result and state.
 function cardExited(card: UiCard, outcome: unknown) {
   focusPrompt = true
   const requestId = card.requestId
@@ -775,7 +691,7 @@ function submitPrompt(value: string) {
   void runTurn(textValue)
 }
 
-// A message from a widget: never an answer to a pending question.
+// A message from an interface: never an answer to a pending question.
 function sendMessage(value: string) {
   if (state.busy || state.question !== null) {
     queue.push(value)
@@ -1114,10 +1030,6 @@ function onEvent(event: string, payload: Payload) {
   presenter.handle(event, payload)
   if (state.question !== asking) {
     checked = new Set()
-    const widget = state.question?.widget
-    if (widget) {
-      focusWidget(widget)
-    }
     refreshMenu()
   }
   app.redraw()
@@ -1198,7 +1110,7 @@ function loadGenui() {
     return
   }
   genuiLoading = true
-  void import("./genui.ts")
+  void import("./ui/render.ts")
     .then((module) => {
       const draw = module.drawCards
       const firstFocus = module.firstFocus

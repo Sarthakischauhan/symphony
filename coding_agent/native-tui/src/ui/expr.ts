@@ -1,5 +1,6 @@
-// A small expression language for {{...}} in generated panels. Agent text is parsed here and
-// only ever evaluated by this interpreter: no eval, no property access, a fixed set of helpers.
+// A small expression language for {"$calc": "...{{expr}}..."} props in generated interfaces, over the
+// card's top-level state. Agent text is parsed here and only ever evaluated by this interpreter: no
+// eval, no property access, a fixed set of helpers.
 
 export type Value = number | string | boolean | string[]
 export type Scope = Record<string, Value>

@@ -406,8 +406,8 @@ class EventPresenter:
             "artifact_created": self._on_artifact_created,
             "artifact_updated": self._on_artifact_updated,
             "artifact_deleted": self._on_artifact_deleted,
-            "widget_shown": self._on_widget_shown,
-            "widget_removed": self._on_widget_removed,
+            "ui_shown": self._on_ui_shown,
+            "ui_removed": self._on_ui_removed,
             "auto_decision": self._on_auto_decision,
             "run_started": self._on_run_started,
             "run_completed": self._on_run_completed,
@@ -519,14 +519,13 @@ class EventPresenter:
             self.view.remove_artifact(identifier)
             self.view.add_notice(f"Artifact deleted · {identifier}")
 
-    def _on_widget_shown(self, payload: Mapping[str, Any]) -> None:
-        widget = payload.get("widget")
-        if isinstance(widget, Mapping) and isinstance(widget.get("title"), str):
-            self.view.add_notice(f"Widget · {widget['title']} · interactive in the native client (symphony)")
+    def _on_ui_shown(self, payload: Mapping[str, Any]) -> None:
+        if isinstance(payload.get("title"), str) and not payload.get("wait"):
+            self.view.add_notice(f"Interface · {payload['title']} · drawn in the native client (symphony)")
 
-    def _on_widget_removed(self, payload: Mapping[str, Any]) -> None:
+    def _on_ui_removed(self, payload: Mapping[str, Any]) -> None:
         if isinstance(payload.get("id"), str):
-            self.view.add_notice(f"Widget closed · {payload['id']}")
+            self.view.add_notice(f"Interface closed · {payload['id']}")
 
     def show_artifact(self, payload: Mapping[str, Any], *, updated: bool) -> None:
         """``Artifact: <title>`` with its kind, version and entry path."""

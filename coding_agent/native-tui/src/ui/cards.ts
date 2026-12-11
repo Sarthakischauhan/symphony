@@ -1,12 +1,13 @@
-// Generative UI cards: the interfaces the agent draws with its show_ui tool, as json-render specs.
-// This module lays them out in the transcript without loading json-render; genui.ts draws them.
+// Generative UI cards: the interfaces the agent draws with its generate_ui tool, as json-render specs
+// made only of parts (the server expands components first). This module lays them out in the
+// transcript without loading json-render; render.ts draws them.
 
 import { type Rect, wrap } from "tui"
 
-import { renderMarkdown } from "./markdown.ts"
+import { renderMarkdown } from "../markdown.ts"
 
 type UiCard = {
-  // The show_ui call that drew it.
+  // The id the agent gave it, or "call-<tool call id>" for a one-off.
   id: string
   title: string
   spec: Record<string, unknown>
@@ -14,7 +15,13 @@ type UiCard = {
   requestId: string
   // What the card ended with, once its exit action ran or the run moved on.
   status: "live" | "waiting" | "done"
+  // Bumped when the agent redraws the card by id; reset drops what the user entered.
+  version: number
+  reset: boolean
 }
+
+// The prefix that makes a card's element keys (and so its focus ids) its own.
+const prefixOf = (card: UiCard) => `ui-${card.id}:`
 
 type Element = { type?: unknown; props?: Record<string, unknown>; children?: unknown; repeat?: unknown }
 
@@ -22,21 +29,35 @@ type Element = { type?: unknown; props?: Record<string, unknown>; children?: unk
 type Spec = { root: string; elements: Record<string, unknown>; state?: Record<string, unknown> }
 
 // The state of each card json-render runs, by card id: a live card measures with it.
-const liveState = new Map<string, { spec: Spec; state: unknown }>()
+const liveState = new Map<string, { spec: Spec; state: unknown; version: number }>()
 const MIN_ROWS = 3
 const MAX_ROWS = 40
 
 // Props that would paint outside the theme. Tones carry color instead; drawings keep their own.
 const COLOR_PROPS = ["fg", "bg", "color"]
 
+// {"$calc": "...{{expr}}..."} anywhere in a prop: the calc function (functions.ts) over the
+// card's whole state, so it updates as the user changes a bound control.
+function calcs(value: unknown, depth = 0): unknown {
+  if (depth > 20 || value === null || typeof value !== "object") return value
+  if (Array.isArray(value)) return value.map((item) => calcs(item, depth + 1))
+  const record = value as Record<string, unknown>
+  if (typeof record.$calc === "string" && Object.keys(record).length === 1) {
+    return { $computed: "calc", args: { source: record.$calc, state: { $state: "" } } }
+  }
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(record)) out[key] = calcs(item, depth + 1)
+  return out
+}
+
 // The spec as this card draws it: element keys made unique to the card, so two cards in one
-// frame never share a focus id, and colors left to the theme.
+// frame never share a focus id, colors left to the theme, and $calc props made computed.
 function prepareSpec(raw: Record<string, unknown>, prefix: string): Spec {
   const elements = (raw.elements ?? {}) as Record<string, Element>
   const renamed: Record<string, unknown> = {}
   const name = (key: unknown) => `${prefix}${String(key)}`
   for (const [key, element] of Object.entries(elements)) {
-    const props: Record<string, unknown> = { ...(element.props ?? {}) }
+    const props = calcs({ ...(element.props ?? {}) }) as Record<string, unknown>
     if (element.type !== "Canvas") {
       for (const prop of COLOR_PROPS) {
         delete props[prop]
@@ -88,7 +109,19 @@ function measure(spec: Spec, key: string, columns: number, state: unknown, depth
       return Math.max(1, renderMarkdown(content || " ", Math.max(1, columns)).length)
     case "Input":
     case "Meter":
+    case "Slider":
+    case "Rating":
+    case "Segmented":
       return label + 1
+    case "Toggle":
+    case "Badge":
+    case "Divider":
+    case "Steps":
+      return 1
+    case "Stat":
+      return label + 1 + (props.delta || props.caption ? 1 : 0)
+    case "Callout":
+      return Math.max(1, wrap(content, Math.max(1, columns - 2)).length)
     case "Textarea":
       return Math.max(3, label + Math.min(8, Math.max(1, String(props.value ?? "").split("\n").length)))
     case "Button":
@@ -153,13 +186,14 @@ function measureStack(spec: Spec, element: Element, columns: number, state: unkn
 function cardHeight(card: UiCard, columns: number) {
   // A live card measures with its current state, so a list that grows makes the card taller.
   const found = liveState.get(card.id)
-  const spec = found?.spec ?? prepareSpec(card.spec, "")
-  const state = found !== undefined ? found.state : spec.state
+  const current = found !== undefined && found.version === card.version ? found : undefined
+  const spec = current?.spec ?? prepareSpec(card.spec, "")
+  const state = current !== undefined ? current.state : spec.state
   return Math.max(MIN_ROWS, Math.min(MAX_ROWS, measure(spec, String(spec.root), Math.max(1, columns), state)))
 }
 
 // Where a card lands on screen, and the transcript rows it may draw in.
 type Placement = { card: UiCard; rect: Rect; clip: { top: number; bottom: number } }
 
-export { cardHeight, liveState, measure, prepareSpec }
+export { cardHeight, liveState, measure, prefixOf, prepareSpec }
 export type { Placement, Spec, UiCard }

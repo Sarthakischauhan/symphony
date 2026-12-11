@@ -40,7 +40,7 @@ GIF_1X1 = (
 
 def test_tool_surface_is_small(tmp_path: Path) -> None:
     assert [tool.name for tool in build_tools(tmp_path)] == [
-        "read_file", "write_file", "create_artifact", "update_artifact", "delete_artifact", "patch", "bash", "search", "web_search", "ask_user", "generative_ui", "widget"
+        "read_file", "write_file", "create_artifact", "update_artifact", "delete_artifact", "patch", "bash", "search", "web_search", "ask_user"
 
     ]
 

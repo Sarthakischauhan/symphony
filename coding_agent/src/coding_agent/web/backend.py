@@ -157,7 +157,7 @@ class CodingAgentBackend:
         try:
             agent = build_agent(
                 workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client,
-                # Only the native terminal client draws show_ui interfaces.
+                # Only the native terminal client draws generate_ui interfaces.
                 generative_ui=self.client == "tui",
             )
         except Exception as exc:

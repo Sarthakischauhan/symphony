@@ -210,7 +210,7 @@ class CodingAgentConfig(BaseModel):
     theme: str = DEFAULT_THEME
     # Runtime-only (--unattended): never written back to config.json.
     unattended: bool = Field(default=False, exclude=True)
-    # Runtime-only: the client draws show_ui interfaces (the native terminal client does).
+    # Runtime-only: the client draws generate_ui interfaces (the native terminal client does).
     generative_ui: bool = Field(default=False, exclude=True)
 
 

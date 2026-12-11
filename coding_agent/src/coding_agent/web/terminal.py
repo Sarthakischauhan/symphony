@@ -536,9 +536,29 @@ async def _history(agent: Any) -> dict[str, Any]:
     store = agent.session_store
     events = await store.load_events(session_id=agent.session_id) if store is not None else []
     items = [item for item in map(_history_item, _history_widgets(messages, events)) if item is not None]
+    _expand_interfaces(agent, items)
     chrome = _chrome(agent)
     chrome["tokens_used"] = estimate_prompt_tokens(context_messages)
     return {"items": items, "chrome": chrome}
+
+
+def _expand_interfaces(agent: Any, items: list[dict[str, Any]]) -> None:
+    """Give each generate_ui record the parts-only spec the client draws, as the live event did."""
+    from coding_agent.tools.generate_ui import GenerateUiTool
+
+    tool = next((tool for tool in getattr(agent, "tools", ()) if isinstance(tool, GenerateUiTool)), None)
+    if tool is None:
+        return
+    records = [item["record"] for item in items if item.get("kind") == "tool" and item.get("record")]
+    records += [entry["record"] for item in items for entry in item.get("entries", ())
+                if entry.get("kind") == "call" and entry.get("record")]
+    for record in records:
+        arguments = record.get("arguments") or {}
+        if record.get("tool_name") == "generate_ui" and isinstance(arguments.get("spec"), dict):
+            try:
+                record["ui"] = tool.catalog.expand(arguments["spec"])
+            except ValueError:
+                continue
 
 
 # --- tool cards ------------------------------------------------------------------------------

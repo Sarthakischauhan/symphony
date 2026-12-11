@@ -7,10 +7,8 @@
 import { type Color, type Frame, paint, text, widthOf } from "tui"
 
 import type { RichRow, Welcome } from "./api.ts"
-import { cardHeight, type Placement, type UiCard } from "./cards.ts"
+import { cardHeight, type Placement, type UiCard } from "./ui/cards.ts"
 import type { Menu } from "./menu.ts"
-import { frameWidget, type Target } from "./widgets/frame.ts"
-import type { Widget } from "./widgets/widget.ts"
 import { renderMarkdown } from "./markdown.ts"
 import { APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, WORKING_COLORS } from "./palette.ts"
 import { grouped } from "./state.ts"
@@ -28,7 +26,6 @@ type Click =
   | { kind: "tool"; call: ToolCall }
   | { kind: "fold"; item: Extract<Item, { kind: "group" | "summary" }> }
   | { kind: "recent"; index: number }
-  | { kind: "widget"; widget: Widget; target: Target | null }
 
 type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click; clicks?: (Click | undefined)[]; ui?: UiCard }
 
@@ -66,9 +63,8 @@ type ViewModel = {
   queued: string[]
   branch: string
   dirty: boolean
-  // The widget the keyboard is in, and whether to scroll its focused row into view.
-  focus: Widget | null
-  reveal: boolean
+  // A card the keyboard just moved into, to scroll into view once.
+  reveal: UiCard | null
 }
 
 const TIPS: [string, string][] = [
@@ -389,7 +385,7 @@ function thinkingRow(thinking: Thinking, now: number): Row {
 }
 
 // One transcript item as rows, with its CSS margins.
-function itemBlock(item: Item, width: number, now: number, focus: Widget | null = null): Block | null {
+function itemBlock(item: Item, width: number, now: number): Block | null {
   const inner = width - GUTTER
   switch (item.kind) {
     case "user": {
@@ -443,11 +439,6 @@ function itemBlock(item: Item, width: number, now: number, focus: Widget | null 
         bottom: 1,
         x: GUTTER,
       }
-    case "widget": {
-      const framed = frameWidget(item.widget, Math.min(inner, 110), item.widget === focus)
-      const clicks = framed.targets.map((target): Click => ({ kind: "widget", widget: item.widget, target }))
-      return { rows: framed.rows, top: 1, bottom: 1, x: GUTTER, clicks }
-    }
     case "complete":
       return { rows: [cropRow([{ text: `✓  ${item.title}`, style: { fg: literal.processComplete } }], inner)], top: 0, bottom: 0, x: GUTTER }
     case "ui": {
@@ -468,12 +459,12 @@ function itemBlock(item: Item, width: number, now: number, focus: Widget | null 
   }
 }
 
-function transcriptBlocks(entries: Entry[], width: number, now: number, focus: Widget | null = null) {
+function transcriptBlocks(entries: Entry[], width: number, now: number) {
   const blocks: Block[] = []
   for (const entry of entries) {
     const items = entry.kind === "process" ? entry.items : [entry]
     for (const item of items) {
-      const block = itemBlock(item, width, now, focus)
+      const block = itemBlock(item, width, now)
       if (block) {
         blocks.push(block)
       }
@@ -601,7 +592,7 @@ function footerRow(state: AppState["state"], workspace: string, width: number): 
   const approvalShown = question !== null && question.kind === "approval"
   let hint = formatCost(state.metrics.sessionCost)
   if (question !== null) {
-    hint = question.widget ? "ctrl+o widget   ⏎ submit   esc leave" : approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
+    hint = approvalShown ? "↵ approve   ↑↓ choose   esc deny" : "↵ answer   ↑↓ choose   esc cancel"
   }
   const percent = contextPercent(state)
   const label = percent !== null ? `${percent}% context` : "context unknown"
@@ -855,19 +846,18 @@ function draw(frame: Frame, model: ViewModel) {
   if (state.entries.length === 0) {
     lines = welcomeRows(model, inner, transcriptHeight)
   } else {
-    lines = layoutRows(transcriptBlocks(state.entries, inner, model.now, model.focus))
+    lines = layoutRows(transcriptBlocks(state.entries, inner, model.now))
   }
   const maxScroll = Math.max(0, lines.length - transcriptHeight)
   let offset = Math.max(0, maxScroll - Math.min(model.scroll, maxScroll))
-  const focus = model.focus
-  if (model.reveal && focus !== null) {
-    const owned = (line: Line) => line.click?.kind === "widget" && line.click.widget === focus
-    const first = lines.findIndex(owned)
-    const row = lines.findIndex((line) => owned(line) && line.click?.kind === "widget" && line.click.target !== null && (line.click.target.focus === focus.focus || (line.click.target.focus < 0 && focus.focus >= focus.fields.length)))
+  const reveal = model.reveal
+  if (reveal !== null) {
+    const first = lines.findIndex((line) => line.ui === reveal)
     if (first >= 0) {
-      const want = row >= 0 ? row : first
-      if (want < offset) offset = Math.max(0, Math.min(first, want - 1))
-      else if (want >= offset + transcriptHeight) offset = Math.min(maxScroll, want - transcriptHeight + 2)
+      const last = first + Math.max(0, lines.filter((line) => line.ui === reveal).length - 1)
+      if (first < offset || last >= offset + transcriptHeight) {
+        offset = Math.max(0, Math.min(maxScroll, first - 1))
+      }
     }
   }
   for (let row = 0; row < transcriptHeight && offset + row < lines.length; row++) {

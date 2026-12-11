@@ -1017,29 +1017,9 @@ class QuestionSurface:
         count = payload.get("question_count")
         index = payload.get("question_index")
         progress = f"Question {index}/{count} · " if isinstance(count, int) and count > 1 else ""
-        menu._generative_ui_form = None
-        if kind == "generative_ui":
-            from coding_agent.tools.generative_ui import GenerativeUIArgs
-            try:
-                form = GenerativeUIArgs.model_validate(payload.get("ui"))
-            except ValueError:
-                question += "\nInvalid form schema; this form cannot be submitted. Cancel the run."
-            else:
-                menu._generative_ui_form = form
-                lines = [form.title, form.description, "Enter one JSON object keyed by field ID; omit optional fields."]
-                for field in form.fields:
-                    detail = f"{field.id}: {field.label} ({field.type}, {'required' if field.required else 'optional'})"
-                    if field.type in ("select", "multiselect", "segmented"):
-                        detail += " — " + ", ".join(f"{o.label}={o.value!r}" for o in field.options)
-                    if field.type == "slider":
-                        detail += f" — min {field.min}, max {field.max}, step {field.step}, default {field.default}"
-                    if field.type == "rating":
-                        detail += f" — whole number from 1 to {int(field.max)}"
-                    if field.placeholder:
-                        detail += f" — {field.placeholder}"
-                    lines.append(detail)
-                lines.append('Types: text/textarea, select and segmented = JSON string; number/slider/rating = number; checkbox = true/false; multiselect = array of option values.')
-                question = "\n".join(line for line in lines if line)
+        if payload.get("ui_spec") is not None:
+            # A generate_ui interface: the native client draws it; here the user answers in words or JSON.
+            question += "\nThis interface is drawn in the native client (symphony). Answer in words, or as JSON."
             choices = []
             default = ""
         menu.set_question(
@@ -1068,19 +1048,6 @@ class QuestionSurface:
         request_id = self._pending_question_id
         if request_id is None:
             return
-        menu = self.query_one("#slash-menu", SlashMenu)
-        if menu._question_kind == "generative_ui":
-            from coding_agent.tools.generative_ui import validate_submission
-            try:
-                if menu._generative_ui_form is None:
-                    raise ValueError("invalid form schema; cancel the run")
-                validate_submission(menu._generative_ui_form, answer)
-            except ValueError as exc:
-                self.add_notice(f"Invalid form submission: {exc}", "error")
-                prompt = self.query_one("#prompt", PromptInput)
-                prompt.load_text(answer)
-                prompt.focus()
-                return
         self._pending_question_id = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""

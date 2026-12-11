@@ -1,43 +1,68 @@
-// Draws the show_ui cards with json-render (@json-render/tui): each card is a json-render session
-// rendered into its own rows of the transcript, in the app's theme, so its tones are Symphony's
-// colors. Loaded on demand (main.ts), so a build that cannot run json-render still starts.
+// Draws the generate_ui cards with json-render (@json-render/tui): each card is a json-render
+// session rendered into its own rows of the transcript, in the app's theme, with Symphony's own
+// parts (parts/) beside json-render's. Loaded on demand (main.ts), so a build that cannot run
+// json-render still starts.
 
 import { createSession, renderSession, type Spec as JsonSpec, type TuiSession } from "@json-render/tui"
 import { type Frame, type Rect } from "tui"
 
-import { liveState, type Placement, prepareSpec, type UiCard } from "./cards.ts"
-import { colors } from "./palette.ts"
+import { colors } from "../palette.ts"
+import { liveState, type Placement, prefixOf, prepareSpec, type UiCard } from "./cards.ts"
+import { PARTS } from "./parts/index.ts"
 
-type Live = { session: TuiSession }
+// What a card tells the client: it changed, it exited (a waiting card's answer), or one of its
+// send actions ran (a message for the agent).
+type Hooks = {
+  changed: () => void
+  exited: (card: UiCard, outcome: unknown) => void
+  sent: (card: UiCard, name: string, state: unknown) => void
+}
+
+type Live = { session: TuiSession; version: number; unsubscribe: () => void }
 
 const live = new Map<string, Live>()
 
-function liveFor(card: UiCard, onChange: () => void, onExit: (card: UiCard, outcome: unknown) => void): Live {
+// The card's session, made again when the agent redraws the card: the user's values carry over
+// unless it reset.
+function liveFor(card: UiCard, hooks: Hooks): Live {
   let found = live.get(card.id)
-  if (found === undefined) {
-    const spec = prepareSpec(card.spec, `${card.id.slice(-8)}:`)
-    const session = createSession({ spec: spec as unknown as JsonSpec, state: spec.state ?? {} })
-    found = { session }
-    live.set(card.id, found)
-    liveState.set(card.id, { spec, state: session.state })
-    session.subscribe(() => {
-      liveState.set(card.id, { spec, state: session.state })
-      if (session.status.phase === "closed" && card.status !== "done") {
-        card.status = "done"
-        onExit(card, session.outcome)
-      }
-      onChange()
-    })
+  if (found !== undefined && found.version === card.version) {
+    return found
   }
+  const before = found !== undefined && !card.reset ? found.session.state : null
+  found?.unsubscribe()
+  const spec = prepareSpec(card.spec, prefixOf(card))
+  const state = before !== null && typeof before === "object" ? { ...(spec.state ?? {}), ...(before as Record<string, unknown>) } : spec.state ?? {}
+  // The state goes in on its own: json-render would seed the store from a spec's own state instead.
+  const session = createSession({
+    spec: { root: spec.root, elements: spec.elements } as unknown as JsonSpec,
+    state,
+    actions: {
+      send: (params, context) => {
+        hooks.sent(card, typeof params.name === "string" && params.name ? params.name : "send", context.state)
+      },
+    },
+  })
+  const version = card.version
+  liveState.set(card.id, { spec, state: session.state, version })
+  const unsubscribe = session.subscribe(() => {
+    liveState.set(card.id, { spec, state: session.state, version })
+    if (session.status.phase === "closed" && card.status !== "done") {
+      card.status = "done"
+      hooks.exited(card, session.outcome)
+    }
+    hooks.changed()
+  })
+  found = { session, version, unsubscribe }
+  live.set(card.id, found)
   return found
 }
 
-
 // Draw each card that shows in the transcript. A card cut by the transcript's edges is drawn whole
 // and the rows outside the transcript are put back as they were.
-function drawCards(frame: Frame, placements: Placement[], onChange: () => void, onExit: (card: UiCard, outcome: unknown) => void) {
+function drawCards(frame: Frame, placements: Placement[], hooks: Hooks) {
   for (const { card, rect, clip } of placements) {
-    const state = liveFor(card, onChange, onExit)
+    const state = liveFor(card, hooks)
     const cells = frame.cells
     const saved: { row: number; chars: Uint32Array; styles: Uint32Array; widths: Uint8Array }[] = []
     for (let row = rect.y; row < rect.y + rect.rows; row++) {
@@ -52,7 +77,7 @@ function drawCards(frame: Frame, placements: Placement[], onChange: () => void, 
     const before = { regions: frame.regions.length, traps: frame.traps.length }
     frame.rect = rect
     try {
-      renderSession(frame, state.session)
+      renderSession(frame, state.session, PARTS)
     } finally {
       frame.rect = whole
     }
@@ -128,8 +153,9 @@ function themeDefaults(frame: Frame, rect: Rect) {
 
 // The first part of a card a key can reach, to move into it from the composer.
 function firstFocus(frame: Frame, card: UiCard) {
-  const prefix = `${card.id.slice(-8)}:`
+  const prefix = prefixOf(card)
   return frame.focusables.find((item) => item.id.includes(prefix))?.id ?? null
 }
 
 export { drawCards, firstFocus }
+export type { Hooks }

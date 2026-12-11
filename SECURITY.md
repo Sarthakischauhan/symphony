@@ -41,9 +41,13 @@ tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
 served as attachments. See [the Web guide](docs/developer-guide.md#symphony-web).
 
-`show_ui` cards in the native terminal client are drawn inside the transcript, never in the approval
-card's place, and their buttons only return a result and the card's state to the model: they cannot
-answer an approval, run a command or change a file. A card can still be made to look like anything,
+`generate_ui` cards in the native terminal client are drawn inside the transcript, never in the
+approval card's place. Their buttons only return a result and the card's state to the model, or post
+an ordinary chat message (`[ui <id>] ...`): they cannot answer an approval, run a command or change a
+file. Their `$calc` expressions run in the client's own interpreter, never as code, and the server
+rejects specs whose text holds terminal control characters. Components that user addons register are
+data (json-render templates), expanded on the server; the addon's Python code runs with your
+permissions like any addon. A card can still be made to look like anything,
 including a prompt from Symphony, so read approvals in the approval card under the transcript.
 
 `symphony` itself now runs the same server for its terminal client (`symphony serve` runs it alone), with the same loopback-only binding and per-launch capability, which it passes to the client it starts through the environment. The agent, its tools and its approval and deny rules run in the server process; the client shows the server's approval prompts and sends the person's answer back. An interrupt from a client is reported as `user_cancel`. `symphony --classic` keeps the agent in the TUI's own process.

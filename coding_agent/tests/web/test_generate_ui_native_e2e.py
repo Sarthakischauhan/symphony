@@ -1,6 +1,6 @@
 """Real loopback server and native terminal round-trips, without provider credentials.
 
-Run: uv run pytest -q coding_agent/tests/web/test_generative_ui_native_e2e.py
+Run: uv run pytest -q coding_agent/tests/web/test_generate_ui_native_e2e.py
 Requires Node 24+ and `cd coding_agent/native-tui && npm ci`.
 """
 
@@ -28,22 +28,37 @@ from web_harness import Web
 NATIVE = Path(__file__).resolve().parents[2] / "native-tui"
 FORM = {
     "title": "Deployment details",
-    "description": "Configure the rollout",
-    "fields": [
-        {"id": "service", "label": "Service name", "type": "text"},
-        {"id": "replicas", "label": "Replicas", "type": "slider", "min": 1, "max": 10, "step": 1, "default": 3},
-    ],
+    "wait": True,
+    "spec": {
+        "root": "form",
+        "state": {"service": "", "replicas": 3},
+        "elements": {
+            "form": {"type": "Stack", "props": {"gap": 1}, "children": ["service", "replicas", "go"]},
+            "service": {"type": "Input", "props": {"label": "Service name", "value": {"$bindState": "/service"}}},
+            "replicas": {"type": "Slider", "props": {"label": "Replicas", "min": 1, "max": 10,
+                                                     "value": {"$bindState": "/replicas"}}},
+            "go": {"type": "Button", "props": {"label": "Submit"},
+                   "on": {"press": {"action": "exit", "params": {"result": "submit"}}}},
+        },
+    },
 }
-WIDGET = {
+TUNER = {
     "id": "tuner",
     "title": "Rollout tuner",
-    "blocks": [{"type": "stat", "label": "Cost", "value": "${{replicas * 38}}/mo", "tone": "success"}],
-    "fields": [
-        {"id": "replicas", "label": "Replicas", "type": "slider", "min": 1, "max": 10, "step": 1, "default": 3},
-        {"id": "region", "label": "Region", "type": "segmented",
-         "options": [{"label": "US", "value": "us"}, {"label": "EU", "value": "eu"}]},
-    ],
-    "actions": [{"id": "apply", "label": "Apply"}],
+    "spec": {
+        "root": "panel",
+        "state": {"replicas": 3, "region": "us"},
+        "elements": {
+            "panel": {"type": "Panel", "props": {"title": "Rollout tuner"}, "children": ["cost", "replicas", "region", "apply"]},
+            "cost": {"type": "Stat", "props": {"label": "Cost", "value": {"$calc": "${{replicas * 38}}/mo"}, "tone": "success"}},
+            "replicas": {"type": "Slider", "props": {"label": "Replicas", "min": 1, "max": 10,
+                                                     "value": {"$bindState": "/replicas"}}},
+            "region": {"type": "Segmented", "props": {"label": "Region", "value": {"$bindState": "/region"},
+                                                      "items": [{"label": "US", "value": "us"}, {"label": "EU", "value": "eu"}]}},
+            "apply": {"type": "Button", "props": {"label": "Apply"},
+                      "on": {"press": {"action": "send", "params": {"name": "apply"}}}},
+        },
+    },
 }
 
 
@@ -102,7 +117,7 @@ def native_terminal(tmp_path, monkeypatch, scripts):
 
     monkeypatch.setattr(server_module, "build_default_registry", lambda: registry)
     monkeypatch.setattr(server_module, "default_model", lambda registry, model: "fake:test")
-    web = Web(tmp_path, None, model="fake:test")
+    web = Web(tmp_path, None, model="fake:test", client="tui")
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
     home = tmp_path / "pty-home"
@@ -135,6 +150,13 @@ def submit(terminal: Terminal, prompt: str):
     terminal.write(b"\r")
 
 
+def press(terminal: Terminal, *keys: bytes):
+    """One key per frame, as a person types: keys sent in one read land before focus moves."""
+    for key in keys:
+        terminal.write(key)
+        time.sleep(0.2)
+
+
 def tool_messages(registry):
     from core_ai.content import text_from_content
 
@@ -143,43 +165,38 @@ def tool_messages(registry):
 
 @pytest.mark.slow
 @pytest.mark.skipif(os.name != "posix", reason="requires a Unix PTY")
-def test_generated_form_round_trip_through_native_terminal(tmp_path, monkeypatch):
-    with native_terminal(tmp_path, monkeypatch, {"make a form": [[("generative_ui", FORM)]]}) as terminal:
+def test_waiting_interface_round_trip_through_native_terminal(tmp_path, monkeypatch):
+    with native_terminal(tmp_path, monkeypatch, {"make a form": [[("generate_ui", FORM)]]}) as terminal:
         submit(terminal, "make a form")
-        terminal.wait_for(lambda: "waiting for you" in terminal.text(), "inline form widget")
-        assert "Generative Ui" not in terminal.text()
+        terminal.wait_for(lambda: "Service name" in terminal.text() and "[ Submit ]" in terminal.text(), "inline form")
+        assert "Generate Ui" not in terminal.text()
         terminal.write(b"checkout")
-        terminal.wait_for(lambda: terminal.has_line("Service name *", "▏checkout"), "service text")
-        terminal.write(b"\t")
-        terminal.wait_for(lambda: terminal.has_line("▌ Replicas *"), "slider focus")
-        terminal.write(b"\x1b[C")
-        terminal.wait_for(lambda: terminal.has_line("Replicas *", " 4   1–10"), "slider value 4")
-        terminal.write(b"\x1b[13;5u")  # Kitty CSI-u Ctrl+Enter
+        terminal.wait_for(lambda: "checkout" in terminal.text(), "service text")
+        terminal.write(b"\t\x1b[C")
+        terminal.wait_for(lambda: terminal.has_line(" 4 ", "1–10"), "slider value 4")
+        press(terminal, b"\t", b"\r")
         terminal.wait_for(lambda: tool_messages(terminal.registry), "tool result reaching the model")
-        assert json.loads(tool_messages(terminal.registry)[-1]) == {"values": {"service": "checkout", "replicas": 4}}
-        terminal.wait_for(lambda: "✓ submitted" in terminal.text(), "submitted widget")
+        answer = json.loads(tool_messages(terminal.registry)[-1])
+        assert answer == {"result": "submit", "state": {"service": "checkout", "replicas": 4}}
 
 
 @pytest.mark.slow
 @pytest.mark.skipif(os.name != "posix", reason="requires a Unix PTY")
-def test_live_widget_sends_actions_as_messages(tmp_path, monkeypatch):
+def test_live_interface_sends_actions_as_messages(tmp_path, monkeypatch):
     from core_ai.content import text_from_content
 
-    with native_terminal(tmp_path, monkeypatch, {"show a widget": [[("widget", WIDGET)]]}) as terminal:
-        submit(terminal, "show a widget")
-        terminal.wait_for(lambda: "Rollout tuner" in terminal.text() and "$114/mo" in terminal.text(), "inline widget")
+    with native_terminal(tmp_path, monkeypatch, {"show a tuner": [[("generate_ui", TUNER)]]}) as terminal:
+        submit(terminal, "show a tuner")
+        terminal.wait_for(lambda: "$114/mo" in terminal.text() and "[ Apply ]" in terminal.text(), "inline tuner")
         terminal.wait_for(lambda: "all done" in terminal.text(), "run finished")
-        terminal.write(b"\x0f")  # Ctrl+O
-        terminal.wait_for(lambda: terminal.has_line("▌ Replicas *"), "widget focus")
+        terminal.write(b"\x0f")  # Ctrl+O, into the card
         terminal.write(b"\x1b[C\x1b[C")
-        terminal.wait_for(lambda: "$190/mo" in terminal.text(), "live expression")
-        terminal.write(b"\x1b[B\x1b[C")
-        terminal.wait_for(lambda: terminal.has_line("▌ Region"), "segment focus")
-        terminal.write(b"\r")
-        def widget_messages():
-            return [text_from_content(m.content) for call in terminal.registry.calls for m in call
-                    if m.role == "user" and text_from_content(m.content).startswith("[widget tuner]")]
+        terminal.wait_for(lambda: "$190/mo" in terminal.text(), "live $calc")
+        press(terminal, b"\t", b"\x1b[C", b"\t", b"\r")
 
-        terminal.wait_for(widget_messages, "widget action reaching the model")
-        assert widget_messages()[-1] == '[widget tuner] apply · Rollout tuner\n{"replicas":5,"region":"eu"}'
-        terminal.wait_for(lambda: "[widget tuner] apply" in terminal.text(), "widget message in the transcript")
+        def ui_messages():
+            return [text_from_content(m.content) for call in terminal.registry.calls for m in call
+                    if m.role == "user" and text_from_content(m.content).startswith("[ui tuner]")]
+
+        terminal.wait_for(ui_messages, "send action reaching the model")
+        assert ui_messages()[-1] == '[ui tuner] apply {"replicas":5,"region":"eu"}'

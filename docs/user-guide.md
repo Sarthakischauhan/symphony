@@ -151,7 +151,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
-| Move into the newest live widget, then older ones (native client) | `Ctrl+O` |
+| Move into the newest live interface, then older ones (native client) | `Ctrl+O` |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
 
@@ -334,9 +334,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `bash` | Run a shell command |
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
-| `generative_ui` | Request values through a declarative interactive form |
-| `widget` | Show, update or remove a live widget in the transcript |
-| `show_ui` | Draw a small interface in the chat: a table, chart, form or choice (the native terminal client only) |
+| `generate_ui` | Draw an interface in the chat: a dashboard, table, chart, form, choice or live control panel (the native terminal client only) |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
@@ -357,52 +355,32 @@ when the options do not fit. Other hosts receive one question event at a time;
 for a multi-select question, an answer may be a JSON array of labels or a custom
 text answer. In unattended mode the tool does not wait for input.
 
-`generative_ui` requests a form of input fields: text, textarea, number,
-checkbox (drawn as a switch), select, segmented (inline pills), multiselect,
-bounded slider (with an optional unit), and rating (1 to 10 stars). Optional
-display blocks sit above the fields: stat, meter, sparkline, badge, text,
-divider, and steps cards. Blocks and fields take a tone (`default`, `primary`,
-`success`, `warn`, `danger`, `info`, `muted`, or `#rrggbb`), and block text,
-values, and tones may embed `{{expressions}}` over field IDs that the native
-client recomputes as you edit, for example `"${{replicas * 38}}/mo"`. The
-client parses expressions with its own small interpreter (arithmetic,
-comparisons, `&&`, `||`, `!`, ternaries, string literals and the helpers `min`,
-`max`, `clamp`, `round`, `floor`, `ceil`, `abs`, `fixed`, `upper`, `lower`,
-`len`); it never runs agent text as code. `submit_label` names the submit
-button. The native client draws the form as a card inline in the transcript and
-moves the keyboard into it. It validates submitted values and returns
-them to the model; it does not approve actions. Forms require a human and fail
-in unattended mode. Hosts receive a `question_asked` event with kind
-`generative_ui` and a declarative `ui` payload; the normal answer is a JSON
-object string mapping field IDs to values. An empty answer cancels the form.
-
-`widget` shows the same blocks and fields as a live card in the transcript
-without blocking the run. The agent calls it again with the same `id` to update
-the card in place (your field values stay unless it passes `reset: true`) and
-with `remove: true` to close it. A widget with fields gets a Send button unless
-it declares its own `actions`. In the native client, press `Ctrl+O` to move into
-the newest live widget (again for older ones, and once more to return to the
-composer), or click it. Inside a widget, ↑/↓ and Tab move between rows, ←/→
-adjust a control or choose a button, Space toggles, typing edits a text field,
-Enter presses the first button, and Esc leaves. Pressing a button sends a chat
-message such as `[widget tuner] apply · Rollout tuner` followed by the field
-values as JSON; it waits in the queue while a run or question is in progress.
-Widgets are display and input only: a button press is an ordinary user message,
-not an approval. The classic interface shows a one-line notice for each widget,
-and a resumed session redraws widgets from their saved tool calls.
-
 ### Interfaces in the chat
 
-In `symphony`'s native terminal client the model also has `show_ui`: it describes a small interface as a
-[json-render](https://json-render.dev) spec (stacks, text, Markdown, tables, lists, checkboxes, tabs,
-inputs, buttons, meters, sparklines, charts, scroll areas, dialogs and drawings) and the client draws it
-inline in the transcript, in your theme's colors. Colors come from tones (`success`, `destructive`,
-`muted` and the rest); hex colors in a spec are dropped. A card the model only shows returns at once. A
-card it waits on (a form, a choice) takes the keys when it appears: Tab and the arrow keys move inside
-it, Enter and Space press and pick, and Esc hands the keys back to the composer. `Ctrl+O` moves into
-cards as it does into widgets: the newest first, then older ones, then back to the composer. Its exit button returns the result and the card's state to
-the model. Resumed sessions show their cards again. `symphony --classic`, Web and headless runs do not
-offer the tool; in an unattended run a waiting card fails at once.
+In `symphony`'s native terminal client the model has `generate_ui`: it describes an interface as a
+[json-render](https://json-render.dev) spec and the client draws it inline in the transcript, in your
+theme's colors. A spec is made of parts: json-render's stacks, text, Markdown, tables, lists,
+checkboxes, tabs, inputs, buttons, meters, sparklines, charts, scroll areas, dialogs and drawings, and
+Symphony's sliders, star ratings, segmented pills, ON/OFF toggles, stats, badges, step trackers,
+dividers and callouts. It may also use components, named groups of parts: Panel, Confirm, Choice and
+Metric are built in, and [user addons](developer-guide.md#user-addons) can add their own. Colors come
+from tones (`primary`, `success`, `warn`, `danger`, `muted` and the rest); hex colors are dropped.
+Values can be live: `{"$calc": "${{replicas * 38}}/mo"}` in a Symphony part recomputes as you change
+the controls. The client evaluates it with its own small interpreter (arithmetic, comparisons, `&&`,
+`||`, `!`, ternaries, string literals and `min`, `max`, `clamp`, `round`, `floor`, `ceil`, `abs`,
+`fixed`, `upper`, `lower`, `len`); it never runs agent text as code.
+
+A card the model only shows returns at once. A card it waits on (a form, a choice) takes the keys when
+it appears; its exit button returns the result and the card's state to the model. A card with an `id`
+stays live after the run: the model can redraw it in place (your values stay unless it resets) or
+close it, and its send buttons post a chat message such as `[ui tuner] apply {"replicas":5}`, which
+waits in the queue while a run or question is in progress. Inside a card, Tab moves between parts,
+←/→ adjust a slider, rating or segmented control, Enter and Space press and pick, and Esc hands the
+keys back to the composer. `Ctrl+O` moves into the newest card, then older ones, then back to the
+composer; you can also click. Cards are display and input only: a button press is a result or an
+ordinary message, never an approval. Resumed sessions draw their cards again. `symphony --classic`
+shows a one-line notice for a card and asks a waiting card's question as text; Web and headless runs
+do not offer the tool, and in an unattended run a waiting card fails at once.
 
 ### Paths and shell commands
 

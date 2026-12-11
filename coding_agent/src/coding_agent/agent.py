@@ -195,6 +195,7 @@ class CodingAgent(ChildThreads):
         if self.artifacts is not None:
             addons.append(self.artifacts)
         from coding_agent.tools.artifacts import ArtifactTool
+        from coding_agent.tools.generate_ui import GenerateUiTool
         for tool in self.tools:
             if isinstance(tool, ArtifactTool):
                 tool.addon = self.artifacts
@@ -218,6 +219,11 @@ class CodingAgent(ChildThreads):
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
         self._install_addon_tools()
+        # generate_ui expands the components user addons register; read each call, so /reload applies.
+        from coding_agent.addons.ui.catalog import user_components
+        for tool in self.tools:
+            if isinstance(tool, GenerateUiTool):
+                tool.catalog.extra = lambda: user_components(self.user_addons.surface.snapshot.ui_components)
         if profile and profile.tools is not None:
             unknown = set(profile.tools) - set(self.harness.tools)
             if unknown:

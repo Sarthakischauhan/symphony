@@ -10,7 +10,7 @@ import type { Row } from "./text.ts"
 
 const LABELS: Record<string, string[]> = {
   bash: ["Bash", "$"],
-  show_ui: ["Interface", "◆"],
+  generate_ui: ["Interface", "◆"],
   search: ["Search", "⌕"],
   web_search: ["Web Search", "⌕"],
   write_file: ["Write", "+"],
@@ -99,7 +99,7 @@ function patchPath(args: Record<string, unknown>, raw = "", result = "") {
 }
 
 function toolDetail(name: string, args: Record<string, unknown>, raw = "") {
-  if (name === "show_ui") {
+  if (name === "generate_ui") {
     return String(args.title ?? "") || stringField(raw, "title") || "…"
   }
   if (name === "bash") {

@@ -3053,47 +3053,42 @@ def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
-def test_generative_ui_json_fallback(tmp_path: Path) -> None:
+CONFIRM_SPEC = {"root": "ask", "elements": {"ask": {"type": "Confirm", "props": {"question": "Deploy?"}}}}
+
+
+def test_generate_ui_waiting_falls_back_to_a_question(tmp_path: Path) -> None:
     import json
-    from coding_agent.tools.generative_ui import GenerativeUITool
+    from coding_agent.tools.generate_ui import GenerateUiTool
 
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
         async with app.run_test() as pilot:
-            task = asyncio.create_task(GenerativeUITool(str(tmp_path)).execute(sink=app.sink, args={
-                "title": "Settings", "description": "Choose settings", "fields": [
-                    {"id": "name", "label": "Name", "type": "text"},
-                    {"id": "color", "label": "Color", "type": "select", "options": [{"label": "Red", "value": "r"}]},
-                    {"id": "enabled", "label": "Enabled", "type": "checkbox"},
-                ],
+            task = asyncio.create_task(GenerateUiTool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Deploy", "spec": CONFIRM_SPEC, "wait": True,
             }))
             for _ in range(30):
                 await pilot.pause()
                 if app._pending_question_id:
                     break
             menu = app.query_one("#slash-menu", SlashMenu)
-            assert "JSON object" in menu._question_text
-            assert "Red='r'" in menu._question_text
-            await app.answer_question('{"name":""}')
-            assert app._pending_question_id and not task.done()
-            assert app.query_one("#prompt").text == '{"name":""}'
-            await app.answer_question('{"name":"Ada","color":"r","enabled":true}')
-            assert json.loads(await asyncio.wait_for(task, 2)) == {"values": {"name": "Ada", "color": "r", "enabled": True}}
+            assert "native client" in menu._question_text
+            await app.answer_question('{"result":"confirm"}')
+            assert json.loads(await asyncio.wait_for(task, 2)) == {"result": "confirm"}
 
     asyncio.run(_run())
 
 
-def test_generative_ui_escape_cancels_pending_run(tmp_path: Path) -> None:
-    from coding_agent.tools.generative_ui import GenerativeUITool
+def test_generate_ui_escape_cancels_pending_run(tmp_path: Path) -> None:
+    from coding_agent.tools.generate_ui import GenerateUiTool
 
     app = CodingAgentApp(workspace=tmp_path)
 
     async def _run() -> None:
         async with app.run_test() as pilot:
             app._busy = True
-            task = asyncio.create_task(GenerativeUITool(str(tmp_path)).execute(sink=app.sink, args={
-                "title": "Settings", "fields": [{"id": "name", "label": "Name", "type": "text"}],
+            task = asyncio.create_task(GenerateUiTool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Deploy", "spec": CONFIRM_SPEC, "wait": True,
             }))
             for _ in range(30):
                 await pilot.pause()
@@ -3107,9 +3102,7 @@ def test_generative_ui_escape_cancels_pending_run(tmp_path: Path) -> None:
             assert app.sink.cancelled
             assert app._pending_question_id is None
             assert not app.query_one("#slash-menu", SlashMenu).display
-            # Cancellation dismisses the interaction directly, not through form validation.
-            with pytest.raises(ValueError, match="JSON object"):
-                await asyncio.wait_for(task, 2)
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
             assert not app.sink.interaction.pending
 
     asyncio.run(_run())
