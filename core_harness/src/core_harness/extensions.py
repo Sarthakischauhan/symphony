@@ -57,6 +57,21 @@ class ExtensionAPI(Protocol):
         """Subscribe to one control-plane event. Returns an unsubscribe."""
         ...
 
+    def register_ui_component(self, name: str, spec: Mapping[str, Any], *, description: str = "",
+                              props: Optional[Mapping[str, str]] = None) -> None:
+        """A named interface component: a json-render template the host expands into its own parts."""
+        ...
+
+
+@dataclass(frozen=True)
+class UiComponentSpec:
+    """A component an addon registered; the host decides which parts its template may use."""
+
+    name: str
+    spec: Mapping[str, Any]
+    description: str = ""
+    props: Mapping[str, str] = field(default_factory=dict)
+
 
 @dataclass(eq=False)
 class Subscription:
@@ -76,6 +91,7 @@ class LoadedAddon:
     tools: tuple[Tool, ...] = ()
     commands: tuple[CommandSpec, ...] = ()
     subscriptions: tuple[Subscription, ...] = ()
+    ui_components: tuple[UiComponentSpec, ...] = ()
     dispose: Optional[Callable[[], object]] = None
 
 
@@ -106,6 +122,10 @@ class ExtensionSnapshot:
     def tool_names(self) -> frozenset[str]:
         return frozenset(tool.name for tool in self.tools)
 
+    @property
+    def ui_components(self) -> tuple[UiComponentSpec, ...]:
+        return tuple(component for addon in self.loaded for component in addon.ui_components)
+
     @cached_property
     def _subscriptions_by_event(self) -> dict[str, list[tuple[str, Subscription]]]:
         by_event: dict[str, list[tuple[str, Subscription]]] = {}
@@ -134,6 +154,7 @@ class AddonRecorder:
         self.tools: list[Tool] = []
         self.commands: list[CommandSpec] = []
         self.subscriptions: list[Subscription] = []
+        self.ui_components: list[UiComponentSpec] = []
 
     def register_tool(self, tool: Tool) -> None:
         if not isinstance(tool, Tool) or not tool.name:
@@ -158,6 +179,16 @@ class AddonRecorder:
         subscription = Subscription(name, handler)
         self.subscriptions.append(subscription)
         return subscription.cancel
+
+    def register_ui_component(self, name: str, spec: Mapping[str, Any], *, description: str = "",
+                              props: Optional[Mapping[str, str]] = None) -> None:
+        if not isinstance(name, str) or not name:
+            raise TypeError("register_ui_component needs a name")
+        if not isinstance(spec, Mapping) or not isinstance(spec.get("elements"), Mapping) or spec.get("root") not in spec["elements"]:
+            raise TypeError("register_ui_component needs a spec with root and elements")
+        if any(existing.name == name for existing in self.ui_components):
+            raise ValueError(f"duplicate ui component name: {name!r}")
+        self.ui_components.append(UiComponentSpec(name, dict(spec), description, dict(props or {})))
 
 
 def confined_entry(root: Path, entry: str) -> Path:
@@ -240,7 +271,8 @@ def _load_one(folder: Path, reserved_names: Collection[str], seen: set[str]) -> 
     dispose = module.__dict__.get("dispose")
     return LoadedAddon(name=manifest.name, version=manifest.version, root=manifest.root,
                        tools=tuple(recorder.tools), commands=tuple(recorder.commands),
-                       subscriptions=tuple(recorder.subscriptions), dispose=dispose if callable(dispose) else None)
+                       subscriptions=tuple(recorder.subscriptions),
+                       ui_components=tuple(recorder.ui_components), dispose=dispose if callable(dispose) else None)
 
 
 def load_addons(roots: Iterable[Path], *, reserved_names: Collection[str] = ()) -> ExtensionSnapshot:

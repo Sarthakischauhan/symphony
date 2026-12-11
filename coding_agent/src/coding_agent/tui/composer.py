@@ -1017,6 +1017,11 @@ class QuestionSurface:
         count = payload.get("question_count")
         index = payload.get("question_index")
         progress = f"Question {index}/{count} · " if isinstance(count, int) and count > 1 else ""
+        if payload.get("ui_spec") is not None:
+            # A generate_ui interface: the native client draws it; here the user answers in words or JSON.
+            question += "\nThis interface is drawn in the native client (symphony). Answer in words, or as JSON."
+            choices = []
+            default = ""
         menu.set_question(
             f"{progress}{header + ' · ' if header else ''}{question}",
             choices,

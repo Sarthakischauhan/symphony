@@ -210,6 +210,8 @@ class CodingAgentConfig(BaseModel):
     theme: str = DEFAULT_THEME
     # Runtime-only (--unattended): never written back to config.json.
     unattended: bool = Field(default=False, exclude=True)
+    # Runtime-only: the client draws generate_ui interfaces (the native terminal client does).
+    generative_ui: bool = Field(default=False, exclude=True)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -334,6 +336,7 @@ def ensure_spawn_settings(
 
     resolved = CodingAgentConfig.model_validate(payload)
     resolved.unattended = resolved.unattended or bool(config and config.unattended)
+    resolved.generative_ui = resolved.generative_ui or bool(config and config.generative_ui)
     _validate_tools(resolved)
     path.write_text(
         json.dumps(resolved.model_dump(mode="json"), indent=2) + "\n",

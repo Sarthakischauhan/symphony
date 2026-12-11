@@ -7,6 +7,7 @@
 import { type Color, type Frame, paint, text, widthOf } from "tui"
 
 import type { RichRow, Welcome } from "./api.ts"
+import { cardHeight, type Placement, type UiCard } from "./ui/cards.ts"
 import type { Menu } from "./menu.ts"
 import { renderMarkdown } from "./markdown.ts"
 import { APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, WORKING_COLORS } from "./palette.ts"
@@ -26,7 +27,7 @@ type Click =
   | { kind: "fold"; item: Extract<Item, { kind: "group" | "summary" }> }
   | { kind: "recent"; index: number }
 
-type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click }
+type Block = { rows: Row[]; top: number; bottom: number; x: number; click?: Click; clicks?: (Click | undefined)[]; ui?: UiCard }
 
 // A rendered Rich row from the server as styled segments.
 function richRow(row: RichRow): Row {
@@ -35,7 +36,7 @@ function richRow(row: RichRow): Row {
 
 type Recent = { id: string; title: string; age: string }
 
-type Line = { x: number; row: Row; click?: Click }
+type Line = { x: number; row: Row; click?: Click; ui?: UiCard; uiRow?: number }
 
 // Something the mouse can press, where it was drawn.
 type Hit = {
@@ -45,6 +46,8 @@ type Hit = {
   columns: number
   choice: number
   click?: Click
+  // Where the row's text starts, for clicks inside it.
+  left?: number
 }
 
 type ViewModel = {
@@ -60,6 +63,8 @@ type ViewModel = {
   queued: string[]
   branch: string
   dirty: boolean
+  // A card the keyboard just moved into, to scroll into view once.
+  reveal: UiCard | null
 }
 
 const TIPS: [string, string][] = [
@@ -436,6 +441,11 @@ function itemBlock(item: Item, width: number, now: number): Block | null {
       }
     case "complete":
       return { rows: [cropRow([{ text: `✓  ${item.title}`, style: { fg: literal.processComplete } }], inner)], top: 0, bottom: 0, x: GUTTER }
+    case "ui": {
+      // The interface's rows, kept blank here; main draws the live card into them.
+      const height = cardHeight(item.card, inner)
+      return { rows: Array.from({ length: height }, (): Row => []), top: 1, bottom: 1, x: GUTTER, ui: item.card }
+    }
     case "runSummary": {
       const content = width - 1 - 1 - 4
       const body: Row[] = [
@@ -472,9 +482,9 @@ function layoutRows(blocks: Block[]) {
     for (let index = 0; index < gap; index++) {
       rows.push({ x: 0, row: [] })
     }
-    for (const row of block.rows) {
-      rows.push({ x: block.x, row, click: block.click })
-    }
+    block.rows.forEach((row, index) => {
+      rows.push({ x: block.x, row, click: block.clicks?.[index] ?? block.click, ui: block.ui, uiRow: block.ui ? index : undefined })
+    })
     previousBottom = block.bottom
   }
   return rows
@@ -571,7 +581,8 @@ function formatCost(amount: number) {
     return "$0.00"
   }
   if (amount >= 0.01) {
-    return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const [whole, cents] = amount.toFixed(2).split(".")
+    return `$${grouped(Number(whole))}.${cents}`
   }
   return `$${amount.toFixed(4)}`
 }
@@ -692,7 +703,7 @@ function drawOptions(
     const highlight = line.choice >= 0 && line.choice === selected
     const bg = highlight ? colors.overlay : surface
     paint(frame, { x: box.x, y, columns, rows: 1 }, { bg: bg as Color })
-    const row = line.row.map((part) => ({ text: part.text, style: { ...part.style, bg, bold: part.style.bold || (highlight && boldHighlight) || undefined } }))
+    const row = line.row.map((part) => ({ text: part.text, style: { ...part.style, bg: part.style.bg ?? bg, bold: part.style.bold || (highlight && boldHighlight) || undefined } }))
     drawRow(frame, box.x + rowPad, y, cropRow(row, columns - rowPad * 2), columns - rowPad * 2)
     if (line.choice >= 0) {
       hits.push({ y, choice: line.choice })
@@ -838,20 +849,49 @@ function draw(frame: Frame, model: ViewModel) {
     lines = layoutRows(transcriptBlocks(state.entries, inner, model.now))
   }
   const maxScroll = Math.max(0, lines.length - transcriptHeight)
-  const offset = Math.max(0, maxScroll - Math.min(model.scroll, maxScroll))
+  let offset = Math.max(0, maxScroll - Math.min(model.scroll, maxScroll))
+  const reveal = model.reveal
+  if (reveal !== null) {
+    const first = lines.findIndex((line) => line.ui === reveal)
+    if (first >= 0) {
+      const last = first + Math.max(0, lines.filter((line) => line.ui === reveal).length - 1)
+      if (first < offset || last >= offset + transcriptHeight) {
+        offset = Math.max(0, Math.min(maxScroll, first - 1))
+      }
+    }
+  }
   for (let row = 0; row < transcriptHeight && offset + row < lines.length; row++) {
     const line = lines[offset + row]
     drawRow(frame, PAGE + line.x, transcriptTop + row, line.row, inner - line.x)
     if (line.click) {
-      hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click })
+      hits.push({ kind: "transcript", y: transcriptTop + row, x: PAGE, columns: inner, choice: -1, click: line.click, left: PAGE + line.x })
     }
   }
+  // Where each show_ui card lands, for the ones with any row in view.
+  const cards: Placement[] = []
+  lines.forEach((line, index) => {
+    if (line.ui === undefined || line.uiRow !== 0) {
+      return
+    }
+    const height = lines.slice(index).findIndex((next, at) => at > 0 && (next.ui !== line.ui || next.uiRow === 0))
+    const rows = height < 0 ? lines.length - index : height
+    const y = transcriptTop + index - offset
+    if (y + rows > transcriptTop && y < transcriptTop + transcriptHeight) {
+      cards.push({
+        card: line.ui,
+        rect: { x: PAGE + line.x, y, columns: inner - line.x, rows },
+        clip: { top: transcriptTop, bottom: transcriptTop + transcriptHeight },
+      })
+    }
+  })
 
   return {
     field: { x: PAGE + 3, y: composerTop + 1, columns: inner - 6, rows: composerRows },
     hits,
+    cards,
     menuRows: menuBox?.rows ?? 0,
     maxScroll,
+    scroll: maxScroll - offset,
     transcriptHeight,
   }
 }

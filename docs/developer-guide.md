@@ -333,6 +333,10 @@ def setup(api: ExtensionAPI) -> None:
     api.register_tool(Tool(my_function, name="my_tool"))
     api.register_command(CommandSpec("hi", "Say hi", lambda argument: "hi"))
     unsubscribe = api.on("turn_completed", lambda event, payload: None)
+    api.register_ui_component("Kpi", {
+        "root": "box",
+        "elements": {"box": {"type": "Stat", "props": {"label": {"$prop": "label"}, "value": {"$prop": "value"}}}},
+    }, description="A labelled number", props={"label": "", "value": ""})
 
 def dispose() -> None:  # optional, called before a reload replaces the addon
     ...
@@ -345,6 +349,15 @@ def dispose() -> None:  # optional, called before a reload replaces the addon
   `turn_completed`, `tool_execution_completed`, ...; see
   `core_harness.extensions.ADDON_EVENTS`). It returns an unsubscribe callable.
   Handlers run inline and must return quickly.
+- `register_ui_component(name, spec, description=, props=)` adds a component
+  `generate_ui` accepts: a json-render template made of parts and other
+  components (see [Generative UI](#generative-ui)). Inside it,
+  `{"$prop": "name", "default": ...}` stands for the instance's prop, and the
+  element marked `"slot": true` gets the instance's children. The server
+  expands components into parts before a spec reaches the client, so a new
+  component needs no client change. A component named like a part or a
+  built-in component, or whose template is not a spec, is skipped with a log
+  warning; `/reload` picks up changes.
 
 A complete example is in [`docs/addons/example`](addons/example).
 
@@ -414,6 +427,16 @@ follow-up with the same type. Identity fields (`run_id`, `session_id`,
 ### Artifact events
 
 The coding agent emits `artifact_created` and `artifact_updated` with the artifact manifest and an absolute entry `path`. `artifact_deleted` carries `id`, the removed artifact ID. These events are conditional on session artifact storage.
+
+### Interface events
+
+Symphony Code's `generate_ui` tool emits `ui_shown` with `id` (the agent's id,
+or `call-<tool call id>` for a one-off), `title`, `spec` (the json-render spec
+with every component expanded into parts), `reset`, `wait` and `tool_call_id`.
+Emitting it again with the same `id` redraws that interface in place.
+`ui_removed` carries `id` and `tool_call_id`. Hosts that do not draw interfaces
+may ignore both. User actions are not events: the native client sends a `send`
+action as an ordinary user message that starts with `[ui <id>]`.
 
 ### `run_started`
 
@@ -907,6 +930,13 @@ Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
 }
 ```
 
+Symphony Code's `generate_ui` tool also emits this event when it waits, with
+`ui_id`, `ui_title` and `ui_spec` (the expanded spec) beside the question. The
+native client answers with `{"result": ..., "state": ...}` as JSON when the
+card's exit action runs; any other answer reaches the model as
+`{"answer": ...}`. This interaction is not an approval and does not authorize
+side effects.
+
 ### `config_changed` (conditional)
 
 Emitted by a product add-on when runtime config changes. `symphony-code`
@@ -1223,6 +1253,33 @@ clicks that come back as `action`s. It answers `{page, state}` while the screen 
 `{close, effects}` when it closes. `POST /api/screen` does the same for `resume`, the
 `symphony --resume` picker, before any session is open. `GET /api/info?dirty=true` adds whether the
 worktree has uncommitted changes, for the top bar.
+
+### Generative UI
+
+The server builds the agent with `generative_ui` (a runtime-only config flag, like `unattended`) when
+its client is the terminal client, which adds the `generate_ui` tool (`tools/generate_ui.py`). The
+base UI addon, `coding_agent/addons/ui/`, holds what it accepts:
+
+- **Parts** (`parts.py`) are what the native client draws: json-render's terminal components plus
+  Symphony's own (Slider, Rating, Segmented, Toggle, Stat, Badge, Steps, Divider, Callout).
+- **Components** (`components.py`) are named json-render templates of parts: the built-in Panel,
+  Confirm, Choice and Metric, and those user addons register with `register_ui_component`.
+- `UiCatalog` (`catalog.py`) expands every component into parts, checks the result (a root, known
+  parts, existing children, at most 200 elements, no terminal control characters in any text) and
+  describes parts and components in the tool's schema each time the schema is read.
+
+The tool takes a title, a spec, and optionally `id` (keep the card live: the same id redraws it,
+keeping what the user entered unless `reset`), `remove` and `wait` (block until a button runs the
+`exit` action; it needs one). A `send` action needs an id. The tool emits `ui_shown` and `ui_removed`
+(see [Interface events](#interface-events)); a waiting card also asks through `request_user_input`.
+Resumed history (`/api/terminal/history`) gives each `generate_ui` record a `ui` field with its
+expanded spec, so the client redraws cards without knowing components.
+
+The client side is `native-tui/src/ui/`: `cards.ts` lays a card out in the transcript, `render.ts`
+runs it with `@json-render/tui` and Symphony's parts (`parts/`), and `functions.ts` evaluates
+`{"$calc": "...{{expr}}..."}` props with the expression interpreter in `expr.ts`. To add a part, write
+its renderer in `parts/`, register it in `parts/index.ts`, give it a size in `cards.ts` and
+`scripts/patch-json-render.mjs`, and list it in `addons/ui/parts.py`.
 
 The model and reasoning effort picked in the composer apply to each run: the
 agent switches models through `select_model`, and an unknown model or an

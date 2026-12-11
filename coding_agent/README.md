@@ -13,6 +13,13 @@ To run the current `main` branch instead of the published release, clone the rep
 
 `symphony`, `symphony-code`, and `coding-agent-tui` are aliases for the same terminal application. Configure a provider on first launch, or set credentials beforehand. See the [installation guide](../docs/user-guide.md#install-symphony) and [quickstart](../docs/user-guide.md#your-first-coding-task).
 
+## Generated interfaces in the classic terminal UI
+
+The `generate_ui` tool draws interfaces in the native client (`symphony`). In `symphony --classic`
+a live card appears as a one-line notice, and a card the agent waits on is asked as a text question:
+answer in words, or as JSON such as `{"result": "confirm"}`. Interfaces are requests for input, not
+tool approvals; do not enter secrets.
+
 ## Use the library
 
 From the repository workspace:

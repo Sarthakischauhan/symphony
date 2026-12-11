@@ -169,6 +169,7 @@ class CodingAgent(ChildThreads):
             unattended=self.unattended,
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
+            generative_ui=self.config.generative_ui,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -194,6 +195,7 @@ class CodingAgent(ChildThreads):
         if self.artifacts is not None:
             addons.append(self.artifacts)
         from coding_agent.tools.artifacts import ArtifactTool
+        from coding_agent.tools.generate_ui import GenerateUiTool
         for tool in self.tools:
             if isinstance(tool, ArtifactTool):
                 tool.addon = self.artifacts
@@ -217,6 +219,11 @@ class CodingAgent(ChildThreads):
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
         self._install_addon_tools()
+        # generate_ui expands the components user addons register; read each call, so /reload applies.
+        from coding_agent.addons.ui.catalog import user_components
+        for tool in self.tools:
+            if isinstance(tool, GenerateUiTool):
+                tool.catalog.extra = lambda: user_components(self.user_addons.surface.snapshot.ui_components)
         if profile and profile.tools is not None:
             unknown = set(profile.tools) - set(self.harness.tools)
             if unknown:
@@ -519,6 +526,7 @@ def build_agent(
     config: Optional[SettingsSource] = None,
     client: str = "",
     profile_name: Optional[str] = None,
+    generative_ui: bool = False,
 ) -> CodingAgent:
     """Build a coding agent from whatever provider credentials are available."""
     from core_ai import build_default_registry, default_model_id
@@ -528,6 +536,8 @@ def build_agent(
     overrides: dict[str, Any] = {}
     if enable_learning is not None:
         overrides["learning"] = {"enabled": enable_learning}
+    if generative_ui:
+        overrides["generative_ui"] = True
     resolved = ensure_spawn_settings(
         workspace,
         config=loaded,

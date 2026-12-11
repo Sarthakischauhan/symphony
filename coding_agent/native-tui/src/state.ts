@@ -3,6 +3,7 @@
 // UiRunState) and of the transcript operations in process.py, so the same
 // events put the same rows on screen as the Textual interface.
 
+import type { UiCard } from "./ui/cards.ts"
 import type { Payload, RichRow } from "./api.ts"
 import { lookup } from "./text.ts"
 
@@ -71,6 +72,7 @@ type Item =
   | { kind: "summary"; verb: string; duration: string; calls: ToolCall[]; expanded: boolean }
   | { kind: "complete"; title: string }
   | { kind: "runSummary"; label: string; text: string; event: string }
+  | { kind: "ui"; card: UiCard }
 
 type Process = { kind: "process"; items: Item[]; completed: boolean; thinking: Thinking }
 type Entry = Item | Process
@@ -201,7 +203,9 @@ function compactTokens(value: number) {
 }
 
 function grouped(value: number) {
-  return Math.trunc(value).toLocaleString("en-US")
+  const whole = Math.trunc(value)
+  const digits = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return whole < 0 ? `-${digits}` : digits
 }
 
 function previewText(value: unknown, limit = 160) {
@@ -242,6 +246,9 @@ function createState() {
     usageEstimated: false,
     elapsed: null as number | null,
     version: 0,
+    // The generate_ui interfaces by id, and the one waiting for the user that should take the keys.
+    cards: new Map<string, UiCard>(),
+    focusCard: null as UiCard | null,
   }
 
   const now = () => performance.now() / 1000
@@ -335,6 +342,33 @@ function createState() {
     }
   }
 
+  function placeCard(card: UiCard) {
+    const item: Item = { kind: "ui", card }
+    if (state.busy && state.process !== null && !state.process.completed) {
+      hideThinking()
+      processItem(item)
+    } else {
+      mountTranscript(item)
+    }
+  }
+
+  // An interface generate_ui drew: a new card, or the card with that id redrawn in place.
+  function showCard(id: string, title: string, spec: Record<string, unknown>, reset: boolean, status: UiCard["status"]) {
+    const existing = state.cards.get(id)
+    if (existing !== undefined) {
+      existing.spec = spec
+      existing.title = title || existing.title
+      existing.reset = reset
+      existing.status = status
+      existing.version++
+      return existing
+    }
+    const card: UiCard = { id, title, spec, requestId: "", status, version: 0, reset: false }
+    state.cards.set(id, card)
+    placeCard(card)
+    return card
+  }
+
   function addNotice(text: string, tone: Tone = "info") {
     const notice: Item = { kind: "notice", text, tone }
     if (state.busy && state.process !== null) {
@@ -350,6 +384,10 @@ function createState() {
 
   function updateTool(call: ToolCall) {
     const process = state.process
+    if (call.name === "generate_ui" && call.status !== "failed") {
+      // Its card stands in the transcript instead.
+      return
+    }
     if (!EXPLORE_TOOLS.has(call.name)) {
       if (process !== null && process.completed && (call.status === "done" || call.status === "failed")) {
         absorbLate(call)
@@ -791,6 +829,15 @@ function createState() {
     question_asked(payload) {
       state.phase = "paused"
       state.detail = "waiting for user"
+      if (payload.ui_spec && typeof payload.ui_spec === "object") {
+        // A waiting generate_ui interface: the card takes the answer, not the composer.
+        const id = String(payload.ui_id ?? `call-${String(payload.tool_call_id ?? "")}`)
+        const card = state.cards.get(id) ?? showCard(id, String(payload.ui_title ?? payload.question ?? ""), payload.ui_spec as Record<string, unknown>, false, "waiting")
+        card.requestId = String(payload.request_id ?? "")
+        card.status = "waiting"
+        state.focusCard = card
+        return
+      }
       let question = String(payload.question ?? "")
       const kind = String(payload.kind ?? "")
       if (kind === "approval" && typeof payload.bytes === "number") {
@@ -819,6 +866,17 @@ function createState() {
         fallback,
       }
     },
+    ui_shown(payload) {
+      if (payload.spec && typeof payload.spec === "object") {
+        showCard(String(payload.id ?? ""), String(payload.title ?? ""), payload.spec as Record<string, unknown>, payload.reset === true, payload.wait === true ? "waiting" : "live")
+      }
+    },
+    ui_removed(payload) {
+      const card = state.cards.get(String(payload.id ?? ""))
+      if (card !== undefined) {
+        card.status = "done"
+      }
+    },
   }
 
   function handle(event: string, payload: Payload) {
@@ -834,6 +892,38 @@ function createState() {
       addNotice(`${event} · ${previewText(payload)}`)
     }
     changed()
+  }
+
+  // A generate_ui call from resumed history, drawn as it ended: a one-off or waiting card is done;
+  // a card kept by id stays live, so its actions still reach the agent.
+  function replayCard(call: ToolCall) {
+    const args = call.args
+    const id = typeof args.id === "string" && args.id ? args.id : `call-${call.id}`
+    if (args.remove === true) {
+      const card = state.cards.get(id)
+      if (card !== undefined) {
+        card.status = "done"
+      }
+      return
+    }
+    const ui = call.record?.ui
+    if (!ui || typeof ui !== "object") {
+      return
+    }
+    let spec = ui as Record<string, unknown>
+    if (call.result.startsWith("{")) {
+      // A waiting card shows what the user left in it: the state its answer carried back.
+      try {
+        const answer = JSON.parse(call.result) as { state?: unknown }
+        if (answer.state && typeof answer.state === "object") {
+          spec = { ...spec, state: answer.state }
+        }
+      } catch {
+        // An answer typed as text leaves the card as the model drew it.
+      }
+    }
+    const kept = typeof args.id === "string" && args.id !== "" && args.wait !== true
+    showCard(id, String(args.title ?? ""), spec, args.reset === true, kept ? "live" : "done")
   }
 
   // A prompt the user just sent: the row, and a fresh run state.
@@ -864,11 +954,19 @@ function createState() {
       } else if (kind === "group") {
         mountTranscript({ kind: "group", calls: calls(), expanded: false })
       } else if (kind === "summary") {
-        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: calls(), expanded: false })
+        const folded = calls()
+        const shown = (call: ToolCall) => call.name === "generate_ui" && call.status !== "failed"
+        // A folded run keeps its interfaces above the fold, as a live run leaves them.
+        folded.filter(shown).forEach(replayCard)
+        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: folded.filter((call) => !shown(call)), expanded: false })
       } else if (kind === "tool") {
         const call = callFromHistory({ record: item.record, verb: item.verb, reason: item.reason })
         state.tools.set(call.id, call)
-        mountTranscript({ kind: "tool", call })
+        if (call.name === "generate_ui" && call.status !== "failed") {
+          replayCard(call)
+        } else {
+          mountTranscript({ kind: "tool", call })
+        }
       } else if (kind === "notice") {
         mountTranscript({ kind: "notice", text: String(item.text ?? ""), tone: (String(item.tone ?? "info") as Tone) })
       }
@@ -888,6 +986,8 @@ function createState() {
     state.question = null
     state.streamText = ""
     state.assistantOpen = false
+    state.cards.clear()
+    state.focusCard = null
     changed()
   }
 

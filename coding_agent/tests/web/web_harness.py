@@ -20,7 +20,7 @@ PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA6
 class Web:
     """A running Symphony Web app on a loopback port, as ``symphony web`` serves it."""
 
-    def __init__(self, workspace: Path, static: Path, model: str | None = "local:web-test") -> None:
+    def __init__(self, workspace: Path, static: Path, model: str | None = "local:web-test", client: str = "web") -> None:
         self.workspace = workspace
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.listener.bind(("127.0.0.1", 0))
@@ -28,7 +28,7 @@ class Web:
         self.port = self.listener.getsockname()[1]
         self.origin = f"http://127.0.0.1:{self.port}"
         self.token = "test-token-" + uuid.uuid4().hex
-        self.app = create_app(workspace, model, static=static, origin=self.origin, token=self.token)
+        self.app = create_app(workspace, model, static=static, origin=self.origin, token=self.token, client=client)
         self.backend = self.app.state.backend
         self.server = Server(
             uvicorn.Config(

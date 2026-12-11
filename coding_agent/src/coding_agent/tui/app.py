@@ -534,6 +534,7 @@ class CodingAgentApp(
             return
         already = self.sink.cancelled
         self._pending_question_id = None
+        self._pending_question_agent_id = ""
         self._pending_question_default = ""
         menu.set_commands(())
         approval_menu.set_commands(())
