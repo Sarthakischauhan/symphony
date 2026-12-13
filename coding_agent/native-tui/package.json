@@ -20,7 +20,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@scriptc/libnode-linux-x64-gnu": "^0.5.2",
     "scriptc": "0.5.2"
+  },
+  "optionalDependencies": {
+    "@scriptc/libnode-darwin-arm64": "^0.5.2",
+    "@scriptc/libnode-darwin-x64": "^0.5.2",
+    "@scriptc/libnode-linux-x64-gnu": "^0.5.2"
   }
 }
