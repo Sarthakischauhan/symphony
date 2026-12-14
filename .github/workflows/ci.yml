@@ -138,6 +138,16 @@ jobs:
           npm test
           npm run build
           test -x dist/symphony-tui
+      - name: Set up uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Drive the compiled client in a terminal
+        # The test job has no native client, so these skip there; here they run against dist/.
+        run: |
+          uv sync --locked --all-packages --dev
+          uv run --no-sync pytest coding_agent/tests/web/test_native_client_e2e.py coding_agent/tests/web/test_generate_ui_native_e2e.py
 
   build:
     runs-on: ubuntu-latest
