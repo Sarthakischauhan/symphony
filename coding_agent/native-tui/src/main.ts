@@ -658,7 +658,7 @@ function copySelection() {
   }
   const text = selectionText(transcriptAt.lines, selection)
   currentFrame?.copy(text)
-  presenter.showBanner(`Copied ${text.length.toLocaleString()} characters`, "", 2)
+  presenter.showBanner(`Copied ${grouped(text.length)} characters`, "", 2)
 }
 
 // Lines one wheel event moves: three for a mouse wheel's notch, one inside the stream of events a

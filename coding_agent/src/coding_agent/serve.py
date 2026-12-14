@@ -37,8 +37,10 @@ LOOPBACK = "127.0.0.1"
 NODE_MAJOR = 24
 # coding_agent/native-tui in a source checkout.
 SOURCE = Path(__file__).resolve().parents[2] / "native-tui"
-# Where a wheel would carry the compiled client.
+# Where a platform wheel carries the compiled client, with scriptc's libnode pack beside it in
+# `libnode/` for the Node island that draws generate_ui cards.
 PACKAGED = Path(__file__).resolve().parent / "native" / "symphony-tui"
+LIBNODE_ENV = "SCRIPTC_LIBNODE"
 
 
 def _node_major(node: str) -> int:
@@ -68,6 +70,18 @@ def client_command(source: Path = SOURCE, packaged: Path = PACKAGED) -> Optional
     if node and entry.is_file() and (source / "node_modules" / "tui").is_dir() and _node_major(node) >= NODE_MAJOR:
         return [node, str(entry)]
     return None
+
+
+def island_env(command: Sequence[str]) -> dict[str, str]:
+    """``SCRIPTC_LIBNODE`` for a compiled client with a libnode pack beside it, unless already set.
+
+    A binary built in a checkout records that checkout's pack; a packaged one is moved after its
+    build, so it is told where its own pack is. Without one, cards are drawn as a short note.
+    """
+    if not command or os.environ.get(LIBNODE_ENV):
+        return {}
+    pack = Path(command[0]).parent / "libnode"
+    return {LIBNODE_ENV: str(pack)} if (pack / "manifest.json").is_file() else {}
 
 
 def _log_file() -> Path:
@@ -154,6 +168,7 @@ def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str
     load_provider_env(workspace)
     server = LocalServer(workspace, model, options=options)
     env = server.client_env()
+    env.update(island_env(command))
     if onboard:
         env["SYMPHONY_TUI_ONBOARD"] = "1"
     if ask_update is not None:

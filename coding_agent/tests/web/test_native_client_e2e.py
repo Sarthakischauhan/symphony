@@ -263,7 +263,7 @@ def terminal(tmp_path):
         "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
         "LOCAL_BASE_URL": f"http://127.0.0.1:{model.server_port}/v1", "LOCAL_MODEL": "web-test",
     }
-    for key in ("SYMPHONY_TUI_BIN", "NO_PROXY"):
+    for key in ("SYMPHONY_TUI_BIN", "SCRIPTC_LIBNODE", "NO_PROXY"):
         if os.environ.get(key):
             env[key] = os.environ[key]
     env["NO_PROXY"] = ",".join(filter(None, [env.get("NO_PROXY"), "127.0.0.1", "localhost"]))

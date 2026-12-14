@@ -48,7 +48,18 @@ that scriptc 0.5.2 cannot compile (stream consumption with `Promise.race`, and t
 for `tui/agent`; this client uses neither), and teaches json-render's layout and prop resolution, in
 both its source and its bundle, the sizes of Symphony's parts and the `calc` function. zod and json-render's core do not compile natively yet, so scriptc runs them
 in a Node island from scriptc's libnode pack (optional dependencies for Linux x64, macOS arm64 and
-macOS x64; npm installs the one that matches the machine). The binary loads that library from `node_modules` the first time a
-card shows, so a compiled client still needs the checkout's `node_modules`; a session without cards
-never starts Node. Without the pack, cards are drawn as a short note and a waiting one is answered as
-a text question.
+macOS x64; npm installs the one that matches the machine). The binary loads that library the first time a card shows (a
+session without cards never starts Node): from the `node_modules` it was built in, or from
+`SCRIPTC_LIBNODE`, which `symphony` sets to a `libnode/` folder beside the binary. Without the pack,
+cards are drawn as a short note and a waiting one is answered as a text question. The binary also
+reads the ICU data (`icudt*.dat`) that the build puts beside it.
+
+### Platform wheels
+
+`node scripts/stage-native.mjs`, after `npm run build`, gathers the binary, its ICU data and the
+libnode pack into `dist/native/`. Building `symphony-code` with `SYMPHONY_NATIVE_CLIENT` set to that
+folder and `SYMPHONY_WHEEL_PLATFORM` to the wheel's platform tag puts them in the wheel as
+`coding_agent/native/` and tags it `py3-none-<platform>`; `hatch_build.py` refuses an incomplete
+folder. The release workflow (`publish-code.yml`) builds them for Linux x64 (in the
+`manylinux_2_34` image, checking the binary needs no newer glibc), macOS arm64 and macOS x64, next to
+the pure wheel, which has no client.

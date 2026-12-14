@@ -11,7 +11,69 @@ env:
   UV_VERSION: "0.12.10"
 
 jobs:
+  native:
+    # The compiled terminal client for each platform wheel: the binary, its ICU data and scriptc's
+    # libnode pack (for generate_ui cards), staged by native-tui/scripts/stage-native.mjs.
+    if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') && !startsWith(github.event.release.tag_name, 'symphony-harness-v') && !startsWith(github.event.release.tag_name, 'symphony-server-v') }}
+    strategy:
+      matrix:
+        include:
+          # Built in the manylinux_2_34 image so the binary needs no newer glibc than its tag says
+          # (scriptc's runtime needs 2.34, its libnode 2.28).
+          - runner: ubuntu-latest
+            container: quay.io/pypa/manylinux_2_34_x86_64
+            platform: manylinux_2_34_x86_64
+          - runner: macos-14
+            container: ''
+            platform: macosx_11_0_arm64
+          - runner: macos-13
+            container: ''
+            platform: macosx_11_0_x86_64
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+
+      - name: Build and stage the client
+        working-directory: coding_agent/native-tui
+        run: |
+          npm ci
+          node node_modules/scriptc/scripts/install-native.mjs
+          npm run build
+          node scripts/stage-native.mjs
+
+      - name: Check the client needs no newer an OS than its tag
+        working-directory: coding_agent/native-tui/dist/native
+        run: |
+          case "${{ matrix.platform }}" in
+            manylinux_*)
+              floor="$(echo "${{ matrix.platform }}" | sed 's/manylinux_\([0-9]*\)_\([0-9]*\)_.*/\1.\2/')"
+              needed="$(objdump -T symphony-tui libnode/*.so* | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)"
+              echo "needs glibc $needed; tagged $floor"
+              test "$(printf '%s\n%s\n' "$needed" "$floor" | sort -V | tail -1)" = "$floor" ;;
+            macosx_*)
+              needed="$(otool -l symphony-tui | awk '/minos/ {print $2; exit}')"
+              echo "needs macOS $needed; tagged $MACOSX_DEPLOYMENT_TARGET"
+              test "$(printf '%s\n%s\n' "$needed" "$MACOSX_DEPLOYMENT_TARGET" | sort -V | tail -1)" = "$MACOSX_DEPLOYMENT_TARGET" ;;
+          esac
+
+      - name: Pack the staged client
+        # An artifact drops the executable bit; a tarball keeps it.
+        run: tar -C coding_agent/native-tui/dist -czf native-${{ matrix.platform }}.tar.gz native
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-${{ matrix.platform }}
+          path: native-${{ matrix.platform }}.tar.gz
+
   publish:
+    needs: native
     if: ${{ !startsWith(github.event.release.tag_name, 'symphony-core-v') && !startsWith(github.event.release.tag_name, 'symphony-harness-v') && !startsWith(github.event.release.tag_name, 'symphony-server-v') }}
     runs-on: ubuntu-latest
     permissions:
@@ -52,8 +114,27 @@ jobs:
           cache-dependency-path: coding_agent/web-ui/package-lock.json
 
       - name: Build symphony-code
-        # The wheel build runs npm ci and npm run build for its web frontend.
+        # The wheel build runs npm ci and npm run build for its web frontend. This pure wheel has
+        # no terminal client, for platforms without one; `symphony --classic` works there.
         run: uv build --package symphony-code -o dist
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+
+      - name: Build a platform wheel with each compiled client
+        run: |
+          for archive in native/native-*.tar.gz; do
+            platform="$(basename "$archive" .tar.gz)"
+            platform="${platform#native-}"
+            rm -rf "staged/$platform" && mkdir -p "staged/$platform"
+            tar -C "staged/$platform" -xzf "$archive"
+            SYMPHONY_NATIVE_CLIENT="$PWD/staged/$platform/native" SYMPHONY_WHEEL_PLATFORM="$platform" \
+              uv build --package symphony-code --wheel -o dist
+          done
+          ls -la dist
 
       - name: Publish symphony-code
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
