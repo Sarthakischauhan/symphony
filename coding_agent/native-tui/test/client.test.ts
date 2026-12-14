@@ -217,3 +217,25 @@ test("a subagent gets its own transcript, its row follows its status, and its qu
   assert.match(child, /There are 3 files\./)
   assert.match(child, /Esc back/)
 })
+
+test("a subagent's interface card draws on its own screen, not in the parent transcript", () => {
+  const presenter = createState()
+  presenter.startTurn("delegate")
+  presenter.handle("agent_spawned", { child_id: "kid2", agent_id: "root", label: "tuner", prompt: "tune it", parent_call_id: "spawn2", model_id: "m" })
+  presenter.handle("run_started", { agent_id: "kid2", parent_id: "root", model_id: "m" })
+  const spec = { root: "s", elements: { s: { type: "Stat", props: { label: "Cost", value: "$114/mo" }, children: [] } } }
+  presenter.handle("ui_shown", { agent_id: "kid2", parent_id: "root", id: "costs", title: "Costs", spec })
+  const sub = presenter.state.subagents.get("kid2")!
+  const childState = sub.view.state as typeof presenter.state
+  assert.ok(childState.cards.has("costs"))
+  assert.ok(!presenter.state.cards.has("costs"))
+  const placements = (model: ViewModel) => {
+    let cards = 0
+    const app = createTestApp({ columns: 100, rows: 30, view: (frame) => void (cards = draw(frame, model).cards.length) })
+    app.screen()
+    return cards
+  }
+  assert.equal(placements(viewModel(presenter)), 0)
+  const child = { ...viewModel(presenter), state: childState, welcome: null, child: { label: "tuner", heading: ["tuner · running", "child kid2"] as [string, string], hint: "Esc back", composer: true } }
+  assert.equal(placements(child), 1)
+})

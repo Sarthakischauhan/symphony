@@ -82,7 +82,7 @@ class Model(BaseHTTPRequestHandler):
         recent_users = [m for m in messages[-2:] if m.get("role") == "user"]
         if last.get("role") == "tool":
             asked = next((text_of(m) for m in reversed(messages) if m.get("role") == "user"), "")
-            reply = {"bash": "Ran it.", "spawn": "Child done."}.get(asked.strip(), "Done.")
+            reply = {"bash": "Ran it.", "spawn": "Child done.", "spawn painter": "Child shown."}.get(asked.strip(), "Done.")
             chunks = [chunk({"content": reply}), chunk({}, "stop")]
         elif content.startswith("long"):
             chunks = [chunk({"content": LONG}), chunk({}, "stop")]
@@ -97,6 +97,12 @@ class Model(BaseHTTPRequestHandler):
             chunks = tool_call("bash", {"command": "echo hi && echo there"}, f"b{time.time_ns()}")
         elif content == "spawn":
             chunks = tool_call("spawn_agent", {"prompt": "count the files", "label": "counter"}, f"s{time.time_ns()}")
+        elif content == "spawn painter":
+            chunks = tool_call("spawn_agent", {"prompt": "show the costs", "label": "painter"}, f"p{time.time_ns()}")
+        elif content == "show the costs":
+            spec = {"root": "cost", "elements": {"cost": {"type": "Stat", "props": {"label": "Monthly cost", "value": "$114/mo"},
+                                                          "children": []}}}
+            chunks = tool_call("generate_ui", {"id": "costs", "title": "Costs", "spec": spec}, f"g{time.time_ns()}")
         elif content == "count the files":
             chunks = [chunk({"content": "There are 3 files."}), chunk({}, "stop")]
         elif any(text_of(m).startswith("summarize ") for m in recent_users):
@@ -343,6 +349,14 @@ def test_native_client_end_to_end(terminal):
     term.send(ESC, 0.8)
     term.send(ENTER, 0.3)
     term.wait_for("Got 299 chars.", timeout=30)
+
+    # A subagent's interface card draws on its own screen.
+    term.ask("spawn painter", "Child shown.")
+    term.pump(1.0)
+    x, y = term.last("Subagent painter", whole_row=True)
+    term.click(x + 2, y, settle=2.0)
+    assert "Monthly cost" in term.text() and "$114/mo" in term.text(), term.text()
+    term.send(ESC, 0.8)
 
     # An image pasted as its path becomes a marker that opens from the composer, reaches the model,
     # and opens from the transcript too.

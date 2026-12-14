@@ -226,7 +226,10 @@ type Target = { card: UiCard; id: string }
 
 function targetsInView() {
   const found: Target[] = []
-  for (const entry of state.entries) {
+  // On a subagent's screen, that subagent's cards.
+  const sub = child !== null ? state.subagents.get(child) : undefined
+  const shown = sub !== undefined ? (sub.view.state as AppState["state"]) : state
+  for (const entry of shown.entries) {
     for (const item of entry.kind === "process" ? entry.items : [entry]) {
       if (item.kind === "ui" && item.card.status !== "done" && currentFrame !== null && genui !== null) {
         const focus = genui.firstFocus
@@ -867,10 +870,26 @@ function drawCards(frame: Frame, placements: Placement[]) {
 
 // A card's send action ran: the agent hears of it as a message, after any run in progress, and the
 // keys go back to the composer, as after a message the user typed. Ctrl+O goes back into the card.
+// A card a subagent showed messages that subagent instead, which refuses once it has finished.
 function cardSent(card: UiCard, name: string, values: unknown) {
   focusPrompt = true
-  sendMessage(`[ui ${card.id}] ${name} ${JSON.stringify(values ?? {})}`)
+  const message = `[ui ${card.id}] ${name} ${JSON.stringify(values ?? {})}`
+  const owner = cardOwner(card)
+  if (owner !== null) {
+    void replyToChild(owner, message)
+  } else {
+    sendMessage(message)
+  }
   app.redraw()
+}
+
+function cardOwner(card: UiCard): string | null {
+  for (const [id, sub] of state.subagents) {
+    if ((sub.view.state as AppState["state"]).cards.get(card.id) === card) {
+      return id
+    }
+  }
+  return null
 }
 
 // A generate_ui card ran its exit action: a waiting one answers the run with its result and state.
