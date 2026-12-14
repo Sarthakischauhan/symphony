@@ -21,6 +21,7 @@ Needs Node 24+; the build needs clang and a linker. npm 11 asks before running s
 | `src/ui/parts/` | Symphony's own parts: Slider, Rating, Segmented, Toggle (`inputs.ts`), Stat, Badge, Steps, Divider, Callout (`display.ts`) |
 | `src/ui/functions.ts`, `src/ui/expr.ts` | `{"$calc": ...}` props and their interpreter; agent text never runs as code |
 | `src/screens.ts` | Draws the modal screens the server lays out (`web/screens.py`), scrolls them and dims what is under them |
+| `src/images.ts` | Images pasted or dropped as file paths, read into data URLs for the run |
 | `src/api.ts` | HTTP and SSE client for the server |
 | `src/state.ts` | Run state and transcript model; a port of `tui/events.py`'s presenter |
 | `src/view.ts` | Draws every region at the cells the Textual layout uses |
