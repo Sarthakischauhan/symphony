@@ -61,7 +61,15 @@ const colors: Record<PaletteKey, Hex> = {
 }
 
 // A theme from the server (`/theme`): its colors by the theme.toml names, snake_case.
+// Bumped by every palette change, so what was drawn in the old colors is drawn again.
+let paletteVersion = 0
+
+function themeVersion() {
+  return paletteVersion
+}
+
 function applyPalette(palette: Partial<Record<string, string>>) {
+  paletteVersion++
   colors.background = (palette.background as Hex | undefined) ?? colors.background
   colors.foreground = (palette.foreground as Hex | undefined) ?? colors.foreground
   colors.accent = (palette.accent as Hex | undefined) ?? colors.accent
@@ -139,4 +147,4 @@ const APPROVAL_TOOLS: Record<string, ApprovalTool> = {
   patch: { label: "Update", title: "", prefix: "" },
 }
 
-export { applyPalette, APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, WORKING_COLORS }
+export { applyPalette, APPROVAL_CHOICES, APPROVAL_TOOLS, colors, literal, SHIMMER_COLORS, themeVersion, WORKING_COLORS }

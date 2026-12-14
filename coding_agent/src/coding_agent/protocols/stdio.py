@@ -53,7 +53,7 @@ def user_content(prompt: str, attachments: Sequence[str]) -> Content:
         return prompt
     if len(attachments) > 8:
         raise ValueError("at most eight images can be attached")
-    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    images = []
     for raw in attachments:
         path = Path(raw).expanduser().resolve(strict=True)
         if not path.is_file() or path.stat().st_size > 20 * 1024 * 1024:
@@ -62,7 +62,20 @@ def user_content(prompt: str, attachments: Sequence[str]) -> Content:
         media = sniff_image_media_type(payload, filename=path.name)
         if media is None:
             raise ValueError(f"unsupported image: {path.name}")
-        parts.append(image_part_from_bytes(payload, media_type=media, filename=path.name))
+        images.append(image_part_from_bytes(payload, media_type=media, filename=path.name))
+    markers = [f"[Image {number}]" for number in range(1, len(images) + 1)]
+    if not all(marker in prompt for marker in markers):
+        return [{"type": "text", "text": prompt}, *images]
+    # A composer marks where each image goes ([Image 1], [Image 2], ...): each goes in its place.
+    parts: list[dict[str, Any]] = []
+    rest = prompt
+    for marker, image in zip(markers, images):
+        before, _marker, rest = rest.partition(marker)
+        if before:
+            parts.append({"type": "text", "text": before})
+        parts.append(image)
+    if rest:
+        parts.append({"type": "text", "text": rest})
     return parts
 
 

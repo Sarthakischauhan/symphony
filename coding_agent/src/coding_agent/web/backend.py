@@ -21,6 +21,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
+from typing import Any, Optional
 
 from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessCancelled, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
@@ -111,11 +112,14 @@ class CodingAgentBackend:
     """``RunBackend`` and ``RunControl`` for the sessions Symphony Web holds."""
 
     def __init__(
-        self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None, client: str = CLIENT
+        self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None, client: str = CLIENT,
+        options: Optional[dict[str, Any]] = None,
     ) -> None:
         self.workspace = workspace
         # Whose sessions these are: ``web`` for the browser, ``tui`` for the terminal client.
         self.client = client
+        # This launch's agent options (``symphony --profile/--unattended/--learn/--no-learning``).
+        self.options = dict(options or {})
         self.model = model
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
@@ -155,10 +159,18 @@ class CodingAgentBackend:
 
     def _build(self, session_id: str, model: str | None, sink: SessionSink) -> CodingAgent:
         try:
+            config = None
+            if self.options.get("unattended"):
+                from coding_agent.config.config import ensure_spawn_settings
+
+                config = ensure_spawn_settings(self.workspace, overrides={"unattended": True})
             agent = build_agent(
                 workspace=self.workspace, model_id=model, session_id=session_id, sink=sink, client=self.client,
                 # Only the native terminal client draws generate_ui interfaces.
                 generative_ui=self.client == "tui",
+                config=config,
+                enable_learning=self.options.get("enable_learning"),
+                profile_name=self.options.get("profile_name"),
             )
         except Exception as exc:
             raise AgentStartError(

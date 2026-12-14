@@ -58,6 +58,8 @@ function createClient(origin: string, token: string) {
   // Ends the stream in view when the client moves to another session.
   let streaming: AbortController | null = null
   const waiting = new Map<string, (done: Payload) => void>()
+  // `done` frames that came before their run() registered (the run ended while its POST was answering).
+  const finished = new Map<string, Payload>()
 
   async function request(method: string, path: string, body?: unknown) {
     let response: Response
@@ -123,10 +125,14 @@ function createClient(origin: string, token: string) {
       const name = String(frame.event_type ?? event ?? "message")
       const payload = (frame.payload ?? {}) as Payload
       if (name === "done") {
-        const settle = waiting.get(String(payload.run_id ?? ""))
+        const run = String(payload.run_id ?? "")
+        const settle = waiting.get(run)
         if (settle) {
-          waiting.delete(String(payload.run_id))
+          waiting.delete(run)
           settle(payload)
+        } else {
+          // A fast run can end before its POST answers: keep the frame for run() to find.
+          finished.set(run, payload)
         }
       } else {
         handle(name, payload)
@@ -169,11 +175,16 @@ function createClient(origin: string, token: string) {
   }
 
   // Start a prompt; resolves with its `done` frame: run_id, status, error.
-  async function run(message: string) {
-    const accepted = await request("POST", "/api/runs", { message, session_id: sessionId })
+  // A turn; with images, through the session's image route, which stages each one for the run.
+  async function run(message: string, images: { filename: string; media_type: string; data_url: string }[] = []) {
+    const accepted = images.length
+      ? await request("POST", `/api/sessions/${sessionId}/runs`, { message, attachments: images })
+      : await request("POST", "/api/runs", { message, session_id: sessionId })
     const id = String(accepted.run_id)
     runId = id
-    const done = await new Promise<Payload>((resolve) => waiting.set(id, resolve))
+    const early = finished.get(id)
+    finished.delete(id)
+    const done = early ?? (await new Promise<Payload>((resolve) => waiting.set(id, resolve)))
     if (runId === id) {
       runId = ""
     }
@@ -215,6 +226,7 @@ function createClient(origin: string, token: string) {
       settle({ run_id: run, status: "failed", error: "Session changed" })
     }
     waiting.clear()
+    finished.clear()
     runId = ""
   }
 
@@ -230,6 +242,16 @@ function createClient(origin: string, token: string) {
         page?: Page
         state?: Record<string, unknown>
         close?: boolean
+        effects?: Payload[]
+      },
+    diagram: async (source: string, width: number) =>
+      ((await request("POST", `/api/sessions/${sessionId}/diagram`, { source, width })).rows ?? null) as RichRow[] | null,
+    tasks: async () => Number((await request("GET", `/api/sessions/${sessionId}/tasks`)).tasks ?? 0),
+    steer: async (text: string) => Boolean((await request("POST", `/api/sessions/${sessionId}/steer`, { text })).accepted),
+    children: async (action: string, childId = "", text = "") =>
+      (await request("POST", `/api/sessions/${sessionId}/children`, { action, child_id: childId, text })) as unknown as {
+        children?: Payload[]
+        thread?: { status: string; can_reply: boolean; can_fork: boolean } | null
         effects?: Payload[]
       },
     tool: async (record: Payload, width: number, view = 0, wrap = false) =>

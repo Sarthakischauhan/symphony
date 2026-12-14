@@ -237,8 +237,8 @@ def content_page(columns: int, rows: int, title: str, parts: list[RenderableType
     page.border(x, y, width, height, edge, bg)
     inner_left, inner_right = x + 2, x + width - 2
     close_label(page, inner_right - 3, y + 1, "Esc", bg)
-    # The close control docks right: the rest of the pane lays out beside its seven columns.
-    span = inner_right - 7 - inner_left
+    # The body takes the pane's whole width, so its scrollbar sits at the pane's edge.
+    span = inner_right - inner_left
     page.text(inner_left + 1, y + 1, title, bg, fg, bold=True)
     body_top = y + 3
     footer = y + height - 3
@@ -256,6 +256,96 @@ def content_page(columns: int, rows: int, title: str, parts: list[RenderableType
     lines, _ = scroll_lines(build, span, body_height)
     page.scroll = Scroll(inner_left, body_top, span, body_height, lines, bg, bg, color("overlay"))
     page.text(inner_left + 1, footer, "↑↓ scroll   ·   Esc close", bg, color("muted_dim"))
+    return page
+
+
+# --- an image behind its [Image N] chip, a long paste behind its [N chars] chip ------------------
+
+
+def image_page(argument: dict[str, Any], columns: int, rows: int) -> Page:
+    """``ImageModal``: the image as text, where it is and how big; its name and size in the title."""
+    from pathlib import Path
+
+    from core_ai.image_size import image_dimensions
+
+    from coding_agent.tui.images import ImageAttachment, image_summary
+
+    filename = str(argument.get("filename") or "image")
+    media_type = str(argument.get("mediaType") or argument.get("media_type") or "")
+    summary = str(argument.get("summary") or "")
+    details = [media_type] if media_type else []
+    path = str(argument.get("path") or "")
+    if path:
+        try:
+            attachment = ImageAttachment.from_path(Path(path), "[Image 1]")
+            payload = attachment.decoded()
+            summary = image_summary(attachment, payload)
+            media_type = attachment.media_type
+            details = [media_type]
+            size = image_dimensions(payload)
+            if size is not None:
+                details.insert(0, f"{size[0]}×{size[1]}")
+        except OSError:
+            summary = summary or "Image is unavailable."
+    title = Text(filename, style="bold #d0d0d0")
+    if details:
+        title.append(f"  ·  {'  ·  '.join(details)}", style="#686868")
+    return content_page(columns, rows, "", [title, Text(""), Text(summary or "Image is unavailable.")],
+                        align_center=True)
+
+
+def cost_page(costs: dict[str, Any], columns: int, rows: int) -> Page:
+    """``CostBreakdownScreen``: the session's spend by model, most expensive first, and the total."""
+    from coding_agent.tui.modals import CostBreakdownScreen
+
+    screen_ = CostBreakdownScreen({str(name): float(amount) for name, amount in costs.items()
+                                   if isinstance(amount, (int, float))})
+    bg, edge = color("background"), color("edge")
+    body = wrapped(screen_._body(), 58, color("foreground"))
+    width, height = min(64, columns - 2), min(len(body) + 5, rows - 2)
+    x, y = (columns - width) // 2, (rows - height) // 2
+    page = Page(columns, rows, backdrop={"dim": 0.52})
+    page.fill(x, y, width, height, bg)
+    page.border(x, y, width, height, edge, bg)
+    page.text(x + 2, y + 1, "Session cost", bg, color("foreground"), bold=True)
+    close_label(page, x + width - 6, y + 1, "esc", bg)
+    lines = [pad(row, width - 4, bg) for row in body]
+    page.scroll = Scroll(x + 2, y + 3, width - 4, height - 4, lines, bg, bg, color("overlay"))
+    return page
+
+
+def artifacts_page(artifacts: list[dict[str, Any]], columns: int, rows: int, state: dict[str, Any],
+                   action: str) -> Page:
+    """``ArtifactsScreen``: the latest version of each artifact; a click opens its entry file."""
+    from pathlib import Path
+
+    from coding_agent.tui.transcript import display_path
+
+    if action.startswith("open:"):
+        from coding_agent.browser import open_url
+
+        index = int(action.removeprefix("open:"))
+        if 0 <= index < len(artifacts):
+            open_url(Path(str(artifacts[index].get("path") or "")).as_uri())
+    bg, edge, muted = color("background"), color("edge"), color("muted")
+    width = min(80, int(columns * 0.9))
+    lines: list[Row] = []
+    for index, artifact in enumerate(artifacts):
+        lines.append(pad([seg("  Artifact: ", muted), seg(str(artifact.get("title") or ""), color("foreground"), bold=True),
+                          seg(f"  {artifact.get('detail') or ''}", muted)], width - 4, bg))
+        lines.append(pad([{"t": f"    {display_path(Path(str(artifact.get('path') or '')))}",
+                           "s": {"fg": color("muted_dim"), "underline": True}}], width - 4, bg))
+        lines.append(blank(width - 4, bg))
+    height = min(len(lines) + 5, int(rows * 0.8), 25)
+    x, y = (columns - width) // 2, (rows - height) // 2
+    page = Page(columns, rows, backdrop={"dim": 0.52})
+    page.fill(x, y, width, height, bg)
+    page.border(x, y, width, height, edge, bg)
+    page.text(x + 2, y + 1, "Artifacts", bg, color("foreground"), bold=True)
+    close_label(page, x + width - 6, y + 1, "esc", bg)
+    page.scroll = Scroll(x + 2, y + 3, width - 4, height - 4, lines, bg, bg, color("overlay"))
+    for index in range(len(artifacts)):
+        page.hit(x + 2, y + 3 + index * 3, width - 4, f"open:{index}", rows=2)
     return page
 
 
@@ -605,28 +695,15 @@ _SAMPLES: dict[int, Any] = {}
 
 
 def dashboard_page(agent: Any, columns: int, rows: int, state: dict[str, Any], action: str) -> Page:
-    from coding_agent.addons.persistence.active import list_active
     from coding_agent.tui.panels import AgentDashboard
 
-    dashboard = AgentDashboard(agent.harness, getattr(agent, "jobs", None))
+    jobs = getattr(agent, "bash_jobs", None)
+    dashboard = AgentDashboard(agent.harness, jobs)
     dashboard._samples = _SAMPLES
-    options: list[Text] = []
-    for record in list_active():
-        row, sample = dashboard._row_with_sample(record)
-        _SAMPLES[record.pid] = sample
-        options.append(row)
-    for record in list(agent.harness.child_tasks.values()):
-        if record.status not in {"running", "background"} or (record.task is not None and record.task.done()):
-            continue
-        kind = "job" if record.status == "background" else "subagent"
-        label = record.label.removeprefix("bash:") if kind == "job" else record.label
-        from coding_agent.tui.panels import _clip
-
-        row = Text(f"{kind:8} running  ", style=color("type"))
-        row.append(f"{_clip(label, 70)} · {record.child_id[:8]}")
-        if kind == "subagent":
-            row.append(f"\n         {record.current_tool or 'thinking'}", style=color("subtext"))
-        options.append(row)
+    rows_, samples = dashboard._collect_rows()
+    _SAMPLES.update(samples)
+    options = [row for row, _id in rows_]
+    ids = [option_id for _row, option_id in rows_]
 
     selected = int(state.get("selected", 0))
     if options:
@@ -636,6 +713,13 @@ def dashboard_page(agent: Any, columns: int, rows: int, state: dict[str, Any], a
             selected += 1
         selected = max(0, min(selected, len(options) - 1))
     state["selected"] = selected
+    if action == "open" and options and ids[selected].startswith("task:"):
+        # Enter on a job opens its log; on a subagent, its transcript (the client draws that).
+        child_id = ids[selected].removeprefix("task:")
+        if jobs is not None and child_id in jobs.logs:
+            state["open"] = {"type": "screen", "screen": "job", "argument": child_id}
+        else:
+            state["open"] = {"type": "subagent", "child_id": child_id}
 
     panel = "#141414"  # the surface tinted by the focused list: background-tint $foreground 5%
     page = Page(columns, rows, backdrop={"dim": 0.6})
@@ -659,9 +743,212 @@ def dashboard_page(agent: Any, columns: int, rows: int, state: dict[str, Any], a
                 row = [{"t": part["t"], "s": {**part["s"], "bold": True}} for part in row]
             lines.append(pad(row, span, option_bg))
     page.scroll = Scroll(x + 2, y + 1, span, height - 2, lines, panel, panel, color("overlay"))
-    page.keys.update({"up": "up", "down": "down"})
+    page.keys.update({"up": "up", "down": "down", "enter": "open"})
     page.refresh = 1.0
     return page
+
+
+# --- the subagent list (Ctrl+G) -------------------------------------------------------------------
+
+
+async def subagents_page(agent: Any, columns: int, rows: int, state: dict[str, Any], action: str) -> Page:
+    """``SubagentTasksScreen``: every child of the session, still there after the transcript is compacted."""
+    threads = await agent.child_threads()
+    stored = {}
+    if agent.session_store is not None:
+        stored = {item["child_id"]: item for item in await agent.session_store.load_children(
+            parent_session_id=agent.session_id)}
+    selected = int(state.get("selected", 0))
+    if threads:
+        if action == "up":
+            selected -= 1
+        elif action == "down":
+            selected += 1
+        selected = max(0, min(selected, len(threads) - 1))
+    state["selected"] = selected
+    if action == "open" and threads:
+        state["open"] = {"type": "subagent", "child_id": threads[selected].child_id}
+    bg = color("background")
+    page = Page(columns, rows, backdrop={"dim": 0.6})
+    width, height = percent(columns, 90), percent(rows, 70)
+    x, y = (columns - width) // 2, (rows - height) // 2
+    page.fill(x, y, width, height, bg)
+    edge = "#484f58"
+    page.border(x, y, width, height, edge, bg, title=[seg("─ Subagents · Enter inspect · Esc back ", edge)])
+    span = width - 4
+    lines: list[Row] = []
+    if not threads:
+        lines.append(pad([seg("No child sessions yet.", color("muted_dim"))], span, bg))
+    for index, thread in enumerate(threads):
+        tint = {"running": "#d7a84b", "completed": "#72a57a"}.get(thread.status, "#d66b73")
+        runtime = agent.harness.child_tasks.get(thread.child_id)
+        model = str(getattr(getattr(runtime, "child", None), "model_id", "") or
+                    stored.get(thread.child_id, {}).get("model_id") or "")
+        highlight = index == selected
+        row_bg = "#0178d4" if highlight else bg
+        row = [seg(f"{thread.status:12} ", tint, bold=highlight),
+               seg(f"{thread.label} · {model} · {thread.child_id[:8]}", color("foreground"), bold=highlight)]
+        lines.append(pad(row, span, row_bg))
+        page.hit(x + 2, y + 1 + index, span, f"pick:{index}")
+    page.scroll = Scroll(x + 2, y + 1, span, height - 2, lines, bg, bg, color("overlay"))
+    page.keys.update({"up": "up", "down": "down", "enter": "open"})
+    page.refresh = 1.0
+    return page
+
+
+# --- a background job's log (Enter on a job in the dashboard) ------------------------------------
+
+
+def job_page(agent: Any, child_id: str, columns: int, rows: int) -> Page:
+    """``JobLogScreen``: a background command's live output, the last 64 KiB of its log."""
+    from coding_agent.tools.bash_jobs import log_tail
+    from coding_agent.tui.panels import _clip
+
+    jobs = getattr(agent, "bash_jobs", None)
+    record = agent.harness.child_tasks.get(child_id)
+    command = record.label.removeprefix("bash:") if record is not None else child_id
+    path = jobs.logs.get(child_id) if jobs is not None else None
+    try:
+        output = log_tail(path, 65536) if path is not None else "This job has no log."
+    except OSError as exc:
+        output = f"Unable to read log: {exc}"
+    bg = color("background")
+    page = Page(columns, rows, backdrop={"dim": 0.6})
+    width, height = percent(columns, 90), percent(rows, 70)
+    x, y = (columns - width) // 2, (rows - height) // 2
+    page.fill(x, y, width, height, bg)
+    edge = color("panel_edge_focus")
+    page.border(x, y, width, height, edge, bg, title=[seg(f"─ {_clip(command, 80)} · Esc back ", edge)])
+    span = width - 4
+    lines, _ = scroll_lines(lambda span_: [pad(row, span_, bg) for row in wrapped(output or " ", span_, color("foreground"))],
+                            span, height - 2)
+    page.scroll = Scroll(x + 2, y + 1, span, height - 2, lines, bg, bg, color("overlay"))
+    page.refresh = 1.0
+    return page
+
+
+# --- the tool details drawer (a finished call's row) -----------------------------------------
+
+
+def tool_page(workspace: Any, record: dict[str, Any], columns: int, rows: int, state: dict[str, Any],
+              action: str) -> tuple[Page, list[dict[str, Any]]]:
+    """``ToolCallModal``: a drawer docked right at full height with one finished call.
+
+    Its header has a status badge, the tool and target, the request and its facts; below, the call's
+    views (Diff, Output, Arguments, ...) switch with Tab, Shift+Tab, 1-9 or a click on their name.
+    ``/`` searches the open view's lines, ``w`` wraps them and ``y`` copies the call's details.
+    """
+    from rich.console import Group
+
+    from coding_agent.tui.tools import note
+    from coding_agent.web.terminal import _tool_widget, rows_of
+
+    widget = _tool_widget(record)
+    widget.workspace = workspace
+    views = widget.detail_views()
+    effects: list[dict[str, Any]] = []
+    view = int(state.get("view", 0))
+    if action == "tab":
+        view += 1
+    elif action == "shift+tab":
+        view -= 1
+    elif action.startswith("view:"):
+        view = int(action.removeprefix("view:"))
+    elif action == "wrap":
+        state["wrap"] = not state.get("wrap", False)
+    elif action == "search":
+        state["searching"] = True
+    elif action == "find":
+        state["query"] = str(state.get("value") or "").strip()
+        state["searching"] = False
+    elif action == "copy":
+        effects.append({"type": "copy", "text": widget.detail_plain(), "notice": "Copied tool details."})
+    view = view % len(views) if views else 0
+    reset = view != state.get("view", 0) or action in {"wrap", "find"}
+    state["view"] = view
+
+    failed = widget.status == "failed"
+    bg, edge, muted = color("background"), color("edge"), color("muted")
+    tint = color("keyword" if failed else "string")
+    page = Page(columns, rows, backdrop={"dim": 0.45})
+    width = min(percent(columns, 76), 160)
+    x = columns - width
+    page.fill(x, 0, width, rows, bg)
+    # The pane's left edge: an outer border in the status colour.
+    for row in range(rows):
+        page.text(x, row, "▌", bg, tint)
+    left, span = x + 3, width - 5
+    y = 1
+    badge = [{"t": " FAILED " if failed else " DONE ", "s": {"fg": bg, "bg": tint, "bold": True}}, {"t": "  ", "s": {}}]
+    title_rows = rows_of(widget.detail_title(), max(1, span - 5))
+    for index, row in enumerate(title_rows[:2]):
+        page.text(left, y + index, [*(badge if index == 0 else [{"t": " " * 10, "s": {}}]), *row], bg, width=span - 5)
+    close_label(page, left + span - 3, y, "Esc", bg)
+    y += max(1, min(2, len(title_rows))) + 1
+    request = widget.detail_request()
+    if request is not None:
+        for row in rows_of(request, span)[:4]:
+            page.text(left, y, [{"t": part["t"], "s": {**part["s"], "fg": part["s"].get("fg", color("subtext"))}} for part in row], bg)
+            y += 1
+        y += 1
+    facts = Text()
+    for number, (fact, fact_tint) in enumerate(widget.detail_facts()):
+        if number:
+            facts.append("   ")
+        facts.append(fact, style=fact_tint)
+    if facts.plain:
+        for row in rows_of(facts, span)[:2]:
+            page.text(left, y, row, bg)
+            y += 1
+        y += 1
+    # The views as tabs: the open one lit, each with its number key; a click opens it.
+    tabs: Row = []
+    at = left
+    for index, (name, _rows) in enumerate(views):
+        if index:
+            tabs.append({"t": "  ", "s": {}})
+            at += 2
+        label = f" {index + 1} {name} "
+        if index == view:
+            tabs.append({"t": label, "s": {"fg": bg, "bg": color("foreground"), "bold": True}})
+        else:
+            tabs.extend([{"t": f" {index + 1} ", "s": {"fg": muted}}, {"t": f"{name} ", "s": {"fg": color("subtext")}}])
+        page.hit(at, y, len(label), f"view:{index}")
+        at += len(label)
+    page.text(left, y, tabs, bg, width=span)
+    page.rule(left - 1, y + 1, span + 2, edge, bg)
+    y += 2
+    if state.get("searching"):
+        page.input = {"x": left, "y": y, "columns": span, "placeholder": "Search, then Enter", "password": False,
+                      "fg": color("foreground"), "placeholder_fg": muted, "bg": color("surface")}
+        y += 1
+    footer = rows - 2
+    page.rule(left - 1, footer - 1, span + 2, edge, bg)
+    hints: Row = []
+    for index, (key, label) in enumerate((("Tab", "view"), ("↑↓", "scroll"), ("/", "search"), ("w", "wrap"),
+                                          ("y", "copy"), ("Esc", "close"))):
+        if index:
+            hints.append({"t": "   ", "s": {}})
+        hints.extend([{"t": f" {key} ", "s": {"fg": color("foreground"), "bg": color("overlay"), "bold": True}},
+                      {"t": f" {label}", "s": {"fg": muted}}])
+    page.text(left, footer, hints, bg, width=span)
+
+    query = str(state.get("query") or "")
+    if query:
+        matches = [line for line in widget.detail_plain().splitlines() if query.lower() in line.lower()]
+        body: Any = Text("\n".join(matches), style=color("foreground")) if matches else note("No matches.")
+    else:
+        body_rows = views[view][1](bool(state.get("wrap"))) if views else []
+        body = Group(*(body_rows or [note("No details yet.")]))
+    top = y + 1
+    height = max(1, footer - 2 - top)
+    lines, _ = scroll_lines(lambda span_: [pad(row, span_, bg) for row in rows_of(body, span_)], span, height)
+    page.scroll = Scroll(left, top, span, height, lines, bg, bg, color("overlay"), reset=reset)
+    page.keys.update({"tab": "tab", "shift+tab": "shift+tab", "/": "search", "w": "wrap", "y": "copy",
+                      **{str(number + 1): f"view:{number}" for number in range(min(9, len(views)))}})
+    if state.get("searching"):
+        page.keys = {"enter": "find", "escape": "find"}
+    return page, effects
 
 
 # --- /theme ------------------------------------------------------------------------------
@@ -1131,6 +1418,44 @@ async def resume_action(persistence: Any, columns: int, rows: int, state: dict[s
     return {"page": page.payload(), "state": state}
 
 
+def update_action(argument: str, columns: int, rows: int, state: dict[str, Any], action: str) -> dict[str, Any]:
+    """``UpdateApp``: a newer release is out; Update now or Not now. ``argument`` is "installed latest"."""
+    current, _, latest = argument.partition(" ")
+    if action in {"close", "no"}:
+        return {"close": True, "effects": [{"type": "update_answer", "accept": False}]}
+    selected = int(state.get("selected", 0))
+    if action in {"up", "down", "left", "right"}:
+        selected = 1 - selected
+    if action.startswith("pick:"):
+        selected = int(action.removeprefix("pick:"))
+        action = "choose"
+    if action == "choose":
+        return {"close": True, "effects": [{"type": "update_answer", "accept": selected == 0}]}
+    state["selected"] = selected
+    bg, fg, muted, surface, type_ = (color("background"), color("foreground"), color("muted"), color("surface"),
+                                     color("type"))
+    page = Page(columns, rows, backdrop={"fill": bg})
+    left, span = 2, columns - 4
+    page.text(left, 1, "A NEW VERSION IS READY", bg, type_, bold=True)
+    page.text(left, 3, "Symphony found a newer release", bg, fg, bold=True)
+    page.text(left, 5, f"Installed {current}   ·   Latest {latest}", bg, muted)
+    top = 7
+    page.fill(left, top, span, 4, "#141414")
+    options = [("Update now", "Install the latest symphony-code and restart"),
+               ("Not now", "Keep this version and open Symphony")]
+    for index, (title, detail) in enumerate(options):
+        highlight = index == selected
+        row_bg = surface if highlight else "#141414"
+        y = top + index * 2
+        page.text(left + 1, y, pad([seg(f"›  {title}", type_ if highlight else "#e0e0e0", bold=highlight)], span - 2, row_bg, left=2), row_bg)
+        page.text(left + 1, y + 1, pad([seg(f"   {detail}", muted)], span - 2, row_bg, left=2), row_bg)
+        page.hit(left + 1, y, span - 2, f"pick:{index}", rows=2)
+    hint = "↑↓ select   Enter confirm   Esc not now"
+    page.text(left + span - len(hint), rows - 1, hint, bg, color("muted_dim"))
+    page.keys.update({"up": "up", "down": "down", "left": "left", "right": "right", "enter": "choose", "escape": "no"})
+    return {"page": page.payload(), "state": state}
+
+
 # --- dispatch ----------------------------------------------------------------------------
 
 
@@ -1161,8 +1486,40 @@ async def screen(agent: Any, workspace: Any, name: str, argument: str, columns: 
         page = diff_page(workspace, columns, rows, state, action)
     elif name == "dashboard":
         page = dashboard_page(agent, columns, rows, state, action)
+        opened = state.pop("open", None)
+        if opened is not None:
+            return {"close": True, "effects": [opened]}
+    elif name == "cost":
+        import json
+
+        page = cost_page(json.loads(argument or "{}"), columns, rows)
+    elif name == "artifacts":
+        import json
+
+        page = artifacts_page(json.loads(argument or "[]"), columns, rows, state, action)
+    elif name == "image":
+        import json
+
+        page = image_page(json.loads(argument or "{}"), columns, rows)
+    elif name == "paste":
+        page = content_page(columns, rows, "Pasted text", [Text(argument)], align_center=True)
+    elif name == "job":
+        page = job_page(agent, argument, columns, rows)
+    elif name == "subagents":
+        if action.startswith("pick:"):
+            state["selected"] = int(action.removeprefix("pick:"))
+            action = "open"
+        page = await subagents_page(agent, columns, rows, state, action)
+        opened = state.pop("open", None)
+        if opened is not None:
+            return {"close": True, "effects": [opened]}
     elif name == "usage":
         page = await usage_page(columns, rows, refresh=action == "refresh")
+    elif name == "tool":
+        import json
+
+        page, effects = tool_page(workspace, json.loads(argument), columns, rows, state, action)
+        return {"page": page.payload(), "state": state, "effects": effects}
     else:
         return {"close": True, "effects": [{"type": "notice", "text": f"/{name} is not drawn by the native client yet.",
                                             "tone": "warning"}]}

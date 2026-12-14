@@ -18,6 +18,7 @@ const LABELS: Record<string, string[]> = {
   patch: ["Update", "±"],
   read_file: ["Read", "└"],
   save_artifact: ["Save Artifact", "◆"],
+  spawn_agent: ["Subagent", "↳"],
 }
 
 function titleCase(value: string) {

@@ -27,7 +27,7 @@ import sys
 import threading
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 URL_ENV = "SYMPHONY_SERVER_URL"
@@ -81,10 +81,12 @@ def _log_file() -> Path:
 class LocalServer:
     """The agent API for one workspace on a free loopback port, with its per-launch token."""
 
-    def __init__(self, workspace: Path, model: Optional[str], *, port: int = 0, client: str = "tui") -> None:
+    def __init__(self, workspace: Path, model: Optional[str], *, port: int = 0, client: str = "tui",
+                 options: Optional[dict[str, Any]] = None) -> None:
         self.workspace = workspace
         self.model = model
         self.client = client
+        self.options = options
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.listener.bind((LOOPBACK, port))
         # Listen now: a client's first request waits in the backlog until uvicorn starts,
@@ -104,7 +106,8 @@ class LocalServer:
             from coding_agent.web.server import SHUTDOWN_GRACE_SECONDS, Server, create_app
 
             app = create_app(
-                self.workspace, self.model, static=None, origin=self.origin, token=self.token, client=self.client
+                self.workspace, self.model, static=None, origin=self.origin, token=self.token, client=self.client,
+                options=self.options,
             )
             # No access log: request URLs can carry the token.
             self._server = Server(
@@ -136,17 +139,28 @@ class LocalServer:
 
 
 def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str], *,
-                    session: Optional[str] = None, pick: Optional[Path] = None) -> int:
+                    session: Optional[str] = None, pick: Optional[Path] = None,
+                    options: Optional[dict[str, Any]] = None, onboard: bool = False,
+                    ask_update: Optional[tuple[str, str, Path]] = None) -> int:
     """Serve ``workspace`` to a native client on this terminal until it exits; its exit status.
 
     ``session`` opens that saved session. ``pick`` starts the client on the resume picker; a session it
     picks from another workspace is written to that file instead, for the caller to serve from there.
+    ``options`` are this launch's agent options; ``onboard`` starts on the provider wizard, for a first run
+    with no provider configured.
     """
     from coding_agent.config.credentials import load_provider_env
 
     load_provider_env(workspace)
-    server = LocalServer(workspace, model)
+    server = LocalServer(workspace, model, options=options)
     env = server.client_env()
+    if onboard:
+        env["SYMPHONY_TUI_ONBOARD"] = "1"
+    if ask_update is not None:
+        # Only the update question: the client writes "yes" or "no" to the file and exits.
+        current, latest, answer = ask_update
+        env["SYMPHONY_TUI_UPDATE"] = f"{current} {latest}"
+        env["SYMPHONY_TUI_UPDATE_ANSWER"] = str(answer)
     if session:
         env["SYMPHONY_TUI_SESSION"] = session
     if pick is not None:
@@ -182,7 +196,18 @@ def run_with_client(workspace: Path, model: Optional[str], command: Sequence[str
     return child.wait()
 
 
-def resume_with_client(workspace: Path, model: Optional[str], command: Sequence[str]) -> int:
+def ask_update_with_client(command: Sequence[str], current: str, latest: str) -> bool:
+    """The startup update question, drawn by the native client: True to install ``latest``."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="symphony-update-") as folder:
+        answer = Path(folder) / "answer"
+        run_with_client(Path.cwd(), None, command, ask_update=(current, latest, answer))
+        return answer.is_file() and answer.read_text(encoding="utf-8").strip() == "yes"
+
+
+def resume_with_client(workspace: Path, model: Optional[str], command: Sequence[str], *,
+                       options: Optional[dict[str, Any]] = None) -> int:
     """``symphony --resume``: the native resume picker, then the session it picks, in that session's workspace."""
     import tempfile
 
@@ -190,7 +215,7 @@ def resume_with_client(workspace: Path, model: Optional[str], command: Sequence[
 
     with tempfile.TemporaryDirectory(prefix="symphony-pick-") as folder:
         pick = Path(folder) / "session"
-        status = run_with_client(workspace, model, command, pick=pick)
+        status = run_with_client(workspace, model, command, pick=pick, options=options)
         chosen = pick.read_text(encoding="utf-8").strip() if pick.is_file() else ""
     if not chosen:
         return status
@@ -199,7 +224,7 @@ def resume_with_client(workspace: Path, model: Optional[str], command: Sequence[
     if not target.is_dir():
         print(f"symphony: session workspace no longer exists: {target}", file=sys.__stderr__)
         return 2
-    return run_with_client(target, model, command, session=chosen)
+    return run_with_client(target, model, command, session=chosen, options=options)
 
 
 def parse_attach_url(url: str, env: Optional[dict[str, str]] = None) -> tuple[str, str]:

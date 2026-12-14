@@ -81,10 +81,10 @@ def test_a_tool_card_is_the_textual_card_for_its_record(server):
     assert plain(views["request"]) == ["$ echo hi"]
 
 
-def screen(web, sid, name, action="", state=None, columns=112, rows=34):
+def screen(web, sid, name, action="", state=None, columns=112, rows=34, argument=""):
     path = f"/api/sessions/{sid}/screen" if sid else "/api/screen"
     status, body = request(web, path, {"screen": name, "columns": columns, "rows": rows, "state": state or {},
-                                       "action": action})
+                                       "action": action, "argument": argument})
     assert status == 200, body
     return body
 
@@ -145,3 +145,97 @@ def test_the_resume_picker_needs_no_session(server):
     chosen = screen(server, None, "resume", "choose")
     assert chosen["close"] is True and chosen["effects"][0]["type"] == "resume"
     assert screen(server, None, "resume", "close")["effects"] == [{"type": "quit"}]
+
+
+def test_the_tool_details_drawer_switches_views_searches_and_copies(server):
+    import json
+
+    sid = open_session(server)
+    record = json.dumps({"call_id": "c1", "tool_name": "bash", "arguments": {"command": "echo hi && echo there"},
+                         "result": "Exit code: 0\nhi\nthere", "status": "done", "exit_code": 0, "duration": 0.2})
+    opened = screen(server, sid, "tool", argument=record)
+    page = opened["page"]
+    assert page["backdrop"] == {"dim": 0.45}
+    shown = texts(page)
+    assert any("DONE" in row for row in shown)
+    assert page["keys"]["tab"] == "tab" and page["keys"]["1"] == "view:0"
+    tabs = [hit for hit in page["hits"] if hit["action"].startswith("view:")]
+    assert len(tabs) >= 2
+    second = screen(server, sid, "tool", "tab", state=opened["state"], argument=record)
+    assert second["state"]["view"] == 1 and second["page"]["scroll"]["reset"] is True
+    searching = screen(server, sid, "tool", "search", state=second["state"], argument=record)
+    assert searching["page"]["input"] is not None and searching["page"]["keys"] == {"enter": "find", "escape": "find"}
+    found = screen(server, sid, "tool", "find", state={**searching["state"], "value": "there"}, argument=record)
+    lines = ["".join(part["t"] for part in line) for line in found["page"]["scroll"]["lines"]]
+    assert any("there" in line for line in lines) and not any(line.strip() == "hi" for line in lines)
+    copied = screen(server, sid, "tool", "copy", state=found["state"], argument=record)
+    assert copied["effects"][0]["type"] == "copy" and "echo hi" in copied["effects"][0]["text"]
+
+
+def test_subagent_routes_and_the_list_screen(server):
+    sid = open_session(server)
+    status, body = request(server, f"/api/sessions/{sid}/children", {"action": "restore"})
+    assert status == 200 and body == {"children": []}
+    status, body = request(server, f"/api/sessions/{sid}/children", {"action": "thread", "child_id": "nope"})
+    assert status == 200 and body["thread"] is None and body["effects"][0]["tone"] == "warning"
+    status, body = request(server, f"/api/sessions/{sid}/children", {"action": "message", "child_id": "nope", "text": "hi"})
+    assert status == 200 and body["effects"][0]["type"] == "notice"
+    listed = screen(server, sid, "subagents")
+    assert any("No child sessions yet." in row for row in texts(listed["page"]))
+    assert listed["page"]["keys"]["enter"] == "open"
+    dashboard = screen(server, sid, "dashboard")
+    assert dashboard["page"]["keys"]["enter"] == "open"
+
+
+def test_steering_needs_a_run_in_progress(server):
+    sid = open_session(server)
+    status, body = request(server, f"/api/sessions/{sid}/steer", {"text": "also check the tests"})
+    assert status == 200 and body == {"accepted": False}
+
+
+def test_image_and_paste_pages_show_what_a_chip_hides(server, tmp_path):
+    import json
+
+    sid = open_session(server)
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03\x08\x02\x00\x00\x00"
+                      b"\x00\x00\x00\x00\x00\x00\x00\x00IEND\xaeB`\x82")
+    shown = texts(screen(server, sid, "image", argument=json.dumps({"filename": "shot.png", "path": str(image)}))["page"])
+    assert any("shot.png" in row and "2×3" in row for row in shown)
+    assert any("2 × 3 px" in row for row in shown)
+    pasted = texts(screen(server, sid, "paste", argument="line one\nline two")["page"])
+    assert any(row.strip() == "line two" for row in pasted)
+
+
+def test_onboarding_runs_the_provider_wizard_before_any_session(server):
+    pick = screen(server, None, "login")
+    assert any(row.strip() == "Add a provider" for row in texts(pick["page"]))
+    closed = screen(server, None, "login", "close", state=pick["state"])
+    assert closed["close"] is True and closed["effects"][0]["type"] == "onboarded"
+
+
+def test_the_update_question_is_a_page_before_any_session(server):
+    asked = screen(server, None, "update", argument="0.0.15 0.0.16")
+    shown = texts(asked["page"])
+    assert "A NEW VERSION IS READY" in shown and any("Installed 0.0.15   ·   Latest 0.0.16" in row for row in shown)
+    declined = screen(server, None, "update", "down", state=asked["state"], argument="0.0.15 0.0.16")
+    assert screen(server, None, "update", "choose", state=declined["state"], argument="0.0.15 0.0.16")["effects"] == [
+        {"type": "update_answer", "accept": False}]
+    assert screen(server, None, "update", "choose", argument="0.0.15 0.0.16")["effects"][0]["accept"] is True
+
+
+def test_cost_artifacts_and_task_count(server, tmp_path):
+    import json
+
+    sid = open_session(server)
+    status, body = request(server, f"/api/sessions/{sid}/tasks")
+    assert status == 200 and body == {"tasks": 0}
+    cost = texts(screen(server, sid, "cost", argument=json.dumps({"openai:gpt-5": 0.42, "local:small": 0.01}))["page"])
+    assert "Session cost" in cost
+    assert any(row.startswith("gpt-5") and "$0.42" in row for row in cost) and any("total" in row for row in cost)
+    entry = tmp_path / "artifacts" / "a1" / "v2" / "index.html"
+    artifacts = screen(server, sid, "artifacts", argument=json.dumps(
+        [{"title": "Report", "detail": "page · v2", "path": str(entry), "id": "a1"}]))["page"]
+    shown = texts(artifacts)
+    assert any("Artifact: Report  page · v2" in row for row in shown)
+    assert {"x": artifacts["hits"][-1]["x"], "action": "open:0"}.items() <= artifacts["hits"][-1].items()

@@ -8,13 +8,14 @@ import { writeFileSync } from "node:fs"
 import { type Frame, type Key, matchesShortcut, runApp, Textarea, text } from "tui"
 
 import { type Catalog, createClient, type Payload } from "./api.ts"
+import { attach, type Attachment, droppedImagePaths, MAX_IMAGES } from "./images.ts"
 import { activeMention, completeMention, type FileMatch, type Menu, menuFor, moveSelection, questionMenu } from "./menu.ts"
 import { applyPalette, colors } from "./palette.ts"
 import type { Placement, UiCard } from "./ui/cards.ts"
 import type { Hooks } from "./ui/render.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
-import { createState, recordOf, type ToolCall } from "./state.ts"
-import { draw, type Hit, type Recent, type ViewModel } from "./view.ts"
+import { type AppState, createState, recordOf, type Subagent, type ToolCall } from "./state.ts"
+import { diagramDrawn, draw, type Hit, type Recent, type Selection, selectionText, setDiagrams, setSubagents, type ViewModel } from "./view.ts"
 
 const origin = process.env.SYMPHONY_SERVER_URL ?? ""
 const token = process.env.SYMPHONY_SERVER_TOKEN ?? ""
@@ -25,8 +26,46 @@ if (!origin || !token) {
 
 const client = createClient(origin, token)
 const presenter = createState()
+setSubagents(presenter.subagentOf)
+// Mermaid fences in replies: drawn once by the server, then kept.
+const diagramsAsked = new Set<string>()
+setDiagrams((source, width) => {
+  const key = `${width}|${source}`
+  if (diagramsAsked.has(key) || !client.sessionId) {
+    return
+  }
+  diagramsAsked.add(key)
+  void client.diagram(source, width).then(
+    (rows) => {
+      diagramDrawn(source, width, rows)
+      app.redraw()
+    },
+    () => {
+      diagramDrawn(source, width, null)
+      app.redraw()
+    },
+  )
+})
 const { state } = presenter
 const queue: string[] = []
+// What the composer holds beside its text: the images it attached and the long pastes in it, and
+// those of each queued message, sent with it.
+let attached: Attachment[] = []
+let pasted: string[] = []
+const extras = new Map<string, { images: Attachment[]; pasted: string[] }>()
+// The subagent whose own screen is open, what the server says the user may do with it, and the
+// parent's scroll to come back to; the transcript text the mouse selected; the last tool row and
+// wheel event, for double clicks and wheel speed. Declared before the app draws its first frame.
+let child: string | null = null
+let childThread: { status: string; can_reply: boolean; can_fork: boolean; detail?: string } | null = null
+let parentScroll = 0
+let childPoll: ReturnType<typeof setInterval> | null = null
+let selection: Selection | null = null
+let selecting = false
+let transcriptAt: ReturnType<typeof draw>["transcript"] | null = null
+let moved = false
+let lastToolClick: { call: ToolCall | null; at: number } = { call: null, at: 0 }
+let lastWheel = 0
 let draft = ""
 let workspace = ""
 let scroll = 0
@@ -77,6 +116,7 @@ const model: ViewModel = {
   branch: "",
   dirty: false,
   reveal: null,
+  lastMax: -1,
 }
 
 function now() {
@@ -216,7 +256,7 @@ function cycleCards() {
   const next = at === 0 ? null : at < 0 ? targets[targets.length - 1] : targets[at - 1]
   model.reveal = next !== null ? next.card : null
   if (currentFrame !== null) {
-    currentFrame.focused = next !== null ? next.id : "prompt"
+    currentFrame.focused = next !== null ? next.id : "prompt/field"
   }
   app.redraw()
 }
@@ -238,6 +278,28 @@ function composerKeys(key: Key) {
   lastInput = now()
   if (open !== null) {
     return screenKey(key)
+  }
+  if (child !== null && childKey(key, false)) {
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+y")) {
+    copySelection()
+    return true
+  }
+  if (matchesShortcut(key, "escape") && selection !== null) {
+    selection = null
+    return true
+  }
+  if (key.name === "paste" && pasteImages(key.text)) {
+    return true
+  }
+  if (key.name === "paste" && (key.text.length > 100 || /[\r\n]/.test(key.text))) {
+    // Kept so the sent message shows it behind a "[N chars]" link.
+    pasted.push(key.text)
+  }
+  if (matchesShortcut(key, "ctrl+g")) {
+    void openScreen("subagents", "")
+    return true
   }
   if (matchesShortcut(key, "ctrl+o")) {
     cycleCards()
@@ -306,12 +368,37 @@ function composerKeys(key: Key) {
   return false
 }
 
+// The tui theme from the palette in effect: json-render cards and tui's own parts draw with it.
+function themeFor() {
+  return {
+    primary: { fg: colors.accent, bold: true },
+    success: { fg: colors.string, bold: true },
+    destructive: { fg: colors.keyword, bold: true },
+    muted: { fg: colors.muted, bg: colors.background },
+    highlight: { bg: colors.overlay },
+    selected: { bold: true },
+    code: { fg: colors.tag },
+    link: { fg: colors.function, underline: true },
+    heading: { bold: true },
+    border: { fg: colors.edge },
+    match: { fg: colors.background, bg: colors.type },
+    disabled: { fg: colors.mutedDim },
+    hover: { underline: true },
+    active: { fg: colors.accent, bold: true },
+    warning: { fg: colors.number, bold: true },
+    info: { fg: colors.function },
+    selection: { bg: colors.overlay },
+    focusBorder: { fg: colors.panelEdgeFocus },
+  }
+}
+
 // --- the app ------------------------------------------------------------------------
 
 const app = runApp({
   view(frame) {
     model.now = now()
     model.scroll = scroll
+    model.selection = child === null ? selection : null
     model.workspace = workspace
     model.tipIndex = tipIndex
     columns = Math.max(1, frame.rect.columns - 12)
@@ -337,15 +424,19 @@ const app = runApp({
       (root) => {
         setPrompt = (value) => root.api.setValue(value)
         model.composerRows = Math.max(1, Math.min(10, root.api.rows(columns)))
-        const layout = draw(frame, model)
+        const sub = child !== null ? state.subagents.get(child) : undefined
+        const shown = sub !== undefined ? childModel(sub) : model
+        const layout = draw(frame, shown)
         maxScroll = layout.maxScroll
-        if (model.reveal !== null) {
-          scroll = layout.scroll
-          model.reveal = null
-        }
+        scroll = layout.scroll
+        model.lastMax = layout.maxScroll
+        model.reveal = null
         pageRows = Math.max(1, layout.transcriptHeight - 1)
         hits = layout.hits
-        Textarea.Field(root, layout.field)
+        transcriptAt = layout.transcript
+        if (sub === undefined || childThread?.can_reply === true) {
+          Textarea.Field(root, layout.field)
+        }
         currentFrame = frame
         drawCards(frame, layout.cards)
         if (state.focusCard !== null && genuiError) {
@@ -368,7 +459,7 @@ const app = runApp({
           }
         }
         if (focusPrompt) {
-          frame.focused = "prompt"
+          frame.focused = "prompt/field"
           focusPrompt = false
         }
         // The composer takes keys first, Tab included, as the Textual composer does.
@@ -396,32 +487,24 @@ const app = runApp({
           }
           drawScreen(frame, open)
           frame.cursor = null
+          // The page is over everything: the wheel and clicks are its own, not those of the
+          // composer or a card underneath, and the keys start at the composer, which routes them.
+          for (const region of frame.regions) {
+            region.mouse = null
+            region.wheel = null
+            region.press = null
+          }
+          if (!frame.focused.startsWith("prompt")) {
+            frame.focused = "prompt/field"
+          }
         }
       },
     )
   },
   keys: (key, frame) => onKey(key, frame),
-  mouse: { motion: false },
-  theme: {
-    primary: { fg: colors.accent, bold: true },
-    success: { fg: colors.string, bold: true },
-    destructive: { fg: colors.keyword, bold: true },
-    muted: { fg: colors.muted, bg: colors.background },
-    highlight: { bg: colors.overlay },
-    selected: { bold: true },
-    code: { fg: colors.tag },
-    link: { fg: colors.function, underline: true },
-    heading: { bold: true },
-    border: { fg: colors.edge },
-    match: { fg: colors.background, bg: colors.type },
-    disabled: { fg: colors.mutedDim },
-    hover: { underline: true },
-    active: { fg: colors.accent, bold: true },
-    warning: { fg: colors.number, bold: true },
-    info: { fg: colors.function },
-    selection: { bg: colors.overlay },
-    focusBorder: { fg: colors.panelEdgeFocus },
-  },
+  // Drags too, so transcript text can be selected; Shift+drag still selects in the terminal.
+  mouse: true,
+  theme: themeFor(),
 })
 
 function onKey(key: Key, frame: Frame) {
@@ -433,13 +516,29 @@ function onKey(key: Key, frame: Frame) {
     quit()
     return true
   }
-  if (matchesShortcut(key, "ctrl+o") && frame.focused !== "prompt") {
+  if (matchesShortcut(key, "ctrl+y")) {
+    copySelection()
+    return true
+  }
+  if (matchesShortcut(key, "escape") && selection !== null) {
+    selection = null
+    frame.redraw()
+    return true
+  }
+  if (child !== null && childKey(key, true)) {
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+g")) {
+    void openScreen("subagents", "")
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+o") && !frame.focused.startsWith("prompt")) {
     cycleCards()
     return true
   }
-  if (matchesShortcut(key, "escape") && frame.focused !== "prompt") {
+  if (matchesShortcut(key, "escape") && !frame.focused.startsWith("prompt")) {
     // Esc in an interface hands the keys back to the composer; the interface stays as it is.
-    frame.focused = "prompt"
+    frame.focused = "prompt/field"
     frame.redraw()
     return true
   }
@@ -490,11 +589,87 @@ function onKey(key: Key, frame: Frame) {
   return false
 }
 
+// --- selecting transcript text ---------------------------------------------------------------
+
+// The transcript line and column under a cell of the screen.
+function pointAt(x: number, y: number) {
+  const at = transcriptAt
+  if (at === null) {
+    return null
+  }
+  const line = Math.max(0, Math.min(at.lines.length - 1, at.offset + y - at.top))
+  return { line, column: Math.max(0, x - at.left) }
+}
+
+// Press on transcript text starts a selection, a drag extends it (scrolling at the edges), a
+// release without a drag clears it. Returns whether the mouse event was a selection's.
+function selectMouse(mouse: NonNullable<Key["mouse"]>, onHit: boolean) {
+  const at = transcriptAt
+  if (mouse.action === "press" && mouse.button === "left") {
+    selection = null
+    const inside = at !== null && mouse.y >= at.top && mouse.y < at.top + Math.max(1, pageRows + 1)
+    if (onHit || !inside) {
+      return false
+    }
+    const point = pointAt(mouse.x, mouse.y)
+    selecting = point !== null
+    selection = point !== null ? { from: point, to: point } : null
+    moved = false
+    return selecting
+  }
+  if (mouse.action === "drag" && selecting && selection !== null && at !== null) {
+    if (mouse.y < at.top) {
+      scroll = Math.min(maxScroll, scroll + 1)
+    } else if (mouse.y > at.top + pageRows) {
+      scroll = Math.max(0, scroll - 1)
+    }
+    const point = pointAt(mouse.x, Math.max(at.top, Math.min(at.top + pageRows, mouse.y)))
+    if (point !== null) {
+      selection = { from: selection.from, to: point }
+      moved = true
+    }
+    return true
+  }
+  if (mouse.action === "release" && selecting) {
+    selecting = false
+    if (!moved) {
+      selection = null
+    }
+    return true
+  }
+  return mouse.action === "move" || mouse.action === "drag" || mouse.action === "release"
+}
+
+// Ctrl+Y: the selection to the clipboard (OSC 52, so it works over SSH too).
+function copySelection() {
+  if (selection === null || transcriptAt === null) {
+    presenter.showBanner("Select transcript text with the mouse first", "drag over it, then Ctrl+Y", 2)
+    return
+  }
+  const text = selectionText(transcriptAt.lines, selection)
+  currentFrame?.copy(text)
+  presenter.showBanner(`Copied ${text.length.toLocaleString()} characters`, "", 2)
+}
+
+// Lines one wheel event moves: three for a mouse wheel's notch, one inside the stream of events a
+// trackpad sends, so a flick glides instead of leaping.
+function wheelLines() {
+  const at = now()
+  const lines = at - lastWheel < 0.05 ? 1 : 3
+  lastWheel = at
+  return lines
+}
+
 function onMouse(key: Key, frame: Frame) {
   const mouse = key.mouse!
+  if (mouse.action === "move" || (mouse.action === "drag" && !selecting)) {
+    // The pointer only moved: nothing to draw.
+    return true
+  }
   if (open !== null) {
     if (mouse.action === "scroll-up" || mouse.action === "scroll-down") {
-      for (let step = 0; step < 3; step++) {
+      const lines = wheelLines()
+      for (let step = 0; step < lines; step++) {
         scrollKey(open, mouse.action === "scroll-up" ? "up" : "down")
       }
       frame.redraw()
@@ -507,13 +682,17 @@ function onMouse(key: Key, frame: Frame) {
     return true
   }
   const hit = hits.find((item) => item.y === mouse.y && mouse.x >= item.x && mouse.x < item.x + item.columns)
+  if (mouse.action !== "scroll-up" && mouse.action !== "scroll-down" && selectMouse(mouse, hit !== undefined && hit.kind !== "transcript" || hit?.click !== undefined)) {
+    frame.redraw()
+    return true
+  }
   if (mouse.action === "scroll-up" || mouse.action === "scroll-down") {
     const step = mouse.action === "scroll-up" ? -1 : 1
     if (hit !== undefined && hit.kind === "menu" && menu !== null) {
       // The wheel moves the highlight and stops at the ends.
       menu.selected = Math.max(0, Math.min(menu.choices.length - 1, menu.selected + step))
     } else {
-      scroll = Math.max(0, Math.min(maxScroll, scroll - step * 3))
+      scroll = Math.max(0, Math.min(maxScroll, scroll - step * wheelLines()))
     }
     frame.redraw()
     return true
@@ -521,7 +700,15 @@ function onMouse(key: Key, frame: Frame) {
   if (mouse.action !== "press" || mouse.button !== "left" || hit === undefined) {
     return false
   }
-  if (hit.kind === "approval" && state.question !== null) {
+  if (hit.kind === "tasks") {
+    void openScreen("dashboard", "")
+  } else if (hit.kind === "artifacts") {
+    void openScreen("artifacts", JSON.stringify([...state.artifacts.values()]))
+  } else if (hit.kind === "model") {
+    void runCommand("model", "")
+  } else if (hit.kind === "cost") {
+    void openScreen("cost", JSON.stringify(state.modelCosts))
+  } else if (hit.kind === "approval" && state.question !== null) {
     state.question.selected = hit.choice
     void answer(state.question.choices[hit.choice] ?? "")
   } else if (hit.kind === "menu" && menu !== null) {
@@ -536,7 +723,36 @@ function onMouse(key: Key, frame: Frame) {
     if (click.kind === "fold") {
       click.item.expanded = !click.item.expanded
       presenter.changed()
+    } else if (click.kind === "thought") {
+      click.thought.expanded = !click.thought.expanded
+      presenter.changed()
+    } else if (click.kind === "image") {
+      void openScreen("image", JSON.stringify(click.image))
+    } else if (click.kind === "paste") {
+      void openScreen("paste", click.text)
+    } else if (click.kind === "subagent") {
+      const sub = presenter.subagentOf(click.call)
+      if (sub === null) {
+        presenter.showBanner("Child is starting; its session will be available shortly.", "", 2)
+      } else {
+        openChild(sub.id)
+      }
+    } else if (click.kind === "detail") {
+      openDetails(click.call)
+    } else if (click.kind === "tool" && click.call.name === "generate_image" && click.call.status === "done" && click.call.args.path) {
+      // A generated image opens its preview, as Textual's image chip does.
+      const path = String(click.call.args.path)
+      const absolute = path.startsWith("/") ? path : `${serverPath}/${path}`
+      void openScreen("image", JSON.stringify({ filename: absolute.slice(absolute.lastIndexOf("/") + 1), path: absolute }))
     } else if (click.kind === "tool") {
+      // A click opens the card in place; a second click on it soon after opens its details drawer.
+      const at = now()
+      if (lastToolClick.call === click.call && at - lastToolClick.at < 0.4) {
+        lastToolClick = { call: null, at: 0 }
+        openDetails(click.call)
+        return true
+      }
+      lastToolClick = { call: click.call, at }
       void toggleCard(click.call)
     } else {
       const session = model.recent[click.index]
@@ -547,6 +763,14 @@ function onMouse(key: Key, frame: Frame) {
   }
   frame.redraw()
   return true
+}
+
+// The details drawer of a finished call: its views (Diff, Output, Arguments, ...), laid out by the server.
+function openDetails(call: ToolCall) {
+  if (call.status === "preparing" || call.status === "running" || call.name === "thought") {
+    return
+  }
+  void openScreen("tool", JSON.stringify(recordOf(call)))
 }
 
 // Open or close a finished card in place; its body is the Textual card's, rendered by the server.
@@ -583,7 +807,9 @@ function cancelRun() {
 }
 
 function clearTranscript() {
+  selection = null
   presenter.reset()
+  closeChild()
   scroll = 0
 }
 
@@ -660,6 +886,14 @@ function cardExited(card: UiCard, outcome: unknown) {
 
 function submitPrompt(value: string) {
   const textValue = value.trim()
+  if (child !== null && state.question === null) {
+    // A reply into the running subagent; a finished one is never restarted.
+    prompt("")
+    if (textValue) {
+      void replyToChild(child, textValue)
+    }
+    return
+  }
   const question = state.question
   prompt("")
   if (question !== null) {
@@ -683,12 +917,48 @@ function submitPrompt(value: string) {
     void runCommand(name, argument)
     return
   }
+  const used = attached.filter((image) => textValue.includes(image.marker))
+  extras.set(textValue, { images: used, pasted })
+  attached = []
+  pasted = []
   if (state.busy) {
     // A follow-up can be written while the agent works; it goes after the run, first in, first out.
     queue.push(textValue)
     return
   }
   void runTurn(textValue)
+}
+
+// A paste that is only image files: each attached, its `[Image N]` marker typed where the paste was.
+function pasteImages(text: string) {
+  const paths = droppedImagePaths(text)
+  if (!paths.length) {
+    return false
+  }
+  const markers: string[] = []
+  for (const path of paths) {
+    if (attached.length >= MAX_IMAGES) {
+      presenter.showBanner(`At most ${MAX_IMAGES} images can go with one message`, "", 2.5)
+      break
+    }
+    let image: Attachment | string
+    try {
+      image = attach(path, `[Image ${attached.length + 1}]`)
+    } catch (error) {
+      image = (error as Error).message
+    }
+    if (typeof image === "string") {
+      presenter.showBanner(`Could not attach ${path}`, image, 3)
+      continue
+    }
+    attached.push(image)
+    markers.push(image.marker)
+  }
+  if (markers.length) {
+    prompt(`${draft}${draft && !/\s$/.test(draft) ? " " : ""}${markers.join(" ")} `)
+  }
+  app.redraw()
+  return true
 }
 
 // A message from an interface: never an answer to a pending question.
@@ -708,8 +978,23 @@ function sendQueuedNow() {
     void runTurn(queue.shift()!)
     return
   }
-  // Steering a run in progress needs a server route; until then it waits for the run to end.
-  presenter.addNotice("Message remains queued until the current run finishes.")
+  // Into the run in progress: the model reads it at its next step.
+  const text = queue[0]
+  void client.steer(text).then(
+    (accepted) => {
+      if (accepted && queue[0] === text) {
+        queue.shift()
+        extras.delete(text)
+      } else if (!accepted) {
+        presenter.addNotice("Message remains queued until the current run finishes.")
+      }
+      app.redraw()
+    },
+    () => {
+      presenter.addNotice("Message remains queued until the current run finishes.")
+      app.redraw()
+    },
+  )
 }
 
 function editQueued() {
@@ -720,15 +1005,31 @@ function editQueued() {
     presenter.addNotice("Clear the composer before editing a queued message.")
     return
   }
-  prompt(queue.shift()!)
+  const text = queue.shift()!
+  const extra = extras.get(text)
+  extras.delete(text)
+  attached = extra?.images ?? []
+  pasted = extra?.pasted ?? []
+  prompt(text)
 }
 
 async function runTurn(message: string) {
   scroll = 0
-  presenter.startTurn(message)
+  const extra = extras.get(message) ?? { images: [], pasted: [] }
+  extras.delete(message)
+  presenter.startTurn(
+    message,
+    extra.images.map((image) => ({
+      number: image.marker.slice(7, -1), filename: image.filename, mediaType: image.mediaType, path: image.path, summary: "",
+    })),
+    extra.pasted,
+  )
   app.redraw()
   try {
-    const done = await client.run(message)
+    const done = await client.run(
+      message,
+      extra.images.map((image) => ({ filename: image.filename, media_type: image.mediaType, data_url: image.dataUrl })),
+    )
     if (done.status === "failed" && state.detail !== "failed" && done.error !== "Session changed") {
       presenter.showBanner(String(done.error ?? "The run failed."))
     }
@@ -806,7 +1107,13 @@ async function runCommand(name: string, argument: string) {
 
 async function applyEffect(effect: Payload) {
   const type = String(effect.type ?? "")
-  if (type === "notice") {
+  if (type === "copy") {
+    // OSC 52: the terminal puts it on the clipboard, over SSH too.
+    currentFrame?.copy(String(effect.text ?? ""))
+    if (effect.notice) {
+      presenter.showBanner(String(effect.notice), "", 2)
+    }
+  } else if (type === "notice") {
     const tone = String(effect.tone ?? "info")
     presenter.addNotice(String(effect.text ?? ""), tone === "error" || tone === "warning" ? tone : "info")
   } else if (type === "update") {
@@ -826,8 +1133,40 @@ async function applyEffect(effect: Payload) {
     await runCommand(String(effect.command), String(effect.argument ?? ""))
   } else if (type === "palette") {
     applyPalette(effect.colors as Record<string, string>)
+    // Live cards recolor with everything else.
+    const theme = themeFor()
+    const target = app.frame.theme
+    target.primary = theme.primary
+    target.success = theme.success
+    target.destructive = theme.destructive
+    target.muted = theme.muted
+    target.highlight = theme.highlight
+    target.code = theme.code
+    target.link = theme.link
+    target.border = theme.border
+    target.match = theme.match
+    target.disabled = theme.disabled
+    target.active = theme.active
+    target.warning = theme.warning
+    target.info = theme.info
+    target.selection = theme.selection
+    target.focusBorder = theme.focusBorder
   } else if (type === "screen") {
     await openScreen(String(effect.screen), String(effect.argument ?? ""))
+  } else if (type === "update_answer") {
+    const answerPath = process.env.SYMPHONY_TUI_UPDATE_ANSWER ?? ""
+    if (answerPath) {
+      writeFileSync(answerPath, effect.accept ? "yes" : "no")
+    }
+    quit()
+  } else if (type === "onboarded") {
+    if (effect.ready) {
+      await openSession(process.env.SYMPHONY_TUI_SESSION || undefined)
+    } else {
+      quit()
+    }
+  } else if (type === "subagent") {
+    openChild(String(effect.child_id ?? ""))
   }
 }
 
@@ -850,6 +1189,143 @@ async function refreshCatalog() {
     catalog = null
   }
   refreshMenu()
+}
+
+// --- subagents -------------------------------------------------------------------------------
+
+// The subagent's own screen: its transcript, heading and hint, drawn as the main one is.
+function childModel(sub: Subagent): ViewModel {
+  const thread = childThread
+  let hint = "Esc back"
+  if (thread?.can_reply) {
+    hint = "Enter sends · Esc back · Ctrl+X stop child"
+  } else if (thread?.can_fork) {
+    hint = "Finished · F fork into a new conversation · Esc back"
+  } else if (thread !== null) {
+    hint = `${thread.status.slice(0, 1).toUpperCase()}${thread.status.slice(1)} · Esc back`
+  }
+  const childState = sub.view.state as AppState["state"]
+  return {
+    ...model,
+    state: childState,
+    welcome: null,
+    child: {
+      label: sub.label,
+      heading: [
+        `${sub.label} · ${sub.status} · ${sub.modelId || childState.model}${thread?.detail ?? ""}`,
+        `child ${sub.id.slice(0, 8)} ← parent ${sub.parentId.slice(0, 8)}`,
+      ],
+      hint,
+      composer: thread?.can_reply === true,
+    },
+  }
+}
+
+function openChild(id: string) {
+  if (!state.subagents.has(id)) {
+    presenter.addNotice("Child session not found for this parent.", "error")
+    app.redraw()
+    return
+  }
+  if (child === null) {
+    parentScroll = scroll
+  }
+  child = id
+  childThread = null
+  scroll = 0
+  void refreshThread()
+  childPoll ??= setInterval(() => void refreshThread(), 1000)
+  app.redraw()
+}
+
+function closeChild() {
+  if (child === null) {
+    return
+  }
+  child = null
+  childThread = null
+  if (childPoll !== null) {
+    clearInterval(childPoll)
+    childPoll = null
+  }
+  scroll = parentScroll
+  focusPrompt = true
+  app.redraw()
+}
+
+async function refreshThread() {
+  const id = child
+  if (id === null) {
+    return
+  }
+  try {
+    const reply = await client.children("thread", id)
+    if (child === id) {
+      childThread = reply.thread ?? null
+    }
+  } catch {
+    // The child's actions stay as they were until the server answers again.
+  }
+  app.redraw()
+}
+
+async function childAction(action: string) {
+  const id = child
+  if (id === null) {
+    return
+  }
+  try {
+    const reply = await client.children(action, id)
+    if (action === "fork" && (reply.effects ?? []).some((effect) => effect.type === "session")) {
+      closeChild()
+    }
+    for (const effect of reply.effects ?? []) {
+      await applyEffect(effect)
+    }
+  } catch (error) {
+    presenter.addNotice((error as Error).message, "error")
+  }
+  void refreshThread()
+}
+
+async function replyToChild(id: string, text: string) {
+  try {
+    const reply = await client.children("message", id, text)
+    if ((reply.effects ?? []).length) {
+      for (const effect of reply.effects ?? []) {
+        await applyEffect(effect)
+      }
+    } else {
+      state.subagents.get(id)?.view.addUser(text)
+    }
+  } catch (error) {
+    presenter.addNotice((error as Error).message, "error")
+  }
+  void refreshThread()
+  app.redraw()
+}
+
+// Keys on a subagent's screen. `q` and `f` act only when no composer takes text.
+function childKey(key: Key, bare: boolean) {
+  if (matchesShortcut(key, "escape") && state.question === null && menu === null) {
+    closeChild()
+    return true
+  }
+  if (matchesShortcut(key, "ctrl+x")) {
+    void childAction("stop")
+    return true
+  }
+  if (bare && key.name === "char" && key.alone && !key.ctrl && !key.alt) {
+    if (key.text === "q") {
+      closeChild()
+      return true
+    }
+    if (key.text === "f" && childThread?.can_fork) {
+      void childAction("fork")
+      return true
+    }
+  }
+  return false
 }
 
 // --- modal screens ----------------------------------------------------------------------
@@ -910,7 +1386,7 @@ function screenKey(key: Key) {
   if (matchesShortcut(key, "ctrl+c") || matchesShortcut(key, "ctrl+q")) {
     return false
   }
-  const name = key.name === "char" ? (key.ctrl ? `ctrl+${key.base}` : key.text.toLowerCase()) : key.name
+  const name = key.name === "char" ? (key.ctrl ? `ctrl+${key.base}` : key.text.toLowerCase()) : key.name === "tab" && key.shift ? "shift+tab" : key.name
   const keys = current.page?.keys ?? {}
   if (name === "escape") {
     void screenAction(keys.escape ?? "close")
@@ -960,6 +1436,8 @@ async function loadHistory(id: string) {
     const restored = await client.history()
     presenter.loadHistory(restored.items, id)
     applyChrome(restored.chrome)
+    const saved = await client.children("restore").catch(() => ({ children: [] as Payload[] }))
+    presenter.restoreSubagents(saved.children ?? [])
   } catch (error) {
     presenter.addNotice((error as Error).message, "error")
   }
@@ -1005,6 +1483,22 @@ setInterval(() => {
     void screenAction("")
   }
 }, 250)
+
+// The top bar's count of live background jobs and subagents, which can outlive a run.
+setInterval(() => {
+  if (!client.sessionId) {
+    return
+  }
+  void client.tasks().then(
+    (count) => {
+      if (count !== state.tasks) {
+        state.tasks = count
+        app.redraw()
+      }
+    },
+    () => {},
+  )
+}, 2000)
 
 // Animate the live status (the churning clock, the shimmer) while a run is in flight.
 setInterval(() => {
@@ -1089,6 +1583,16 @@ async function start() {
     serverPath = info.path
     workspace = displayPath(info.path)
     model.branch = info.branch
+    if (process.env.SYMPHONY_TUI_UPDATE) {
+      // Before Symphony starts: only the question whether to install a newer release.
+      await openScreen("update", process.env.SYMPHONY_TUI_UPDATE)
+      return
+    }
+    if (process.env.SYMPHONY_TUI_ONBOARD) {
+      // No provider yet: the wizard first; the session opens once one is set up.
+      await openScreen("login", "")
+      return
+    }
     if (process.env.SYMPHONY_TUI_PICK) {
       await openScreen("resume", "")
       return
