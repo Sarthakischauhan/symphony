@@ -99,6 +99,9 @@ class Model(BaseHTTPRequestHandler):
             chunks = tool_call("spawn_agent", {"prompt": "count the files", "label": "counter"}, f"s{time.time_ns()}")
         elif content == "count the files":
             chunks = [chunk({"content": "There are 3 files."}), chunk({}, "stop")]
+        elif any(text_of(m).startswith("summarize ") for m in recent_users):
+            asked = next(text_of(m) for m in recent_users if text_of(m).startswith("summarize "))
+            chunks = [chunk({"content": f"Got {len(asked) - len('summarize ')} chars."}), chunk({}, "stop")]
         elif content == "mermaid":
             chunks = [chunk({"content": "A flow:\n\n```mermaid\ngraph LR\n  A[Start] --> B[End]\n```\n"}),
                       chunk({}, "stop")]
@@ -329,9 +332,27 @@ def test_native_client_end_to_end(terminal):
     assert "child " in term.text()
     term.send(ESC, 0.8)
 
-    # An image pasted as its path becomes a marker, reaches the model, and opens when clicked.
+    # A long paste waits in the composer as a marker that opens when clicked, and is sent in full.
+    pasted = " ".join(["word"] * 60)
+    term.type("summarize ")
+    term.send(f"\x1b[200~{pasted}\x1b[201~".encode(), 0.6)
+    x, y = term.last("[299 chars]")
+    assert y >= ROWS - 8, "the marker should be in the composer"
+    term.click(x + 2, y, settle=1.5)
+    assert term.text().count("word word word") >= 3 and "[299 chars]" not in term.lines[y], term.text()
+    term.send(ESC, 0.8)
+    term.send(ENTER, 0.3)
+    term.wait_for("Got 299 chars.", timeout=30)
+
+    # An image pasted as its path becomes a marker that opens from the composer, reaches the model,
+    # and opens from the transcript too.
     term.send(f"\x1b[200~{workspace / 'shot.png'}\x1b[201~".encode(), 0.6)
-    assert "[Image 1]" in term.text()
+    x, y = term.last("[Image 1]")
+    assert y >= ROWS - 8, "the marker should be in the composer"
+    term.click(x + 2, y, settle=1.5)
+    assert "shot.png" in term.text() and "1 × 1 px" in term.text(), term.text()
+    term.send(ESC, 0.8)
+    term.send(b"\x05", 0.3)  # the click left the cursor in the marker; Ctrl+E moves to the end
     term.type(" what is it")
     term.send(ENTER, 0.3)
     term.wait_for("Nice picture.", timeout=30)

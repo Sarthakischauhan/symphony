@@ -14,7 +14,7 @@ import { applyPalette, colors } from "./palette.ts"
 import type { Placement, UiCard } from "./ui/cards.ts"
 import type { Hooks } from "./ui/render.ts"
 import { drawScreen, type OpenScreen, screenHit, scrollKey } from "./screens.ts"
-import { type AppState, createState, recordOf, type Subagent, type ToolCall } from "./state.ts"
+import { type AppState, createState, grouped, recordOf, type Subagent, type ToolCall } from "./state.ts"
 import { diagramDrawn, draw, type Hit, type Recent, type Selection, selectionText, setDiagrams, setSubagents, type ViewModel } from "./view.ts"
 
 const origin = process.env.SYMPHONY_SERVER_URL ?? ""
@@ -81,6 +81,7 @@ let filesStale = true
 let menu: Menu | null = null
 let checked = new Set<string>()
 let setPrompt: ((value: string) => void) | null = null
+let promptCursor: () => number = () => draft.length
 let columns = 100
 let reloadQueued = false
 // The modal screen on top, if any, and the size its page was laid out for.
@@ -294,8 +295,12 @@ function composerKeys(key: Key) {
     return true
   }
   if (key.name === "paste" && (key.text.length > 100 || /[\r\n]/.test(key.text))) {
-    // Kept so the sent message shows it behind a "[N chars]" link.
+    // Shown as a "[N chars]" marker, as Textual's composer does; sent in full.
     pasted.push(key.text)
+    const at = Math.max(0, Math.min(draft.length, promptCursor()))
+    prompt(draft.slice(0, at) + pasteMarker(key.text) + draft.slice(at))
+    app.redraw()
+    return true
   }
   if (matchesShortcut(key, "ctrl+g")) {
     void openScreen("subagents", "")
@@ -423,6 +428,7 @@ const app = runApp({
       },
       (root) => {
         setPrompt = (value) => root.api.setValue(value)
+        promptCursor = () => root.state.cursor
         model.composerRows = Math.max(1, Math.min(10, root.api.rows(columns)))
         const sub = child !== null ? state.subagents.get(child) : undefined
         const shown = sub !== undefined ? childModel(sub) : model
@@ -436,6 +442,7 @@ const app = runApp({
         transcriptAt = layout.transcript
         if (sub === undefined || childThread?.can_reply === true) {
           Textarea.Field(root, layout.field)
+          openMarkersOnClick(frame)
         }
         currentFrame = frame
         drawCards(frame, layout.cards)
@@ -884,8 +891,86 @@ function cardExited(card: UiCard, outcome: unknown) {
 
 // --- prompts and the queue ------------------------------------------------------------
 
+function pasteMarker(content: string) {
+  return `[${grouped(content.length)} chars]`
+}
+
+// The composer's paste markers, each replaced by its paste in turn; pastes whose marker was
+// deleted are dropped.
+function expandPastes(value: string) {
+  let expanded = value
+  let from = 0
+  const kept: string[] = []
+  for (const content of pasted) {
+    const marker = pasteMarker(content)
+    const at = expanded.indexOf(marker, from)
+    if (at < 0) {
+      continue
+    }
+    expanded = expanded.slice(0, at) + content + expanded.slice(at + marker.length)
+    from = at + content.length
+    kept.push(content)
+  }
+  pasted = kept
+  return expanded
+}
+
+function compactPastes(text: string, contents: string[]) {
+  let compacted = text
+  for (const content of contents) {
+    const at = compacted.indexOf(content)
+    if (at >= 0) {
+      compacted = compacted.slice(0, at) + pasteMarker(content) + compacted.slice(at + content.length)
+    }
+  }
+  return compacted
+}
+
+// The marker under the cursor: a paste's or an image's, as Textual's composer finds it on a click.
+function markerAtCursor(): { kind: "paste" | "image"; text: string } | null {
+  const cursor = promptCursor()
+  let from = 0
+  for (const content of pasted) {
+    const marker = pasteMarker(content)
+    const at = draft.indexOf(marker, from)
+    if (at < 0) {
+      continue
+    }
+    if (cursor >= at && cursor <= at + marker.length) {
+      return { kind: "paste", text: content }
+    }
+    from = at + marker.length
+  }
+  for (const image of attached) {
+    const at = draft.indexOf(image.marker)
+    if (at >= 0 && cursor >= at && cursor <= at + image.marker.length) {
+      return { kind: "image", text: JSON.stringify({ filename: image.filename, path: image.path, media_type: image.mediaType }) }
+    }
+  }
+  return null
+}
+
+// A click in the composer moves its cursor first; one that lands on a marker opens what it stands for.
+function openMarkersOnClick(frame: Frame) {
+  const region = frame.regions[frame.regions.length - 1]
+  if (region === undefined || !region.owner.startsWith("prompt")) {
+    return
+  }
+  const inner = region.mouse
+  region.mouse = (key: Key) => {
+    const taken = inner !== null ? inner(key) : false
+    if (taken && key.mouse?.action === "press") {
+      const found = markerAtCursor()
+      if (found !== null) {
+        void openScreen(found.kind, found.text)
+      }
+    }
+    return taken
+  }
+}
+
 function submitPrompt(value: string) {
-  const textValue = value.trim()
+  const textValue = expandPastes(value).trim()
   if (child !== null && state.question === null) {
     // A reply into the running subagent; a finished one is never restarted.
     prompt("")
@@ -1010,7 +1095,7 @@ function editQueued() {
   extras.delete(text)
   attached = extra?.images ?? []
   pasted = extra?.pasted ?? []
-  prompt(text)
+  prompt(compactPastes(text, pasted))
 }
 
 async function runTurn(message: string) {
