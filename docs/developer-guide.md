@@ -422,7 +422,9 @@ include `ended_at` and `duration_ms` (optional `duration_human`). A `run_summary
 event is emitted after every terminal run; the learning add-on may emit a richer
 follow-up with the same type. Identity fields (`run_id`, `session_id`,
 `seq`, `ts`, `schema_version`, `agent_id`, `parent_id`) are added by
-`CoreHarness.emit` and omitted from the examples.
+`CoreHarness.emit` and omitted from the examples. A tool that takes a `sink` gets one
+(`IdentitySink`) that adds only `agent_id` and `parent_id` to what it emits itself, such as
+`ui_shown` or streamed `bash` output, so a subagent's tool events can be told from its parent's.
 
 ### Artifact events
 

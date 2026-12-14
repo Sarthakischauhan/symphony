@@ -26,7 +26,7 @@ from core_harness.addons import HOOKS, Addon, Checkpoint, NullPersistence
 from core_harness.context import (HarnessState, bound_tool_result, estimate_completion_tokens,
                                   estimate_prompt_tokens, message_size_breakdown, normalize_tool_protocol,
                                   with_turn_context)
-from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, with_ended, with_started
+from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, IdentitySink, with_ended, with_started
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.types import (EVENT_SCHEMA_VERSION, Answer, HarnessCancelled, HarnessLimitExceeded,
                                 HarnessResult, Interrupt, Op, PendingToolCall, RunLimits, SettingsSource, Tool,
@@ -562,7 +562,8 @@ class _Run:
     async def invoke(self, tool: Tool, call: ToolCall) -> ToolResult:
         token = current_tool_call_id.set(call.id)
         try:
-            pending = tool.execute(sink=self.h.sink, args=call.arguments)
+            sink = IdentitySink(self.h.sink, {"agent_id": self.h.agent_id, "parent_id": self.h.parent_id})
+            pending = tool.execute(sink=sink, args=call.arguments)
             remaining = self.remaining()
             raw = await (pending if remaining is None else asyncio.wait_for(pending, max(remaining, 0.0)))
             return ToolResult(status="success", content=_as_content(raw))
