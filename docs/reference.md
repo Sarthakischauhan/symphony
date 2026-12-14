@@ -10,7 +10,7 @@ The default command opens Symphony Code. `symphony-code` and `coding-agent-tui` 
 
 Like opencode, `symphony` runs as a local server and a terminal client. It binds a free `127.0.0.1` port, starts the native terminal client (`coding_agent/native-tui`, built with Vercel's [`tui`](https://github.com/vercel-labs/tui) and compiled with scriptc) on your terminal, and serves the agent to it over HTTP and SSE until the client exits. The client uses the same routes as `symphony web`. While the client owns the terminal, the server's own output goes to `~/.symphony/logs/server.log`.
 
-The native client is used when one is available: `SYMPHONY_TUI_BIN`, a compiled client in the package, the checkout's `coding_agent/native-tui/dist/symphony-tui`, or the checkout's TypeScript under Node 24 or later. Otherwise, and with `--classic`, `--profile`, `--unattended`, `--no-learning`, or before any provider is configured, Symphony opens the Textual interface with the agent in-process. `--resume` shows the native picker first; a session saved in another workspace is served from that workspace.
+The native client is used when one is available: `SYMPHONY_TUI_BIN`, a compiled client in the package, the checkout's `coding_agent/native-tui/dist/symphony-tui`, or the checkout's TypeScript under Node 24 or later. `--profile`, `--unattended` and `--no-learning` apply to it, and on first run it opens the provider setup. Only when no client is available, or with `--classic`, does Symphony open the Textual interface with the agent in-process. That interface is kept working as a fallback but gets no new features. `--resume` shows the native picker first; a session saved in another workspace is served from that workspace.
 
 ```sh
 uv run --package symphony-code symphony [options]
@@ -25,7 +25,7 @@ uv run --package symphony-code symphony [options]
 | `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
-| `--classic` | Open the Textual interface with the agent in this process, instead of the local server and native client |
+| `--classic` | Open the Textual interface, a fallback that gets no new features, with the agent in this process instead of the local server and native client |
 
 Daily controls are in the [TUI guide](user-guide.md#use-the-terminal-interface); interactive commands are in the [slash-command reference](#slash-commands).
 

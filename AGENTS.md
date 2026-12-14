@@ -39,9 +39,12 @@ uv run --package symphony-code symphony    # launch the TUI (local server + nati
 cd coding_agent/native-tui && npm ci && npm test && npm run build   # the native client (Node 24+)
 ```
 
-`symphony` serves the agent to the native client in `coding_agent/native-tui`, which must draw what
-the Textual interface (`symphony --classic`) draws. When you change a Textual widget's look or an
-event's presentation, change the client to match.
+`symphony` serves the agent to the native client in `coding_agent/native-tui`, which is the terminal
+interface: new terminal features and look changes go there. The Textual interface
+(`symphony --classic`) is frozen as a fallback. Keep it working when events or the harness change, but
+do not add features to it or change its look to follow the client. The server still lays out tool
+bodies and modal screens with Textual's widgets (`web/terminal.py`, `web/screens.py`), so those
+widgets keep changing when the native client needs them to.
 
 Tests do not need provider keys. Keep it that way: mock providers, never call
 a live API from a test. Commit subjects must use Conventional Commits, for example
