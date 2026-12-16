@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Awaitable, Callable
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -141,7 +142,9 @@ def update(text: str) -> dict[str, Any]:
     return {"type": "update", "text": text}
 
 
-def create_terminal_router(backend: Any) -> APIRouter:
+def create_terminal_router(
+    backend: Any, *, wait_for_catalog: Callable[[tuple[str, ...]], Awaitable[None]],
+) -> APIRouter:
     """Terminal routes over ``backend``, a CodingAgentBackend."""
     from coding_agent.web.backend import AgentStartError
 
@@ -162,9 +165,12 @@ def create_terminal_router(backend: Any) -> APIRouter:
         return live
 
     @router.get("/api/sessions/{session_id}/catalog")
-    def catalog(session_id: str) -> dict[str, Any]:
-        """Slash commands (with the agent's addon commands), models, personalities and efforts, and what is in use."""
+    async def catalog(session_id: str, wait_for_refresh: bool = False) -> dict[str, Any]:
+        """Slash commands, models, personalities and efforts, and what is in use."""
         agent = live_for(session_id).agent
+        if wait_for_refresh:
+            await wait_for_catalog(agent.registry.namespaces())
+            agent = live_for(session_id).agent
         model = agent.harness.model_id
         extra = agent.user_addons.surface.slash_commands
         commands = [

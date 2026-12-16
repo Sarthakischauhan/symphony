@@ -7,6 +7,7 @@ compiled one). The model is a local OpenAI-compatible server in this process; no
 machine.
 """
 
+import asyncio
 import fcntl
 import json
 import os
@@ -22,8 +23,11 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from core_ai.models.registry import ModelCatalog, list_models, register_model
+from core_ai.models.types import ModelInfo
 
 from coding_agent.serve import client_command
+from web_harness import Web
 
 pytestmark = pytest.mark.slow
 
@@ -156,12 +160,12 @@ def wheel(up, x, y):
 
 
 class Terminal:
-    def __init__(self, env, workspace):
+    def __init__(self, env, workspace, command=None):
         import pyte
 
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
-        command = [sys.executable, "-m", "coding_agent.tui", "--model", "local:web-test"]
+        command = command or [sys.executable, "-m", "coding_agent.tui", "--model", "local:web-test"]
         self.process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=env,
                                         start_new_session=True)
         os.close(slave)
@@ -275,6 +279,48 @@ def terminal(tmp_path):
     finally:
         term.close()
         model.shutdown()
+
+
+def test_open_model_picker_updates_after_discovery(tmp_path, model, monkeypatch):
+    pytest.importorskip("pyte")
+    native = client_command()
+    if native is None:
+        pytest.skip("no native client: run npm ci and npm run build in coding_agent/native-tui")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("core_ai.models.registry.model_catalog", ModelCatalog(list_models()))
+    release = threading.Event()
+
+    async def refresh(providers):
+        assert "openai" in providers
+        assert await asyncio.to_thread(release.wait, 30)
+        register_model(ModelInfo(id="picker-refresh-test", provider="openai", api="responses"))
+        return 1
+
+    monkeypatch.setattr("coding_agent.web.server.refresh_models", refresh)
+    server = Web(tmp_path, None, client="tui")
+    term = None
+    try:
+        env = {
+            "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path),
+            "TERM": "xterm-256color", "LANG": "C.UTF-8", "NO_PROXY": "127.0.0.1",
+            "SYMPHONY_SERVER_URL": server.origin, "SYMPHONY_SERVER_TOKEN": server.token,
+        }
+        if os.environ.get("SCRIPTC_LIBNODE"):
+            env["SCRIPTC_LIBNODE"] = os.environ["SCRIPTC_LIBNODE"]
+        term = Terminal(env, tmp_path, command=native)
+        term.wait_for("Ask Symphony", timeout=10)
+        term.type("/model picker-refresh")
+        term.wait_for("/model picker-refresh")
+        assert "picker-refresh-test" not in term.text()
+        release.set()
+        term.wait_for("picker-refresh-test", timeout=10)
+        term.send(ENTER)
+        term.wait_for("Model switched to picker-refresh-test")
+    finally:
+        release.set()
+        if term is not None:
+            term.close()
+        server.close()
 
 
 def test_native_client_end_to_end(terminal):

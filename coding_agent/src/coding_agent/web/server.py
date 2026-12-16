@@ -10,6 +10,7 @@ checks every request first.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import secrets
 import shutil
 import signal
@@ -23,8 +24,10 @@ from pathlib import Path
 from typing import Any, Optional
 from types import FrameType
 
+import httpx
 import uvicorn
 from core_ai import build_default_registry, default_model_id
+from core_ai.models.discovery import refresh_models
 from coding_agent.browser import open_url
 from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
@@ -76,12 +79,37 @@ def create_app(
     # Composer images live here until the server stops; the agent reads them by path.
     uploads = Path(tempfile.mkdtemp(prefix="symphony-web-uploads-"))
 
+    refresh_tasks: list[asyncio.Task[None]] = []
+    scheduled_providers: set[str] = set()
+
+    async def refresh_catalog(providers: tuple[str, ...]) -> None:
+        try:
+            await refresh_models(providers)
+        except (ValueError, OSError, TimeoutError, httpx.HTTPError):
+            pass  # Keep serving the bundled catalog offline.
+
+    def schedule_refresh(providers: tuple[str, ...]) -> None:
+        missing = tuple(provider for provider in providers if provider not in scheduled_providers)
+        if missing:
+            scheduled_providers.update(missing)
+            refresh_tasks.append(asyncio.create_task(refresh_catalog(missing)))
+
+    async def wait_for_catalog(providers: tuple[str, ...]) -> None:
+        # Onboarding can configure a provider after the server has started.
+        schedule_refresh(providers)
+        for task in refresh_tasks:
+            await asyncio.shield(task)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        schedule_refresh(registry.namespaces())
         try:
             yield
         finally:
+            for task in refresh_tasks:
+                task.cancel()
             try:
+                await asyncio.gather(*refresh_tasks, return_exceptions=True)
                 await backend.shutdown()
             finally:
                 shutil.rmtree(uploads, ignore_errors=True)
@@ -94,7 +122,7 @@ def create_app(
     app.add_middleware(WebGuard, origin=origin, token=token)
     app.include_router(create_router(config, run_backend=backend, prefix="/api"))
     # Before the web routes, whose last route serves any GET path as a page asset.
-    app.include_router(create_terminal_router(backend))
+    app.include_router(create_terminal_router(backend, wait_for_catalog=wait_for_catalog))
     app.include_router(
         create_web_router(
             backend,

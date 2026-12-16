@@ -1,6 +1,11 @@
 """The terminal client's routes: the command catalog, slash commands as effects, resumed history and tool cards."""
 
+import asyncio
+import threading
+
 import pytest
+from core_ai.models.registry import ModelCatalog, list_models, register_model
+from core_ai.models.types import ModelInfo
 
 from web_harness import Web, open_session, request, start, status_of
 
@@ -30,6 +35,55 @@ def test_the_catalog_lists_commands_models_and_what_is_in_use(server):
     assert catalog["current"]["model"] == "local:web-test"
     assert any(item["id"] == "local:web-test" for item in catalog["models"])
     assert catalog["personalities"]
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_catalog_refreshes_automatically_without_blocking_startup(tmp_path, model, monkeypatch, offline):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("core_ai.models.registry.model_catalog", ModelCatalog(list_models()))
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+    model_id = "openai:catalog-refresh-test"
+
+    async def refresh(providers):
+        if "openai" not in providers:
+            return 0
+        calls.append(providers)
+        started.set()
+        if not await asyncio.to_thread(release.wait, 15):
+            raise AssertionError("test did not release catalog refresh")
+        if offline:
+            raise OSError("offline")
+        register_model(ModelInfo(id="catalog-refresh-test", provider="openai", api="responses"))
+        return 1
+
+    monkeypatch.setattr("coding_agent.web.server.refresh_models", refresh)
+    web = Web(tmp_path, None, client="tui")
+    try:
+        assert started.wait(5), "refresh should start without opening a session"
+        sid = open_session(web)
+        path = f"/api/sessions/{sid}/catalog"
+        status, bundled = request(web, path)
+        assert status == 200
+        assert model_id not in {item["id"] for item in bundled["models"]}
+        assert any(item["id"] == "openai:gpt-6.3-astra" for item in bundled["models"])
+
+        release.set()
+        status, fresh = request(web, f"{path}?wait_for_refresh=true")
+        assert status == 200
+        assert (model_id in {item["id"] for item in fresh["models"]}) is not offline
+        status, public_catalog = request(web, "/api/models")
+        assert status == 200
+        openai = next(provider for provider in public_catalog["providers"] if provider["id"] == "openai")
+        assert (model_id in {item["id"] for item in openai["models"]}) is not offline
+        assert len(calls) == 1
+        if not offline:
+            chrome, _ = command(web, sid, "model", model_id)
+            assert chrome["model"] == model_id
+    finally:
+        release.set()
+        web.close()
 
 
 def test_commands_come_back_as_effects(server):

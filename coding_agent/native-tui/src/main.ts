@@ -1295,6 +1295,21 @@ async function refreshCatalog() {
   refreshMenu()
 }
 
+async function refreshDiscoveredModels() {
+  const session = client.sessionId
+  try {
+    const fresh = await client.catalog(true)
+    if (client.sessionId === session) {
+      // Keep newer command state if a slash command ran while discovery was pending.
+      catalog = catalog === null ? fresh : { ...catalog, models: fresh.models }
+      refreshMenu()
+      app.redraw()
+    }
+  } catch {
+    // The initial catalog still works offline.
+  }
+}
+
 // --- subagents -------------------------------------------------------------------------------
 
 // The subagent's own screen: its transcript, heading and hint, drawn as the main one is.
@@ -1532,6 +1547,7 @@ async function switchSession(id: string) {
     void client.close(previous).catch(() => {})
   }
   await refreshCatalog()
+  void refreshDiscoveredModels()
   await refreshRecent()
 }
 
@@ -1676,6 +1692,7 @@ async function openSession(resume: string | undefined) {
     await loadHistory(opened.sessionId)
   }
   await refreshCatalog()
+  void refreshDiscoveredModels()
   await refreshRecent()
   app.redraw()
   void follow()

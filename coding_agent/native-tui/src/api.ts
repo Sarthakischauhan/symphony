@@ -232,7 +232,8 @@ function createClient(origin: string, token: string) {
 
   return {
     answer,
-    catalog: async () => (await request("GET", `/api/sessions/${sessionId}/catalog`)) as unknown as Catalog,
+    catalog: async (waitForRefresh = false) =>
+      (await request("GET", `/api/sessions/${sessionId}/catalog${waitForRefresh ? "?wait_for_refresh=true" : ""}`)) as unknown as Catalog,
     close: async (id: string) => request("POST", `/api/sessions/${id}/close`, {}),
     command: async (command: string, argument: string, width: number, metrics: Record<string, unknown>) =>
       ((await request("POST", `/api/sessions/${sessionId}/command`, { command, argument, width, metrics })).effects ?? []) as Payload[],
