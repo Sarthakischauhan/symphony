@@ -17,6 +17,7 @@ from core_harness.context import (CLEARED_TOOL_RESULT_MARK, COMPACTED_CONTEXT_MA
 from core_harness.events import (TERMINAL_RUN_EVENTS, EventLog, EventSink, HumanInteraction, InteractionPort,
                                  duration_human, duration_ms, with_ended, with_started)
 from core_harness.extensions import (EMPTY_SNAPSHOT, AddonFailure, CommandSpec, ExtensionAPI, ExtensionSnapshot,
+                                     UiComponentSpec,
                                      dispatch_event, dispose_addons, load_addons)
 from core_harness.harness import CoreHarness
 from core_harness.subagents import ChildConfig, ChildIdentity, ChildTask, SubagentAddon
@@ -31,7 +32,7 @@ __all__ = [
     "COMPACTION_CONTINUATION", "Checkpoint", "CheckpointStatus", "ChildConfig", "ChildIdentity", "ChildTask",
     "CommandSpec", "CompactionAddon", "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType",
     "CoreHarness", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog",
-    "EventSink", "ExtensionAPI", "ExtensionSnapshot", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded",
+    "EventSink", "ExtensionAPI", "ExtensionSnapshot", "UiComponentSpec", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded",
     "HarnessResult", "HarnessState", "HumanInteraction", "InteractionPort", "Interrupt", "KeepDropPlan",
     "KeepSystemRecentCompactor", "NullPersistence", "Op", "PendingToolCall", "Persistence", "PersistenceAddon",
     "RunLimits", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "Tool", "ToolCall", "ToolResult",

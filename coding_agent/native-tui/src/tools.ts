@@ -10,6 +10,7 @@ import type { Row } from "./text.ts"
 
 const LABELS: Record<string, string[]> = {
   bash: ["Bash", "$"],
+  generate_ui: ["Interface", "◆"],
   search: ["Search", "⌕"],
   web_search: ["Web Search", "⌕"],
   write_file: ["Write", "+"],
@@ -17,6 +18,7 @@ const LABELS: Record<string, string[]> = {
   patch: ["Update", "±"],
   read_file: ["Read", "└"],
   save_artifact: ["Save Artifact", "◆"],
+  spawn_agent: ["Subagent", "↳"],
 }
 
 function titleCase(value: string) {
@@ -98,6 +100,9 @@ function patchPath(args: Record<string, unknown>, raw = "", result = "") {
 }
 
 function toolDetail(name: string, args: Record<string, unknown>, raw = "") {
+  if (name === "generate_ui") {
+    return String(args.title ?? "") || stringField(raw, "title") || "…"
+  }
   if (name === "bash") {
     return String(args.command ?? "") || raw
   }

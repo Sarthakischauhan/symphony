@@ -384,24 +384,37 @@ function renderTable(block: Extract<Block, { kind: "table" }>, width: number, ba
   const widths = Array.from({ length: columns }, (_, index) =>
     Math.max(...[header[index], ...body.map((row) => row[index])].map((cell) => cell.reduce((sum, part) => sum + [...part.text].length, 0))),
   )
+  // Too wide for the page: take columns from the widest until it fits; cells then wrap.
+  const room = Math.max(columns * 3, width - (columns - 1) * 2 - 2)
+  while (widths.reduce((sum, value) => sum + value, 0) > room) {
+    const widest = widths.indexOf(Math.max(...widths))
+    if (widths[widest] <= 3) {
+      break
+    }
+    widths[widest]--
+  }
   const border = STYLES.tableBorder
   const line = (cells: Row[]) => {
-    const row: Row = [{ text: " ", style: border }]
-    cells.forEach((cell, index) => {
-      if (index > 0) {
-        row.push({ text: "  ", style: border })
-      }
-      row.push(...padRow(cell, widths[index]))
+    const wrapped = cells.map((cell, index) => wrapText(cell, Math.max(1, widths[index])))
+    const height = Math.max(1, ...wrapped.map((lines) => lines.length))
+    return Array.from({ length: height }, (_, at) => {
+      const row: Row = [{ text: " ", style: border }]
+      wrapped.forEach((lines, index) => {
+        if (index > 0) {
+          row.push({ text: "  ", style: border })
+        }
+        row.push(...padRow(lines[at] ?? [], widths[index]))
+      })
+      row.push({ text: " ", style: border })
+      return row
     })
-    row.push({ text: " ", style: border })
-    return row
   }
   const total = widths.reduce((sum, value) => sum + value, 0) + (columns - 1) * 2 + 2
   // Rich starts a Markdown table with an empty row, then the blank top edge.
-  const rows: Row[] = [[], [{ text: " ".repeat(total), style: border }], line(header)]
+  const rows: Row[] = [[], [{ text: " ".repeat(total), style: border }], ...line(header)]
   rows.push([{ text: " ", style: border }, { text: "─".repeat(total - 2), style: border }, { text: " ", style: border }])
   for (const row of body) {
-    rows.push(line(row))
+    rows.push(...line(row))
   }
   rows.push([{ text: " ".repeat(total), style: border }])
   return rows

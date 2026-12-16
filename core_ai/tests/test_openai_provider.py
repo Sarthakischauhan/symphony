@@ -4,6 +4,8 @@ import os
 
 import pytest
 import httpx
+from core_ai.models.registry import ModelCatalog
+from core_ai.models.types import ModelInfo
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
 from dotenv import load_dotenv
@@ -98,7 +100,10 @@ def test_gpt_5_6_uses_responses_reasoning_stream() -> None:
     assert events[-1].type == "done"
 
 
-def test_legacy_reasoning_model_uses_completion_stream() -> None:
+def test_legacy_reasoning_model_uses_completion_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog = ModelCatalog([ModelInfo(id="o3", provider="openai", api="chat_completions", reasoning=True)])
+    monkeypatch.setattr("core_ai.models.registry.model_catalog", catalog)
+
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/chat/completions"
         payload = json.loads(request.content)

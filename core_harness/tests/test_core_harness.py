@@ -1367,3 +1367,31 @@ def test_e2e_live_two_tool_loop_answers_three_times_five() -> None:
         if event.event_type == "tool_execution_completed"
     ]
     assert completed_tools == ["call_tool_a", "call_tool_b"]
+
+
+def test_events_a_tool_emits_carry_the_emitting_agent() -> None:
+    """A subagent's own tool events (an interface card, streamed output) name it, as its run events do."""
+    async def get_weather(city: str, sink: EventSink) -> str:
+        assert isinstance(sink, EventSink)
+        await sink.emit("ui_shown", {"id": "weather", "title": city})
+        await sink.emit("ui_shown", {"id": "named", "agent_id": "someone-else"})
+        return "sunny"
+
+    sink = EventSink()
+    harness = CoreHarness(
+        registry=FakeRegistry(),  # type: ignore[arg-type]
+        model_id="fake:test-model",
+        system_prompt="",
+        config=HarnessConfig(),
+        tools=[Tool(get_weather)],
+        sink=sink,
+        agent_id="kid",
+        parent_id="root",
+    )
+    asyncio.run(harness.run("Weather?"))
+    shown = [event.payload for event in sink.events if event.event_type == "ui_shown"]
+    assert shown[0]["agent_id"] == "kid" and shown[0]["parent_id"] == "root"
+    assert shown[0]["title"] == "San Francisco"
+    assert shown[1]["agent_id"] == "someone-else", "a tool may still name the agent itself"
+    run_started = next(event.payload for event in sink.events if event.event_type == "run_started")
+    assert run_started["agent_id"] == "kid"

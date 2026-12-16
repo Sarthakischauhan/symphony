@@ -203,6 +203,8 @@ class CodingAgentConfig(BaseModel):
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     last_model: str | None = None
+    # True only after the user picks a model. Otherwise new sessions follow the newest model.
+    model_pinned: bool = False
     # Default "direct" inserts that catalog segment. null = stock prompt only.
     personality: str | None = "direct"
     # "default" is Symphony's own dark palette; otherwise "<plugin>:<Theme Name>"
@@ -210,6 +212,8 @@ class CodingAgentConfig(BaseModel):
     theme: str = DEFAULT_THEME
     # Runtime-only (--unattended): never written back to config.json.
     unattended: bool = Field(default=False, exclude=True)
+    # Runtime-only: the client draws generate_ui interfaces (the native terminal client does).
+    generative_ui: bool = Field(default=False, exclude=True)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -334,6 +338,7 @@ def ensure_spawn_settings(
 
     resolved = CodingAgentConfig.model_validate(payload)
     resolved.unattended = resolved.unattended or bool(config and config.unattended)
+    resolved.generative_ui = resolved.generative_ui or bool(config and config.generative_ui)
     _validate_tools(resolved)
     path.write_text(
         json.dumps(resolved.model_dump(mode="json"), indent=2) + "\n",

@@ -45,6 +45,18 @@ def test_saved_model_beats_environment_default(monkeypatch: pytest.MonkeyPatch) 
     assert default_model_id(registry, "gemini:gemini-3.8-flash") == "gemini:gemini-3.8-flash"
 
 
+def test_default_model_follows_the_newest_release_without_a_user_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from core_ai.models.types import ModelInfo
+    from core_ai.models.registry import register_model
+
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    register_model(ModelInfo(id="auto-old", provider="openai", api="responses", release_date="2026-01-01"))
+    register_model(ModelInfo(id="auto-new", provider="openai", api="responses", release_date="2026-12-01"))
+    registry = build_default_registry()
+    assert default_model_id(registry, follow_latest=True) == "openai:auto-new"
+    assert default_model_id(registry, "openai:gpt-5.4") == "openai:gpt-5.4"
+
+
 def test_default_model_id_prefers_first_registered_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
 

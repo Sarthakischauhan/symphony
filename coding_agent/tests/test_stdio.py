@@ -366,7 +366,7 @@ def test_model_command_switches_the_live_harness(monkeypatch, tmp_path):
     ])
     assert frames[1] == {"type": "model_selected", "request_id": "m-1", "model": "openai:gpt-b", "context_limit": 64000}
     assert agent.harness.model_id == learning.model_id == "openai:gpt-b"
-    assert saved[0]["overrides"] == {"last_model": "openai:gpt-b"} and agent.config == "cfg"
+    assert saved[0]["overrides"] == {"last_model": "openai:gpt-b", "model_pinned": True} and agent.config == "cfg"
     assert frames[2]["type"] == "error" and frames[2]["request_id"] == "m-2"
 
 
@@ -489,3 +489,18 @@ def test_perf_reports_the_latest_journaled_run(tmp_path, usage, cache_line):
         assert cache_line in report
 
     asyncio.run(scenario())
+
+
+def test_images_go_where_their_markers_are(tmp_path):
+    from coding_agent.protocols import stdio
+
+    first, second = tmp_path / "a.png", tmp_path / "b.png"
+    png = (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+           + b"\x90wS\xde" + b"\x00\x00\x00\x00IEND\xaeB`\x82")
+    first.write_bytes(png)
+    second.write_bytes(png)
+    parts = stdio.user_content("compare [Image 1] with [Image 2] please", [str(first), str(second)])
+    assert [part["type"] for part in parts] == ["text", "image", "text", "image", "text"]
+    assert parts[0]["text"] == "compare " and parts[2]["text"] == " with " and parts[4]["text"] == " please"
+    plain = stdio.user_content("no markers", [str(first)])
+    assert [part["type"] for part in plain] == ["text", "image"]

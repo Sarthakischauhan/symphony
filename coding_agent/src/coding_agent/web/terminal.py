@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Awaitable, Callable
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -104,6 +105,21 @@ class ToolBody(BaseModel):
     wrap: bool = False
 
 
+class ChildBody(BaseModel):
+    action: str
+    child_id: str = ""
+    text: str = ""
+
+
+class DiagramBody(BaseModel):
+    source: str
+    width: int = Field(default=100, ge=1, le=1000)
+
+
+class SteerBody(BaseModel):
+    text: str = Field(min_length=1)
+
+
 class ScreenBody(BaseModel):
     screen: str
     argument: str = ""
@@ -126,7 +142,9 @@ def update(text: str) -> dict[str, Any]:
     return {"type": "update", "text": text}
 
 
-def create_terminal_router(backend: Any) -> APIRouter:
+def create_terminal_router(
+    backend: Any, *, wait_for_catalog: Callable[[tuple[str, ...]], Awaitable[None]],
+) -> APIRouter:
     """Terminal routes over ``backend``, a CodingAgentBackend."""
     from coding_agent.web.backend import AgentStartError
 
@@ -147,9 +165,12 @@ def create_terminal_router(backend: Any) -> APIRouter:
         return live
 
     @router.get("/api/sessions/{session_id}/catalog")
-    def catalog(session_id: str) -> dict[str, Any]:
-        """Slash commands (with the agent's addon commands), models, personalities and efforts, and what is in use."""
+    async def catalog(session_id: str, wait_for_refresh: bool = False) -> dict[str, Any]:
+        """Slash commands, models, personalities and efforts, and what is in use."""
         agent = live_for(session_id).agent
+        if wait_for_refresh:
+            await wait_for_catalog(agent.registry.namespaces())
+            agent = live_for(session_id).agent
         model = agent.harness.model_id
         extra = agent.user_addons.surface.slash_commands
         commands = [
@@ -208,8 +229,23 @@ def create_terminal_router(backend: Any) -> APIRouter:
     @router.post("/api/screen")
     async def picker(body: ScreenBody) -> dict[str, Any]:
         """Screens shown before a session is open: ``resume``, the ``symphony --resume`` picker."""
-        from coding_agent.web.screens import resume_action
+        from coding_agent.web.screens import login_action, resume_action, update_action
 
+        if body.screen == "update":
+            # Before Symphony starts: a newer release is out (``symphony``'s update check asks here).
+            return update_action(body.argument, body.columns, body.rows, body.state, body.action)
+
+        if body.screen == "login":
+            # First-run onboarding: the provider wizard before any session (no agent starts without one).
+            from types import SimpleNamespace
+
+            from core_ai.providers.catalog import configured_provider_ids
+
+            reply = await login_action(SimpleNamespace(session_id="onboarding"), body.columns, body.rows, body.state,
+                                       body.argument, body.action)
+            if reply.get("close"):
+                return {"close": True, "effects": [{"type": "onboarded", "ready": bool(configured_provider_ids())}]}
+            return reply
         if body.screen != "resume":
             raise HTTPException(status_code=404, detail=f"No screen {body.screen} outside a session")
         return await resume_action(backend.store, body.columns, body.rows, body.state, body.action)
@@ -222,6 +258,44 @@ def create_terminal_router(backend: Any) -> APIRouter:
         live = live_for(session_id)
         return await screen(live.agent, backend.workspace, body.screen, body.argument, body.columns, body.rows,
                             body.state, body.action)
+
+    @router.post("/api/sessions/{session_id}/diagram")
+    def diagram(session_id: str, body: DiagramBody) -> dict[str, Any]:
+        """A mermaid fence drawn as Textual draws it (termaid); ``rows`` is null without the diagrams extra."""
+        from coding_agent.tui.mermaid import _termaid_renderer
+
+        live_for(session_id)
+        render = _termaid_renderer()
+        if render is None:
+            return {"rows": None}
+        try:
+            drawn: Any = render(body.source.strip())
+        except Exception as exc:  # noqa: BLE001 - shown to the person, as the TUI does
+            drawn = Text(f"Could not render diagram ({exc}).", style="#c67b82")
+        return {"rows": rows_of(drawn, body.width)}
+
+    @router.get("/api/sessions/{session_id}/tasks")
+    def tasks(session_id: str) -> dict[str, int]:
+        """Live background jobs and subagents, which the top bar counts."""
+        from coding_agent.tui.chrome import running_background_tasks
+
+        return {"tasks": running_background_tasks(live_for(session_id).agent.harness.child_tasks)}
+
+    @router.post("/api/sessions/{session_id}/steer")
+    def steer(session_id: str, body: SteerBody) -> dict[str, bool]:
+        """A queued message into the run in progress, as Textual's Send now does; false when no run takes it."""
+        from core_harness import UserInput
+
+        live = live_for(session_id)
+        return {"accepted": bool(live.agent.harness.submit(UserInput(body.text)))}
+
+    @router.post("/api/sessions/{session_id}/children")
+    async def children(session_id: str, body: ChildBody) -> dict[str, Any]:
+        """Subagents of the session: ``restore`` (those saved with a resumed session, with their events),
+        ``thread`` (what the user may do with one), ``message`` (a reply into a running one), ``stop`` and
+        ``fork`` (a finished one copied into a new conversation, which the client then follows)."""
+        live = live_for(session_id)
+        return await _children(backend, live, open_session, body)
 
     @router.post("/api/sessions/{session_id}/tool")
     def tool(session_id: str, body: ToolBody) -> dict[str, Any]:
@@ -467,6 +541,52 @@ async def _fork(backend: Any, live: Any, open_session: Any) -> list[dict[str, An
     return await _switch(backend, live, open_session, new_id, "Forked · {short}", "success", history=True)
 
 
+async def _children(backend: Any, live: Any, open_session: Any, body: ChildBody) -> dict[str, Any]:
+    import asyncio
+
+    from coding_agent.child_threads import ChildFinished, ChildRunning, UnknownChild
+
+    agent = live.agent
+    if body.action == "restore":
+        store = agent.session_store
+        if store is None:
+            return {"children": []}
+        children = []
+        for metadata in await store.load_children(parent_session_id=agent.session_id):
+            session = str(metadata.get("child_session_id") or metadata["child_id"])
+            events = [[kind, payload] for kind, payload in await store.load_events(session_id=session)]
+            running = metadata["child_id"] in agent.harness.child_tasks
+            children.append({**metadata, "status": metadata["status"] if running or metadata["status"] != "running"
+                             else "interrupted", "events": events})
+        return {"children": children}
+    try:
+        if body.action == "thread":
+            thread = await agent.child_thread(body.child_id)
+            runtime = agent.harness.child_tasks.get(body.child_id)
+            status = runtime.snapshot() if runtime is not None else {}
+            detail = f" · {status.get('elapsed_seconds', 0)}s · {status.get('current_tool') or 'idle'}" if status else ""
+            if status.get("stalled"):
+                detail += " · no output for 120s"
+            return {"thread": {"status": thread.status, "can_reply": thread.can_reply, "can_fork": thread.can_fork,
+                               "detail": detail}}
+        if body.action == "message":
+            await agent.message_child(body.child_id, body.text)
+            return {"effects": []}
+        if body.action == "stop":
+            record = agent.harness.child_tasks.get(body.child_id)
+            if record is not None and record.task is not None and not record.task.done():
+                record.task.cancel()
+                await asyncio.gather(record.task, return_exceptions=True)
+            return {"effects": []}
+        if body.action == "fork":
+            new_id, _checkpoint = await agent.fork_child(body.child_id)
+            return {"effects": await _switch(backend, live, open_session, new_id, "Forked · {short}", "success",
+                                             history=True)}
+    except (ChildFinished, ChildRunning, UnknownChild, ValueError) as exc:
+        return {"thread": None, "effects": [notice(str(exc), "warning")]}
+    raise HTTPException(status_code=400, detail=f"Unknown child action {body.action}")
+
+
 # --- resumed history ------------------------------------------------------------------------
 
 
@@ -511,7 +631,17 @@ def _history_item(widget: Any) -> dict[str, Any] | None:
     from coding_agent.tui.transcript import AssistantMessage, Notice, UserMessage
 
     if isinstance(widget, UserMessage):
-        return {"kind": "user", "text": widget.message_text}
+        from coding_agent.tui.images import image_summary
+
+        images = []
+        for number, image in widget._images.items():
+            try:
+                summary = image_summary(image)
+            except (OSError, ValueError):
+                summary = "Image is unavailable."
+            images.append({"number": number, "filename": image.filename, "media_type": image.media_type,
+                           "summary": summary})
+        return {"kind": "user", "text": widget.message_text, "images": images}
     if isinstance(widget, AssistantMessage):
         return {"kind": "assistant", "text": widget.message_text}
     if isinstance(widget, CompletedRunSummary):
@@ -536,9 +666,29 @@ async def _history(agent: Any) -> dict[str, Any]:
     store = agent.session_store
     events = await store.load_events(session_id=agent.session_id) if store is not None else []
     items = [item for item in map(_history_item, _history_widgets(messages, events)) if item is not None]
+    _expand_interfaces(agent, items)
     chrome = _chrome(agent)
     chrome["tokens_used"] = estimate_prompt_tokens(context_messages)
     return {"items": items, "chrome": chrome}
+
+
+def _expand_interfaces(agent: Any, items: list[dict[str, Any]]) -> None:
+    """Give each generate_ui record the parts-only spec the client draws, as the live event did."""
+    from coding_agent.tools.generate_ui import GenerateUiTool
+
+    tool = next((tool for tool in getattr(agent, "tools", ()) if isinstance(tool, GenerateUiTool)), None)
+    if tool is None:
+        return
+    records = [item["record"] for item in items if item.get("kind") == "tool" and item.get("record")]
+    records += [entry["record"] for item in items for entry in item.get("entries", ())
+                if entry.get("kind") == "call" and entry.get("record")]
+    for record in records:
+        arguments = record.get("arguments") or {}
+        if record.get("tool_name") == "generate_ui" and isinstance(arguments.get("spec"), dict):
+            try:
+                record["ui"] = tool.catalog.expand(arguments["spec"])
+            except ValueError:
+                continue
 
 
 # --- tool cards ------------------------------------------------------------------------------

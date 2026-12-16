@@ -160,7 +160,9 @@ def switch_model(agent: CodingAgent, selected: str) -> ModelInfo:
     agent.harness.model_id = info.full_id
     if agent.learning_loop is not None:
         agent.learning_loop.model_id = info.full_id
-    agent.config = ensure_spawn_settings(agent.workspace, config=agent.config, overrides={"last_model": info.full_id})
+    agent.config = ensure_spawn_settings(
+        agent.workspace, config=agent.config, overrides={"last_model": info.full_id, "model_pinned": True},
+    )
     return info
 
 

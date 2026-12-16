@@ -61,7 +61,8 @@ def parse_models(payload: object, providers: set[str]) -> tuple[ModelInfo, ...]:
                 if incoming is not None and outgoing is not None:
                     price = ModelPrice(incoming, outgoing, rate("cache_read"), rate("cache_write"))
             model_api = "chat_completions" if provider == "openai" and model_id.startswith(("o1", "o3", "o4")) else api
-            result.append(ModelInfo(id=model_id, provider=provider, api=model_api, reasoning=metadata.get("reasoning") is True, thinking_level_map=levels, context_limit=context, price=price))
+            released = metadata.get("release_date")
+            result.append(ModelInfo(id=model_id, provider=provider, api=model_api, reasoning=metadata.get("reasoning") is True, thinking_level_map=levels, context_limit=context, price=price, release_date=released if isinstance(released, str) and len(released) <= 10 else ""))
             if len(result) >= 2000:
                 return tuple(result)
     return tuple(result)

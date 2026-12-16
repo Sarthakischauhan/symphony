@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from coding_agent import serve
-from coding_agent.serve import LocalServer, client_command, parse_attach_url
+from coding_agent.serve import LocalServer, client_command, island_env, parse_attach_url
 from coding_agent.welcome_art import LOGO
 from web_harness import Web, open_session, request, start, status_of
 
@@ -42,6 +42,48 @@ def test_client_command_runs_the_typescript_only_on_node_24(tmp_path, monkeypatc
     assert client_command(source, tmp_path / "none") is None
     monkeypatch.setattr(serve, "_node_major", lambda node: 24)
     assert client_command(source, tmp_path / "none") == ["/usr/bin/node", str(source / "src" / "main.ts")]
+
+
+def test_a_packaged_client_is_told_where_its_libnode_pack_is(tmp_path, monkeypatch):
+    monkeypatch.delenv("SCRIPTC_LIBNODE", raising=False)
+    binary = tmp_path / "native" / "symphony-tui"
+    binary.parent.mkdir()
+    binary.write_text("")
+    # No pack beside it: a checkout's binary keeps the pack it recorded at build time.
+    assert island_env([str(binary)]) == {}
+    (binary.parent / "libnode").mkdir()
+    (binary.parent / "libnode" / "manifest.json").write_text("{}")
+    assert island_env([str(binary)]) == {"SCRIPTC_LIBNODE": str(binary.parent / "libnode")}
+    # A pack the user names wins.
+    monkeypatch.setenv("SCRIPTC_LIBNODE", "/elsewhere")
+    assert island_env([str(binary)]) == {}
+
+
+def test_a_platform_wheel_carries_a_complete_client_or_fails_to_build(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("hatch_build", Path(serve.__file__).parents[2] / "hatch_build.py")
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    staged = tmp_path / "native"
+    staged.mkdir()
+    with pytest.raises(RuntimeError, match="SYMPHONY_WHEEL_PLATFORM"):
+        hook.native_build_data(staged, "")
+    with pytest.raises(RuntimeError, match="no executable symphony-tui"):
+        hook.native_build_data(staged, "manylinux_2_34_x86_64")
+    binary = staged / "symphony-tui"
+    binary.write_text("")
+    binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+    with pytest.raises(RuntimeError, match="ICU data"):
+        hook.native_build_data(staged, "manylinux_2_34_x86_64")
+    (staged / "icudt78l.dat").write_text("")
+    with pytest.raises(RuntimeError, match="libnode pack"):
+        hook.native_build_data(staged, "manylinux_2_34_x86_64")
+    (staged / "libnode").mkdir()
+    (staged / "libnode" / "manifest.json").write_text("{}")
+    data = hook.native_build_data(staged, "manylinux_2_34_x86_64")
+    assert data == {"force_include": {str(staged): "coding_agent/native"}, "pure_python": False,
+                    "tag": "py3-none-manylinux_2_34_x86_64"}
 
 
 def test_attach_url_takes_the_token_from_the_fragment_or_the_environment():

@@ -206,7 +206,7 @@ def _screen_prompt(current: str, latest: str) -> bool:
     return ask_to_update(current, latest)
 
 
-def run_startup_update_check(*, unattended: bool = False) -> str:
+def run_startup_update_check(*, unattended: bool = False, native: bool = False) -> str:
     """Check the user config, then compare the installed package with PyPI.
 
     Unattended runs never prompt. They update only when automatic updates are
@@ -218,7 +218,15 @@ def run_startup_update_check(*, unattended: bool = False) -> str:
     config = ensure_spawn_settings(symphony_dir())
     if unattended and not config.updates.auto:
         return "continue"
-    return startup_update_check({"updates": config.updates.model_dump()}).action
+    prompt = None
+    if native:
+        from coding_agent.serve import ask_update_with_client, client_command
+
+        command = client_command()
+        if command is not None:
+            def prompt(current: str, latest: str) -> bool:
+                return ask_update_with_client(command, current, latest)
+    return startup_update_check({"updates": config.updates.model_dump()}, prompt=prompt).action
 
 
 def startup_update_check(

@@ -3,6 +3,7 @@
 // UiRunState) and of the transcript operations in process.py, so the same
 // events put the same rows on screen as the Textual interface.
 
+import type { UiCard } from "./ui/cards.ts"
 import type { Payload, RichRow } from "./api.ts"
 import { lookup } from "./text.ts"
 
@@ -62,7 +63,7 @@ type Thinking = {
 }
 
 type Item =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; images?: ImageChip[]; pasted?: string[] }
   | { kind: "notice"; text: string; tone: Tone }
   | { kind: "thinking"; thinking: Thinking }
   | { kind: "tool"; call: ToolCall }
@@ -71,6 +72,38 @@ type Item =
   | { kind: "summary"; verb: string; duration: string; calls: ToolCall[]; expanded: boolean }
   | { kind: "complete"; title: string }
   | { kind: "runSummary"; label: string; text: string; event: string }
+  | { kind: "ui"; card: UiCard }
+  | { kind: "reasoning"; thought: Thought }
+
+// A model's reasoning: "Thinking…" while it streams, "Thought 2.4s" once done. A finished run folds
+// it into its summary, as a call named "thought" whose detail is the text.
+type Thought = { text: string; live: boolean; started: number; updated: number; expanded: boolean }
+
+// An image a user message carries, as its `[Image N]` chip opens it: a path the server reads, or
+// the summary the server made of a saved one.
+type ImageChip = { number: string; filename: string; mediaType: string; path: string; summary: string }
+
+// A subagent of this session, keyed by its agent id: what the parent's row and the subagent list show,
+// and its own transcript, drawn by a presenter of its own (`view`) when the user opens it.
+type ChildView = {
+  handle: (event: string, payload: Payload) => void
+  addUser: (text: string) => void
+  settle: (status: string, output: string) => void
+  state: unknown
+}
+
+type Subagent = {
+  id: string
+  parentId: string
+  label: string
+  prompt: string
+  status: string
+  modelId: string
+  toolCallId: string
+  sessionId: string
+  outputText: string
+  view: ChildView
+}
 
 type Process = { kind: "process"; items: Item[]; completed: boolean; thinking: Thinking }
 type Entry = Item | Process
@@ -104,6 +137,18 @@ const COMPLETION_VERBS = [
 const EXPLORE_TOOLS = new Set(["read_file", "search", "web_search"])
 const TAIL_LINES = 6
 const TAIL_CHARS = 4096
+
+// Provider labels that repeat the Thought header ("Reasoning summary").
+function cleanReasoning(text: string) {
+  return text.replace(/^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*reasoning summary\s*(?:\*{1,2}|_{1,2})?\s*\n+/i, "")
+}
+
+function thoughtDuration(seconds: number) {
+  if (seconds < 10) return `${seconds.toFixed(1)}s`
+  if (seconds < 60) return `${Math.round(seconds)}s`
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}m ${String(Math.floor(seconds % 60)).padStart(2, "0")}s`
+}
 
 function newCall(id: string, name: string): ToolCall {
   return {
@@ -201,7 +246,9 @@ function compactTokens(value: number) {
 }
 
 function grouped(value: number) {
-  return Math.trunc(value).toLocaleString("en-US")
+  const whole = Math.trunc(value)
+  const digits = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return whole < 0 ? `-${digits}` : digits
 }
 
 function previewText(value: unknown, limit = 160) {
@@ -218,7 +265,7 @@ function parseJson(raw: string) {
   }
 }
 
-function createState() {
+function createState(subagents: Map<string, Subagent> = new Map()) {
   const state = {
     phase: "idle" as Phase,
     detail: "",
@@ -242,9 +289,68 @@ function createState() {
     usageEstimated: false,
     elapsed: null as number | null,
     version: 0,
+    // The generate_ui interfaces by id, and the one waiting for the user that should take the keys.
+    cards: new Map<string, UiCard>(),
+    focusCard: null as UiCard | null,
+    // The thought streaming now, its parts by summary index, and where the next one's clock starts.
+    thought: null as Thought | null,
+    reasoningParts: new Map<number, string>(),
+    thoughtSince: 0,
+    // Every subagent of the session (children's children too), shared with their presenters.
+    subagents,
+    // The subagent that asked the question on screen, if one did.
+    questionAgent: "",
+    // Spend by model this session (the footer's cost opens it), the session's artifacts (latest
+    // version each, by folder) and its live background tasks, as the top bar counts them.
+    modelCosts: {} as Record<string, number>,
+    artifacts: new Map<string, { title: string; detail: string; path: string; id: string }>(),
+    tasks: 0,
   }
 
   const now = () => performance.now() / 1000
+
+  // reasoning_delta: parts accumulate by summary index; a cumulative snapshot that does not continue
+  // its part starts a new thought (Gemini sends one part per event, all at index 0).
+  function addReasoning(payload: Payload) {
+    const delta = String(payload.delta ?? "")
+    if (!delta) {
+      return
+    }
+    const index = Number(payload.summary_index ?? 0) || 0
+    const cumulative = String(payload.text ?? "")
+    if (cumulative && state.thought !== null && !cumulative.startsWith(state.reasoningParts.get(index) ?? "")) {
+      finishReasoning()
+    }
+    if (cumulative) {
+      state.reasoningParts.set(index, cleanReasoning(cumulative))
+    } else {
+      state.reasoningParts.set(index, (state.reasoningParts.get(index) ?? "") + delta)
+    }
+    const text = [...state.reasoningParts.keys()].sort((a, b) => a - b).map((key) => state.reasoningParts.get(key)).join("\n\n")
+    state.phase = "thinking"
+    state.detail = "reasoning"
+    if (state.thought === null) {
+      hideThinking()
+      const at = now()
+      state.thought = { text, live: true, started: state.thoughtSince || at, updated: at, expanded: true }
+      processItem({ kind: "reasoning", thought: state.thought })
+    } else {
+      state.thought.text = text
+      state.thought.updated = now()
+    }
+  }
+
+  function finishReasoning() {
+    const thought = state.thought
+    if (thought === null) {
+      return
+    }
+    thought.live = false
+    thought.text = thought.text.trim()
+    state.thoughtSince = thought.updated
+    state.thought = null
+    state.reasoningParts.clear()
+  }
 
   function changed() {
     state.version++
@@ -335,6 +441,33 @@ function createState() {
     }
   }
 
+  function placeCard(card: UiCard) {
+    const item: Item = { kind: "ui", card }
+    if (state.busy && state.process !== null && !state.process.completed) {
+      hideThinking()
+      processItem(item)
+    } else {
+      mountTranscript(item)
+    }
+  }
+
+  // An interface generate_ui drew: a new card, or the card with that id redrawn in place.
+  function showCard(id: string, title: string, spec: Record<string, unknown>, reset: boolean, status: UiCard["status"]) {
+    const existing = state.cards.get(id)
+    if (existing !== undefined) {
+      existing.spec = spec
+      existing.title = title || existing.title
+      existing.reset = reset
+      existing.status = status
+      existing.version++
+      return existing
+    }
+    const card: UiCard = { id, title, spec, requestId: "", status, version: 0, reset: false }
+    state.cards.set(id, card)
+    placeCard(card)
+    return card
+  }
+
   function addNotice(text: string, tone: Tone = "info") {
     const notice: Item = { kind: "notice", text, tone }
     if (state.busy && state.process !== null) {
@@ -350,6 +483,10 @@ function createState() {
 
   function updateTool(call: ToolCall) {
     const process = state.process
+    if (call.name === "generate_ui" && call.status !== "failed") {
+      // Its card stands in the transcript instead.
+      return
+    }
     if (!EXPLORE_TOOLS.has(call.name)) {
       if (process !== null && process.completed && (call.status === "done" || call.status === "failed")) {
         absorbLate(call)
@@ -402,13 +539,31 @@ function createState() {
   }
 
   // Collect tool rows into one "Verb for 2s" row before the final reply.
+  function stays(call: ToolCall) {
+    return call.name === "spawn_agent" || call.name === "generate_image" || (call.name === "bash" && call.args.background === true)
+  }
+
+  // A finished thought as a summary row: "Thought 2.4s" with its text under it.
+  function thoughtCall(thought: Thought) {
+    const call = newCall(`thought-${thought.started}`, "thought")
+    call.status = "done"
+    call.label = `Thought ${thoughtDuration(Math.max(0, thought.updated - thought.started))}`
+    call.detail = thought.text
+    return call
+  }
+
   function foldIntoSummary(process: Process, verb: string, time: string) {
     const assistants = process.items.filter((item) => item.kind === "assistant")
     const last = assistants[assistants.length - 1]
     const calls: ToolCall[] = []
     const kept: Item[] = []
     for (const item of process.items) {
-      if (item.kind === "tool") {
+      if (item.kind === "reasoning") {
+        calls.push(thoughtCall(item.thought))
+      } else if (item.kind === "tool" && stays(item.call)) {
+        // Subagents, generated images and background jobs stay: each is still something to open.
+        kept.push(item)
+      } else if (item.kind === "tool") {
         calls.push(item.call)
       } else if (item.kind === "group" || item.kind === "summary") {
         calls.push(...item.calls)
@@ -468,6 +623,35 @@ function createState() {
     if (typeof payload.session_cost === "number") {
       m.sessionCost = payload.session_cost
     }
+    const costs = payload.model_costs
+    if (costs && typeof costs === "object") {
+      const kept: Record<string, number> = {}
+      for (const [name, amount] of Object.entries(costs as Record<string, unknown>)) {
+        if (typeof amount === "number") {
+          kept[name] = amount
+        }
+      }
+      if (Object.keys(kept).length) {
+        state.modelCosts = kept
+        m.sessionCost = Object.values(kept).reduce((sum, value) => sum + value, 0)
+      }
+    }
+  }
+
+  // An artifact's own folder (artifacts/<id>/v<N>/<entry>), so every version of it counts once.
+  function artifactKey(path: string) {
+    const match = /^(.*\/artifacts\/[^/]+)\/v\d+\//.exec(path)
+    return match !== null ? match[1] : path
+  }
+
+  function showArtifact(payload: Payload, updated: boolean) {
+    const path = payload.path
+    const title = payload.title
+    if (typeof path !== "string" || typeof title !== "string") {
+      return
+    }
+    const detail = `${String(payload.kind ?? "")} · v${String(payload.version ?? "")}${updated ? " · updated" : ""}`
+    state.artifacts.set(artifactKey(path), { title, detail, path, id: String(payload.id ?? "") })
   }
 
   function updateContext(payload: Payload) {
@@ -524,6 +708,7 @@ function createState() {
       setThinking("Thinking…")
     },
     run_completed(payload) {
+      finishReasoning()
       const stored = payload.elapsed_seconds
       if (typeof stored === "number") {
         state.elapsed = Math.max(0, stored)
@@ -566,6 +751,7 @@ function createState() {
       }
     },
     run_failed(payload) {
+      finishReasoning()
       state.phase = "idle"
       state.detail = "failed"
       setThinking("Stopped with an error")
@@ -581,6 +767,7 @@ function createState() {
       finishProcess(flat ? `Stopped with an error: ${flat.slice(0, 500)}` : "Stopped with an error", false)
     },
     run_cancelled(payload) {
+      finishReasoning()
       state.phase = "idle"
       state.detail = "cancelled"
       setThinking("Cancelled")
@@ -589,6 +776,7 @@ function createState() {
       finishProcess("Cancelled", false)
     },
     run_limit_exceeded(payload) {
+      finishReasoning()
       state.phase = "idle"
       state.detail = "limit exceeded"
       setThinking("Stopped at a run limit")
@@ -602,9 +790,12 @@ function createState() {
       state.phase = "thinking"
       state.detail = `turn ${turn}`
       state.assistantOpen = false
+      // A thought's clock starts with the model turn, or where the previous thought ended.
+      state.thoughtSince = now()
       setChurning()
     },
     turn_completed(payload) {
+      finishReasoning()
       state.detail = payload.had_tool_calls ? "running tools" : "finishing"
       if (!payload.had_tool_calls) {
         finishAssistant()
@@ -630,11 +821,46 @@ function createState() {
       state.detail = `${label}; retrying in ${delay}`
       setWorking(`${label.slice(0, 1).toUpperCase()}${label.slice(1)} · retrying in ${delay} · attempt ${attempt}`)
     },
+    // An approval or question the run decided by itself (unattended, or a rule).
+    auto_decision(payload) {
+      const field = (key: string) => (typeof payload[key] === "string" ? String(payload[key]).trim() : "")
+      if (field("kind") === "ask_user") {
+        const question = field("question")
+        addNotice(["auto-skipped question", "unattended", question.length > 60 ? `${question.slice(0, 59)}…` : question].filter(Boolean).join(" · "))
+        return
+      }
+      const tool = field("tool") || "tool"
+      const rule = field("rule")
+      const decision = field("decision")
+      addNotice(decision === "allow" ? `auto-approved ${tool}${rule ? ` · ${rule}` : ""}` : decision === "deny" ? `auto-denied ${tool}${rule ? ` · rule ${rule}` : ""}` : `auto decision · ${tool}`)
+    },
+    artifact_created(payload) {
+      showArtifact(payload, false)
+    },
+    artifact_updated(payload) {
+      showArtifact(payload, true)
+    },
+    artifact_deleted(payload) {
+      const id = payload.id
+      if (typeof id !== "string") {
+        return
+      }
+      for (const [key, artifact] of state.artifacts) {
+        if (artifact.id === id || key.endsWith(`/${id}`)) {
+          state.artifacts.delete(key)
+        }
+      }
+      addNotice(`Artifact deleted · ${id}`)
+    },
+    reasoning_delta(payload) {
+      addReasoning(payload)
+    },
     text_delta(payload) {
       const delta = String(payload.delta ?? "")
       if (!delta) {
         return
       }
+      finishReasoning()
       const isNew = !state.assistantOpen
       if (isNew) {
         state.streamText = ""
@@ -646,6 +872,7 @@ function createState() {
       setAssistant(state.streamText, isNew)
     },
     tool_call_started(payload) {
+      finishReasoning()
       finishAssistant()
       state.assistantOpen = false
       const call = callFor(payload)
@@ -677,6 +904,7 @@ function createState() {
       updateTool(call)
     },
     tool_execution_started(payload) {
+      finishReasoning()
       const call = callFor(payload)
       state.toolExecutions.add(call.id)
       call.name = String(payload.tool_name ?? call.name)
@@ -791,6 +1019,15 @@ function createState() {
     question_asked(payload) {
       state.phase = "paused"
       state.detail = "waiting for user"
+      if (payload.ui_spec && typeof payload.ui_spec === "object") {
+        // A waiting generate_ui interface: the card takes the answer, not the composer.
+        const id = String(payload.ui_id ?? `call-${String(payload.tool_call_id ?? "")}`)
+        const card = state.cards.get(id) ?? showCard(id, String(payload.ui_title ?? payload.question ?? ""), payload.ui_spec as Record<string, unknown>, false, "waiting")
+        card.requestId = String(payload.request_id ?? "")
+        card.status = "waiting"
+        state.focusCard = card
+        return
+      }
       let question = String(payload.question ?? "")
       const kind = String(payload.kind ?? "")
       if (kind === "approval" && typeof payload.bytes === "number") {
@@ -819,11 +1056,178 @@ function createState() {
         fallback,
       }
     },
+    ui_shown(payload) {
+      if (payload.spec && typeof payload.spec === "object") {
+        showCard(String(payload.id ?? ""), String(payload.title ?? ""), payload.spec as Record<string, unknown>, payload.reset === true, payload.wait === true ? "waiting" : "live")
+      }
+    },
+    ui_removed(payload) {
+      const card = state.cards.get(String(payload.id ?? ""))
+      if (card !== undefined) {
+        card.status = "done"
+      }
+    },
+  }
+
+  // The subagent a spawn_agent call started: by its call id, or by its prompt and label.
+  function subagentOf(call: ToolCall) {
+    for (const sub of state.subagents.values()) {
+      if (sub.toolCallId === call.id) {
+        return sub
+      }
+    }
+    for (const sub of state.subagents.values()) {
+      if (!sub.toolCallId && sub.prompt && sub.prompt === String(call.args.prompt ?? "")) {
+        return sub
+      }
+    }
+    return null
+  }
+
+  function subagentFor(id: string, parentId: string): Subagent {
+    let found = state.subagents.get(id)
+    if (found === undefined) {
+      const child = createState(state.subagents)
+      found = {
+        id, parentId, label: "subagent", prompt: "", status: "running", modelId: "", toolCallId: "", sessionId: id,
+        outputText: "",
+        view: {
+          handle: child.handle,
+          addUser: (text: string) => {
+            child.addUser(text)
+          },
+          settle: child.settle,
+          state: child.state,
+        },
+      }
+      state.subagents.set(id, found)
+    }
+    return found
+  }
+
+  // agent_spawned: the child's record, and its prompt as the first message of its transcript.
+  function spawned(payload: Payload) {
+    const id = String(payload.child_id ?? "")
+    if (!id) {
+      return
+    }
+    const sub = subagentFor(id, String(payload.agent_id ?? ""))
+    const fresh = !sub.prompt
+    sub.label = String(payload.label ?? sub.label) || sub.label
+    sub.prompt = String(payload.prompt ?? sub.prompt)
+    sub.modelId = String(payload.model_id ?? sub.modelId)
+    sub.toolCallId = String(payload.parent_call_id ?? payload.tool_call_id ?? sub.toolCallId)
+    sub.sessionId = String(payload.child_session_id ?? id)
+    if (fresh) {
+      sub.view.addUser(sub.prompt || "Child task")
+    }
+  }
+
+  function childFinished(event: string, payload: Payload) {
+    const sub = state.subagents.get(String(payload.child_id ?? ""))
+    if (sub === undefined) {
+      return
+    }
+    sub.status = event === "agent_completed" ? "completed" : payload.error_type === "HarnessCancelled" ? "cancelled" : "failed"
+    sub.outputText = String(payload.output_text ?? payload.message ?? sub.outputText)
+    sub.view.settle(sub.status, sub.outputText)
+    if (state.questionAgent === sub.id && state.question !== null) {
+      state.question = null
+      state.questionAgent = ""
+    }
+    if (sub.parentId === "" || !state.subagents.has(sub.parentId)) {
+      addNotice(`Subagent ${sub.label} ${sub.status} · Ctrl+G to inspect`)
+    }
+  }
+
+  // An event of a subagent: its status here, the rest to its own transcript. Its questions and
+  // approvals are the user's to answer, so they show in this composer, as Textual's do.
+  function childEvent(event: string, payload: Payload) {
+    const id = String(payload.agent_id ?? "")
+    if (!id) {
+      return
+    }
+    const sub = subagentFor(id, String(payload.parent_id ?? ""))
+    if (event === "run_started") {
+      sub.status = "running"
+      sub.modelId = String(payload.model_id ?? sub.modelId)
+    } else if (event === "run_completed") {
+      sub.status = "completed"
+      sub.outputText = String(payload.output_text ?? sub.outputText)
+    } else if (["run_failed", "run_cancelled", "run_limit_exceeded"].includes(event)) {
+      sub.status = event === "run_cancelled" || payload.error_type === "HarnessCancelled" ? "cancelled" : "failed"
+    }
+    if (event === "question_asked") {
+      handlers.question_asked(payload)
+      state.questionAgent = id
+      sub.view.handle("notice", { text: "Waiting for an answer in the parent session." })
+      return
+    }
+    const own: Payload = { ...payload }
+    delete own.parent_id
+    sub.view.handle(event, own)
+  }
+
+  // The children a resumed session saved, with their events, as the server reads them back.
+  function restoreSubagents(children: Payload[]) {
+    for (const child of children) {
+      const id = String(child.child_id ?? "")
+      if (!id || state.subagents.has(id)) {
+        continue
+      }
+      spawned(child)
+      const sub = state.subagents.get(id)!
+      for (const pair of (child.events ?? []) as [string, Payload][]) {
+        const [event, payload] = pair
+        if (event === "agent_spawned" || event === "agent_completed" || event === "agent_failed") {
+          continue
+        }
+        const own: Payload = { ...payload }
+        delete own.parent_id
+        sub.view.handle(event, own)
+      }
+      sub.status = String(child.status ?? sub.status)
+      sub.outputText = String(child.output_text ?? "") || sub.outputText
+      sub.view.settle(sub.status, sub.outputText)
+    }
+    changed()
+  }
+
+  // A child's transcript once it stops: its last text as the reply, and the run closed.
+  function settle(status: string, output: string) {
+    if (status === "running") {
+      return
+    }
+    finishReasoning()
+    if (state.assistant === null && output && state.process !== null && !state.process.completed) {
+      setAssistant(output, true)
+    }
+    finishAssistant()
+    finishProcess(`Child ${status}`, false)
+    state.busy = false
+    state.phase = "idle"
+    changed()
+  }
+
+  function addUser(text: string) {
+    state.process = null
+    state.assistant = null
+    mountTranscript({ kind: "user", text })
+    changed()
   }
 
   function handle(event: string, payload: Payload) {
-    if (payload.parent_id) {
-      // Subagent events belong to its own card, which this client does not draw yet.
+    if (event === "agent_spawned") {
+      spawned(payload)
+    } else if (event === "agent_completed" || event === "agent_failed") {
+      childFinished(event, payload)
+    } else if (payload.parent_id) {
+      childEvent(event, payload)
+      changed()
+      return
+    }
+    if (event === "notice") {
+      addNotice(String(payload.text ?? ""))
       changed()
       return
     }
@@ -836,13 +1240,45 @@ function createState() {
     changed()
   }
 
+  // A generate_ui call from resumed history, drawn as it ended: a one-off or waiting card is done;
+  // a card kept by id stays live, so its actions still reach the agent.
+  function replayCard(call: ToolCall) {
+    const args = call.args
+    const id = typeof args.id === "string" && args.id ? args.id : `call-${call.id}`
+    if (args.remove === true) {
+      const card = state.cards.get(id)
+      if (card !== undefined) {
+        card.status = "done"
+      }
+      return
+    }
+    const ui = call.record?.ui
+    if (!ui || typeof ui !== "object") {
+      return
+    }
+    let spec = ui as Record<string, unknown>
+    if (call.result.startsWith("{")) {
+      // A waiting card shows what the user left in it: the state its answer carried back.
+      try {
+        const answer = JSON.parse(call.result) as { state?: unknown }
+        if (answer.state && typeof answer.state === "object") {
+          spec = { ...spec, state: answer.state }
+        }
+      } catch {
+        // An answer typed as text leaves the card as the model drew it.
+      }
+    }
+    const kept = typeof args.id === "string" && args.id !== "" && args.wait !== true
+    showCard(id, String(args.title ?? ""), spec, args.reset === true, kept ? "live" : "done")
+  }
+
   // A prompt the user just sent: the row, and a fresh run state.
-  function startTurn(text: string) {
+  function startTurn(text: string, images: ImageChip[] = [], pasted: string[] = []) {
     state.assistant = null
     state.process = null
     state.tools.clear()
     state.openGroup = null
-    mountTranscript({ kind: "user", text })
+    mountTranscript({ kind: "user", text, images, pasted })
     setThinking("Thinking…")
     state.busy = true
     changed()
@@ -856,19 +1292,39 @@ function createState() {
     for (const item of items) {
       const kind = String(item.kind ?? "")
       const calls = () =>
-        ((item.entries ?? []) as Payload[]).filter((entry) => entry.kind === "call").map(callFromHistory)
+        ((item.entries ?? []) as Payload[]).flatMap((entry) => {
+          if (entry.kind === "call") return [callFromHistory(entry)]
+          if (entry.kind !== "thought") return []
+          const call = newCall(`thought-${Math.random()}`, "thought")
+          call.status = "done"
+          call.label = String(entry.title ?? "Thought")
+          call.detail = String(entry.content ?? "")
+          return [call]
+        })
       if (kind === "user") {
-        mountTranscript({ kind: "user", text: String(item.text ?? "") })
+        const images = ((item.images ?? []) as Payload[]).map((image): ImageChip => ({
+          number: String(image.number ?? ""), filename: String(image.filename ?? ""), mediaType: String(image.media_type ?? ""),
+          path: "", summary: String(image.summary ?? ""),
+        }))
+        mountTranscript({ kind: "user", text: String(item.text ?? ""), images })
       } else if (kind === "assistant") {
         mountTranscript({ kind: "assistant", text: String(item.text ?? ""), streaming: false })
       } else if (kind === "group") {
         mountTranscript({ kind: "group", calls: calls(), expanded: false })
       } else if (kind === "summary") {
-        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: calls(), expanded: false })
+        const folded = calls()
+        const shown = (call: ToolCall) => call.name === "generate_ui" && call.status !== "failed"
+        // A folded run keeps its interfaces above the fold, as a live run leaves them.
+        folded.filter(shown).forEach(replayCard)
+        mountTranscript({ kind: "summary", verb: String(item.verb ?? ""), duration: String(item.duration ?? ""), calls: folded.filter((call) => !shown(call)), expanded: false })
       } else if (kind === "tool") {
         const call = callFromHistory({ record: item.record, verb: item.verb, reason: item.reason })
         state.tools.set(call.id, call)
-        mountTranscript({ kind: "tool", call })
+        if (call.name === "generate_ui" && call.status !== "failed") {
+          replayCard(call)
+        } else {
+          mountTranscript({ kind: "tool", call })
+        }
       } else if (kind === "notice") {
         mountTranscript({ kind: "notice", text: String(item.text ?? ""), tone: (String(item.tone ?? "info") as Tone) })
       }
@@ -888,6 +1344,10 @@ function createState() {
     state.question = null
     state.streamText = ""
     state.assistantOpen = false
+    state.cards.clear()
+    state.thought = null
+    state.reasoningParts.clear()
+    state.focusCard = null
     changed()
   }
 
@@ -896,10 +1356,10 @@ function createState() {
     changed()
   }
 
-  return { addNotice, changed, endTurn, handle, loadHistory, reset, showBanner, startTurn, state }
+  return { addNotice, addUser, changed, subagentOf, endTurn, handle, loadHistory, reset, restoreSubagents, settle, showBanner, startTurn, state }
 }
 
 type AppState = ReturnType<typeof createState>
 
-export { compactTokens, createState, duration, EXPLORE_TOOLS, grouped, recordOf }
-export type { AppState, Entry, Item, Metrics, Phase, Process, Question, Thinking, ToolCall }
+export { compactTokens, createState, duration, EXPLORE_TOOLS, grouped, recordOf, thoughtDuration }
+export type { AppState, Entry, ImageChip, Item, Metrics, Phase, Process, Question, Subagent, Thinking, Thought, ToolCall }

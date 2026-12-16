@@ -10,6 +10,7 @@ checks every request first.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import secrets
 import shutil
 import signal
@@ -20,11 +21,14 @@ import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from types import FrameType
 
+import httpx
 import uvicorn
 from core_ai import build_default_registry, default_model_id
+from core_ai.models.discovery import refresh_models
+from core_ai.providers.defaults import latest_model_id
 from coding_agent.browser import open_url
 from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
@@ -51,13 +55,21 @@ def create_app(
     origin: str,
     token: str,
     client: str = "web",
+    options: Optional[dict[str, Any]] = None,
 ) -> FastAPI:
     """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``.
 
     ``static`` is the built frontend, or None for the API alone. ``client`` names
     whose sessions it opens and lists (``web`` or ``tui``).
     """
-    backend = CodingAgentBackend(workspace, model, client=client)
+    settings = ensure_spawn_settings(workspace)
+    follow_latest = not model and not settings.model_pinned
+    backend = CodingAgentBackend(workspace, None if follow_latest else model, client=client, options=options)
+    async def wait_before_open() -> None:
+        if follow_latest:
+            await wait_for_catalog(registry.namespaces())
+
+    backend.before_open = wait_before_open
     registry = build_default_registry()
 
     async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:
@@ -69,18 +81,57 @@ def create_app(
 
     config = ServerConfig(
         registry=registry,
-        model_id=default_model(registry, model or ensure_spawn_settings(workspace).last_model),
+        model_id=default_model(
+            registry, model or (settings.last_model if settings.model_pinned else ""), follow_latest=follow_latest,
+        ),
         resolve_run_context=resolve_run_context,
     )
     # Composer images live here until the server stops; the agent reads them by path.
     uploads = Path(tempfile.mkdtemp(prefix="symphony-web-uploads-"))
 
+    refresh_tasks: list[asyncio.Task[None]] = []
+    scheduled_providers: set[str] = set()
+
+    async def refresh_catalog(providers: tuple[str, ...]) -> None:
+        try:
+            await refresh_models(providers)
+        except (ValueError, OSError, TimeoutError, httpx.HTTPError):
+            return  # Keep serving the bundled catalog offline.
+        if model or settings.model_pinned:
+            return
+        try:
+            latest = latest_model_id(registry)
+        except RuntimeError:
+            return
+        for live in backend.sessions.values():
+            agent = live.agent
+            if agent.harness.model_id == latest or agent.harness.messages:
+                continue
+            agent.harness.model_id = latest
+            await agent.sink.deliver("chrome", {"model": latest, "context_limit": agent.harness.state.context_limit(latest)})
+
+    def schedule_refresh(providers: tuple[str, ...]) -> None:
+        missing = tuple(provider for provider in providers if provider not in scheduled_providers)
+        if missing:
+            scheduled_providers.update(missing)
+            refresh_tasks.append(asyncio.create_task(refresh_catalog(missing)))
+
+    async def wait_for_catalog(providers: tuple[str, ...]) -> None:
+        # Onboarding can configure a provider after the server has started.
+        schedule_refresh(providers)
+        for task in refresh_tasks:
+            await asyncio.shield(task)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        schedule_refresh(registry.namespaces())
         try:
             yield
         finally:
+            for task in refresh_tasks:
+                task.cancel()
             try:
+                await asyncio.gather(*refresh_tasks, return_exceptions=True)
                 await backend.shutdown()
             finally:
                 shutil.rmtree(uploads, ignore_errors=True)
@@ -93,7 +144,7 @@ def create_app(
     app.add_middleware(WebGuard, origin=origin, token=token)
     app.include_router(create_router(config, run_backend=backend, prefix="/api"))
     # Before the web routes, whose last route serves any GET path as a page asset.
-    app.include_router(create_terminal_router(backend))
+    app.include_router(create_terminal_router(backend, wait_for_catalog=wait_for_catalog))
     app.include_router(
         create_web_router(
             backend,
@@ -107,10 +158,10 @@ def create_app(
     return app
 
 
-def default_model(registry: ModelRegistry, preferred: str | None) -> str:
+def default_model(registry: ModelRegistry, preferred: str | None, *, follow_latest: bool = False) -> str:
     """The model a new session starts with, as ``build_agent`` picks it; empty with no provider."""
     try:
-        return default_model_id(registry, preferred or None)
+        return default_model_id(registry, preferred or None, follow_latest=follow_latest)
     except RuntimeError:
         return ""
 

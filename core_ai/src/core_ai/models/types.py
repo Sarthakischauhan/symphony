@@ -25,6 +25,7 @@ class ModelInfo:
     thinking_level_map: ThinkingLevelMap = ()
     context_limit: int | None = None
     price: ModelPrice | None = None
+    release_date: str = ""
 
     @property
     def full_id(self) -> str:

@@ -126,7 +126,7 @@ def select_model(app: CodingAgentApp, argument: str) -> None:
     app.config = ensure_spawn_settings(
         app.workspace,
         config=app.config,
-        overrides={"last_model": selected.id},
+        overrides={"last_model": selected.id, "model_pinned": True},
     )
     if not model_supports_effort(selected.id):
         agent.harness.reasoning_effort = None

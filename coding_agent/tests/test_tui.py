@@ -3053,6 +3053,61 @@ def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+CONFIRM_SPEC = {"root": "ask", "elements": {"ask": {"type": "Confirm", "props": {"question": "Deploy?"}}}}
+
+
+def test_generate_ui_waiting_falls_back_to_a_question(tmp_path: Path) -> None:
+    import json
+    from coding_agent.tools.generate_ui import GenerateUiTool
+
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            task = asyncio.create_task(GenerateUiTool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Deploy", "spec": CONFIRM_SPEC, "wait": True,
+            }))
+            for _ in range(30):
+                await pilot.pause()
+                if app._pending_question_id:
+                    break
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert "native client" in menu._question_text
+            await app.answer_question('{"result":"confirm"}')
+            assert json.loads(await asyncio.wait_for(task, 2)) == {"result": "confirm"}
+
+    asyncio.run(_run())
+
+
+def test_generate_ui_escape_cancels_pending_run(tmp_path: Path) -> None:
+    from coding_agent.tools.generate_ui import GenerateUiTool
+
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            app._busy = True
+            task = asyncio.create_task(GenerateUiTool(str(tmp_path)).execute(sink=app.sink, args={
+                "title": "Deploy", "spec": CONFIRM_SPEC, "wait": True,
+            }))
+            for _ in range(30):
+                await pilot.pause()
+                if app._pending_question_id:
+                    break
+            assert app._pending_question_id
+            await pilot.press("escape")
+            assert not app.sink.cancelled and not task.done()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.sink.cancelled
+            assert app._pending_question_id is None
+            assert not app.query_one("#slash-menu", SlashMenu).display
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+            assert not app.sink.interaction.pending
+
+    asyncio.run(_run())
+
+
 def test_permission_question_has_distinct_secure_design(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

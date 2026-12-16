@@ -127,6 +127,28 @@ class EventSink:
                 logger.exception("event listener failed on %s", event_type)
 
 
+class IdentitySink(EventSink):
+    """A sink handed to tools: it adds the emitting agent's ``agent_id`` and ``parent_id`` to what a
+    tool emits itself, so a subagent's tool events can be told from its parent's.
+
+    Delivery, the log, the listeners and the interaction port are the wrapped sink's.
+    """
+
+    def __init__(self, sink: EventSink, identity: Dict[str, Any]) -> None:
+        self.wrapped = sink
+        self.identity = identity
+        self.interaction = sink.interaction
+        self.events = sink.events
+        self._listeners = sink._listeners
+
+    async def emit(self, event_type: Union[str, ControlPlaneEventType],
+                   payload: Optional[Dict[str, Any]] = None) -> None:
+        await self.wrapped.emit(event_type, {**self.identity, **(payload or {})})
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.wrapped, name)
+
+
 class EventLog(Protocol):
     async def append_event(self, *, event_type: str, payload: Dict[str, Any]) -> None: ...
 
