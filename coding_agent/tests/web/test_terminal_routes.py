@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+import time
 
 import pytest
 from core_ai.models.registry import ModelCatalog, list_models, register_model
@@ -55,21 +56,29 @@ def test_catalog_refreshes_automatically_without_blocking_startup(tmp_path, mode
             raise AssertionError("test did not release catalog refresh")
         if offline:
             raise OSError("offline")
-        register_model(ModelInfo(id="catalog-refresh-test", provider="openai", api="responses"))
+
+        register_model(ModelInfo(id="catalog-refresh-test", provider="openai", api="responses", release_date="2099-01-01"))
         return 1
 
     monkeypatch.setattr("coding_agent.web.server.refresh_models", refresh)
-    web = Web(tmp_path, None, client="tui")
+    web = Web(tmp_path, None, model=None, client="tui")
     try:
         assert started.wait(5), "refresh should start without opening a session"
-        sid = open_session(web)
+        opened: list[str] = []
+        opener = threading.Thread(target=lambda: opened.append(open_session(web)))
+        opener.start()
+        time.sleep(0.2)
+        release.set()
+        opener.join(20)
+        assert opened, "session did not open after catalog discovery"
+        sid = opened[0]
         path = f"/api/sessions/{sid}/catalog"
         status, bundled = request(web, path)
         assert status == 200
-        assert model_id not in {item["id"] for item in bundled["models"]}
-        assert any(item["id"] == "openai:gpt-6.3-astra" for item in bundled["models"])
-
-        release.set()
+        status, session = request(web, f"/api/sessions/{sid}")
+        assert status == 200
+        assert (session["model"] == model_id) is not offline
+        assert (model_id in {item["id"] for item in bundled["models"]}) is not offline
         status, fresh = request(web, f"{path}?wait_for_refresh=true")
         assert status == 200
         assert (model_id in {item["id"] for item in fresh["models"]}) is not offline

@@ -281,7 +281,7 @@ def terminal(tmp_path):
         model.shutdown()
 
 
-def test_open_model_picker_updates_after_discovery(tmp_path, model, monkeypatch):
+def test_session_adopts_the_latest_model_without_user_input(tmp_path, model, monkeypatch):
     pytest.importorskip("pyte")
     native = client_command()
     if native is None:
@@ -293,11 +293,11 @@ def test_open_model_picker_updates_after_discovery(tmp_path, model, monkeypatch)
     async def refresh(providers):
         assert "openai" in providers
         assert await asyncio.to_thread(release.wait, 30)
-        register_model(ModelInfo(id="picker-refresh-test", provider="openai", api="responses"))
+        register_model(ModelInfo(id="background-latest", provider="openai", api="responses", release_date="2099-01-01"))
         return 1
 
     monkeypatch.setattr("coding_agent.web.server.refresh_models", refresh)
-    server = Web(tmp_path, None, client="tui")
+    server = Web(tmp_path, None, model=None, client="tui")
     term = None
     try:
         env = {
@@ -309,13 +309,9 @@ def test_open_model_picker_updates_after_discovery(tmp_path, model, monkeypatch)
             env["SCRIPTC_LIBNODE"] = os.environ["SCRIPTC_LIBNODE"]
         term = Terminal(env, tmp_path, command=native)
         term.wait_for("Ask Symphony", timeout=10)
-        term.type("/model picker-refresh")
-        term.wait_for("/model picker-refresh")
-        assert "picker-refresh-test" not in term.text()
+        assert "background-latest" not in term.text()
         release.set()
-        term.wait_for("picker-refresh-test", timeout=10)
-        term.send(ENTER)
-        term.wait_for("Model switched to picker-refresh-test")
+        term.wait_for("background-latest", timeout=10)
     finally:
         release.set()
         if term is not None:

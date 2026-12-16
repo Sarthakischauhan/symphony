@@ -1642,6 +1642,9 @@ setInterval(() => {
 function onEvent(event: string, payload: Payload) {
   const asking = state.question
   presenter.handle(event, payload)
+  if (event === "chrome") {
+    applyChrome(payload)
+  }
   if (state.question !== asking) {
     checked = new Set()
     refreshMenu()

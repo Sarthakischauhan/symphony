@@ -547,7 +547,11 @@ def build_agent(
     store = JsonlPersistence(sessions_dir(client=client))
     agent = CodingAgent(
         registry=registry,
-        model_id=default_model_id(registry, model_id or (profile.model if profile else "") or resolved.last_model),
+        model_id=default_model_id(
+            registry,
+            model_id or (profile.model if profile else "") or (resolved.last_model if resolved.model_pinned else ""),
+            follow_latest=not (model_id or (profile.model if profile else "") or resolved.model_pinned),
+        ),
         profile=profile,
         workspace=workspace,
         sink=sink,

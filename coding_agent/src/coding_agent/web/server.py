@@ -28,6 +28,7 @@ import httpx
 import uvicorn
 from core_ai import build_default_registry, default_model_id
 from core_ai.models.discovery import refresh_models
+from core_ai.providers.defaults import latest_model_id
 from coding_agent.browser import open_url
 from core_ai.registry import ModelRegistry
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
@@ -61,7 +62,14 @@ def create_app(
     ``static`` is the built frontend, or None for the API alone. ``client`` names
     whose sessions it opens and lists (``web`` or ``tui``).
     """
-    backend = CodingAgentBackend(workspace, model, client=client, options=options)
+    settings = ensure_spawn_settings(workspace)
+    follow_latest = not model and not settings.model_pinned
+    backend = CodingAgentBackend(workspace, None if follow_latest else model, client=client, options=options)
+    async def wait_before_open() -> None:
+        if follow_latest:
+            await wait_for_catalog(registry.namespaces())
+
+    backend.before_open = wait_before_open
     registry = build_default_registry()
 
     async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:
@@ -73,7 +81,9 @@ def create_app(
 
     config = ServerConfig(
         registry=registry,
-        model_id=default_model(registry, model or ensure_spawn_settings(workspace).last_model),
+        model_id=default_model(
+            registry, model or (settings.last_model if settings.model_pinned else ""), follow_latest=follow_latest,
+        ),
         resolve_run_context=resolve_run_context,
     )
     # Composer images live here until the server stops; the agent reads them by path.
@@ -86,7 +96,19 @@ def create_app(
         try:
             await refresh_models(providers)
         except (ValueError, OSError, TimeoutError, httpx.HTTPError):
-            pass  # Keep serving the bundled catalog offline.
+            return  # Keep serving the bundled catalog offline.
+        if model or settings.model_pinned:
+            return
+        try:
+            latest = latest_model_id(registry)
+        except RuntimeError:
+            return
+        for live in backend.sessions.values():
+            agent = live.agent
+            if agent.harness.model_id == latest or agent.harness.messages:
+                continue
+            agent.harness.model_id = latest
+            await agent.sink.deliver("chrome", {"model": latest, "context_limit": agent.harness.state.context_limit(latest)})
 
     def schedule_refresh(providers: tuple[str, ...]) -> None:
         missing = tuple(provider for provider in providers if provider not in scheduled_providers)
@@ -136,10 +158,10 @@ def create_app(
     return app
 
 
-def default_model(registry: ModelRegistry, preferred: str | None) -> str:
+def default_model(registry: ModelRegistry, preferred: str | None, *, follow_latest: bool = False) -> str:
     """The model a new session starts with, as ``build_agent`` picks it; empty with no provider."""
     try:
-        return default_model_id(registry, preferred or None)
+        return default_model_id(registry, preferred or None, follow_latest=follow_latest)
     except RuntimeError:
         return ""
 

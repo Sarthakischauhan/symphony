@@ -366,7 +366,7 @@ def test_model_command_switches_the_live_harness(monkeypatch, tmp_path):
     ])
     assert frames[1] == {"type": "model_selected", "request_id": "m-1", "model": "openai:gpt-b", "context_limit": 64000}
     assert agent.harness.model_id == learning.model_id == "openai:gpt-b"
-    assert saved[0]["overrides"] == {"last_model": "openai:gpt-b"} and agent.config == "cfg"
+    assert saved[0]["overrides"] == {"last_model": "openai:gpt-b", "model_pinned": True} and agent.config == "cfg"
     assert frames[2]["type"] == "error" and frames[2]["request_id"] == "m-2"
 
 

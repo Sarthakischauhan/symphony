@@ -167,25 +167,51 @@ def build_default_registry(
     return registry
 
 
-def default_model_id(registry: ModelRegistry, model_id: Optional[str] = None) -> str:
+def latest_model_id(registry: ModelRegistry) -> str:
+    """The newest general chat model from the first configured direct provider."""
+    for provider in registry.namespaces():
+        if provider not in {"openai", "anthropic", "gemini", "grok"}:
+            continue
+        models = [
+            model for model in list_models(provider)
+            if model.api != "responses" or not model.id.startswith("gpt-image-")
+        ]
+        dated = [model for model in models if model.release_date]
+        if dated:
+            return max(dated, key=lambda model: (model.release_date, model.id)).full_id
+        if models:
+            return models[-1].full_id
+    return default_model_id(registry)
+
+
+def default_model_id(registry: ModelRegistry, model_id: Optional[str] = None, *, follow_latest: bool = False) -> str:
     """Resolve a `provider:model` id from an explicit value, env, or first provider."""
     selected = model_id
     # A saved last_model is an explicit user choice. Environment defaults only
     # fill the gap when no model has been saved.
-    if selected and ":" in selected:
+    if selected and ":" in selected and not follow_latest:
         return _qualified_model_id(selected, registry.namespaces())
     if not selected:
         for name in _MODEL_ENV:
             value = os.getenv(name)
-            if value:
-                selected = value
-                break
+            if not value:
+                continue
+            provider_name = name.removesuffix("_MODEL").lower()
+            provider_name = {"xai": "grok", "ai_gateway": "vercel"}.get(provider_name, provider_name)
+            if provider_name in {"local", "ollama"} and ":" not in value:
+                continue
+            if provider_name in {"openrouter", "vercel"} and ":" not in value:
+                value = f"{provider_name}:{value}"
+            selected = value
+            break
     namespaces = registry.namespaces()
     if selected:
         return _qualified_model_id(selected, namespaces)
     for provider, full_id in DEFAULT_MODELS.items():
         if provider not in namespaces:
             continue
+        if follow_latest and provider in {"openai", "anthropic", "gemini", "grok"}:
+            return latest_model_id(registry)
         runtime = list_models(provider)
         if provider in {"openrouter", "vercel", "ollama", "local"} and runtime:
             return runtime[0].full_id

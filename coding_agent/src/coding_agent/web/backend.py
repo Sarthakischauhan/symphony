@@ -127,6 +127,7 @@ class CodingAgentBackend:
         self.store = JsonlPersistence(sessions_dir(client=client))
         self.store.client = client
         self._opening = asyncio.Lock()
+        self.before_open = None
         self._closed = False
         # Tasks that put each run's end on its session stream.
         self._watchers: set[asyncio.Task[None]] = set()
@@ -140,6 +141,8 @@ class CodingAgentBackend:
         cannot start.
         """
         async with self._opening:
+            if self.before_open is not None:
+                await self.before_open()
             if self._closed:
                 raise RuntimeError("Web server is shutting down")
             if session_id is not None and session_id in self.sessions:
