@@ -415,6 +415,7 @@ class EventPresenter:
             "run_limit_exceeded": self._on_run_limit_exceeded,
             "turn_started": self._on_turn_started,
             "turn_completed": self._on_turn_completed,
+            "response_interrupted": self._on_response_interrupted,
             "model_retry_scheduled": self._on_model_retry_scheduled,
             "text_delta": self._on_text_delta,
             "reasoning_delta": self._on_reasoning_delta,
@@ -756,6 +757,15 @@ class EventPresenter:
         self.state.begin_turn(turn)
         self._assistant_open = False
         self.view.set_churning(turn)
+
+    def _on_response_interrupted(self, payload: Mapping[str, Any]) -> None:
+        self.flush_stream_to_log()
+        message = " ".join(str(payload.get("message") or "").split())
+        if not message:
+            message = "The response stream ended early. The response above may be incomplete."
+        self.state.detail = "response interrupted"
+        self.view.add_notice(f":: {message}", "error")
+        self.view.add_update(message, "continue ?")
 
     def _on_turn_completed(self, payload: Mapping[str, Any]) -> None:
         self._finish_reasoning()

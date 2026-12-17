@@ -130,6 +130,8 @@ class TurnSurface:
         if message.event_type == "question_asked":
             self._show_question(payload)
             return
+        if message.event_type == "response_interrupted":
+            self._show_continuation(payload)
         if self._presenter is not None:
             self._presenter.handle(message.event_type, payload)
         if message.event_type in {

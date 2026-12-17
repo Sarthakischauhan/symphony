@@ -1038,19 +1038,38 @@ class QuestionSurface:
         if self._queued_turns:
             self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
 
+    def _show_continuation(self, payload: Mapping[str, Any]) -> None:
+        message = " ".join(str(payload.get("message") or "").split())
+        if not message:
+            message = "The response stream ended early. The response above may be incomplete."
+        self._continuation_pending = True
+        self._show_question({
+            "request_id": f"continue-{payload.get('run_id') or payload.get('seq') or 'response'}",
+            "question": "continue ?",
+            "choices": ["continue"],
+            "default": "continue",
+            "kind": "question",
+        })
+
     async def answer_question(self, answer: str) -> None:
         """Send ``answer`` for the pending question and return the composer to normal input."""
         request_id = self._pending_question_id
         if request_id is None:
             return
+        continuing = self._continuation_pending and request_id.startswith("continue-")
         self._pending_question_id = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
+        self._continuation_pending = False
         self.query_one("#slash-menu", SlashMenu).set_commands(())
         self.query_one("#approval-menu", SlashMenu).set_commands(())
-        from core_harness import Answer
+        if continuing:
+            text = (answer or "continue").strip() or "continue"
+            self._start_turn(QueuedTurn(text, text, (), ()))
+        else:
+            from core_harness import Answer
 
-        self.submit_op(Answer(request_id, answer or ""))
+            self.submit_op(Answer(request_id, answer or ""))
         self._ui_state.phase = "thinking" if self._busy else "idle"
         self._ui_state.detail = "resuming" if self._busy else "ready"
         prompt = self.query_one("#prompt", PromptInput)

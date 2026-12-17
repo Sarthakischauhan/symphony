@@ -27,7 +27,8 @@ class RecordingView:
         self.tool_events: list[tuple[str, str, Any]] = []
         self.tool_payloads: list[tuple[str, Optional[Mapping[str, Any]], str]] = []
         self.notices: list[str] = []
-        self.updates: list[str] = []
+        self.updates: list[tuple[str, bool]] = []
+        self.hints: list[str] = []
         self.run_summaries: list[tuple[str, str, str]] = []
         self.thinking: list[str] = []
         self.working: list[str] = []
@@ -91,8 +92,8 @@ class RecordingView:
         self.notices.append(text)
 
     def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:
-        del hint
         self.updates.append((text, sticky))
+        self.hints.append(hint)
 
     def add_artifact(self, title: str, detail: str, path: Path) -> None:
         self.artifacts.append((title, detail, path))
@@ -596,6 +597,21 @@ def test_tool_completion_flushes_output_before_result(status: str) -> None:
     ]
     scheduled[0]()
     assert len(view.tool_events) == 2
+
+
+def test_interrupted_response_notice_says_it_may_be_incomplete() -> None:
+    presenter, view, _ = _presenter()
+    presenter.handle("text_delta", {"delta": "partial"})
+    presenter.handle("response_interrupted", {
+        "reason": "connection",
+        "message": "The connection dropped mid-response. The response above may be incomplete.",
+    })
+    assert view.finished_assistant == 1
+    assert view.notices == [
+        ":: The connection dropped mid-response. The response above may be incomplete."
+    ]
+    assert view.updates[0][0].endswith("may be incomplete.")
+    assert view.hints == ["continue ?"]
 
 
 def test_failures_and_cancel_use_the_composer_banner() -> None:
