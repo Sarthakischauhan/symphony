@@ -98,6 +98,7 @@ class LearningConfig(BaseModel):
     enabled: bool = True
     max_output_tokens: int = Field(default=LEARNING_MIN_OUTPUT_TOKENS, ge=1)
     max_lessons: int = Field(default=200, ge=1)
+    # Retained for existing config files; memory is retrieved through tools now.
     context_limit: int = Field(default=6, ge=1)
     context_max_chars: int = Field(default=1400, ge=1)
 

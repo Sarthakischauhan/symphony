@@ -220,6 +220,7 @@ class StreamedTurn:
 
     assistant_text: str = ""
     reasoning_texts: Dict[int, str] = field(default_factory=dict)
+    provider_state: Optional[Dict[str, Any]] = None
     pending_calls: Dict[int, PendingToolCall] = field(default_factory=dict)
     saw_usage: bool = False
     attempt_usage: UsageTotals = field(default_factory=UsageTotals)
@@ -386,7 +387,8 @@ class _Run:
                                              "tokens_used": budget, "context_left": self.context_left,
                                              "threshold": h.state.context_warn_threshold})
         calls = build_tool_calls(streamed.pending_calls)
-        h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None)
+        h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
+                                      provider_state=streamed.provider_state)
         if calls:
             await self.run_tools(calls)
         return streamed.assistant_text, calls, budget, sizes
@@ -635,12 +637,15 @@ async def dispatch_stream_event(event: StreamEvent, *, turn: int, usage: UsageTo
         pending = _pending_call(streamed, event, turn)
         pending.arguments_json = event.delta
         await emit("tool_call_arguments", {"turn": turn, "tool_call_id": pending.id, "arguments": event.delta})
+    elif kind == "provider_state":
+        streamed.provider_state = event.provider_state
     elif kind == "retry":
         if event.retry_resets_stream:
             usage.add(streamed.attempt_usage, -1)
             streamed.assistant_text, streamed.saw_usage = "", False
             streamed.reasoning_texts.clear()
             streamed.pending_calls.clear()
+            streamed.provider_state = None
             streamed.attempt_usage = UsageTotals()
             streamed.budget_tokens = streamed.estimated_message_tokens
         await emit("model_retry_scheduled", {"turn": turn, "retry_after": event.retry_after or 0.0,

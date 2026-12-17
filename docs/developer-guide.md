@@ -72,6 +72,10 @@ print(model_id)  # provider:model
 
 A provider is registered when its credentials are available; local providers are opt-in. Set model credentials and defaults as described in the [environment reference](reference.md#environment-variables).
 
+### Codex conversation continuation
+
+Codex requests use stateless Responses calls. Symphony saves complete provider output items (including encrypted reasoning and assistant phases) alongside the canonical assistant message. The next request replays those items in the original order only if its account, model, reasoning effort, instructions, tool schemas, preceding input, and assistant content still match. When history changes or state is missing, the adapter falls back to canonical messages. Continuation data is opaque, stays in the local session archive, and is not sent to other providers or the learning extractor.
+
 ### Public building blocks
 
 - `ModelRegistry` selects a provider from `provider:model` identifiers.
@@ -1121,7 +1125,8 @@ flowchart LR
     Worker --> Validate[Validate observations]
     Validate --> Inbox[Workspace observation inbox]
     Inbox --> Consolidate[Deduplicate and publish topic facts]
-    Consolidate --> Retrieve[Local search before later inference]
+    Consolidate --> Topics[Local topic store]
+    Topics --> Retrieve[Explicit memory_search or memory_get]
     Retrieve --> Turn
 ```
 
@@ -1133,7 +1138,7 @@ Automatic extraction validates structured observations and accepts only workspac
 
 Authoritative topic files hold curated knowledge. Capture jobs and observation inbox/archive files support processing and provenance. A derived SQLite FTS index supports local search and can be rebuilt; lexical matching is used when FTS5 is unavailable. Retrieval and `memory_search`/`memory_get` read curated topics, not raw transcripts or historical snapshots.
 
-Memory injection is bounded, sanitized, labelled untrusted, and replaces the earlier injected block rather than accumulating. Search or index failures should degrade to empty context, not fail the coding run.
+Memory retrieval is explicit: parent and child agents use `memory_search` and `memory_get` against the local store. Background consolidation never inserts, replaces, or removes messages from the foreground prompt. Tool results are appended to normal conversation history, and are untrusted reference data. Search or index failures are reported by the tools rather than failing inference.
 
 ### Scopes and inspection
 

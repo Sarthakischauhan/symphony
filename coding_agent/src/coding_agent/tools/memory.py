@@ -78,7 +78,8 @@ class MemorySearchTool(WorkspaceTool):
     name = "memory_search"
     description = (
         "Search saved memories for this workspace and the user's global preferences "
-        "by keyword. Use it at the start of a task, or when stuck, to recall project "
+        "by keyword. Saved notes are not inserted into prompts automatically. Use this "
+        "only when prior context would help the task, to recall project "
         "conventions, working commands, known pitfalls, and user preferences from "
         "earlier sessions. Returns a JSON list of hits ranked by relevance, each with "
         "id, title, text, scope, and score; an empty list means nothing matched. Read "

@@ -154,7 +154,7 @@ def test_repeated_bad_output_marks_job_failed_and_stops_retrying(tmp_path: Path)
     assert len(calls) == job["attempts"] < 6
 
 
-def test_reasoning_model_learns_in_turn_one_and_turn_two_request_has_it(tmp_path: Path) -> None:
+def test_reasoning_model_learns_locally_without_rewriting_next_request(tmp_path: Path) -> None:
     registry = ReasoningRegistry()
 
     async def scenario() -> list:
@@ -162,13 +162,18 @@ def test_reasoning_model_learns_in_turn_one_and_turn_two_request_has_it(tmp_path
                             workspace=tmp_path, tools=[])
         first = await agent.run("how do I deploy? use scripts/ship.sh")
         await agent.wait_for_learning()
+        from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool
+        hits = json.loads(MemorySearchTool(tmp_path, store=agent.learning_store).run("deploy staging"))
+        assert hits and FACT in MemoryGetTool(tmp_path, store=agent.learning_store).run(hits[0]["id"], hits[0]["scope"])
         await agent.run("now deploy it again", conversation=first.messages)
+        await agent.wait_for_learning()
         return registry.agent_calls[-1]
 
     request = asyncio.run(scenario())
     notes = [text_from_content(message.content) for message in request
              if message.role == "user" and FACT in text_from_content(message.content)]
-    assert notes, "turn 2's model request must carry the fact learned in turn 1"
+    assert not notes, "learned facts must never be inserted into a foreground request"
+    assert request[:len(registry.agent_calls[0])] == registry.agent_calls[0]
     assert text_from_content(request[-1].content) == "now deploy it again"
 
 
