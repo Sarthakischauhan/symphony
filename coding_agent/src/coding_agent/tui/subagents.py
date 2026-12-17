@@ -531,6 +531,8 @@ class SubagentSurface:
             prompt.submit_on_enter = False
             prompt.disabled = self._busy
             self._update_composer_hint()
+            if self._agent is not None:
+                self._agent.harness.inbox.poke()
         self._refresh_subagent_widgets(record)
         self._refresh_subagent_screen(record)
         self._refresh_subagent_tasks()

@@ -65,8 +65,18 @@ class BashArgs(ToolArgsModel):
         default=False,
         description=(
             "Set true for long builds or test suites. The call returns a job id and log "
-            "path at once, and the job's status and output tail are delivered on the next "
-            "agent turn after it exits; do not poll."
+            "path at once; the job's status and output tail are delivered after it exits "
+            "as on_close says. Do not poll."
+        ),
+    )
+    on_close: Literal["notify", "wake"] = Field(
+        default="notify",
+        description=(
+            "Background runs only. notify: the exit status and output tail reach you with "
+            "your next turn, without starting one. wake: when the job exits, the session "
+            "continues automatically so you can act on the result, even after you have "
+            "answered. Choose wake when the result needs follow-up, such as a build or test "
+            "run you must check. Never choose wake for a server or watcher meant to keep running."
         ),
     )
     action: Literal["run", "output", "stop"] = Field(
@@ -95,7 +105,7 @@ class BashTool(WorkspaceTool):
         "with exit=N and includes the output. Output is capped at about 32 KB, keeping "
         "the end, so filter noisy commands. timeout is seconds and kills the process "
         "group. For a long build or test suite set background=true; do not append &. "
-        "Its result is delivered on the next turn after it exits; do not poll. "
+        "Its result is delivered after it exits as on_close says; do not poll. "
         "Commands may need user approval; a denied command returns an error."
     )
     args_model = BashArgs
@@ -125,10 +135,11 @@ class BashTool(WorkspaceTool):
         background: bool = False,
         action: str = "run",
         job_id: str = "",
+        on_close: str = "notify",
         sink: EventSink | None = None,
     ) -> str:
         if background or action != "run":
-            return await self.run_job(command, action, job_id)
+            return await self.run_job(command, action, job_id, on_close)
         if not isinstance(command, str) or not command.strip():
             return "error: command must be a non-empty string"
         timeout = min(max(int(timeout), 1), self.config.max_timeout_seconds)
@@ -170,13 +181,13 @@ class BashTool(WorkspaceTool):
             raise CommandFailed(proc.returncode, text)
         return text or "(no output)"
 
-    async def run_job(self, command: str, action: str, job_id: str) -> str:
+    async def run_job(self, command: str, action: str, job_id: str, on_close: str = "notify") -> str:
         if self.jobs is None:
             return "error: background jobs are not available here"
         if action == "run":
             if not command.strip():
                 return "error: command must be a non-empty string"
-            return await self.jobs.start(command, self.workspace)
+            return await self.jobs.start(command, self.workspace, on_close=on_close)
         if not job_id:
             return f"error: job_id is required for action={action}"
         if action == "output":

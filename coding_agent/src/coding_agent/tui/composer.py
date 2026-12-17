@@ -11,6 +11,7 @@ from rich.text import Text
 from textual import events
 from textual.containers import Container, Horizontal
 from textual.message import Message
+from textual.widget import Widget
 from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 from textual.worker import WorkerState, get_current_worker
@@ -733,6 +734,11 @@ class ComposerSurface:
         self._start_turn(QueuedTurn(user_content, text, pasted_chunks, images))
 
     def _start_turn(self, turn: QueuedTurn) -> None:
+        self._begin_turn(UserMessage(turn.text, pasted_chunks=turn.pasted_chunks, images=turn.images))
+        # Let the submitted message paint before checkpoint and prompt setup.
+        self.call_after_refresh(self.run_agent, turn.content)
+
+    def _begin_turn(self, row: Widget) -> None:
         self._run_generation += 1
         self._escape_confirm_until = 0.0
         self.sink.reset_cancel()
@@ -743,14 +749,10 @@ class ComposerSurface:
         self._tools = {}
         self._tool_groups = {}
         self._open_tool_group = None
-        self._mount_transcript(
-            UserMessage(turn.text, pasted_chunks=turn.pasted_chunks, images=turn.images)
-        )
+        self._mount_transcript(row)
         self.set_thinking("Thinking…")
         self._busy = True
         self._set_status("")
-        # Let the submitted message paint before checkpoint and prompt setup.
-        self.call_after_refresh(self.run_agent, turn.content)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id not in {"queued-send-now", "queued-edit"} or not self._queued_turns:

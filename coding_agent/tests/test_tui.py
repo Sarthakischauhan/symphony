@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from rich.console import Console, Group
 from addon_fakes import no_user_addons
+from fake_inbox import FakeInbox
 from rich.style import Style
 from rich.text import Text
 from textual import events
@@ -157,7 +158,7 @@ def test_tui_escape_stops_in_flight_turn(
                 async def shutdown(self) -> None:
                     return None
 
-                harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+                harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
                 async def run(self, user_input: str, **kwargs: object) -> HarnessResult:
                     del user_input, kwargs
                     await asyncio.sleep(30)
@@ -200,7 +201,7 @@ def test_queued_send_now_adds_to_active_run(
         async def shutdown(self) -> None:
             return None
 
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=submit)
         async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
             del kwargs
             nonlocal concurrent, max_concurrent
@@ -258,7 +259,7 @@ def test_queued_follow_up_starts_after_current_run_finishes(
         async def shutdown(self) -> None:
             return None
 
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
         async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
             del kwargs
             label = str(user_input)
@@ -302,7 +303,7 @@ def test_escape_keeps_queued_follow_up(
         async def shutdown(self) -> None:
             return None
 
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
         async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
             del kwargs
             started.append(str(user_input))
@@ -394,7 +395,7 @@ def test_tui_quit_cancels_pending_learning(
     class FakeAgent:
         user_addons = no_user_addons()
         learning_store = None
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
         learning_loop = FakeLearning()
 
         async def shutdown(self) -> None:
@@ -815,7 +816,7 @@ def test_pasted_prompt_is_compacted_without_changing_agent_input(
         async def shutdown(self) -> None:
             return None
 
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
         learning_loop = None
 
         async def run(self, user_input: str) -> HarnessResult:
@@ -908,7 +909,7 @@ def test_dropped_image_becomes_clickable_chip(
             return None
 
         learning_loop = None
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, submit=_no_submit)
+        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
 
         async def run(self, user_input: object) -> HarnessResult:
             calls.append(user_input)
@@ -2802,7 +2803,7 @@ def test_addon_slash_command_points_the_model_at_the_authoring_skill(
             await pilot.pause()
 
             app._agent = SimpleNamespace(
-                harness=SimpleNamespace(child_tasks={}, shutdown_children=_no_children, submit=_no_submit),
+                harness=SimpleNamespace(child_tasks={}, shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit),
                 shutdown=_no_children,
             )
             started: list[QueuedTurn] = []
@@ -3193,6 +3194,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
             state=SimpleNamespace(context_limit=lambda _model_id: 64_000),
             find_addon=lambda _kind: None,
             shutdown_children=_no_children,
+            inbox=FakeInbox(),
             submit=_no_submit,
         ),
         registry=SimpleNamespace(namespaces=lambda: ("openai",)),
@@ -3219,7 +3221,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
                 session_id="current-session",
                 learning_loop=None,
                 harness=SimpleNamespace(
-                    child_tasks={}, reasoning_effort="high", shutdown_children=_no_children, submit=_no_submit
+                    child_tasks={}, reasoning_effort="high", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit
                 ),
                 shutdown=_no_children,
                 user_addons=no_user_addons(),
@@ -3304,7 +3306,7 @@ def test_slash_menu_and_commands(
                 state=FakeState(),
                 child_tasks={},
                 shutdown_children=_no_children,
-                drain_child_results=list,
+                inbox=FakeInbox(),
                 tool_schemas=list,
             )
             self.learning_loop = None
@@ -3471,6 +3473,7 @@ def test_slash_compact_refreshes_footer_from_compaction_event(tmp_path: Path) ->
                 session_id="s",
                 child_tasks={},
                 shutdown_children=_no_children,
+                inbox=FakeInbox(),
                 submit=_no_submit,
             )
             self.learning_loop = None

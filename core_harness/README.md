@@ -38,4 +38,5 @@ asyncio.run(main())
 - [Extend the harness](../docs/developer-guide.md#extend-the-harness): add-on hooks and child behavior.
 - [Event overview](../docs/developer-guide.md#control-plane-events-overview) and [detailed event catalog](../docs/developer-guide.md#harness-events).
 - [Background child lifecycle](../docs/developer-guide.md#background-children).
+- [Session inbox](../docs/developer-guide.md#session-inbox): steering, background results, pluggable storage, and automatic runs.
 - [Architecture](../docs/developer-guide.md#architecture).

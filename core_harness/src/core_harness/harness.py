@@ -27,6 +27,7 @@ from core_harness.context import (HarnessState, bound_tool_result, estimate_comp
                                   estimate_prompt_tokens, message_size_breakdown, normalize_tool_protocol,
                                   with_turn_context)
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, with_ended, with_started
+from core_harness.inbox import InboxItem, SessionInbox, inbox_message
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.types import (EVENT_SCHEMA_VERSION, Answer, HarnessCancelled, HarnessLimitExceeded,
                                 HarnessResult, Interrupt, Op, PendingToolCall, RunLimits, SettingsSource, Tool,
@@ -53,6 +54,7 @@ class CoreHarness:
         self.sink = sink or EventSink()
         self.persistence = NullPersistence()
         self.session_id = session_id
+        self._anonymous_session_id = str(uuid.uuid4())
         self.limits = RunLimits(max_turns=config.max_turns, max_tool_calls=config.max_tool_calls,
                                 max_runtime_seconds=config.max_runtime_seconds, max_tokens=config.max_tokens)
         self.max_turns = config.max_turns
@@ -71,14 +73,10 @@ class CoreHarness:
         self._active_session_id: Optional[str] = None
         self._active_run_started_ts: Optional[float] = None
         self._event_seq = 0
-        # Background children and the results they post for the next turn.
         self.child_tasks: Dict[str, Any] = {}
-        self._child_results: List[Message] = []
-        self._child_result_ready = asyncio.Event()
-        # Inbound side of a run; see ``submit``.
+        self.inbox = SessionInbox(self)
         self._run_task: Optional[asyncio.Task[Any]] = None
         self._interrupt_reason: Optional[str] = None
-        self._pending_inputs: List[Content] = []
         self._last_run_status = "idle"
         self.addons: List[Addon] = []
         self.tools: Dict[str, Tool] = {}
@@ -122,7 +120,7 @@ class CoreHarness:
         """Stamp run identity and order, journal the event, then hand it to the sink."""
         if self._active_run_id is None:
             self._active_run_id, self._event_seq = str(uuid.uuid4()), 0
-        self._active_session_id = self._active_session_id or self.session_id or str(uuid.uuid4())
+        self._active_session_id = self._active_session_id or self.session_id or self._anonymous_session_id
         self._event_seq += 1
         name, now = event_name(event_type), time.time()
         stamped = {**(payload or {}), "run_id": self._active_run_id, "session_id": self._active_session_id,
@@ -158,18 +156,17 @@ class CoreHarness:
                 task.cancel()
             return True
         if isinstance(op, UserInput):
-            self._pending_inputs.append(op.content)
+            self.inbox.steer(op.content, self.current_session_id)
             return True
         raise TypeError(f"unknown op: {type(op).__name__}")
 
-    def drain_user_inputs(self) -> List[Content]:
-        inputs, self._pending_inputs = self._pending_inputs, []
-        return inputs
+    @property
+    def running(self) -> bool:
+        return self._run_task is not None and not self._run_task.done()
 
-    def drain_child_results(self) -> List[Message]:
-        results, self._child_results = self._child_results, []
-        self._child_result_ready.clear()
-        return results
+    @property
+    def current_session_id(self) -> str:
+        return (self._active_session_id if self.running else None) or self.session_id or self._anonymous_session_id
 
     async def spawn(self, prompt: Content, *, label: str = "", child_config: Any = None) -> HarnessResult:
         """Run a child harness to completion. Needs a registered ``SubagentAddon``."""
@@ -188,26 +185,38 @@ class CoreHarness:
 
     # --- running ------------------------------------------------------------------
 
-    async def run(self, user_input: Content, *, conversation: Optional[List[Message]] = None,
+    async def run(self, user_input: Optional[Content] = None, *, conversation: Optional[List[Message]] = None,
                   session_id: Optional[str] = None) -> HarnessResult:
         """Run turns until the model stops calling tools or a limit is hit."""
+        if self.running:
+            raise RuntimeError("this harness already has an active run")
+        session = session_id or self.current_session_id
         self._run_task = asyncio.current_task()
         self._interrupt_reason = None
+        status = "failed"
         try:
-            return await _Run(self, session_id or self.session_id or str(uuid.uuid4())).execute(
-                user_input, conversation)
+            result = await _Run(self, session).execute(user_input, conversation)
+            status = "completed"
+            return result
+        except HarnessCancelled:
+            status = "cancelled"
+            raise
+        except HarnessLimitExceeded:
+            status = "limit_exceeded"
+            raise
         finally:
             self._run_task = None
-            self._pending_inputs.clear()
+            await self.inbox.end_run(session, status)
 
-    async def _initial_messages(self, session_id: str, user_input: Content,
+    async def _initial_messages(self, session_id: str, user_input: Optional[Content],
                                 conversation: Optional[List[Message]]) -> List[Message]:
         prior = conversation
         if prior is None:
             prior = await self.persistence.load_conversation(session_id=session_id)
         history = [message for message in normalize_tool_protocol(prior or []) if message.role != "system"]
         messages = [Message(role="system", content=self.system_prompt), *history]
-        self.state.add_user_message(messages, user_input)
+        if user_input is not None:
+            self.state.add_user_message(messages, user_input)
         return messages
 
 
@@ -249,14 +258,19 @@ class _Run:
 
     # --- the loop ---------------------------------------------------------------
 
-    async def execute(self, user_input: Content, conversation: Optional[List[Message]]) -> HarnessResult:
+    async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
         h = self.h
+        if user_input is None and not await h.inbox.has_waking(self.session_id):
+            return HarnessResult(output_text="", messages=[])
+        h.inbox.begin_run(automatic=user_input is None)
         h._active_run_id, h._active_session_id = self.run_id, self.session_id
         h._active_run_started_ts, h._event_seq = None, 0
         started_at = time.time()
         self.messages = await h._initial_messages(self.session_id, user_input, conversation)
-        await h.emit("run_started", with_started({"model_id": h.model_id, "tool_names": list(h.tools),
-                                                  "prompt": text_from_content(user_input)}, at=started_at))
+        await h.emit("run_started", with_started({
+            "model_id": h.model_id, "tool_names": list(h.tools),
+            "prompt": "" if user_input is None else text_from_content(user_input),
+            "origin": "automated" if user_input is None else "user"}, at=started_at))
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
         # Read after before_run so add-ons can still register tools or change the model.
         self.context_limit = h.state.context_limit(h.model_id)
@@ -266,8 +280,7 @@ class _Run:
             for self.turn in count() if h.max_turns is None else range(h.max_turns):
                 self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
                 self.check_limit("max_tokens", self.usage.total_tokens)
-                await self.inject(h.drain_child_results(), source="subagent")
-                await self.inject([Message(role="user", content=c) for c in h.drain_user_inputs()], source="user")
+                await self.inject(await h.inbox.deliver(self.session_id))
                 context: Dict[str, str] = {}
                 await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
                 text, calls, budget, sizes = await self.model_turn(context)
@@ -276,7 +289,7 @@ class _Run:
                 self.tool_calls.extend(calls)
                 self.check_limit("max_tool_calls", len(self.tool_calls))
                 self.check_limit("max_tokens", self.usage.total_tokens)
-                if not calls and not h._pending_inputs and not h._child_results:
+                if not calls and not await h.inbox.has_waking(self.session_id):
                     return await self.complete(user_input, text, budget, sizes)
                 await self.persist("running")
             raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
@@ -301,7 +314,7 @@ class _Run:
             await self.stop("run_failed", "failed", "failed", error)
             raise
 
-    async def complete(self, user_input: Content, text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
+    async def complete(self, user_input: Optional[Content], text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
         h = self.h
         await self.persist("completed", output_text=text)
         context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
@@ -311,9 +324,9 @@ class _Run:
         await self.summary("completed")
         result = HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
                                context_limit=self.context_limit, context_left=self.context_left)
+        task = "" if user_input is None else text_from_content(user_input)
         try:
-            await h.notify_addons("after_run", task=text_from_content(user_input), result=result,
-                                  messages=self.messages, emit=h.emit)
+            await h.notify_addons("after_run", task=task, result=result, messages=self.messages, emit=h.emit)
         except Exception:
             logger.exception("after_run addon failed; completed run is unaffected")
         return result
@@ -337,13 +350,16 @@ class _Run:
             session_id=self.session_id, turn=self.turn, messages=list(self.messages),
             usage=self.usage.model_copy(deep=True), context_limit=self.context_limit,
             context_left=self.context_left, status=status, metadata={**metadata, "run_id": self.run_id}))
+        await self.h.inbox.acknowledge(self.session_id)
 
-    async def inject(self, messages: List[Message], *, source: str) -> None:
-        for message in messages:
-            self.messages.append(message)
+    async def inject(self, items: List[InboxItem]) -> None:
+        for item in items:
+            self.messages.append(inbox_message(item))
+            user = item.origin == "user"
             await self.h.emit("message_injected", {
-                "turn": self.turn, "role": message.role, "content": message.content, "source": source,
-                "kind": "subagent" if source == "subagent" else "user_input", "injected_at": time.time()})
+                "turn": self.turn, "role": "user", "content": item.content, "source": "user" if user else item.kind,
+                "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
+                "source_id": item.source_id, "wake": item.wake, "injected_at": time.time()})
 
     # --- limits -------------------------------------------------------------------
 

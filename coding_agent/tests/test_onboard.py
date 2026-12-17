@@ -18,6 +18,7 @@ from core_ai.oauth import LoginCancelled
 from core_ai.oauth.types import LoginPrompt, OAuthToken
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from addon_fakes import no_user_addons
+from fake_inbox import FakeInbox
 
 
 def _highlight_provider(app: OnboardApp, provider_id: str) -> None:
@@ -346,6 +347,7 @@ def test_provider_onboard_reloads_agent_after_existing_provider_changes(
             state=SimpleNamespace(context_limit=lambda _model_id: 64_000),
             find_addon=lambda _kind: None,
             shutdown_children=_no_children,
+            inbox=FakeInbox(),
             submit=_no_submit,
         ),
         registry=SimpleNamespace(namespaces=lambda: ("openai",)),
@@ -371,7 +373,8 @@ def test_provider_onboard_reloads_agent_after_existing_provider_changes(
             app._agent = SimpleNamespace(
                 session_id="current-session",
                 harness=SimpleNamespace(
-                    reasoning_effort=None, child_tasks={}, shutdown_children=_no_children, submit=_no_submit
+                    reasoning_effort=None, child_tasks={}, shutdown_children=_no_children, inbox=FakeInbox(),
+                    submit=_no_submit
                 ),
                 registry=SimpleNamespace(namespaces=lambda: ("openai",)),
                 shutdown=_no_children,

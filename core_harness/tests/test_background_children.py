@@ -62,7 +62,8 @@ def test_background_child_does_not_hold_parent_and_keeps_run_identity() -> None:
         assert list(parent.tools) == ["spawn_agent", "message_agent"]
         assert sum(message.role == "user" and "Child result" in str(message.content)
                    for message in result.messages) == 1
-        assert parent.drain_child_results() == []
+        stats = await parent.inbox.stats()
+        assert (stats.pending, stats.claimed, stats.delivered) == (0, 0, 1)
         identities = [(e.payload["run_id"], e.payload["seq"]) for e in plane.events]
         assert len(identities) == len(set(identities))
         await parent.shutdown_children()
@@ -81,10 +82,11 @@ def test_message_running_and_continue_completed_child() -> None:
         await registry.started.wait()
         tool = parent.tools["message_agent"]
         assert await tool.execute(sink=parent.sink, args={"child_id": child.child_id, "message": "Focus on tests"}) == "Message queued"
-        assert child.child.drain_user_inputs() == ["Focus on tests"]
+        assert (await child.child.inbox.stats()).waking == 1
         assert json.loads(await tool.execute(sink=parent.sink, args={"child_id": ""}))[0]["status"] == "running"
         registry.release.set()
         await child.task
+        assert any("Focus on tests" in str(m.content) for m in registry.requests[-1])
         assert await tool.execute(sink=parent.sink, args={"child_id": child.child_id, "message": "Follow up"}) == "Child continued"
         await child.task
         assert child.status == "completed"
@@ -95,7 +97,7 @@ def test_message_running_and_continue_completed_child() -> None:
     asyncio.run(run())
 
 
-def test_stalled_child_wakes_waiting_parent(monkeypatch) -> None:
+def test_stalled_child_reports_progress_without_waking(monkeypatch) -> None:
     async def run():
         import core_harness.subagents as background
         monkeypatch.setattr(background, "STALL_SECONDS", 0.02)
@@ -107,17 +109,22 @@ def test_stalled_child_wakes_waiting_parent(monkeypatch) -> None:
             sink=parent.sink, args={"prompt": "task", "model_id": "fake:child"}))
         child = parent.child_tasks[response["child_id"]]
         await registry.started.wait()
+        received = asyncio.Event()
+        parent.sink.subscribe(lambda kind, _payload: received.set() if kind == "inbox_item_received" else None)
         await child.child.emit("tool_execution_started", {"tool_name": "bash", "tool_call_id": "shell"})
-        await asyncio.wait_for(background.wait_for_child_result(parent, None), 1)
+        await asyncio.wait_for(received.wait(), 1)
         assert child.snapshot()["stalled"] is True
         assert child.snapshot()["current_tool"] == "bash"
-        assert "no output" in str(parent.drain_child_results()[0].content)
+        [item] = await parent.inbox.store.items(parent.current_session_id)
+        assert "no output" in item.text
+        assert item.wake is False
+        assert item.payload["event"] == "stalled:1"
         assert any(e.event_type == "child_progress" for e in parent.sink.events)
         await parent.shutdown_children()
     asyncio.run(run())
 
 
-def test_cancelling_a_waiter_keeps_child_alive_and_explicit_cancel_stops_it() -> None:
+def test_explicit_cancel_stops_child_and_reports_without_waking() -> None:
     async def run():
         registry = GatedRegistry()
         parent = CoreHarness(registry=registry, model_id="fake:parent", system_prompt="Parent",
@@ -129,17 +136,16 @@ def test_cancelling_a_waiter_keeps_child_alive_and_explicit_cancel_stops_it() ->
         child_id = response["child_id"]
         second = json.loads(await spawn())
         assert second["child_id"] != child_id
-        from core_harness.subagents import wait_for_child_result
-        waiter = asyncio.create_task(wait_for_child_result(parent, timeout=None))
-        await asyncio.sleep(0)
-        waiter.cancel()
-        await asyncio.gather(waiter, return_exceptions=True)
         child = parent.child_tasks[child_id]
         assert not child.task.done()
         child.task.cancel()
         await asyncio.gather(child.task, return_exceptions=True)
         assert child.status == "cancelled"
         assert child.task.done()
+        [report] = await parent.inbox.store.items(parent.current_session_id)
+        assert report.source_id == child_id
+        assert report.wake is False
+        assert await parent.inbox.waiting() == []
         await spawn()
         await parent.shutdown_children()
         assert all(task.task.done() for task in parent.child_tasks.values())

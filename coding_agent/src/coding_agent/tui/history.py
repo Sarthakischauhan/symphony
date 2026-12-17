@@ -22,8 +22,8 @@ from coding_agent.tui.tool_views import (
     snapshot_from_call,
 )
 from coding_agent.tui.tools import choose_completion_verb
-from coding_agent.tui.transcript import LazyRow, UserMessage
-from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
+from coding_agent.tui.transcript import LazyRow, Notice, UserMessage
+from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens, parse_envelope
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
@@ -164,6 +164,12 @@ def _history_widgets(
         if message.role == "user":
             if text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK):
                 continue
+            envelope = parse_envelope(text_from_content(message.content))
+            if envelope is not None:
+                attributes, body = envelope
+                headline = body.strip().splitlines()[0] if body.strip() else attributes.get("kind", "inbox")
+                add_visible(LazyRow(Notice, (headline,)))
+                continue
             flush_run()
             pending.clear()
             text, images = display_from_content(message.content)
@@ -250,6 +256,8 @@ def _completion_notifications(
         if message.role != "user":
             continue
         text = text_from_content(message.content)
+        envelope = parse_envelope(text)
+        text = envelope[1] if envelope is not None else text
         child = re.match(r"Subagent .+ \(([^()]+)\) (?:completed|failed|cancelled|interrupted)\.\n", text)
         job = re.match(r"Background job ([A-Za-z0-9_-]+) .+ after [\d.]+s\. Last output:\n", text)
         if child and child.group(1) in children:

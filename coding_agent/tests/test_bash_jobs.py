@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from core_ai.content import text_from_content
-from core_harness import EventSink
+from core_harness import CoreHarness, EventSink, HarnessConfig, parse_envelope
 
 from coding_agent import CodingAgent
 from coding_agent.config.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
@@ -19,8 +18,18 @@ from coding_agent.tools.bash import BashTool
 from scripted_registry import ScriptedRegistry
 
 
-def _fake_harness() -> SimpleNamespace:
-    return SimpleNamespace(agent_id="parent", session_id="s1", child_tasks={}, _child_results=[])
+def _fake_harness() -> CoreHarness:
+    return CoreHarness(registry=None, model_id="fake:model", system_prompt="", config=HarnessConfig(),
+                       session_id="s1", agent_id="parent")
+
+
+async def _reports(harness: CoreHarness) -> list:
+    return await harness.inbox.store.items("s1")
+
+
+def _bodies(messages: list) -> list[str]:
+    texts = [text_from_content(m.content) for m in messages if m.role == "user"]
+    return [parsed[1] for text in texts if (parsed := parse_envelope(text)) is not None]
 
 
 @pytest.mark.slow
@@ -59,11 +68,10 @@ def test_background_job_outlives_foreground_cap_and_wakes_the_loop_once(tmp_path
     ]
     assert len(bash_calls) == 1  # no output/poll calls
     assert len(registry.calls) == 3
-    woken = registry.calls[2]
-    wakes = [text_from_content(m.content) for m in woken if text_from_content(m.content).startswith("Background job")]
+    wakes = [body for body in _bodies(registry.calls[2]) if body.startswith("Background job")]
     assert len(wakes) == 1
     assert "exit=0" in wakes[0] and "job-finished" in wakes[0] and "Full log:" in wakes[0]
-    assert not any(text_from_content(m.content).startswith("Background job") for m in registry.calls[1])
+    assert not _bodies(registry.calls[1])
 
 
 def test_output_and_stop_actions(tmp_path: Path) -> None:
@@ -85,8 +93,9 @@ def test_output_and_stop_actions(tmp_path: Path) -> None:
         assert stopped == f"stopped background job {job_id}"
         await harness.child_tasks[job_id].task
         assert jobs.running() == {}
-        assert len(harness._child_results) == 1
-        assert f"Background job {job_id} exit=-" in harness._child_results[0].content
+        (report,) = await _reports(harness)
+        assert report.text.startswith(f"Background job {job_id} stopped after ")
+        assert report.payload["status"] == "stopped" and report.wake is False
         missing = await tool.execute(sink=None, args={"action": "output", "job_id": "nope"})
         assert missing.startswith("error: unknown background job")
         assert (await tool.execute(sink=None, args={"action": "stop"})).startswith("error: job_id is required")
@@ -107,7 +116,8 @@ def test_cancelling_the_watcher_kills_the_process_group(tmp_path: Path) -> None:
         await asyncio.gather(record.task, return_exceptions=True)
         assert jobs.running() == {}
         assert record.status == "cancelled"
-        assert harness._child_results == []
+        (report,) = await _reports(harness)
+        assert report.payload["status"] == "cancelled" and report.wake is False
 
     asyncio.run(_run())
 
@@ -122,10 +132,56 @@ def test_background_timeout_uses_max_background_seconds(tmp_path: Path) -> None:
         await jobs.start("echo before; sleep 30", tmp_path)
         (record,) = harness.child_tasks.values()
         await record.task
-        assert "timed out (max_background_seconds=1)" in harness._child_results[0].content
-        assert "before" in harness._child_results[0].content
+        (report,) = await _reports(harness)
+        assert "timed out (max_background_seconds=1)" in report.text and "before" in report.text
+        assert report.payload["status"] == "timeout"
 
     asyncio.run(_run())
+
+
+def test_on_close_wake_marks_the_completion_as_waking(tmp_path: Path) -> None:
+    jobs = BashJobs(tmp_path / "jobs", max_seconds=60)
+    harness = _fake_harness()
+    jobs.bind(harness)
+    tool = BashTool(tmp_path, jobs=jobs)
+
+    async def _run() -> None:
+        started = await tool.execute(
+            sink=None, args={"command": "echo done; exit 3", "background": True, "on_close": "wake"}
+        )
+        assert "continues automatically" in started
+        job_id = started.split()[3]
+        await harness.child_tasks[job_id].task
+        (report,) = await _reports(harness)
+        assert report.wake is True and report.kind == "job" and report.source_id == job_id
+        assert report.key == f"job:{job_id}:closed"
+        assert report.payload["status"] == "exit" and report.payload["exit_code"] == 3
+        assert report.text.startswith(f"Background job {job_id} exit=3 after ") and "done" in report.text
+        assert await harness.inbox.waiting() == [report.id]
+
+    asyncio.run(_run())
+
+
+def test_stopping_a_waking_job_does_not_wake(tmp_path: Path) -> None:
+    jobs = BashJobs(tmp_path / "jobs", max_seconds=60)
+    harness = _fake_harness()
+    jobs.bind(harness)
+
+    async def _run() -> None:
+        started = await jobs.start("sleep 30", tmp_path, on_close="wake")
+        job_id = started.split()[3]
+        await jobs.stop(job_id)
+        await harness.child_tasks[job_id].task
+        (report,) = await _reports(harness)
+        assert report.wake is False and report.payload["status"] == "stopped"
+
+    asyncio.run(_run())
+
+
+def test_unknown_close_policy_is_rejected(tmp_path: Path) -> None:
+    jobs = BashJobs(tmp_path / "jobs", max_seconds=60)
+    jobs.bind(_fake_harness())
+    assert asyncio.run(jobs.start("true", tmp_path, on_close="callback")).startswith("error: on_close")
 
 
 def test_background_without_registry_is_an_error(tmp_path: Path) -> None:

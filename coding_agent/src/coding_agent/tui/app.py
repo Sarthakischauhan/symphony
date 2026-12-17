@@ -369,6 +369,7 @@ class CodingAgentApp(
             self._claim_session(self._agent.session_id)
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
+        self._agent.harness.inbox.serve(self)
         topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
@@ -529,6 +530,7 @@ class CodingAgentApp(
             self._session_lease.release()
             self._session_lease = None
         if self._agent is not None:
+            await self._agent.harness.inbox.close()
             await self._agent.harness.shutdown_children()
         if self._busy:
             self._cancel_active_run("quit")

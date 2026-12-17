@@ -435,6 +435,9 @@ class EventPresenter:
             "paused": self._on_paused,
             "resumed": self._on_resumed,
             "message_injected": self._on_message_injected,
+            "inbox_item_received": self._on_inbox_item_received,
+            "inbox_wake_suppressed": self._on_inbox_wake_suppressed,
+            "inbox_failed": self._on_inbox_failed,
             "waiting_for_children": self._on_waiting_for_children,
             "child_progress": lambda payload: self.view.add_notice(str(payload.get("message") or "Child progress"), "warning"),
             "subagent_step": self._on_subagent_step,
@@ -988,11 +991,43 @@ class EventPresenter:
         self.view.set_thinking("Resuming…")
 
     def _on_message_injected(self, payload: Mapping[str, Any]) -> None:
-        if payload.get("source") == "subagent":
+        if payload.get("source") == "subagent" or payload.get("origin") == "automated":
             return  # The child's lifecycle card already presents this result.
         role = payload.get("role", "user")
         content = preview_text(payload.get("content", ""))
         self.view.add_notice(f"Injected {role} message · {content}")
+
+    def _on_inbox_item_received(self, payload: Mapping[str, Any]) -> None:
+        durable = payload.get("durable") is not False
+        if payload.get("kind") == "subagent" and durable:
+            return
+        details = payload.get("payload") if isinstance(payload.get("payload"), Mapping) else {}
+        source = str(payload.get("source_id") or "")
+        if payload.get("kind") == "job":
+            status = str(details.get("status") or "finished")
+            outcome = f"exited {details.get('exit_code')}" if status == "exit" else status.replace("_", " ")
+            subject = f"Background job {source} {outcome}"
+        else:
+            subject = f"{str(payload.get('kind') or 'Inbox').capitalize()} result{f' from {source}' if source else ''}"
+        delivery = "continuing automatically" if payload.get("wake") else "delivered with the next turn"
+        suffix = "" if durable else " · not saved, kept for this session only"
+        self.view.add_notice(f"{subject} · {delivery}{suffix}", "info" if durable else "warning")
+
+    def _on_inbox_failed(self, payload: Mapping[str, Any]) -> None:
+        operation = str(payload.get("operation") or "operation")
+        message = str(payload.get("message") or "unknown error")
+        self.view.add_notice(f"Inbox {operation} failed · {message}", "error")
+
+    def _on_inbox_wake_suppressed(self, payload: Mapping[str, Any]) -> None:
+        pending = int(payload.get("pending") or 0)
+        noun = "result is" if pending == 1 else "results are"
+        reason = str(payload.get("reason") or "")
+        if reason == "budget":
+            why = f"automatic follow-up paused after {payload.get('automatic_runs')} automatic runs"
+        else:
+            ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
+            why = f"automatic follow-up paused because the last run {ended}"
+        self.view.add_notice(f"{pending} background {noun} waiting · {why}; send a message to continue", "warning")
 
     def _on_waiting_for_children(self, payload: Mapping[str, Any]) -> None:
         count = len(payload.get("child_ids") or [])

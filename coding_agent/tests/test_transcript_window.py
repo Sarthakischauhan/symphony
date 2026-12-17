@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from fake_inbox import FakeInbox
 from types import SimpleNamespace
 
 import pytest
@@ -225,7 +226,7 @@ def test_resume_swaps_the_skeleton_for_every_row_in_order(monkeypatch: pytest.Mo
         async with app.run_test(size=SIZE) as pilot:
             await pilot.pause()
             await app.workers.wait_for_complete()
-            agent = SimpleNamespace(session_id="resumed", harness=SimpleNamespace(shutdown_children=no_subagents))
+            agent = SimpleNamespace(session_id="resumed", harness=SimpleNamespace(shutdown_children=no_subagents, inbox=FakeInbox()))
             app._agent = agent  # type: ignore[assignment]
             monkeypatch.setattr(app, "restore_subagents", no_subagents)
             app.clear_transcript(TranscriptSkeleton())

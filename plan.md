@@ -33,6 +33,7 @@ The following are directions, not promises or currently shipped behavior. Confir
 - Publish and document supported packages on PyPI; add tested versioned install instructions when that happens.
 - Improve usability and operational tooling for long-running and unattended agent sessions.
 - Continue evaluating provider compatibility and catalog refresh workflows.
+- Session inbox: let Symphony Web, stdio and ACP host automatic runs (today only the TUI serves the inbox; other hosts deliver results at the next run). Decide whether a reopened session should continue automatically on results that arrived before it was closed, and whether idle user messages should also be stored in the inbox.
 - Symphony Web: if the chat SDK adds adapter subscriptions and mid-run widget answers, move to the full `Chat` component. The composer props and token-driven widget chrome from chat-sdk#34 are already in use.
 
 Update this page when a concrete roadmap item is selected; detailed implementation plans belong with the associated work, not in the user documentation.

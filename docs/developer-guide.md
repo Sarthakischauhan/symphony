@@ -429,11 +429,16 @@ The coding agent emits `artifact_created` and `artifact_updated` with the artifa
   "payload": {
     "model_id": "anthropic:claude-sonnet-5",
     "tool_names": ["get_weather"],
+    "prompt": "What is the weather in San Francisco?",
+    "origin": "user",
     "session_id": "session-123",
     "started_at": 1715000000.0
   }
 }
 ```
+
+`origin` is `"automated"`, with an empty `prompt`, when the run was started
+without user input to deliver waking [inbox](#session-inbox) items.
 
 ### `turn_started`
 
@@ -710,16 +715,88 @@ Surfaces can re-derive `tokens_used` / `context_left` from
   "payload": {
     "turn": 1,
     "role": "user",
-    "content": "Use metric units.",
+    "content": "Subagent inspect auth (7c1d…) completed.\nNo issues found.",
     "source": "subagent",
     "kind": "subagent",
+    "origin": "automated",
+    "inbox_id": "5be0f1c2a9d34c0e8f1b2a3c4d5e6f70",
+    "source_id": "7c1d…",
+    "wake": true,
     "injected_at": 1715000001.0
   }
 }
 ```
 
-A `UserInput` op sent through `CoreHarness.submit` produces the same event
-with `"source": "user"` and `"kind": "user_input"`.
+One event per [inbox](#session-inbox) item delivered at the start of a model
+turn. `content` is the item's text; the model receives it wrapped in an
+`<inbox-item>` envelope. A `UserInput` op sent through `CoreHarness.submit`
+produces the same event with `"source": "user"`, `"kind": "user_input"` and
+`"origin": "user"`, and reaches the model unwrapped.
+
+### `inbox_item_received` (conditional)
+
+```json
+{
+  "event_type": "inbox_item_received",
+  "payload": {
+    "inbox_id": "5be0f1c2a9d34c0e8f1b2a3c4d5e6f70",
+    "kind": "job",
+    "origin": "automated",
+    "source_id": "3f2a1c9b7d10",
+    "wake": true,
+    "durable": true,
+    "payload": {"status": "exit", "exit_code": 0, "elapsed_seconds": 41.2, "log_path": "/…/3f2a1c9b7d10.log"},
+    "preview": "Background job 3f2a1c9b7d10 exit=0 after 41.2s. Last output: …",
+    "inbox_session_id": "session-123"
+  }
+}
+```
+
+An item was accepted by `SessionInbox.post`. A retried producer event with the
+same key is not reported again. `durable` is `false` when the store failed and
+the item is held in memory for this process only; an `inbox_failed` event
+precedes it. `preview` holds at most 300 characters.
+
+### `inbox_wake_suppressed` (conditional)
+
+```json
+{
+  "event_type": "inbox_wake_suppressed",
+  "payload": {
+    "reason": "budget",
+    "pending": 2,
+    "inbox_ids": ["5be0…", "9a7c…"],
+    "automatic_runs": 5,
+    "wake_budget": 5
+  }
+}
+```
+
+Waking items are pending on an idle session, but the dispatcher will not start
+an automatic run. `reason` is `"budget"` after `inbox_wake_budget` consecutive
+automatic runs, or the status of the last run when it did not complete
+(`"cancelled"`, `"failed"`, `"limit_exceeded"`). Emitted once until a
+user-started run resets the state.
+
+### `inbox_failed` (conditional)
+
+```json
+{
+  "event_type": "inbox_failed",
+  "payload": {
+    "operation": "put",
+    "inbox_id": "5be0f1c2a9d34c0e8f1b2a3c4d5e6f70",
+    "error_type": "OperationalError",
+    "message": "database is locked"
+  }
+}
+```
+
+An inbox store operation (`put`, `claim`, `acknowledge`, `release`, `stats`)
+raised. The run continues: a failed `put` keeps the item in memory, a failed
+`claim` or `stats` delivers nothing that turn, and a failed `acknowledge`
+leaves rows claimed until the next process reconciles them against the
+transcript.
 
 ### `run_completed`
 
@@ -955,12 +1032,12 @@ children is `max_parallel_tool_calls`. Waiting and result delivery are runtime
 operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued. Hosts must await
 `harness.shutdown_children()` on shutdown.
 
-Completed child results enter an inbox drained before the parent's next model
-turn. If the parent finishes independent work first, the runtime emits
-`waiting_for_children`, awaits a child completion, and schedules the next model
-turn with that result. It emits the final parent completion only after all
-children have finished and their results have been incorporated. Parent
-cancellation or a run limit stops its background children.
+A finished child posts its result to the parent's [session inbox](#session-inbox)
+as a waking `subagent` item keyed by child ID and run number. A cancelled child
+posts a non-waking item, and a bash stall notice is non-waking as well. The
+parent receives the result at its next model turn, or, when it is idle and a
+host serves the inbox, in an automatic run. Parent cancellation or a run limit
+stops its background children.
 
 Every child event carries its own agent, parent, session, run, and sequence
 identity. Parent lifecycle events also include the originating `tool_call_id`
@@ -977,6 +1054,78 @@ separate child persistence and compaction add-ons.
 
 These are application-owned asynchronous tasks, not detached OS processes.
 Persisted history does not imply that a task keeps executing after host exit.
+
+## Session inbox
+
+`CoreHarness.inbox` is a `SessionInbox`: the single path by which steering,
+child reports and other asynchronous results reach a run. Products supply
+storage and producers; the harness owns ordering, delivery, the run gate and
+wakeups.
+
+**Items.** An `InboxItem` has a `session_id`, a `kind` (`"subagent"`, `"job"`,
+or a product's own), `content`, an `origin` (`"user"` or `"automated"`), a
+`wake` flag, a producer `key` used for deduplication within the session,
+`source_id` and a JSON `payload`. Automated text is bounded to
+`tool_result_max_chars` and reaches the model as
+
+```text
+<inbox-item id="…" kind="job" source="3f2a1c9b7d10">
+Background job 3f2a1c9b7d10 exit=0 after 41.2s. …
+</inbox-item>
+```
+
+with the closing tag escaped inside the body. `parse_envelope` and
+`delivered_ids` read these records back.
+
+**Delivery.** At the start of every model turn the run claims a batch: user
+steering first, then FIFO by store sequence, at most `inbox_batch_items` items
+and about `inbox_batch_chars` characters. A run that would otherwise finish
+continues while a waking item is pending; non-waking items ride along with the
+next turn that happens anyway. Claimed items are acknowledged only after the
+conversation that contains them has been saved, and released for redelivery if
+the run ends first. The first time a process touches a session, claims left by
+an earlier process are reconciled against the saved transcript: items whose
+envelope is there are marked delivered, the rest return to pending. Delivery is
+at least once, never silently dropped; a replayed item can repeat a side effect.
+
+**Run gate and wakeups.** One harness runs one parent run at a time;
+`run()` raises while another is active. `run()` with no `user_input` is the
+automated entry point: it starts only if a waking item is pending, and emits
+`run_started` with `"origin": "automated"`. A host opts in with
+`harness.inbox.serve(host)`, where `host` implements `SessionRunHost`:
+
+```python
+class SessionRunHost(Protocol):
+    async def run_automatically(self, session_id: str) -> bool: ...
+```
+
+The dispatcher wakes on a waking `post` and whenever a run ends, and starts at
+most one automatic run, through the host, when the session is idle and a waking
+item that this process accepted is still pending. Items left from an earlier
+process do not start a run on open. The host returns `False` to decline (for
+example while it is busy) and calls `harness.inbox.poke()` once it can accept
+again; the items stay pending meanwhile. After `inbox_wake_budget` consecutive
+automatic runs, or a run that did not complete, the dispatcher emits
+`inbox_wake_suppressed` and waits for a user-started run. `await
+harness.inbox.close()` stops wakeups; posts are still recorded.
+
+**Storage.** The default store is `MemoryInboxStore`. Mount another with
+`InboxAddon(store)` before anything uses the inbox; a second mount raises
+`InboxError`. Children do not inherit it: each child harness keeps its own
+memory store, and its reports go to the parent's inbox. A store implements
+`InboxStore`: `put` (idempotent per `(session_id, key)`, `InboxConflict` for a
+reused key with different content), `claim`, `acknowledge` and `release`
+(owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
+and `items`. coding_agent supplies `SqliteInboxStore`, a shared
+`~/.symphony/inbox/inbox.sqlite3` with session-scoped rows, WAL, versioned
+schema and a private directory; the TUI is the only host that serves the inbox,
+and its session lease keeps one owner per session across processes.
+
+**Producers in coding_agent.** Background `bash` jobs post one `job` item per
+exit, keyed `job:<id>:closed`, with `status` (`exit`, `timeout`, `stopped`,
+`cancelled`), `exit_code`, `elapsed_seconds` and `log_path`. The item wakes
+only when the job was started with `on_close: "wake"` and was not stopped or
+cancelled.
 
 ## Skills and plugins
 
