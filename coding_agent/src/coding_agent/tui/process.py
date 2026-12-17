@@ -690,6 +690,14 @@ class TranscriptSurface:
         else:
             self._mount_transcript(notice)
 
+    def _dismiss_artifact_screen(self) -> None:
+        from coding_agent.tui.base import dismiss_overlay
+        from coding_agent.tui.transcript import ArtifactsScreen
+
+        for screen in tuple(self.screen_stack):
+            if isinstance(screen, ArtifactsScreen):
+                dismiss_overlay(screen)
+
     def remove_artifact(self, identifier: str) -> None:
         from coding_agent.tui.chrome import TopBar
 
@@ -749,6 +757,7 @@ class TranscriptSurface:
         self.clear_transcript(Welcome(self.workspace))
 
     def clear_transcript(self, placeholder: Widget) -> None:
+        self._dismiss_artifact_screen()
         transcript = self.query_one("#transcript", TranscriptScroll)
         transcript.clear_rows()
         transcript.show_placeholder(placeholder)
