@@ -136,7 +136,6 @@ def test_new_session_resets_top_bar_and_footer(monkeypatch: pytest.MonkeyPatch, 
 
 
 def test_clear_dismisses_previous_artifact_view(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """``/clear`` keeps the session's artifact registry but closes its stale modal."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = CodingAgentApp(workspace=tmp_path)
     harness = FakeHarness()

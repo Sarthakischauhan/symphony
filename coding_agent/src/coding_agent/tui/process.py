@@ -691,14 +691,6 @@ class TranscriptSurface:
             self._mount_transcript(notice)
 
     def _dismiss_artifact_screen(self) -> None:
-        """Close an artifact modal before its session view changes.
-
-        ``/clear`` and ``/new`` both replace the transcript through this method.
-        A modal pushed by the previous view keeps its captured artifact list,
-        so leaving it open shows the old chat after the view changes. Browser
-        tabs opened from an artifact have no retained process handle and are
-        not closed here.
-        """
         from coding_agent.tui.base import dismiss_overlay
         from coding_agent.tui.transcript import ArtifactsScreen
 
