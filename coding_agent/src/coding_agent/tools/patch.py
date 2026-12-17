@@ -40,23 +40,40 @@ class PatchArgs(ToolArgsModel):
     path: NonEmptyPath = Field(
         ...,
         min_length=1,
-        description="Existing file path. Relative paths start at the working directory.",
+        description=(
+            "Existing text file to edit. Relative paths start at the working directory; "
+            "absolute and ~ paths are allowed."
+        ),
     )
-    old_str: str = Field(..., min_length=1, description="Exact whitespace-significant text to replace.")
-    new_str: str = Field(..., description="Exact replacement text; empty deletes the match.")
-    replace_all: bool = Field(default=False, description="Replace all matches instead of requiring one.")
+    old_str: str = Field(..., min_length=1, description=(
+        "Exact text currently in the file, copied from read_file output without the N| "
+        "prefixes. Match whitespace and indentation. Include enough surrounding lines "
+        "that it occurs only once, but keep it short."
+    ))
+    new_str: str = Field(..., description=(
+        "Text that replaces old_str, with the indentation it should have in the file. "
+        "An empty string deletes old_str."
+    ))
+    replace_all: bool = Field(default=False, description=(
+        "Set true to replace every occurrence of old_str, for example to rename a symbol "
+        "throughout one file. Default false: more than one match is an error."
+    ))
 
 
 class PatchTool(WorkspaceTool):
     name = "patch"
     description = (
-        "Replace one exact span in an existing text file. Read the file first. "
-        "old_str must match the file, including indentation, and must not include "
-        "the N| line-number prefix from read_file. A unique whitespace or quote "
-        "difference still matches; several matches need replace_all or a longer "
-        "old_str. A miss returns nearby lines and changes nothing. Empty new_str "
-        "deletes the match. Prefer this over write_file for partial edits, and "
-        "over sed or a heredoc."
+        "Edit an existing text file by replacing one exact span of text. This is the "
+        "default way to change code: use it instead of write_file for partial edits and "
+        "instead of sed, perl, or heredocs in bash. Read the file first so old_str is "
+        "copied from its current contents. old_str must match the file including "
+        "indentation, and must not include the N| line-number prefix from read_file. "
+        "If old_str differs from the file only by whitespace or quote style and still "
+        "points to one place, it still matches. If old_str matches more than once, "
+        "nothing changes: add surrounding lines to make it unique, or set replace_all. "
+        "If it matches nothing, the file is unchanged and the result shows nearby lines "
+        "to help you correct old_str. For several separate edits in one file, make "
+        "several patch calls. Returns the line where the edit landed and the byte delta."
     )
     args_model = PatchArgs
 

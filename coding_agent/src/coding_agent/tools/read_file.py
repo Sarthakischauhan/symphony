@@ -33,34 +33,45 @@ class ReadFileArgs(ToolArgsModel):
         default=1,
         ge=1,
         description=(
-            "1-based line number to start reading from. Use to page "
-            "through large text files (e.g. offset=501 to read past the cap). "
-            "Ignored for images."
+            "Text only: 1-based line number of the first line to return. Use the "
+            "offset from a truncation note to continue, or jump to a line you found "
+            "with search (e.g. offset=501). Ignored for images and video."
         ),
     )
     limit: int = Field(
         default=0,
         ge=0,
         description=(
-            "Maximum number of lines to return. 0 means no line cap; "
-            "the byte cap still applies. Ignored for images."
+            "Text only: maximum number of lines to return, starting at offset. 0 "
+            "means no line cap; the 32 KB cap still applies. Set it to read one "
+            "region of a large file. Ignored for images and video."
         ),
     )
-    frames: int = Field(default=4, ge=1, le=8, description="Video only: number of evenly spaced frames (1–8).")
-    start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False, description="Video only: start time in seconds.")
-    end: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False, description="Video only: end time in seconds; defaults to duration.")
+    frames: int = Field(default=4, ge=1, le=8, description=(
+        "Video only: number of evenly spaced frames to sample between start and end (1-8). "
+        "Use more frames for fast-changing footage, fewer to save context."))
+    start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False, description=(
+        "Video only: start of the sampled window, in seconds from the beginning."))
+    end: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False, description=(
+        "Video only: end of the sampled window, in seconds. Null or omitted means the end of the video."))
 
 
 class ReadFileTool(WorkspaceTool):
     name = "read_file"
     description = (
-        "Read a text or image file before editing or quoting it. Text comes back "
-        "as N|line, capped at about 32KB; pass offset to read further. The number "
-        "and the pipe are not part of the file: copy only the text after them into "
-        "patch. This reads files, not directories. png, jpeg, gif, webp, bmp, and "
-        "tiff are returned as images. Relative paths start at the working directory; "
-        "absolute and ~ paths are allowed. Videos are sampled as up to 8 timestamped "
-        "frames using ffmpeg and ffprobe on PATH; frames, start, and end control sampling."
+        "Read one file from disk. Use it before you edit, quote, or reason about a "
+        "file's contents, and to look at images and video frames. "
+        "Text files come back with a line number on every line, formatted as N|line. "
+        "The number and the pipe are not part of the file: when you pass text to "
+        "patch, copy only what follows the pipe. Text output stops at about 32 KB and "
+        "ends with a note giving the offset to read next; use offset and limit to read "
+        "a large file in parts. "
+        "png, jpeg, gif, webp, bmp, and tiff files come back as images; large images "
+        "are downscaled. Video files (for example mp4, mov, webm) come back as up to 8 "
+        "timestamped frames; this needs ffmpeg and ffprobe on PATH. "
+        "This tool does not list directories, find files, or search contents; use "
+        "search for that. Non-UTF-8 binary files return an error. "
+        "Relative paths start at the working directory; absolute and ~ paths are allowed."
     )
     args_model = ReadFileArgs
 

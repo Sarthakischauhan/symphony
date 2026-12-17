@@ -10,14 +10,22 @@ from coding_agent.tools.base import ToolArgsModel
 
 class UpdateArgs(ToolArgsModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
-    artifact_id: str = Field(..., description="ID of an artifact in this session.")
-    content: str | None = Field(None, description="Complete replacement text, or base64-encoded image bytes; omit to change only the title.")
-    title: str | None = Field(None, description="Optional replacement title.")
+    artifact_id: str = Field(..., description="ID of an artifact in this session, as returned by create_artifact.")
+    content: str | None = Field(None, description=(
+        "The complete new content, not a diff: text for html, csv, and json, or "
+        "base64-encoded bytes for an image. Omit it to change only the title."))
+    title: str | None = Field(None, description="New title. Omit it to keep the current title.")
 
 
 class UpdateArtifactTool(ArtifactTool):
     name = "update_artifact"
-    description = "Replace an existing artifact's content directly in session storage; images use base64 content."
+    description = (
+        "Store a new version of an existing session artifact, replacing its content, "
+        "its title, or both. Use it to revise an artifact you published with content. "
+        "For an artifact captured from a workspace file, edit the file instead; the new "
+        "version is captured automatically. The kind cannot change. Identical content "
+        "and title store nothing and report the artifact unchanged."
+    )
     args_model = UpdateArgs
 
     async def run(self, artifact_id: str, content: str | None = None, title: str | None = None) -> str:

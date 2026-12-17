@@ -47,46 +47,56 @@ class BashArgs(ToolArgsModel):
     command: str = Field(
         default="",
         description=(
-            "Shell command to run with cwd set to the working directory. Pipelines, &&, loops, "
-            "and heredoc scripts are fine (e.g. 'python -m pytest -q 2>&1 | tail -20', "
-            "'rg -l foo | xargs wc -l'). Required for action=run."
+            "Required for action=run. One shell command line, run from the working "
+            "directory. Pipelines, &&, loops, and heredoc scripts are fine, e.g. "
+            "'uv run pytest tests/test_api.py -q 2>&1 | tail -20' or 'git diff --stat'. "
+            "Pipe noisy output through tail, head, or grep."
         ),
     )
     timeout: int = Field(
         default=DEFAULT_BASH_CONFIG.default_timeout_seconds,
         ge=1,
-        description="Seconds to wait before killing the process group.",
+        description=(
+            "Seconds to wait before the whole process group is killed. Raise it for slow "
+            "commands up to the maximum; use background=true for anything longer."
+        ),
     )
     background: bool = Field(
         default=False,
         description=(
-            "Run detached and return a job id plus log path at once (for long builds or "
-            "test suites). Its status and output tail are delivered on the next agent "
-            "turn after it exits; do not poll."
+            "Set true for long builds or test suites. The call returns a job id and log "
+            "path at once, and the job's status and output tail are delivered on the next "
+            "agent turn after it exits; do not poll."
         ),
     )
     action: Literal["run", "output", "stop"] = Field(
         default="run",
-        description="run a command; output: tail a background job's log; stop: kill a background job.",
+        description=(
+            "run: run command (default). output: show the latest log output of the "
+            "background job job_id. stop: kill the background job job_id."
+        ),
     )
-    job_id: str = Field(default="", description="Background job id for action=output or stop.")
+    job_id: str = Field(default="", description=(
+        "Background job id returned by a background run. Required for action=output and action=stop."))
 
 
 class BashTool(WorkspaceTool):
     name = "bash"
     description = (
         "Run one shell command in a new process with cwd set to the working directory. "
-        "stdout and stderr come back together. Nothing persists: cd and export die "
-        "with the process, so chain with && or repeat the prefix. Use && when the next "
-        "command needs the previous one to succeed, ; when it should run anyway, and "
-        "a pipe to filter. Do not separate commands with newlines. "
-        "A non-zero exit is a tool error starting with exit=N and includes the output. "
-        "Output is capped, so filter noisy commands. timeout is seconds and kills the "
-        "process group. For a long build or test suite set background=true; do not "
-        "append &. Its result is delivered on the next turn after it exits; do not poll. "
-        "Use this for tests, git, builds, and other commands. Read files with read_file, "
-        "search with search, and edit with patch or write_file, not cat, grep, find, "
-        "sed, or heredocs."
+        "Use it for tests, builds, linters, git, package managers, and other programs. "
+        "Do not use it to read, find, or edit files: use read_file, search, patch, and "
+        "write_file instead of cat, grep, find, sed, or heredocs. "
+        "Nothing persists between calls: cd and export die with the process, so chain "
+        "with && or repeat the prefix. Use && when the next command needs the previous "
+        "one to succeed, ; when it should run anyway, and a pipe to filter. Do not "
+        "separate commands with newlines. "
+        "stdout and stderr come back together. A non-zero exit is a tool error starting "
+        "with exit=N and includes the output. Output is capped at about 32 KB, keeping "
+        "the end, so filter noisy commands. timeout is seconds and kills the process "
+        "group. For a long build or test suite set background=true; do not append &. "
+        "Its result is delivered on the next turn after it exits; do not poll. "
+        "Commands may need user approval; a denied command returns an error."
     )
     args_model = BashArgs
 

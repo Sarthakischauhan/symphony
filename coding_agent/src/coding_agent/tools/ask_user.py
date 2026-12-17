@@ -22,24 +22,32 @@ class AskUserFailed(RuntimeError):
 
 
 class QuestionOption(BaseModel):
-    label: str = Field(..., min_length=1)
-    description: str = ""
+    label: str = Field(..., min_length=1, description="Short answer text shown as the choice, e.g. 'Keep v1 API'.")
+    description: str = Field(default="", description="One line on what this choice means or its trade-off.")
     preview: str = Field(default="", description="Optional plain-text or Markdown visual preview.")
 
 
 class Question(BaseModel):
-    id: str = Field(..., min_length=1, description="Unique identifier used to map the answer.")
-    header: str = Field(default="", description="Short question label.")
-    question: str = Field(..., min_length=1)
-    options: list[QuestionOption] = Field(default_factory=list, max_length=4)
-    multi_select: bool = Field(default=False, description="Allow multiple selections.")
+    id: str = Field(..., min_length=1, description="Unique key for this question; the answer is returned under it.")
+    header: str = Field(default="", description="Short label of a few words, e.g. 'Database'.")
+    question: str = Field(..., min_length=1, description="The full question, ending with a question mark.")
+    options: list[QuestionOption] = Field(default_factory=list, max_length=4, description=(
+        "Up to four distinct choices. The user can always type their own answer instead."))
+    multi_select: bool = Field(default=False, description=(
+        "Set true when more than one option can apply; the answer is then a list of labels."))
 
 
 class AskUserArgs(ToolArgsModel):
-    question: str = Field(default="", description="Single question (legacy form).")
-    questions: list[Question] = Field(default_factory=list, max_length=4, description="Up to four independent questions.")
-    choices: list[str] = Field(default_factory=list, description="Optional preset answers to present.")
-    default: str = Field(default="", description="Optional suggested answer.")
+    question: str = Field(default="", description=(
+        "One question for the simple form. Use either question or questions, not both."))
+    questions: list[Question] = Field(default_factory=list, max_length=4, description=(
+        "Up to four independent questions, each with its own options. Answers come back "
+        "as JSON: {\"answers\": {id: answer}}."))
+    choices: list[str] = Field(default_factory=list, description=(
+        "Simple form only: preset answers to offer, e.g. ['yes', 'no']."))
+    default: str = Field(default="", description=(
+        "Simple form only: the answer used when the user just presses enter. Also "
+        "reported back when no human is present."))
 
     @model_validator(mode="after")
     def validate_questions(self) -> "AskUserArgs":
@@ -60,13 +68,17 @@ class AskUserArgs(ToolArgsModel):
 class AskUserTool(WorkspaceTool):
     name = "ask_user"
     description = (
-        "Ask the user one concise question when the task is blocked on a decision "
-        "only they can make. Do not ask for facts you can look up in the repo, "
-        "with search, or with web_search. Offer choices when there are a few real "
-        "options, and set default when one is sensible. For multiple independent decisions, "
-        "use questions with IDs, described options and optional multi_select; users may "
-        "also type a custom answer. In an unattended run nobody answers; use the "
-        "provided context to pick and continue."
+        "Ask the user a question and wait for the answer. Use it only when the task is "
+        "blocked on a decision only they can make: unclear requirements, a choice "
+        "between valid approaches with real trade-offs, or permission for a risky or "
+        "irreversible step. Do not ask for facts you can find in the repo, with search, "
+        "or with web_search, and do not ask whether to continue work you were asked to "
+        "do. For one question, pass question, plus choices and default when there are "
+        "a few real options. For several independent decisions, pass questions: each "
+        "has an id, optional header, described options, and optional multi_select; the "
+        "user may also type a custom answer. Returns the answer text, or JSON answers "
+        "keyed by id for questions. In an unattended run nobody answers and the call "
+        "fails; pick a sensible option yourself, say which, and continue."
     )
     args_model = AskUserArgs
 
