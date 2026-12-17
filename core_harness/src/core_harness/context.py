@@ -379,15 +379,19 @@ class HarnessState:
         messages.append(Message(role="user", content=content))
 
     def add_assistant_message(self, messages: List[Message], content: str,
-                              tool_calls: Optional[List[ToolCall]] = None) -> None:
+                              tool_calls: Optional[List[ToolCall]] = None, *,
+                              provider_state: Optional[Dict[str, Any]] = None) -> None:
         calls = tool_calls or []
-        messages.append(Message(
+        message = Message(
             role="assistant", content=content,
             tool_calls=[{"id": call.id, "type": "function",
                          "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
                         for call in calls] or None,
             tool_call_metadata={call.id: dict(call.metadata) for call in calls if call.metadata} or None,
-        ))
+        )
+        if provider_state is not None:
+            message.provider_state = {**provider_state, "assistant_signature": message.assistant_signature()}
+        messages.append(message)
 
     def add_tool_message(self, messages: List[Message], tool_call: ToolCall, content: Content) -> None:
         messages.append(Message(role="tool", content=content, tool_call_id=tool_call.id))

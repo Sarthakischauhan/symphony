@@ -64,7 +64,10 @@ def _now() -> str:
 
 def _payload(message: Message | Mapping[str, Any]) -> Dict[str, Any]:
     data = message.model_dump() if isinstance(message, Message) else message
-    return {name: data.get(name) for name in _MESSAGE_FIELDS}
+    payload = {name: data.get(name) for name in _MESSAGE_FIELDS}
+    if data.get("provider_state") is not None:
+        payload["provider_state"] = data["provider_state"]
+    return payload
 
 
 def _is_compaction_summary(payload: Mapping[str, Any]) -> bool:

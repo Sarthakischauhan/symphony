@@ -14,7 +14,7 @@ from core_harness import UsageTotals
 
 from coding_agent import CodingAgent
 from coding_agent.agent import default_addons
-from coding_agent.config.config import LEARNING_MIN_OUTPUT_TOKENS, CodingAgentConfig, LearningConfig
+from coding_agent.config.config import LEARNING_MIN_OUTPUT_TOKENS, LearningConfig
 from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
 from coding_agent.addons.learning.addon import LearningAddon, strip_memory_context
 from coding_agent.addons.learning.loop import LearningLoop, two_line_summary
@@ -69,21 +69,6 @@ class SplitRegistry:
         self.turns.append(list(messages))
         for event in _agent_turn_events():
             yield event
-
-
-def _system_text(messages: list[Message]) -> str:
-    system = next(message for message in messages if message.role == "system")
-    return str(system.content)
-
-
-def _memory_text(messages: list[Message]) -> str:
-    """The per-turn memory note: a user message right before the latest task."""
-    notes = [m for m in messages if m.role == "user" and str(m.content).startswith(MEMORY_CONTEXT_PREFIX)]
-    assert len(notes) == 1
-    index = messages.index(notes[0])
-    assert messages[index + 1].role == "user"
-    assert MEMORY_CONTEXT_PREFIX not in _system_text(messages)
-    return str(notes[0].content)
 
 
 def test_reflection_is_scheduled_and_saved(tmp_path: Path) -> None:
@@ -224,80 +209,7 @@ def test_after_run_hook_emits_summary_on_the_control_plane(
     assert "focused tests" in lessons[0]["text"]
 
 
-def test_run_embeds_durable_memory_once(tmp_path: Path) -> None:
-    registry = SplitRegistry()
-
-    async def scenario() -> None:
-        agent = CodingAgent(
-            registry=registry,  # type: ignore[arg-type]
-            model_id="test:model",
-            workspace=tmp_path,
-            tools=[],
-        )
-        agent.learning_store.memory_operation("add", text="Python tests use pytest -q")
-        await agent.run("fix the Python tests")
-        assert MEMORY_CONTEXT_PREFIX not in agent.harness.system_prompt
-
-    asyncio.run(scenario())
-    memory = _memory_text(registry.turns[0])
-    assert memory.count(MEMORY_CONTEXT_PREFIX) == 1
-    assert "pytest" in memory
-
-
-def test_second_run_reinjects_durable_memory(tmp_path: Path) -> None:
-    registry = SplitRegistry()
-
-    async def scenario() -> None:
-        agent = CodingAgent(
-            registry=registry,  # type: ignore[arg-type]
-            model_id="test:model",
-            workspace=tmp_path,
-            tools=[],
-        )
-        agent.learning_store.memory_operation("add", text="Python tests use pytest -q")
-        await agent.run("fix the Python tests")
-        await agent.run("fix the Python tests")
-
-    asyncio.run(scenario())
-    assert len(registry.turns) == 2
-    for messages in registry.turns:
-        memory = _memory_text(messages)
-        assert memory.count(MEMORY_CONTEXT_PREFIX) == 1
-        assert "pytest" in memory
-    assert _system_text(registry.turns[0]) == _system_text(registry.turns[1])
-
-
-def test_before_turn_replaces_memory_block_without_touching_system(tmp_path: Path) -> None:
-    store = LearningStore(tmp_path)
-    store.memory_operation("add", text="Prefer pytest -q for Python unit suites")
-    store.memory_operation("add", text="Lock the bundler version for Ruby gems")
-    loop = LearningLoop(store, registry=ReviewRegistry(), model_id="test:model")
-    addon = LearningAddon(loop)
-    messages = [
-        Message(role="system", content="You are a coding assistant."),
-        Message(role="user", content="fix the Python pytest suite"),
-    ]
-
-    async def scenario() -> tuple[str, str]:
-        first: dict[str, str] = {}
-        await addon.before_turn(messages=messages, context=first)
-        messages[1] = Message(role="user", content="fix the Ruby bundler lock")
-        second: dict[str, str] = {}
-        await addon.before_turn(messages=messages, context=second)
-        return first["memory"], second["memory"]
-
-    first, second = asyncio.run(scenario())
-    assert messages[0].content == "You are a coding assistant."
-    assert first.count(MEMORY_CONTEXT_PREFIX) == 1
-    assert "pytest" in first
-    assert "bundler" not in first
-    assert second.count(MEMORY_CONTEXT_PREFIX) == 1
-    assert "bundler" in second
-    assert "pytest" not in second
-
-
-def test_system_bytes_stable_across_turns_when_memory_and_task_change(tmp_path: Path) -> None:
-    """Memory rides in a user message after the system prefix; system bytes never move."""
+def test_memory_updates_do_not_rewrite_cached_history(tmp_path: Path) -> None:
     registry = SplitRegistry()
 
     async def scenario() -> list[Message]:
@@ -309,24 +221,22 @@ def test_system_bytes_stable_across_turns_when_memory_and_task_change(tmp_path: 
         )
         agent.learning_store.memory_operation("add", text="Prefer pytest -q for Python unit suites")
         await agent.run("fix the Python pytest suite")
+        await agent.wait_for_learning()
         agent.learning_store.memory_operation("add", text="Lock the bundler version for Ruby gems")
         await agent.run("fix the Ruby bundler lock")
+        await agent.wait_for_learning()
+        assert agent.learning_store.search("bundler")
+        assert agent.learning_store.search("focused tests")
         return await agent.persistence.load_conversation(session_id=agent.session_id)
 
     persisted = asyncio.run(scenario())
-    assert len(registry.turns) == 2
     first, second = registry.turns
-    assert first[0].role == "system" and second[0].role == "system"
-    assert first[0].content == second[0].content
-    assert MEMORY_CONTEXT_PREFIX not in str(first[0].content)
-    assert "pytest" in _memory_text(first)
-    assert "bundler" in _memory_text(second)
-    # The old note is gone from the second request: history up to it is unchanged.
-    assert [str(m.content) for m in second].count(_memory_text(first)) == 0
-    assert second[-2].content == _memory_text(second)
+    assert second[:len(first)] == first
     assert second[-1].content == "fix the Ruby bundler lock"
-    # Memory is request-only; the stored conversation never contains it.
-    assert all(MEMORY_CONTEXT_PREFIX not in str(m.content) for m in persisted)
+    for messages in (first, second, persisted):
+        assert all(MEMORY_CONTEXT_PREFIX not in str(m.content) for m in messages)
+        assert all("Prefer pytest -q" not in str(m.content) for m in messages)
+        assert all("Lock the bundler version" not in str(m.content) for m in messages)
 
 
 def test_strip_memory_context_removes_stacked_blocks() -> None:
@@ -340,35 +250,6 @@ def test_strip_memory_context_removes_stacked_blocks() -> None:
     assert "pytest" not in stripped
     assert "bundler" not in stripped
     assert stripped.startswith("You are a coding assistant.")
-
-
-def test_learning_config_overrides_reach_injection(tmp_path: Path) -> None:
-    registry = SplitRegistry()
-
-    async def scenario():
-        agent = CodingAgent(
-            registry=registry,  # type: ignore[arg-type]
-            model_id="test:model",
-            workspace=tmp_path,
-            tools=[],
-            config=CodingAgentConfig(
-                learning=LearningConfig(context_limit=1, context_max_chars=400),
-            ),
-        )
-        assert agent.learning_loop is not None
-        assert agent.learning_loop.context_limit == 1
-        assert agent.learning_loop.context_max_chars == 400
-        agent.learning_store.memory_operation("add", text="Python tests use pytest -q")
-        agent.learning_store.memory_operation("add", text="Python coverage uses pytest-cov")
-        await agent.run("fix the Python tests")
-        return agent.learning_loop.context_limit
-
-    asyncio.run(scenario())
-    memory = _memory_text(registry.turns[0])
-    assert memory.count(MEMORY_CONTEXT_PREFIX) == 1
-    bullets = [line for line in memory.splitlines() if line.startswith("- ")]
-    memory_bullets = [line for line in bullets if "pytest" in line or "pytest-cov" in line]
-    assert len(memory_bullets) == 1
 
 
 def test_learning_cancel_finishes_pending_reflection(tmp_path: Path) -> None:

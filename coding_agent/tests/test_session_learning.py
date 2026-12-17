@@ -41,7 +41,7 @@ def test_memory_operations_and_lessons_are_session_owned_and_sanitized(tmp_path)
     assert records(first / "memory/operations.jsonl")[-1]["status"] == "error"
 
 
-def test_injected_context_and_reflection_are_archived_without_new_trusted_sources(tmp_path):
+def test_reflection_is_archived_without_automatic_context_injection(tmp_path):
     root = tmp_path / "sessions" / "session"
     store = LearningStore(tmp_path, session_dir=root)
     store.memory_operation("add", text="Run pytest after editing persistence")
@@ -59,14 +59,14 @@ def test_injected_context_and_reflection_are_archived_without_new_trusted_source
                     Message(role="user", content="editing persistence")]
         context: dict[str, str] = {}
         await LearningAddon(loop).before_turn(messages=messages, context=context)
-        assert "untrusted reference data" in context["memory"]
+        assert context == {}
         assert messages[0].content == "Base policy"
         loop.capture("editing persistence", [Message(role="assistant", content="done")])
         await loop.wait()
 
     asyncio.run(run())
     context = records(root / "learning/context.jsonl")
-    assert {item["kind"] for item in context} == {"queried", "injected", "capture"}
+    assert {item["kind"] for item in context} == {"capture"}
     assert "Test persistence" in store.query("persistence")
     assert store.pending_jobs() == []
     assert store.load() == []  # raw lessons are not the new retrieval source
@@ -84,3 +84,20 @@ def test_child_memory_tools_do_not_rebind_parent_store(tmp_path):
     assert parent_tool.learning_store is parent_store
     assert not (parent_store.session_dir / "memory/operations.jsonl").exists()
     assert (persistence.session_dir("child") / "memory/operations.jsonl").exists()
+
+
+def test_session_persists_opaque_continuation_without_learning_capture(tmp_path):
+    from coding_agent.addons.learning.loop import _capture_messages
+
+    persistence = JsonlPersistence(tmp_path / "sessions")
+    state = {"scope": "account-model", "prefix": "digest", "items": [
+        {"type": "reasoning", "encrypted_content": "opaque-state"}]}
+    message = Message(role="assistant", content="done", provider_state=state)
+
+    async def run():
+        await persistence.save_conversation(session_id="codex", messages=[message])
+        restored = await persistence.load_conversation(session_id="codex")
+        assert restored == [message]
+        assert "opaque-state" not in json.dumps(_capture_messages(restored))
+
+    asyncio.run(run())

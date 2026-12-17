@@ -1,3 +1,5 @@
+import hashlib
+import json
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel
@@ -15,6 +17,13 @@ class Message(BaseModel):
     # Provider-owned metadata keyed by canonical tool-call id. This stays out of
     # the shared tool-call schema while allowing lossless provider round trips.
     tool_call_metadata: Optional[Dict[str, Dict[str, Any]]] = None
+    # Opaque provider continuation data, ignored by other providers.
+    provider_state: Optional[Dict[str, Any]] = None
+
+    def assistant_signature(self) -> str:
+        """Reject stale continuation data when a projection edits this message."""
+        body = json.dumps([self.content, self.tool_calls], sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(body.encode()).hexdigest()
 
 
 # The strict event stream coming OUT of the provider
@@ -23,6 +32,7 @@ class StreamEvent(BaseModel):
         "text_start",
         "text_delta",
         "reasoning_delta",
+        "provider_state",
         "toolcall_start",
         "toolcall_delta",
         "toolcall_arguments",
@@ -36,6 +46,7 @@ class StreamEvent(BaseModel):
     tool_call_id: Optional[str] = None
     tool_name: Optional[str] = None
     tool_call_metadata: Optional[Dict[str, Any]] = None
+    provider_state: Optional[Dict[str, Any]] = None
     # ``prompt_tokens`` is the whole prompt. ``cache_read_tokens`` and
     # ``cache_write_tokens`` are the parts of it the provider read from or
     # wrote to its prompt cache.

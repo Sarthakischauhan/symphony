@@ -220,7 +220,14 @@ class OpenAIProvider(BaseProvider):
         codex = self._uses_codex_responses()
         if codex:
             self._require_chatgpt_account_id()
-        input_items, instructions = self._responses_input(messages, codex=codex)
+        cache_key = prompt_cache_key(model_name, messages, tools)
+        # Opaque reasoning is account-, model- and prefix-specific. Never replay
+        # it after a model/account switch, changed instructions or tool schema.
+        replay_scope = hashlib.sha256(json.dumps([
+            self.base_url, self.extra_headers.get("ChatGPT-Account-Id"), cache_key,
+            self._effort_value(model_name, reasoning_effort),
+        ]).encode()).hexdigest() if codex else None
+        input_items, instructions = self._responses_input(messages, codex=codex, replay_scope=replay_scope)
         payload: Dict[str, Any] = {
             "model": model_name,
             "stream": True,
@@ -245,7 +252,7 @@ class OpenAIProvider(BaseProvider):
         if tools:
             payload["tools"] = [{"type": "function", **tool} for tool in tools]
         if self.sends_prompt_cache_key:
-            payload["prompt_cache_key"] = prompt_cache_key(model_name, messages, tools)
+            payload["prompt_cache_key"] = cache_key
 
         tool_indexes: Dict[str, int] = {}
         tool_ids: Dict[str, str] = {}
@@ -332,6 +339,13 @@ class OpenAIProvider(BaseProvider):
                     # An incomplete response stopped early (for example at
                     # max_output_tokens) but still used and billed tokens.
                     result = data.get("response") or {}
+                    output = result.get("output")
+                    if (replay_scope and event_type == "response.completed" and isinstance(output, list)
+                            and output and all(isinstance(item, dict) and item.get("type") in
+                                               {"reasoning", "message", "function_call"} for item in output)):
+                        yield StreamEvent(type="provider_state", provider_state={
+                            "scope": replay_scope, "prefix": _input_digest(input_items), "items": output,
+                        })
                     usage = result.get("usage") or {}
                     details = usage.get("output_tokens_details") or {}
                     input_details = usage.get("input_tokens_details") or {}
@@ -497,11 +511,21 @@ class OpenAIProvider(BaseProvider):
         messages: List[Message],
         *,
         codex: bool = False,
+        replay_scope: Optional[str] = None,
     ) -> tuple[List[Dict[str, Any]], str]:
         items: List[Dict[str, Any]] = []
         result_ids = OpenAIProvider._tool_result_ids(messages)
         pending_images: List[Dict[str, Any]] = []
         instructions_parts: List[str] = []
+        prefix = hashlib.sha256()
+        hashed_items = 0
+
+        def prefix_digest() -> str:
+            nonlocal hashed_items
+            for item in items[hashed_items:]:
+                _hash_input_item(prefix, item)
+            hashed_items = len(items)
+            return prefix.hexdigest()
 
         def content_for(body: Any, role: str) -> Any:
             return to_openai_responses_content(body, role=role, typed_parts=codex)
@@ -536,6 +560,26 @@ class OpenAIProvider(BaseProvider):
                 pending_images.extend(images)
                 continue
             flush_images()
+            state = message.provider_state or {}
+            if (codex and replay_scope and message.role == "assistant"
+                    and state.get("scope") == replay_scope
+                    and state.get("assistant_signature") == message.assistant_signature()
+                    and state.get("prefix") == prefix_digest()
+                    and isinstance(state.get("items"), list)
+                    and all(isinstance(item, dict) and item.get("type") in
+                            {"reasoning", "message", "function_call"} for item in state["items"])):
+                output = state["items"]
+                # The harness must have seen the same function calls it intends
+                # to execute. Never restore a call that wasn't recorded.
+                recorded = [call.get("id") for call in message.tool_calls or []]
+                returned = [item.get("call_id") for item in output if item.get("type") == "function_call"]
+                if recorded == returned:
+                    items.extend(output)
+                    for call_id in recorded:
+                        missing = OpenAIProvider._missing_responses_output(result_ids, call_id)
+                        if missing is not None:
+                            items.append(missing)
+                    continue
             if message.content:
                 content = content_for(message.content, message.role)
                 if content:
@@ -595,6 +639,18 @@ class OpenAIProvider(BaseProvider):
             for message in messages
             if message.role == "tool" and message.tool_call_id is not None
         }
+
+
+def _hash_input_item(digest: Any, item: Dict[str, Any]) -> None:
+    digest.update(json.dumps(item, sort_keys=True, separators=(",", ":")).encode())
+    digest.update(b"\n")
+
+
+def _input_digest(items: List[Dict[str, Any]]) -> str:
+    digest = hashlib.sha256()
+    for item in items:
+        _hash_input_item(digest, item)
+    return digest.hexdigest()
 
 
 def prompt_cache_key(

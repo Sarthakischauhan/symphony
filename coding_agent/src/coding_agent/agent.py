@@ -327,9 +327,7 @@ class CodingAgent(ChildThreads):
                 self.workspace, max_lessons=self.config.learning.max_lessons,
                 session_dir=self._session_dir(session_id),
             ),
-            context_limit=self.config.learning.context_limit,
-            context_max_chars=self.config.learning.context_max_chars,
-            should_inject=self.config.learning.enabled,
+            learning_enabled=self.config.learning.enabled,
         ))
         gate = self.approval.fork_for_child(parent)
         artifacts = self.artifacts.fork_for_child(parent) if self.artifacts is not None else None

@@ -411,6 +411,18 @@
               }
             ],
             "title": "Tool Call Metadata"
+          },
+          "provider_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider State"
           }
         },
         "type": "object",
