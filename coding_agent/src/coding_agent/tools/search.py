@@ -36,17 +36,37 @@ class RgUnavailable(Exception):
 
 
 class SearchArgs(ToolArgsModel):
-    query: str = Field(..., min_length=1, description="Text or regular expression to search for.")
-    mode: str = Field(default="content", description="Search mode: 'content' or 'files'.")
+    query: str = Field(..., min_length=1, description=(
+        "What to match. In content mode it is matched against each line of each file; "
+        "in files mode against each file's relative path. Literal text unless regex is "
+        "true, e.g. 'def resolve_path' or, with regex, 'class \\w+Tool\\b'."
+    ))
+    mode: str = Field(default="content", json_schema_extra={"enum": ["content", "files"]}, description=(
+        "content (default): return matching lines as path:line:text. files: return "
+        "paths of files whose relative path matches query, e.g. query 'test_' to list test files."
+    ))
     path: str = Field(
         default=".",
-        description="File or directory to search. Relative paths start at the working directory.",
+        description=(
+            "File or directory to search; directories are searched recursively. Relative "
+            "paths start at the working directory; absolute and ~ paths are allowed."
+        ),
     )
-    glob: str = Field(default="", description="Optional file glob, for example '*.py'.")
-    regex: bool = Field(default=False, description="Interpret query as a regular expression.")
-    case_insensitive: bool = Field(default=False, description="Match without regard to case.")
-    max_results: int = Field(default=DEFAULT_SEARCH_CONFIG.default_max_results, ge=1)
-    max_line_chars: int = Field(default=DEFAULT_SEARCH_CONFIG.default_max_line_chars, ge=1)
+    glob: str = Field(default="", description=(
+        "Only search files whose name or relative path matches this glob, e.g. '*.py' "
+        "or 'tests/**/*.ts'. Empty means all files."
+    ))
+    regex: bool = Field(default=False, description=(
+        "Set true to treat query as a Python-style regular expression. Matches never span lines."
+    ))
+    case_insensitive: bool = Field(default=False, description="Set true to ignore letter case.")
+    max_results: int = Field(default=DEFAULT_SEARCH_CONFIG.default_max_results, ge=1, description=(
+        "Maximum matches to return. The result says '(capped)' when it hit this limit; "
+        "narrow query, path, or glob rather than raising it."
+    ))
+    max_line_chars: int = Field(default=DEFAULT_SEARCH_CONFIG.default_max_line_chars, ge=1, description=(
+        "Content mode: each matching line is cut to this many characters."
+    ))
 
 
 class SearchHit(TypedDict):
@@ -74,12 +94,18 @@ def _strip_dot(path: str) -> str:
 class SearchTool(WorkspaceTool):
     name = "search"
     description = (
-        "Find files or text. Prefer this over grep, rg, or find in bash. "
-        "mode=content (default) returns path:line:content; mode=files returns paths "
-        "whose path matches the query. Use a literal query unless regex is set. "
-        "Patterns do not cross lines. Scope with path and glob (for example '*.py'). "
-        "Skips hidden and gitignored files and common build directories. Results are "
-        "capped, so narrow the query. Relative paths start at the working directory."
+        "Find text inside files, or find files by path. Use it to locate definitions, "
+        "callers, config keys, error strings, and files before reading them. Use it "
+        "instead of grep, rg, or find in bash. "
+        "mode=content (default) returns matching lines as path:line:text; mode=files "
+        "returns the paths of files whose relative path matches query. The query is "
+        "literal text unless regex is true, and patterns do not cross lines. Narrow the "
+        "search with path (a file or directory) and glob (for example '*.py'). "
+        "Hidden files, gitignored files, and common build and dependency directories "
+        "such as node_modules, .venv, dist, and build are skipped; use bash if you must "
+        "search those. Results are capped, so prefer a precise query. It returns lines, "
+        "not whole files: open a hit with read_file using offset. Relative paths start "
+        "at the working directory."
     )
     args_model = SearchArgs
 

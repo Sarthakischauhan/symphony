@@ -7,12 +7,16 @@ from coding_agent.tools.base import ToolArgsModel
 
 
 class DeleteArgs(ToolArgsModel):
-    artifact_id: str = Field(..., description="ID of an artifact in this session.")
+    artifact_id: str = Field(..., description="ID of an artifact in this session, as returned by create_artifact.")
 
 
 class DeleteArtifactTool(ArtifactTool):
     name = "delete_artifact"
-    description = "Delete an artifact and its versions from this session."
+    description = (
+        "Permanently delete a session artifact and all of its versions. Use it only "
+        "when the user asks, or to remove an artifact you published by mistake. It "
+        "does not touch workspace files; a file captured as an artifact stays on disk."
+    )
     args_model = DeleteArgs
 
     async def run(self, artifact_id: str) -> str:

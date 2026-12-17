@@ -14,10 +14,18 @@ from coding_agent.tools.base import NonEmptyPath, ToolArgsModel
 
 class CreateArgs(ToolArgsModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
-    kind: ArtifactKind = Field(..., description="html, csv, json or image.")
-    title: str = Field("", description="Short artifact title; required with content, defaults to the file or folder name with path.")
-    content: str | None = Field(None, description="Complete text, or base64 image bytes. Supply exactly one of content or path.")
-    path: NonEmptyPath | None = Field(None, description="Existing file, or HTML website folder with index.html. Relative to the working directory. Supply exactly one of path or content.")
+    kind: ArtifactKind = Field(..., description=(
+        "html: a page or website. csv: a table. json: structured data. image: png, jpeg, "
+        "webp, gif, or svg. It decides how hosts preview the artifact."))
+    title: str = Field("", description=(
+        "Short human-readable title, e.g. 'Q3 latency report'. Required with content; "
+        "with path it defaults to the file or folder name."))
+    content: str | None = Field(None, description=(
+        "The complete artifact: text for html, csv, and json; base64-encoded bytes for "
+        "image. Supply exactly one of content or path."))
+    path: NonEmptyPath | None = Field(None, description=(
+        "An existing file, or a website folder containing index.html, to publish. "
+        "Relative to the working directory. Supply exactly one of path or content."))
 
     @model_validator(mode="after")
     def check_source(self):
@@ -31,9 +39,15 @@ class CreateArgs(ToolArgsModel):
 class CreateArtifactTool(ArtifactTool):
     name = "create_artifact"
     description = (
-        "Create an artifact in session storage from content or an existing file or website folder. "
-        "Supply exactly one of content or path. Images in content use base64. "
-        "Files written by tools are captured automatically; use path for other outputs."
+        "Publish an html page or website, csv table, json document, or image as a "
+        "session artifact the user can open and preview. Files you write with "
+        "write_file, patch, or generate_image are captured automatically, so do not "
+        "call this for them. Use path to publish a file or website folder made another "
+        "way, such as a command's output. Use content to publish something without "
+        "creating a file in the workspace; title is then required. Supply exactly one "
+        "of content or path. Content is stored in session storage, not the workspace, "
+        "and is limited to 20 MiB. Returns the new artifact id; pass it to "
+        "update_artifact or delete_artifact."
     )
     args_model = CreateArgs
 

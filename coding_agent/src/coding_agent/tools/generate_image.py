@@ -46,8 +46,11 @@ class GenerateImageTool(WorkspaceTool):
     description = (
         "Generate an image from a text prompt and write it to a path ending in "
         ".png, .jpg, .jpeg, or .webp. Uses the current OpenAI or Gemini credentials. "
-        "Only call when the user asked for an image. Do not draw an image with "
-        "bash or write_file. The written file is returned so you can look at it."
+        "Only call when the user asked for an image; it costs money and time. Describe "
+        "subject, style, composition, and colors in the prompt. Do not draw an image "
+        "with bash or write_file, and do not use this for diagrams or charts you can "
+        "write as code. The written file is returned so you can look at it, and it is "
+        "kept as a session artifact."
     )
     args_model = GenerateImageArgs
 

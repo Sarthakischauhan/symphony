@@ -21,6 +21,22 @@ def test_system_prompt_compose_ends_with_personality() -> None:
     assert prompt.index("You are a coding agent") < prompt.index(PERSONALITY_HEADING)
 
 
+def test_system_prompt_stays_short_and_tool_schemas_stay_cacheable(tmp_path: Path) -> None:
+    from coding_agent.tools.toolset import build_tools
+
+    assert len(SYSTEM_PROMPT.splitlines()) <= 80
+    assert "{" not in SYSTEM_PROMPT  # static text: nothing interpolated per run
+
+    def schemas() -> list:
+        return [(t.name, t.description, t.parameters) for t in build_tools(tmp_path, learning_enabled=True)]
+
+    first = schemas()
+    assert first == schemas()
+    for name, _description, parameters in first:
+        for key, prop in parameters["properties"].items():
+            assert prop.get("description"), f"{name}.{key} has no description"
+
+
 def test_product_harness_uses_subagent_system_prompt() -> None:
     harness = default_coding_agent_harness()
     assert harness.subagent_system_prompt == SUBAGENT_SYSTEM_PROMPT

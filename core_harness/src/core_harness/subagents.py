@@ -221,10 +221,14 @@ async def wait_for_child_result(parent: "CoreHarness", timeout: float | None) ->
 _SPAWN_PARAMETERS = {
     "type": "object",
     "properties": {
-        "profile": {"type": "string", "description": "Optional named child profile, if supported by the host."},
+        "profile": {"type": "string", "description": "Optional named child profile, if supported by the host. "
+                                                     "A profile can set the child's role instructions and model."},
         "background": {"type": "boolean",
-                       "description": "Return immediately with a child ID. False waits for completion."},
-        "prompt": {"type": "string", "description": "The full task for the child agent to complete."},
+                       "description": "true: return a child_id at once and deliver the result in a later turn. "
+                                      "false: wait and return the child's final reply in this call."},
+        "prompt": {"type": "string", "description": "The complete, self-contained task. The child does not see "
+                                                    "your conversation: include the goal, relevant paths and "
+                                                    "facts, constraints, and what to return."},
         "label": {"type": "string", "description": "Short name shown in the UI, e.g. 'inspect auth'."},
         "model_id": {"type": "string", "description": "Optional provider:model ID. Leave empty to inherit the "
                                                       "parent model, or use the named profile's model."},
@@ -236,7 +240,12 @@ _SPAWN_PARAMETERS = {
 }
 _MESSAGE_PARAMETERS = {
     "type": "object",
-    "properties": {"child_id": {"type": "string"}, "message": {"type": "string"}},
+    "properties": {
+        "child_id": {"type": "string", "description": "The child_id returned by spawn_agent. Pass an empty "
+                                                      "string to list all children and their status."},
+        "message": {"type": "string", "description": "Guidance for a running child, or the follow-up task for "
+                                                     "a completed one. Ignored when listing."},
+    },
     "required": ["child_id"],
     "additionalProperties": False,
 }
@@ -338,7 +347,11 @@ class SubagentAddon(Addon):
             return f"Subagent {label.strip() or 'child'} completed.\n\n{result.output_text}"
 
         return Tool(spawn_agent, name="spawn_agent", parameters=_SPAWN_PARAMETERS, parallel=True, description=(
-            "Delegate one well-scoped subtask to a child agent. Give the child the full task in prompt. A "
+            "Delegate one well-scoped subtask to a child agent with its own context window and tools. "
+            "Use it for independent work that would flood your context, such as broad research, a review, or a "
+            "separate change; spawn several in one turn to run them in parallel. Do not use it for a quick "
+            "lookup or edit you can do directly. The child sees only prompt, so make it self-contained, and "
+            "its final reply is all you get back. A "
             "background call returns a child_id immediately and its result arrives later; do not poll. Use "
             f"profile for a named role when the host supports it. Background defaults to {self.background}. "
             "Choose a suitable model_id from the registered models, or leave it empty to inherit your model. "
@@ -362,5 +375,7 @@ class SubagentAddon(Addon):
             return "Child continued"
 
         return Tool(message_agent, name="message_agent", parameters=_MESSAGE_PARAMETERS, description=(
-            "Send guidance to a running child, or continue a completed child with a follow-up task. Pass an "
-            "empty child_id to list children and their status. Do not poll: results arrive automatically."))
+            "Talk to a child agent started with spawn_agent. Send guidance or a correction to a running child, "
+            "or give a completed child a follow-up task so it keeps its context instead of starting over. Pass "
+            "an empty child_id to list children as JSON with their status. A failed or cancelled child cannot "
+            "be continued; spawn a new one. Do not poll: results arrive automatically."))
