@@ -126,9 +126,44 @@ def test_new_session_resets_top_bar_and_footer(monkeypatch: pytest.MonkeyPatch, 
             assert task.cancelled()
             assert app._session_artifacts == {}
             assert app._ui_state.metrics.model_costs == {}
+            assert not any(screen.__class__.__name__ == "ArtifactsScreen" for screen in app.screen_stack)
 
             app.reset_session_chrome(SessionChrome(context_limit=CONTEXT_LIMIT, tokens_used=30_000, costs={"m": 0.5}))
             topbar, footer = bars(app)
             assert "30% context" in footer and "$0.50" in footer
+
+    asyncio.run(_run())
+
+
+def test_clear_dismisses_previous_artifact_view(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """``/clear`` keeps the session's artifact registry but closes its stale modal."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+    harness = FakeHarness()
+    async def shutdown() -> None:
+        return None
+
+    agent = SimpleNamespace(
+        session_id="old-session", harness=harness, learning_loop=None, session_store=None,
+        session_costs=lambda _session_id: {}, shutdown=shutdown,
+    )
+
+    async def _run() -> None:
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            app._agent = agent
+            await fill_session(app, harness, tmp_path)
+            app.show_artifacts()
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ArtifactsScreen"
+            assert any(getattr(widget, "title", None) == "Report" for widget in app.screen.query(".artifact"))
+
+            await app._run_slash_command("/clear")
+            await pilot.pause()
+
+            assert app.screen.__class__.__name__ != "ArtifactsScreen"
+            assert not any(screen.__class__.__name__ == "ArtifactsScreen" for screen in app.screen_stack)
+            assert len(app._session_artifacts) == 1
+            assert "1 artifact" in bars(app)[0]
 
     asyncio.run(_run())
