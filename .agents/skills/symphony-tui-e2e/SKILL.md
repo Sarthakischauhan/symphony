@@ -29,12 +29,16 @@ uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --size 100x32
 
 # Dynamic model catalog discovery using live https://models.dev/api.json data
 uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario dynamic-models --size 110x34 --output artifacts/tui-e2e-models
+
+# A background job started with on_close=wake continues the idle session (offline scripted provider)
+uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario wake --size 110x34 --output artifacts/tui-e2e-wake
 ```
 
 - `subagent` starts `CodingAgentApp` on a PTY, submits a prompt, opens the subagent inspector, verifies the visible child model and recorded provider requests, and prints the MP4 path and versioned HTML player folder.
+- `wake` submits a prompt whose scripted reply starts a real `sleep 3; echo build-ok` background job with `on_close: "wake"`, waits for that run to finish, then verifies that the job's exit notice, the `Background work finished · continuing` notice and an automatic reply appear without another prompt, and that the third provider request carried the job's inbox report.
 - `dynamic-models` unregisters the latest Astra and Gemini 4 models before launch, lets `CodingAgentApp`'s real background subprocess fetch live `https://models.dev/api.json` data, drives `/model` filtering and switching in the PTY, submits a prompt on `openai:gpt-6.2-astra` (scripted LLM reply), and outputs an MP4 + HTML player.
 
-Both require macOS/Linux, Pyte, Pillow and `ffmpeg`; use `uv sync --all-packages` if workspace packages are missing. The script enforces `.mp4`-only video output and rejects `.gif` targets or `.gif` files in the player folder.
+All require macOS/Linux, Pyte, Pillow and `ffmpeg`; use `uv sync --all-packages` if workspace packages are missing. The script enforces `.mp4`-only video output and rejects `.gif` targets or `.gif` files in the player folder.
 
 To test another scenario, copy or adapt `scripts/drive_tui.py`: replace its scripted response, prompt, keystrokes and visible assertions with those for the requested flow. Use a separate `--output` directory to preserve earlier evidence. Do not set private widget state to simulate user actions. Keep error paths nonzero, save the last screen, and clean up the process.
 

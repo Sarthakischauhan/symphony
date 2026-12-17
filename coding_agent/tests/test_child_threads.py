@@ -30,7 +30,7 @@ def test_running_child_takes_replies_and_refuses_a_fork(tmp_path: Path) -> None:
         assert await agent.child_threads() == [thread]
         await agent.message_child(child_id, "Focus on tests")
         child = agent.harness.child_tasks[child_id].child
-        assert child.drain_user_inputs() == ["Focus on tests"]
+        assert (await child.inbox.stats()).waking == 1
         with pytest.raises(ChildRunning):
             await agent.fork_child(child_id)
         with pytest.raises(ValueError):

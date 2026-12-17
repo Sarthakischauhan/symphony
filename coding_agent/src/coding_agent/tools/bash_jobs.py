@@ -1,11 +1,3 @@
-"""Background bash jobs that wake the agent through the harness child inbox.
-
-Each job is registered in ``harness.child_tasks`` as a ``ChildTask`` whose task
-is the exit watcher. On exit one bounded message lands in
-``harness._child_results`` and is injected on the next turn; live jobs do not
-hold the current run open.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,14 +6,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from core_ai.types import Message
-from core_harness import ChildTask
+from core_harness import ChildTask, InboxItem
 
 from coding_agent.tools.bash import decode_capped, stop_process_group
 
 WAKE_TAIL_BYTES = 2048
 # A distinct status keeps jobs out of the running-subagent concurrency count.
 JOB_STATUS = "background"
+CLOSE_POLICIES = ("notify", "wake")
 
 
 def log_tail(path: Path, cap: int) -> str:
@@ -40,6 +32,7 @@ class BashJobs:
         self.harness: Any = None
         self.procs: dict[str, asyncio.subprocess.Process] = {}
         self.logs: dict[str, Path] = {}
+        self.stopped: set[str] = set()
 
     def bind(self, harness: Any) -> None:
         self.harness = harness
@@ -48,10 +41,12 @@ class BashJobs:
         """Live jobs as ``{job_id: pid}``; the pid is also the job's process-group id."""
         return {job_id: proc.pid for job_id, proc in self.procs.items() if proc.returncode is None}
 
-    async def start(self, command: str, cwd: Path) -> str:
+    async def start(self, command: str, cwd: Path, *, on_close: str = "notify") -> str:
         if self.harness is None:
             return "error: background jobs need an agent harness"
-        job_id = uuid.uuid4().hex[:8]
+        if on_close not in CLOSE_POLICIES:
+            return f"error: on_close must be one of {', '.join(CLOSE_POLICIES)}"
+        job_id = uuid.uuid4().hex[:12]
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log_path = self.log_dir / f"{job_id}.log"
         try:
@@ -68,15 +63,18 @@ class BashJobs:
             return f"error: failed to run command: {exc}"
         self.procs[job_id], self.logs[job_id] = proc, log_path
         record = ChildTask(
-            job_id, self.harness.agent_id, str(self.harness.session_id or ""), f"bash:{command[:80]}", status=JOB_STATUS
+            job_id, self.harness.agent_id, self.harness.current_session_id, f"bash:{command[:80]}", status=JOB_STATUS
         )
-        record.task = asyncio.create_task(self._watch(record, proc, log_path), name=f"bash-job:{job_id}")
+        wake = on_close == "wake"
+        record.task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
         self.harness.child_tasks[job_id] = record
         await asyncio.sleep(0)  # enter the watcher so a cancel always reaches its cleanup
-        return (
-            f"started background job {job_id}\nlog: {log_path}\n"
-            "Its exit status and output tail will be delivered on the next turn after it ends; do not poll."
+        delivery = (
+            "When it exits, its exit status and output tail are delivered and the session continues automatically."
+            if wake
+            else "Its exit status and output tail are delivered with your next turn after it exits."
         )
+        return f"started background job {job_id}\nlog: {log_path}\n{delivery} Do not poll."
 
     def output(self, job_id: str, cap: int) -> str:
         if job_id not in self.procs:
@@ -88,29 +86,57 @@ class BashJobs:
     async def stop(self, job_id: str) -> str:
         if job_id not in self.procs:
             return f"error: unknown background job {job_id!r}"
+        self.stopped.add(job_id)
         await stop_process_group(self.procs[job_id])
         return f"stopped background job {job_id}"
 
-    async def _watch(self, record: ChildTask, proc: asyncio.subprocess.Process, log_path: Path) -> None:
+    async def _watch(
+        self, record: ChildTask, proc: asyncio.subprocess.Process, log_path: Path, *, wake: bool
+    ) -> None:
         started = time.monotonic()
         try:
             await asyncio.wait_for(proc.wait(), timeout=self.max_seconds)
-            status = f"exit={proc.returncode}"
+            stopped = record.child_id in self.stopped
+            outcome, status = ("stopped", "stopped") if stopped else ("exit", f"exit={proc.returncode}")
         except TimeoutError:
             await stop_process_group(proc)
-            status = f"timed out (max_background_seconds={self.max_seconds})"
+            outcome, status = "timeout", f"timed out (max_background_seconds={self.max_seconds})"
         except asyncio.CancelledError:
             await stop_process_group(proc)
             record.status = "cancelled"
+            await self._report(record, proc, log_path, started, "cancelled", "cancelled", wake=False)
             raise
         record.status = "completed"
-        tail = log_tail(log_path, WAKE_TAIL_BYTES)
-        self.harness._child_results.append(
-            Message(
-                role="user",
+        await self._report(record, proc, log_path, started, outcome, status, wake=wake and outcome != "stopped")
+
+    async def _report(
+        self,
+        record: ChildTask,
+        proc: asyncio.subprocess.Process,
+        log_path: Path,
+        started: float,
+        outcome: str,
+        status: str,
+        *,
+        wake: bool,
+    ) -> None:
+        elapsed = time.monotonic() - started
+        await self.harness.inbox.post(
+            InboxItem(
+                session_id=record.session_id,
+                kind="job",
+                source_id=record.child_id,
+                key=f"job:{record.child_id}:closed",
+                wake=wake,
                 content=(
-                    f"Background job {record.child_id} {status} after {time.monotonic() - started:.1f}s. "
-                    f"Last output:\n{tail}\nFull log: {log_path}"
+                    f"Background job {record.child_id} {status} after {elapsed:.1f}s. "
+                    f"Last output:\n{log_tail(log_path, WAKE_TAIL_BYTES)}\nFull log: {log_path}"
                 ),
+                payload={
+                    "status": outcome,
+                    "exit_code": proc.returncode,
+                    "elapsed_seconds": round(elapsed, 1),
+                    "log_path": str(log_path),
+                },
             )
         )

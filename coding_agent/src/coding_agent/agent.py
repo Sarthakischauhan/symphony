@@ -16,6 +16,7 @@ from core_harness import (
     CoreHarness,
     HarnessConfig,
     HarnessResult,
+    InboxAddon,
     Persistence,
     Tool,
 )
@@ -37,6 +38,7 @@ from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
+from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.child_threads import ChildThreads
 from coding_agent.config.personalities import compose_system_prompt
@@ -184,6 +186,11 @@ class CodingAgent(ChildThreads):
         )
         if self.artifacts is not None:
             addons.append(self.artifacts)
+        self.inbox_store: Optional[SqliteInboxStore] = (
+            SqliteInboxStore(inbox_path()) if isinstance(self.persistence, JsonlPersistence) else None
+        )
+        if self.inbox_store is not None:
+            addons.append(InboxAddon(self.inbox_store))
         from coding_agent.tools.artifacts import ArtifactTool
         for tool in self.tools:
             if isinstance(tool, ArtifactTool):
@@ -335,7 +342,7 @@ class CodingAgent(ChildThreads):
 
     async def run(
         self,
-        user_input: Content,
+        user_input: Optional[Content] = None,
         *,
         conversation: Optional[List[Message]] = None,
         session_id: Optional[str] = None,
@@ -352,7 +359,7 @@ class CodingAgent(ChildThreads):
 
     async def _run_turns(
         self,
-        user_input: Content,
+        user_input: Optional[Content],
         *,
         conversation: Optional[List[Message]] = None,
         session_id: Optional[str] = None,
@@ -373,7 +380,7 @@ class CodingAgent(ChildThreads):
                 for tool in self.tools:
                     if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
                         tool.learning_store = self.learning_store
-        task_text = text_from_content(user_input)
+        task_text = "" if user_input is None else text_from_content(user_input)
         self.apply_system_prompt()
 
         if not self.goal:
@@ -418,8 +425,11 @@ class CodingAgent(ChildThreads):
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
+        await self.harness.inbox.close()
         await self.shutdown_learning()
         await self.registry.aclose()
+        if self.inbox_store is not None:
+            self.inbox_store.close()
 
     async def compact_conversation(self) -> tuple[int, int]:
         state = self.harness.state

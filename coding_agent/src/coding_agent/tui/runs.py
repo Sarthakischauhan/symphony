@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from textual import work
+from textual.worker import WorkerCancelled, WorkerFailed
 
 from coding_agent.tui.chrome import (
     SessionChrome,
@@ -83,6 +84,10 @@ class TurnSurface:
         resumed = Notice(f"Resumed session · {self._agent.session_id}")
         await self.query_one("#transcript", TranscriptScroll).restore([*rows, resumed])
         await self.restore_subagents()
+        pending = (await self._agent.harness.inbox.stats()).pending
+        if pending:
+            noun = "result is" if pending == 1 else "results are"
+            self.add_notice(f"{pending} background {noun} waiting · delivered with your next message")
 
     def _collect_run_events(self, payload: Mapping[str, Any]) -> None:
         if self._agent is None:
@@ -162,8 +167,19 @@ class TurnSurface:
 
     on_control_plane_event = on_harness_event
 
+    async def run_automatically(self, session_id: str) -> bool:
+        agent = self._agent
+        if agent is None or session_id != agent.session_id or self._busy or self._pending_question_id is not None:
+            return False
+        self._begin_turn(Notice("Background work finished · continuing"))
+        try:
+            await self.run_agent(None).wait()
+        except (WorkerCancelled, WorkerFailed):
+            pass
+        return True
+
     @work(exclusive=True, group="run_agent")
-    async def run_agent(self, user_input: Content) -> None:
+    async def run_agent(self, user_input: Optional[Content]) -> None:
         from core_harness import HarnessCancelled, HarnessLimitExceeded
 
         generation = self._run_generation
@@ -211,8 +227,10 @@ class TurnSurface:
             prompt.disabled = False
             self._update_composer_hint()
             prompt.focus()
+            if self._agent is not None and not child_question_pending:
+                self._agent.harness.inbox.poke()
 
-    async def _run_agent_turn(self, user_input: Content) -> HarnessResult:
+    async def _run_agent_turn(self, user_input: Optional[Content]) -> HarnessResult:
         assert self._agent is not None
         result = await self._agent.run(user_input)
         return result

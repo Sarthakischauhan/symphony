@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from fake_inbox import FakeInbox
 from types import SimpleNamespace
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
@@ -20,7 +21,7 @@ class _RestoredAgent(ChildThreads):
     def __init__(self, store: JsonlPersistence) -> None:
         self.persistence = self.session_store = store
         self.session_id = "parent-session"
-        self.harness = SimpleNamespace(child_tasks={}, shutdown_children=_no_children)
+        self.harness = SimpleNamespace(child_tasks={}, shutdown_children=_no_children, inbox=FakeInbox())
         self.shutdown = _no_children
 
 

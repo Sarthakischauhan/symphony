@@ -154,6 +154,35 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
 
+### Background work
+
+A background subagent or a background `bash` job keeps running after the agent
+answers. When one finishes, its result reaches the agent in one of two ways:
+
+- **It continues the session.** A background subagent's result, and a `bash`
+  job the agent started with `on_close: "wake"`, start a new run when the
+  session is idle. A notice reads `Background work finished · continuing`, and
+  the run streams in the transcript like any other. Several results that are
+  already waiting arrive together in one run.
+- **It waits for your next message.** A `bash` job started without
+  `on_close: "wake"` (the default), or a job you or the agent stopped, shows a
+  notice such as `Background job 3f2a1c9b7d10 exited 0 · delivered with the next turn`.
+  The agent sees the result when you next send a message.
+
+If a run is already going, the result joins it at the next model turn instead.
+An automatic run uses the same approval rules and limits as one you start.
+After five automatic runs in a row, or after a run that was cancelled, failed
+or hit a limit, Symphony stops continuing on its own and shows how many results
+are waiting; your next message delivers them. Set `harness.inbox_wake_budget`
+in the [settings file](#settings-file) to change the five, or to `0` to never
+continue automatically.
+
+Results wait only while Symphony is open; nothing watches for them after you
+close it, and closing stops your background jobs and subagents. A result that
+arrived but was not delivered is kept, and when you reopen the conversation a
+notice says how many are waiting. They are delivered with your next message,
+not run automatically.
+
 ### Continue a conversation
 
 Use `/new` to start a fresh session. Click a recent conversation on the start screen to reopen it, or launch with `--resume` to choose any saved session. A conversation open in another Symphony window cannot be reopened until that window moves on. Session storage and recovery behavior are documented in [Sessions](#sessions).
@@ -310,6 +339,11 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
+
+Background results that have not reached the agent yet are kept in
+`~/.symphony/inbox/inbox.sqlite3`, one row per result, keyed by session. The
+folder is private to your user. A delivered row is deleted after 30 days; the
+conversation keeps its own copy.
 
 Sessions saved by releases before this format live outside `v2/` and are not opened; delete them when you no longer need them. Do not edit active session files by hand.
 

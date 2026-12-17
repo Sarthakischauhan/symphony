@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fake_inbox import FakeInbox
 from rich.console import Console
 
 from coding_agent.tui.app import CodingAgentApp
@@ -38,15 +39,13 @@ class FakeHarness:
         self.session_id = "old-session"
         self.child_tasks: dict[str, ChildTask] = {}
         self.state = SimpleNamespace(context_limit=lambda _model: CONTEXT_LIMIT)
+        self.inbox = FakeInbox()
 
     async def shutdown_children(self) -> None:
         tasks = [record.task for record in self.child_tasks.values() if record.task is not None]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-
-    def drain_child_results(self) -> list[Any]:
-        return []
 
     def submit(self, op: object) -> bool:
         del op

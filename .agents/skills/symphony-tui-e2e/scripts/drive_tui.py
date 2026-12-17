@@ -25,6 +25,10 @@ CHILD = "Inspect auth and report the result."
 PARENT_MODEL = "openai:gpt-5.6-luna"
 CHILD_MODEL = "openai:gpt-5.6-sol"
 
+WAKE_PROMPT = "Run the slow build in the background and check it."
+WAKE_COMMAND = "sleep 3; echo build-ok"
+WAKE_REPLY = "The background build finished with exit 0 and printed build-ok."
+
 DYNAMIC_PROMPT = "Verify live Astra model routing."
 DYNAMIC_START_MODEL = "openai:gpt-5.6-luna"
 DYNAMIC_TARGETS = (
@@ -114,6 +118,7 @@ def child_subagent(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI and inject only a deterministic provider."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
     from scripted_registry import ScriptedRegistry, first_user_text
@@ -142,14 +147,64 @@ def child_subagent(workspace: Path, log: Path) -> None:
             sink=kwargs["sink"], config=kwargs["config"],
         )
 
-    tui_app.build_agent = build_agent
+    tui_app.build_agent = agent_module.build_agent = build_agent
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
+
+
+def child_wake(workspace: Path, log: Path) -> None:
+    sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
+    from coding_agent.tui import app as tui_app
+    from core_ai.content import text_from_content
+    from core_ai.models import list_models
+    from core_ai.types import StreamEvent
+    from core_harness import parse_envelope
+    from scripted_registry import ScriptedRegistry, first_user_text
+
+    class Registry(ScriptedRegistry):
+        def __init__(self):
+            super().__init__({WAKE_PROMPT: [[("bash", {
+                "command": WAKE_COMMAND, "background": True, "on_close": "wake",
+            })]]})
+
+        def namespaces(self):
+            return ("openai",)
+
+        def models(self, provider=None):
+            return list_models(provider)
+
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            last = messages[-1] if messages else None
+            envelope = parse_envelope(text_from_content(last.content)) if last and last.role == "user" else None
+            with log.open("a", encoding="utf-8") as output:
+                output.write(json.dumps({
+                    "prompt": first_user_text(messages), "model": model_id,
+                    "inbox": envelope[1] if envelope else None,
+                }) + "\n")
+            if envelope is not None:
+                self.calls.append(list(messages))
+                yield StreamEvent(type="text_delta", delta=WAKE_REPLY)
+                yield StreamEvent(type="done")
+                return
+            async for event in super().stream(model_id, messages, tools, **kwargs):
+                yield event
+
+    def build_agent(**kwargs):
+        return CodingAgent(
+            registry=Registry(), model_id=PARENT_MODEL, workspace=workspace,
+            sink=kwargs["sink"], config=kwargs["config"],
+        )
+
+    tui_app.build_agent = agent_module.build_agent = build_agent
+    tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False, unattended=True).run()
 
 
 def child_dynamic_models(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI with real live models.dev background discovery."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import get_model, list_models, unregister_model
     from scripted_registry import ScriptedRegistry, first_user_text
@@ -192,7 +247,7 @@ def child_dynamic_models(workspace: Path, log: Path) -> None:
             sink=kwargs["sink"], config=kwargs["config"],
         )
 
-    tui_app.build_agent = build_agent
+    tui_app.build_agent = agent_module.build_agent = build_agent
     try:
         tui_app.CodingAgentApp(workspace=workspace, model_id=DYNAMIC_START_MODEL, enable_learning=False).run()
     finally:
@@ -374,6 +429,101 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
     return 0
 
 
+def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-wake-") as tmp:
+        root = Path(tmp)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "requests.jsonl"
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        proc = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--child", "wake", str(workspace), str(log)],
+            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
+        )
+        os.close(slave)
+        screen = pyte.Screen(cols, rows)
+        stream = pyte.ByteStream(screen)
+        face = font()
+        frames = root / "frames"
+        frames.mkdir()
+        captures: list[str] = []
+        seen: set[str] = set()
+        state = "startup"
+        start = time.monotonic()
+        last_frame = 0.0
+        last_action = start
+        try:
+            while time.monotonic() - start < args.timeout:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        data = b""
+                    if data:
+                        stream.feed(data)
+                now = time.monotonic()
+                text = "\n".join(screen.display)
+                if now - last_frame >= 0.2:
+                    render(screen, face).save(frames / f"{len(captures):05}.png")
+                    captures.append(text)
+                    last_frame = now
+                for marker in ("all done", "exited 0 · continuing automatically",
+                               "Background work finished · continuing", "build-ok"):
+                    if marker in text:
+                        seen.add(marker)
+                if state == "startup" and "Ask Symphony" in text and now - start > 1:
+                    os.write(master, WAKE_PROMPT.encode() + b"\r")
+                    state, last_action = "first_run", now
+                elif state == "first_run" and "all done" in text:
+                    state, last_action = "idle", now
+                elif state == "idle" and "continuing automatically" in text:
+                    state, last_action = "woken", now
+                elif state == "woken" and WAKE_REPLY[:40] in text.replace("\n", " "):
+                    if now - last_action > 2:
+                        break
+                if proc.poll() is not None:
+                    raise RuntimeError(f"TUI exited unexpectedly ({proc.returncode}):\n{text}")
+            else:
+                raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
+            requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            assert len(requests) == 3, requests
+            assert requests[0]["inbox"] is None and requests[1]["inbox"] is None
+            assert "build-ok" in requests[2]["inbox"] and "exit=0" in requests[2]["inbox"]
+            assert {"all done", "exited 0 · continuing automatically", "Background work finished · continuing"} <= seen
+            (output / "wake.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
+            video = encode_mp4(frames, output / "wake.mp4")
+            artifact, version = publish_html_player(
+                output,
+                video,
+                title="Symphony TUI: background job wakes the idle session",
+                subtitle=(
+                    "Real TUI on a pseudo-terminal recorded as MP4. A real background bash job started with "
+                    "on_close=wake exits after the run ends, and the session continues on its own; model replies "
+                    "use a scripted provider."
+                ),
+                artifact_name="tui-e2e-wake",
+            )
+            print(json.dumps({
+                "scenario": "wake",
+                "format": "mp4",
+                "video": str(video),
+                "artifact": str(artifact),
+                "version": version,
+                "frames": len(captures),
+                "requests": requests,
+                "visible": sorted(seen),
+            }, indent=2))
+        except Exception:
+            (output / "wake-failure.txt").write_text(f"state: {state}\n\n" + "\n".join(screen.display), encoding="utf-8")
+            raise
+        finally:
+            _terminate_child(proc, master)
+            os.close(master)
+    return 0
+
+
 def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-models-") as tmp:
         root = Path(tmp)
@@ -524,7 +674,7 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("subagent", "dynamic-models"), default="subagent")
+    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake"), default="subagent")
     parser.add_argument("--size", default="100x32")
     parser.add_argument("--timeout", type=float, default=35, help="Scenario deadline in seconds")
     parser.add_argument("--output", type=Path, default=Path("artifacts/tui-e2e"))
@@ -534,6 +684,8 @@ def main() -> int:
         scenario_name, workspace_arg, log_arg = args.child
         if scenario_name == "dynamic-models":
             child_dynamic_models(Path(workspace_arg), Path(log_arg))
+        elif scenario_name == "wake":
+            child_wake(Path(workspace_arg), Path(log_arg))
         else:
             child_subagent(Path(workspace_arg), Path(log_arg))
         return 0
@@ -549,6 +701,8 @@ def main() -> int:
         raise RuntimeError("ffmpeg is required to encode the MP4 terminal recording")
     if args.scenario == "dynamic-models":
         return _run_dynamic_models(args, cols, rows, output)
+    if args.scenario == "wake":
+        return _run_wake(args, cols, rows, output)
     return _run_subagent(args, cols, rows, output)
 
 

@@ -254,6 +254,9 @@ async def reload_project(app: CodingAgentApp) -> None:
         app.query_one("#topbar").set_context(app.workspace, model_id)
         app._set_status("")
         app.invalidate_workspace_caches()
+        if previous_agent is not None:
+            await previous_agent.harness.inbox.close()
+        reloaded_agent.harness.inbox.serve(app)
         app.add_update("Configuration reloaded.")
         surface = reloaded_agent.user_addons.surface
         app.add_notice(f"Addons: {tool_change_notice(previous_addons, surface.tool_names)}")
@@ -269,7 +272,6 @@ async def start_new_session(app: CodingAgentApp) -> None:
     agent = app._agent
     assert agent is not None
     await agent.harness.shutdown_children()
-    agent.harness.drain_child_results()
     session_id = str(uuid.uuid4())
     app.session_id = session_id
     agent.bind_session(session_id)
@@ -315,7 +317,6 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
         app.add_notice("That conversation is open in another Symphony window.", "warning")
         return
     await agent.harness.shutdown_children()
-    agent.harness.drain_child_results()
     app.session_id = session_id
     agent.bind_session(session_id)
     app._ui_state.model_id = agent.harness.model_id

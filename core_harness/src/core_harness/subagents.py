@@ -19,6 +19,7 @@ from core_ai.types import Content, Message
 
 from core_harness.addons import Addon
 from core_harness.events import EventSink
+from core_harness.inbox import InboxItem
 from core_harness.types import HarnessCancelled, HarnessLimitExceeded, HarnessResult, Tool, UserInput, \
     current_tool_call_id
 
@@ -79,6 +80,7 @@ class ChildTask:
     current_tool: str = ""
     last_output_at: float = 0.0
     stalled: bool = False
+    runs: int = 0
 
     def snapshot(self) -> dict[str, Any]:
         elapsed = round((self.finished_at or time.monotonic()) - self.started_at, 1) if self.started_at else 0
@@ -132,9 +134,12 @@ async def run_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content
     return result
 
 
-def _post_child_result(parent: "CoreHarness", text: str) -> None:
-    parent._child_results.append(Message(role="user", content=text))
-    parent._child_result_ready.set()
+async def report_child(parent: "CoreHarness", record: ChildTask, text: str, *, event: str, wake: bool) -> None:
+    await parent.inbox.post(InboxItem(
+        session_id=record.identity.parent_session_id or parent.current_session_id, kind="subagent",
+        source_id=record.child_id, content=text, wake=wake,
+        key=f"subagent:{record.child_id}:{record.runs}:{event}",
+        payload={"event": event, "status": record.status, "label": record.label, "run": record.runs}))
 
 
 async def start_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content,
@@ -153,6 +158,8 @@ async def continue_child(parent: "CoreHarness", record: ChildTask, prompt: Conte
         raise ValueError("child is still running")
     now = time.monotonic()
     record.status, record.output_text, record.current_tool, record.stalled = "running", "", "", False
+    record.runs += 1
+    stalls = 0
     record.started_at = record.last_output_at = now
     record.finished_at = 0.0
 
@@ -167,14 +174,16 @@ async def continue_child(parent: "CoreHarness", record: ChildTask, prompt: Conte
             record.current_tool, record.stalled = "", False
 
     async def watch_for_stalls() -> None:
+        nonlocal stalls
         while True:
             await asyncio.sleep(STALL_POLL_SECONDS)
             silent = time.monotonic() - record.last_output_at
             if record.current_tool == "bash" and not record.stalled and silent >= STALL_SECONDS:
                 record.stalled = True
+                stalls += 1
                 notice = (f"Subagent {record.label} ({record.child_id}) bash command has produced "
                           f"no output for {STALL_SECONDS:g} seconds.")
-                _post_child_result(parent, notice)
+                await report_child(parent, record, notice, event=f"stalled:{stalls}", wake=False)
                 await parent.emit("child_progress", {"child_id": record.child_id, "message": notice,
                                                      **record.snapshot()})
 
@@ -196,24 +205,12 @@ async def continue_child(parent: "CoreHarness", record: ChildTask, prompt: Conte
             await asyncio.gather(watcher, return_exceptions=True)
             unsubscribe()
             record.finished_at, record.current_tool = time.monotonic(), ""
-            _post_child_result(parent, f"Subagent {record.label} ({record.child_id}) {record.status}.\n"
-                                       f"{record.output_text}")
+            await report_child(parent, record, f"Subagent {record.label} ({record.child_id}) {record.status}.\n"
+                                               f"{record.output_text}",
+                               event="finished", wake=record.status != "cancelled")
 
     record.task = asyncio.create_task(run(), name=f"subagent:{record.child_id}")
     await asyncio.sleep(0)
-
-
-async def wait_for_child_result(parent: "CoreHarness", timeout: float | None) -> None:
-    """Wait until any background child finishes or posts a result, or ``timeout`` passes."""
-    tasks = {record.task for record in parent.child_tasks.values() if record.task and not record.task.done()}
-    if not tasks or parent._child_results:
-        return
-    waiter = asyncio.create_task(parent._child_result_ready.wait())
-    try:
-        await asyncio.wait(tasks | {waiter}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        waiter.cancel()
-        await asyncio.gather(waiter, return_exceptions=True)
 
 
 # --- the add-on -----------------------------------------------------------------------
@@ -312,7 +309,7 @@ class SubagentAddon(Addon):
         identity = ChildIdentity(
             agent_id=str(uuid.uuid4()), parent_id=parent.agent_id, spawn_depth=parent.spawn_depth + 1, label=label,
             prompt_text=text_from_content(prompt), sink=config.sink or parent.sink,
-            parent_session_id=parent._active_session_id or parent.session_id or "",
+            parent_session_id=parent.current_session_id,
             tool_call_id=current_tool_call_id.get(),
         )
         child = self.build_child(parent, identity, config=config)
