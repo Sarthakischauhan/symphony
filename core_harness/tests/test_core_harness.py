@@ -1207,6 +1207,107 @@ def test_cancelling_the_run_task_stops_harness() -> None:
     assert sink.events[-1].event_type == "run_summary"
 
 
+def test_cut_off_stream_keeps_partial_text_and_reports_interruption() -> None:
+    class CutOffRegistry:
+        async def stream(self, model_id, messages, tools):
+            del model_id, messages, tools
+            yield StreamEvent(type="text_delta", delta="partial reply")
+
+    sink = EventSink()
+    harness = CoreHarness(
+        registry=CutOffRegistry(),  # type: ignore[arg-type]
+        model_id="fake:test-model",
+        system_prompt="system",
+        config=HarnessConfig(context_limits={"fake:test-model": 100}),
+        sink=sink,
+    )
+
+    result = asyncio.run(harness.run("continue the thought"))
+
+    interrupted = next(event for event in sink.events if event.event_type == "response_interrupted")
+    assert interrupted.payload["reason"] == "stream_ended"
+    assert interrupted.payload["message"] == (
+        "The response stream ended early. The response above may be incomplete."
+    )
+    assert "outage" not in interrupted.payload["message"].lower()
+    assert result.output_text == "partial reply"
+    assert _last_terminal(sink.events).event_type == "run_completed"
+
+
+def test_sleep_during_response_names_sleep_not_a_provider() -> None:
+    class SleepRegistry:
+        async def stream(self, model_id, messages, tools):
+            del model_id, messages, tools
+            yield StreamEvent(type="text_delta", delta="before sleep")
+            raise ConnectionError("computer went to sleep")
+
+    sink = EventSink()
+    harness = CoreHarness(
+        registry=SleepRegistry(),  # type: ignore[arg-type]
+        model_id="fake:test-model",
+        system_prompt="system",
+        config=HarnessConfig(context_limits={"fake:test-model": 100}),
+        sink=sink,
+    )
+
+    result = asyncio.run(harness.run("go"))
+
+    interrupted = next(event for event in sink.events if event.event_type == "response_interrupted")
+    assert interrupted.payload["reason"] == "sleep"
+    assert interrupted.payload["message"].startswith("Your computer went to sleep mid-response.")
+    assert "may be incomplete" in interrupted.payload["message"]
+    assert result.output_text == "before sleep"
+    assert not any(event.event_type == "run_failed" for event in sink.events)
+
+
+def test_provider_incomplete_event_reports_the_visible_response() -> None:
+    class IncompleteRegistry:
+        async def stream(self, model_id, messages, tools):
+            del model_id, messages, tools
+            yield StreamEvent(type="text_delta", delta="cut off")
+            yield StreamEvent(type="incomplete", incomplete_reason="max_output_tokens")
+            yield StreamEvent(type="done")
+
+    sink = EventSink()
+    harness = CoreHarness(
+        registry=IncompleteRegistry(),  # type: ignore[arg-type]
+        model_id="fake:test-model",
+        system_prompt="system",
+        config=HarnessConfig(context_limits={"fake:test-model": 100}),
+        sink=sink,
+    )
+
+    result = asyncio.run(harness.run("go"))
+
+    interrupted = next(event for event in sink.events if event.event_type == "response_interrupted")
+    assert interrupted.payload["reason"] == "stream_ended"
+    assert "may be incomplete" in interrupted.payload["message"]
+    assert "max_output_tokens" not in interrupted.payload["message"]
+    assert result.output_text == "cut off"
+
+
+def test_connection_drop_before_output_still_fails_the_run() -> None:
+    class DropRegistry:
+        async def stream(self, model_id, messages, tools):
+            del model_id, messages, tools
+            raise ConnectionError("connection reset")
+            yield StreamEvent(type="done")
+
+    sink = EventSink()
+    harness = CoreHarness(
+        registry=DropRegistry(),  # type: ignore[arg-type]
+        model_id="fake:test-model",
+        system_prompt="system",
+        config=HarnessConfig(context_limits={"fake:test-model": 100}),
+        sink=sink,
+    )
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(harness.run("go"))
+    assert not any(event.event_type == "response_interrupted" for event in sink.events)
+    assert _last_terminal(sink.events).event_type == "run_failed"
+
+
 def test_e2e_two_tool_loop_answers_three_times_five() -> None:
     """Full loop: call_tool_a → call_tool_b → answer 3 * 5 as a number only."""
     registry = TwoToolLoopRegistry()

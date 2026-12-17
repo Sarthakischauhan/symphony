@@ -223,6 +223,9 @@ class StreamedTurn:
     provider_state: Optional[Dict[str, Any]] = None
     pending_calls: Dict[int, PendingToolCall] = field(default_factory=dict)
     saw_usage: bool = False
+    saw_done: bool = False
+    incomplete_reason: Optional[str] = None
+    interruption: Optional[str] = None
     attempt_usage: UsageTotals = field(default_factory=UsageTotals)
     budget_tokens: int = 0
     estimated_message_tokens: int = 0
@@ -426,15 +429,33 @@ class _Run:
                         first_output_ms = round((time.monotonic() - turn_started) * 1000)
                     await dispatch_stream_event(event, turn=self.turn, usage=self.usage, streamed=streamed,
                                                 emit=h.emit, model_id=str(h.model_id or ""))
+                if streamed.saw_done:
+                    if streamed.incomplete_reason:
+                        streamed.interruption = streamed.interruption or "stream_ended"
+                    break
+                streamed.interruption = streamed.interruption or "stream_ended"
                 break
+            except asyncio.CancelledError:
+                raise
             except RequestTooLargeError:
                 reduced = reduce_request(projected) if not saw_event and attempt < 3 else None
                 if reduced is None:
                     raise
                 request = reduced
+                streamed.interruption = None
                 await h.emit("model_retry_scheduled", {"turn": self.turn, "retry_after": 0.0,
                     "attempt": attempt + 1, "reason": "request_too_large", "resets_stream": False,
                     "message": "Request too large; retrying with a smaller projection. Original conversation is retained."})
+            except Exception as exc:
+                if isinstance(exc, (HarnessCancelled, HarnessLimitExceeded)) or not _started_response(streamed):
+                    raise
+                streamed.interruption = _interruption_reason(exc)
+                break
+        if streamed.interruption and _started_response(streamed):
+            await h.emit("response_interrupted", {
+                "turn": self.turn, "reason": streamed.interruption,
+                "message": _interruption_message(streamed.interruption),
+            })
         estimate = estimate_prompt_tokens(projected)
         streamed.estimated_message_tokens = estimate
         if not streamed.saw_usage:
@@ -642,7 +663,8 @@ async def dispatch_stream_event(event: StreamEvent, *, turn: int, usage: UsageTo
     elif kind == "retry":
         if event.retry_resets_stream:
             usage.add(streamed.attempt_usage, -1)
-            streamed.assistant_text, streamed.saw_usage = "", False
+            streamed.assistant_text, streamed.saw_usage, streamed.saw_done = "", False, False
+            streamed.incomplete_reason = streamed.interruption = None
             streamed.reasoning_texts.clear()
             streamed.pending_calls.clear()
             streamed.provider_state = None
@@ -652,6 +674,11 @@ async def dispatch_stream_event(event: StreamEvent, *, turn: int, usage: UsageTo
                                              "attempt": event.retry_attempt or 1,
                                              "reason": event.retry_reason or "rate_limit",
                                              "resets_stream": event.retry_resets_stream})
+    elif kind == "incomplete":
+        streamed.incomplete_reason = event.incomplete_reason or "incomplete"
+    elif kind == "done":
+        streamed.saw_done = True
+        streamed.interruption = None
     elif kind == "usage":
         attempt = UsageTotals(prompt_tokens=event.prompt_tokens or 0, completion_tokens=event.completion_tokens or 0,
                               reasoning_tokens=event.reasoning_tokens or 0, total_tokens=event.total_tokens or 0)
@@ -665,6 +692,47 @@ async def dispatch_stream_event(event: StreamEvent, *, turn: int, usage: UsageTo
                          **{key: value or 0 for key, value in cache.items()})
         await emit("usage", {"turn": turn, **attempt.model_dump(), "cumulative_tokens": usage.total_tokens,
                              "estimated": False, **cache, "model_id": model_id, "session_cost": cost})
+
+
+def _started_response(streamed: StreamedTurn) -> bool:
+    return bool(streamed.assistant_text or streamed.reasoning_texts or streamed.pending_calls)
+
+
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    chain = [exc]
+    seen = {id(exc)}
+    current: Optional[BaseException] = exc
+    while current is not None:
+        nxt = current.__cause__ or current.__context__
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        chain.append(nxt)
+        current = nxt
+    return chain
+
+
+def _interruption_reason(exc: BaseException) -> str:
+    reason = ""
+    for item in _exception_chain(exc):
+        text = f"{type(item).__name__} {item}".lower()
+        if "sleep" in text or "suspend" in text:
+            return "sleep"
+        if not reason and "timeout" in text:
+            reason = "stalled"
+        elif not reason and any(token in text for token in ("connect", "reset", "closed", "broken", "protocol", "network")):
+            reason = "connection"
+    return reason or "connection"
+
+
+def _interruption_message(reason: str) -> str:
+    detail = {
+        "sleep": "Your computer went to sleep mid-response.",
+        "connection": "The connection dropped mid-response.",
+        "stalled": "The response stopped arriving.",
+        "stream_ended": "The response stream ended early.",
+    }.get(reason, "The response stream ended early.")
+    return f"{detail} The response above may be incomplete."
 
 
 def _pending_call(streamed: StreamedTurn, event: StreamEvent, turn: int) -> PendingToolCall:

@@ -894,6 +894,26 @@ Emitted on the parent's plane when a child finishes.
 }
 ```
 
+### `response_interrupted` (conditional)
+
+Emitted when an active model response stops before a complete assistant result,
+after the stream has already produced text, reasoning, or a tool call. The
+partial output is kept. `reason` is `sleep`, `connection`, `stalled`, or
+`stream_ended`. The message names that cause and says the visible response may
+be incomplete. It does not name a provider outage. The TUI shows the message
+and asks `continue ?` in the composer.
+
+```json
+{
+  "event_type": "response_interrupted",
+  "payload": {
+    "turn": 1,
+    "reason": "connection",
+    "message": "The connection dropped mid-response. The response above may be incomplete."
+  }
+}
+```
+
 ### `question_asked` (conditional)
 
 Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with

@@ -166,6 +166,7 @@ class ControlPlaneEventType(str, Enum):
     RUN_LIMIT_EXCEEDED = "run_limit_exceeded"
     TURN_STARTED = "turn_started"
     TURN_COMPLETED = "turn_completed"
+    RESPONSE_INTERRUPTED = "response_interrupted"
     TEXT_DELTA = "text_delta"
     REASONING_DELTA = "reasoning_delta"
     MODEL_RETRY_SCHEDULED = "model_retry_scheduled"

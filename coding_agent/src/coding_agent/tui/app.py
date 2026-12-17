@@ -223,6 +223,7 @@ class CodingAgentApp(
         self._pending_question_id: str | None = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
+        self._continuation_pending = False
         self._model_options = model_options()
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
