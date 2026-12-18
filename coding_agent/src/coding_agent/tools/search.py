@@ -25,6 +25,7 @@ def _display_path(path: Path, base: Path) -> str:
 
 
 DEFAULT_SEARCH_CONFIG = SearchConfig()
+COMMAND_NOT_FOUND = 127
 
 
 def find_rg() -> Optional[str]:
@@ -256,7 +257,7 @@ class SearchTool(WorkspaceTool):
         # 0 = matches, 1 = no matches. Anything else (e.g. a regex ripgrep
         # does not support) falls back to Python's re semantics.
         if code not in (None, 0, 1):
-            raise RgUnavailable(f"rg exited with {code}")
+            raise RgUnavailable("ripgrep is not installed" if code == COMMAND_NOT_FOUND else f"rg exited with {code}")
         return results
 
     def _python_search(

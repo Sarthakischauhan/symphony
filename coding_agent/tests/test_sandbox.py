@@ -1,6 +1,7 @@
 import asyncio
 import importlib.util
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -117,7 +118,7 @@ def test_tools_work_inside_the_sandbox(workspaces, service):
         executor = (await opened(workspaces)).executor
         call = {
             "write": WriteFileTool(executor), "read": ReadFileTool(executor),
-            "patch": PatchTool(executor), "search": SearchTool(executor), "bash": BashTool(executor),
+            "patch": PatchTool(executor), "bash": BashTool(executor),
         }
         results = [
             await call["write"].execute(sink=None, args={"path": "src/new.py", "content": "alpha = 1\n"}),
@@ -125,18 +126,33 @@ def test_tools_work_inside_the_sandbox(workspaces, service):
             await call["patch"].execute(sink=None, args={"path": "src/new.py", "old_str": "alpha", "new_str": "beta"}),
             await call["bash"].execute(sink=None, args={"command": "cat src/new.py && pwd"}),
             await call["read"].execute(sink=None, args={"path": "missing.py"}),
-            await call["search"].execute(sink=None, args={"query": "beta"}),
         ]
         with pytest.raises(CommandFailed) as failed:
             await call["bash"].execute(sink=None, args={"command": "echo no >&2; exit 3"})
         return results, failed.value.exit_code
 
-    (_, read, _, shown, missing, found), code = asyncio.run(run())
+    (_, read, _, shown, missing), code = asyncio.run(run())
     assert "alpha = 1" in read
     assert "beta = 1" in shown and str(service.workspace) in shown
     assert "file not found" in missing
-    assert "src/new.py" in found
     assert code == 3
+
+
+async def search_sandbox(workspaces, query):
+    executor = (await opened(workspaces)).executor
+    return await SearchTool(executor).execute(sink=None, args={"query": query})
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep is not installed")
+def test_search_runs_inside_the_sandbox(workspaces):
+    assert "app.py" in asyncio.run(search_sandbox(workspaces, "two"))
+
+
+def test_search_names_a_template_without_ripgrep(workspaces, service):
+    missing = service.bin / "rg"
+    missing.write_text("#!/bin/sh\nexit 127\n")
+    missing.chmod(0o755)
+    assert "ripgrep is not installed" in asyncio.run(search_sandbox(workspaces, "two"))
 
 
 def test_command_timeout_stops_the_whole_process_group(workspaces):
