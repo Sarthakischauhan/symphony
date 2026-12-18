@@ -83,6 +83,7 @@ _KINDS: dict[str, Kind] = {
     "ask_user": Kind("Asked", "Asking", "question", "questions"),
     "generate_image": Kind("Generated", "Generating", "image", "images"),
     "save_artifact": Kind("Saved", "Saving", "artifact", "artifacts"),
+    "mcp": Kind("Used", "Using", "MCP tool", "MCP tools"),
 }
 
 
@@ -188,6 +189,7 @@ TOOL_LABELS = {
     "patch": ("Update", "±"),
     "read_file": ("Read", "└"),
     "save_artifact": ("Save Artifact", "◆"),
+    "mcp": ("MCP", "◇"),
 }
 
 
@@ -207,6 +209,12 @@ def tool_detail(
         return str(args.get("query") or args.get("pattern") or compact_json(args))
     if tool_name == "patch":
         return patch_path(args, raw_arguments)
+    if tool_name == "mcp":
+        from coding_agent.mcp_client.report import call_label
+
+        partial = {key: string_field(raw_arguments or "", key) for key in ("action", "server", "tool")}
+        merged = {**{k: v for k, v in partial.items() if v}, **args}
+        return call_label(merged) or raw_arguments
     if tool_name in {"write_file", "generate_image", "read_file", "save_artifact"}:
         path = str(args.get("path") or "")
         if path:

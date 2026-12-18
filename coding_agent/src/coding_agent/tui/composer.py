@@ -299,6 +299,7 @@ APPROVAL_TOOLS: dict[str, tuple[str, str, str]] = {
     # tool name: (border label, title, prefix for the subject line)
     "bash": ("Bash", "Run this command?", "$ "),
     "web_search": ("Web Search", "Search the web?", ""),
+    "mcp": ("MCP", "Call this MCP tool?", ""),
     "write_file": ("Write", "", ""),
     "generate_image": ("Image", "", ""),
     "patch": ("Update", "", ""),

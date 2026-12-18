@@ -346,6 +346,8 @@ class TranscriptView(Protocol):
     def add_artifact(self, title: str, detail: str, path: Path) -> None: ...
     def remove_artifact(self, identifier: str) -> None: ...
 
+    def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None: ...
+
     def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None: ...
 
     def add_run_summary(
@@ -444,6 +446,7 @@ class EventPresenter:
             "subagent_step": self._on_subagent_step,
             "question_asked": self._on_question_asked,
             "config_changed": self._on_config_changed,
+            "mcp_status": self._on_mcp_status,
         }
 
     def _chrome_snapshot(self) -> ChromeSnapshot:
@@ -1057,6 +1060,11 @@ class EventPresenter:
         addons = payload.get("addons")
         if isinstance(addons, str) and addons:
             self.view.add_notice(addons)
+
+    def _on_mcp_status(self, payload: Mapping[str, Any]) -> None:
+        servers = payload.get("servers")
+        if isinstance(servers, list):
+            self.view.mcp_status_changed(servers)
 
     def _on_question_asked(self, payload: Mapping[str, Any]) -> None:
         self.state.phase = "paused"

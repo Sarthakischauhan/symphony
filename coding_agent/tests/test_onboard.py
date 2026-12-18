@@ -19,6 +19,7 @@ from core_ai.oauth.types import LoginPrompt, OAuthToken
 from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
 from addon_fakes import no_user_addons
 from fake_inbox import FakeInbox
+from fake_mcp import mcp_fields
 
 
 def _highlight_provider(app: OnboardApp, provider_id: str) -> None:
@@ -355,6 +356,7 @@ def test_provider_onboard_reloads_agent_after_existing_provider_changes(
         learning_loop=None,
         set_mode=lambda _mode: None,
         user_addons=no_user_addons(),
+        **mcp_fields(),
     )
 
     def _load_provider_env(workspace: Path) -> None:
@@ -381,6 +383,7 @@ def test_provider_onboard_reloads_agent_after_existing_provider_changes(
                 learning_loop=None,
                 user_addons=no_user_addons(),
                 dispose_user_addons=lambda: None,
+                **mcp_fields(),
             )
             await app._command_manager.run("/provider openai")
             await pilot.pause()

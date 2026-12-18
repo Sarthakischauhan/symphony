@@ -210,6 +210,7 @@ class CodingAgentApp(
     def _init_runtime_state(self) -> None:
         self._ui_state = UiRunState()
         self._presenter: Optional[EventPresenter] = None
+        self._mcp_tracker: Any = None
         self._assistant: Optional[AssistantMessage] = None
         self._thinking: Optional[ThinkingStatus] = None
         self._reasoning: Optional[ReasoningWidget] = None
@@ -371,6 +372,7 @@ class CodingAgentApp(
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
         self._agent.harness.inbox.serve(self)
+        self._agent.start_mcp()
         topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
@@ -386,6 +388,13 @@ class CodingAgentApp(
         if self.session_id and self._resumed:
             self.load_session_history()
         self.query_one("#prompt", PromptInput).focus()
+
+    def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None:
+        if self._mcp_tracker is None:
+            from coding_agent.tui.mcp import McpStatusTracker
+
+            self._mcp_tracker = McpStatusTracker(self)
+        self._mcp_tracker.changed(servers)
 
     async def _refresh_model_catalog(self) -> None:
         import httpx
