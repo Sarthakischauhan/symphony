@@ -16,6 +16,7 @@ from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 from textual.worker import WorkerState, get_current_worker
 
+from coding_agent.agent import CodingAgent
 from coding_agent.commands.catalog import (
     EffortOption,
     ModelOption,
@@ -739,9 +740,8 @@ class ComposerSurface:
         self.call_after_refresh(self.run_agent, turn.content)
 
     def _begin_turn(self, row: Widget) -> None:
-        recap = getattr(self._agent, "turn_recap", None)
-        if recap is not None:
-            recap.cancel()
+        if isinstance(self._agent, CodingAgent):
+            self._agent.turn_recap.cancel()
         self._run_generation += 1
         self._escape_confirm_until = 0.0
         self.sink.reset_cancel()
