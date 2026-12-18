@@ -372,7 +372,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 
 | Tool | Use |
 | --- | --- |
-| `codemode` | Combine workspace calls in JavaScript when [Code Mode](#code-mode) is enabled |
+| `codemode` | Combine workspace calls in Python when [Code Mode](#code-mode) is enabled |
 | `read_file` | Read text or images, or sample video frames |
 | `write_file` | Create or replace a file |
 | `patch` | Apply a targeted text change |
@@ -390,17 +390,19 @@ The exact tool schemas and options are defined in the coding-agent source and ma
 
 Code Mode is off by default. Install the `symphony-code[codemode]` extra with a matching harness release, or run `uv run --package symphony-code --extra codemode symphony` from this checkout. Merge `{"tools":{"codemode":true}}` into `~/.symphony/config.json` and restart.
 
-The model can still call tools directly. For a multi-file task it can send one async JavaScript body like this in the `code` field of `codemode`.
+The model can still call tools directly. For a multi-file task it can send one Python script in the `code` field of `codemode`. Monty supports a subset of Python with top-level `await` and selected standard library modules. The workspace's installed packages are unavailable.
 
-```js
-const paths = ["README.md", "coding_agent/README.md"];
-const files = await Promise.all(paths.map(path => tools.read_file({path})));
-return paths.filter((_, i) => files[i].includes("MCP"));
+```python
+import asyncio
+
+paths = ["README.md", "coding_agent/README.md"]
+files = await asyncio.gather(*[tools.read_file(path=p) for p in paths])
+[p for p, content in zip(paths, files) if "MCP" in content]
 ```
 
-Only text emitted by `text(value)`, `console.log(value)`, the return value and errors go into the outer tool result. Individual calls still generate events and can appear in logs. Each call inherits the outer activity, counts against the run limit and goes through normal approvals. Use `Promise.allSettled` to handle partial failures. Await all calls. Writes completed before a failure persist.
+Use keyword arguments and await calls. The model sees printed text, the final non-None expression (text or a JSON-compatible value) and errors. Each nested call inherits the outer activity, counts against the run limit, goes through normal approvals and can appear in events or logs. Catch `RuntimeError` to handle a tool failure. Writes completed before a failure persist.
 
-Each script starts a fresh QuickJS worker with a 64 MiB JS heap, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Requests to the host must fit a 1 MiB line and each batch of replies must fit 16 MiB. Only enabled workspace tools are exposed, including the MCP gateway when configured. The worker provides no direct filesystem, Node or network APIs. Tools retain their normal host access.
+Each script starts a fresh Monty worker with a 64 MiB heap limit, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Each batch allows 1 MiB of JSON arguments and 16 MiB of JSON results. Only enabled workspace tools are exposed, including the MCP gateway when configured. Tools retain their normal host access.
 
 ### Reading images and video
 

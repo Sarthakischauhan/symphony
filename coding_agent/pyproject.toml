@@ -29,7 +29,7 @@ dependencies = [
 # `symphony-code[diagrams]` draws ```mermaid fences in the TUI; without it they stay code blocks.
 diagrams = ["termaid>=0.9.0"]
 codemode = [
-    "quickjs-ng>=0.18.0.2",
+    "pydantic-monty>=1.7.0,<2",
 ]
 
 [project.urls]
