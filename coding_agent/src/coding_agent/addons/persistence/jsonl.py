@@ -18,6 +18,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import uuid
@@ -305,6 +306,31 @@ class JsonlPersistence:
         with self._writing(session_id):
             if not self.session_workspace(session_id):
                 self._update_manifest(session_id, workspace=str(workspace.resolve()))
+
+    def details(self, session_id: str) -> Dict[str, Any]:
+        saved = self._manifest(session_id).get("details")
+        return dict(saved) if isinstance(saved, dict) else {}
+
+    def update_details(self, session_id: str, **changes: Any) -> None:
+        with self._writing(session_id):
+            self._update_manifest(session_id, details={**self.details(session_id), **changes})
+
+    def checkpoint_status(self, session_id: str) -> str:
+        return str((self._manifest(session_id).get("checkpoint") or {}).get("status") or "")
+
+    async def delete_session(self, session_id: str) -> None:
+        await self._durable(self._delete_session, session_id)
+
+    def _delete_session(self, session_id: str) -> None:
+        children = [
+            folder.name for folder in self.root.iterdir()
+            if _SESSION_ID.fullmatch(folder.name) and self._manifest(folder.name).get("parent_session_id") == session_id
+        ]
+        for child in children:
+            self._delete_session(child)
+        with self._writing(session_id):
+            self._sessions.pop(session_id, None)
+            shutil.rmtree(self.session_dir(session_id))
 
     # --- conversation -------------------------------------------------------------
 

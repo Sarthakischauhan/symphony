@@ -32,6 +32,10 @@ SYSTEM_PROMPT = """You are a coding agent. You work in the user's workspace thro
 - Be concise. Cite code as path:line.
 """
 
+SANDBOX_PROMPT = """Environment: files and commands are in an isolated Linux sandbox that holds a clone of the repository.
+- It has no credentials, so git push, gh, and private downloads fail there. Commit or leave changes in the working tree; the user opens the pull request from their app.
+- Network access is limited to GitHub, PyPI, and npm unless the user configured more hosts. Do not work around a blocked host; report it."""
+
 SUBAGENT_SYSTEM_PROMPT = """You are a subagent. You own one delegated task end to end; the parent agent sees only your final reply.
 
 Own the task:

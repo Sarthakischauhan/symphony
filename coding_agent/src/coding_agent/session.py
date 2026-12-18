@@ -21,7 +21,9 @@ from coding_agent.addons.skills.discovery import SkillSet
 from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
+from coding_agent.config.prompts import SANDBOX_PROMPT
 from coding_agent.mcp_client.manager import McpManager
+from coding_agent.sandbox.executor import Executor
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from core_harness import (
@@ -47,10 +49,28 @@ def _project_instructions(workspace: Path) -> str:
     try:
         if path.stat().st_size > _PROJECT_INSTRUCTION_BYTES:
             return ""
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+        raw = path.read_bytes()
+    except OSError:
         return ""
-    text = text.replace("\x00", "").strip()
+    return _instruction_block(raw)
+
+
+def sandbox_instructions(executor: Executor) -> str:
+    path = executor.resolve("AGENTS.md")
+    entry = executor.stat(path)
+    if entry is None or entry.kind != "file" or entry.size > _PROJECT_INSTRUCTION_BYTES:
+        return SANDBOX_PROMPT
+    with executor.read_file(path) as handle:
+        project = _instruction_block(handle.read())
+    return f"{SANDBOX_PROMPT}\n\n{project}".rstrip()
+
+
+def _instruction_block(raw: bytes) -> str:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return ""
+    text = text.replace("\r\n", "\n").replace("\x00", "").strip()
     if not text:
         return ""
     return (
@@ -62,6 +82,8 @@ def _project_instructions(workspace: Path) -> str:
 class SessionRuntime:
 
     workspace: Path
+    executor: Executor
+    sandbox_instructions: str
     config: CodingAgentConfig
     sink: EventSink
     registry: ModelRegistry
@@ -259,14 +281,15 @@ class SessionRuntime:
         return result
 
     def _checkpoint_metadata(self) -> dict[str, Any]:
-        return {"goal": self.goal, "background_jobs": self.bash_jobs.running()}
+        host_jobs = {} if self.executor.isolated else self.bash_jobs.running()
+        return {"goal": self.goal, "background_jobs": host_jobs}
 
     def apply_system_prompt(self) -> None:
         skills = self.skills.catalog.text if self.config.skills.enabled else ""
         self.harness.system_prompt = compose_system_prompt(
             self.base_system_prompt,
             self.config.personality,
-            project=_project_instructions(self.workspace),
+            project=self.sandbox_instructions or _project_instructions(self.workspace),
             skills=skills,
         )
 
