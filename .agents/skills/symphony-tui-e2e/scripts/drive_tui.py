@@ -151,6 +151,92 @@ def child_subagent(workspace: Path, log: Path) -> None:
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
 
+RECAP_PROMPTS = ("Inspect the parser.", "What remains?", "Verify the tests.")
+RECAP_ANSWERS = (
+    "The parser handles empty input. I inspected parser.py.",
+    "The test suite still needs to run.",
+    "The test suite passed.",
+)
+RECAPS = (
+    "Inspected parser.py; empty input is handled.",
+    "STALE RECAP: the suite remains unverified.",
+    "Verification complete; the test suite passed.",
+)
+
+
+def child_recap(workspace: Path, log: Path) -> None:
+    import asyncio
+    from coding_agent.agent import CodingAgent
+    from coding_agent import agent as agent_module
+    from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+    from coding_agent.tui import app as tui_app
+    from core_ai.models import list_models
+    from core_ai.types import StreamEvent
+
+    (workspace / "parser.py").write_text("def parse(text):\n    return text.strip()\n")
+
+    class Registry:
+        active_recap = False
+        model_calls = 0
+        turn = 0
+
+        def namespaces(self):
+            return ("openai",)
+
+        def models(self, provider=None):
+            return list_models(provider)
+
+        async def aclose(self):
+            assert not self.active_recap
+
+        def record(self, **record):
+            with log.open("a", encoding="utf-8") as output:
+                output.write(json.dumps(record) + "\n")
+
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            if messages[0].content == RECAP_SYSTEM_PROMPT:
+                assert not tools and not self.active_recap
+                self.active_recap = True
+                turn = self.turn
+                self.record(kind="recap_started", turn=turn)
+                try:
+                    await asyncio.sleep(5 if turn == 2 else .6)
+                    yield StreamEvent(type="text_delta", delta=RECAPS[turn - 1])
+                    yield StreamEvent(type="done")
+                    self.record(kind="recap_completed", turn=turn)
+                except asyncio.CancelledError:
+                    self.record(kind="recap_cancelled", turn=turn)
+                    raise
+                finally:
+                    self.active_recap = False
+                return
+            assert not self.active_recap, "recap overlapped foreground response"
+            self.model_calls += 1
+            self.record(kind="foreground", call=self.model_calls)
+            if self.model_calls == 1:
+                yield StreamEvent(type="toolcall_start", tool_call_id="read-parser", tool_name="read_file")
+                yield StreamEvent(type="toolcall_delta", delta=json.dumps({
+                    "path": "parser.py", "activity": {"verb": "Reading", "reason": "Inspect parser."},
+                }))
+            else:
+                self.turn += 1
+                await asyncio.sleep(.6)
+                yield StreamEvent(type="text_delta", delta=RECAP_ANSWERS[self.turn - 1])
+            yield StreamEvent(type="done")
+
+    def build_agent(**kwargs):
+        registry = Registry()
+        agent = CodingAgent(registry=registry, model_id=PARENT_MODEL, workspace=workspace,
+                            sink=kwargs["sink"], config=kwargs["config"])
+        registry.record(kind="agent_ready")
+        return agent
+
+    tui_app.build_agent = agent_module.build_agent = build_agent
+    # Expose startup errors from the injected provider rather than the generic login hint.
+    tui_app.has_configured_provider = lambda: True
+    tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
+
+
 def child_wake(workspace: Path, log: Path) -> None:
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent import CodingAgent
@@ -429,6 +515,90 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
     return 0
 
 
+def _run_recap(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-recap-") as tmp:
+        root = Path(tmp)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "requests.jsonl"
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        proc = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--child", "recap", str(workspace), str(log)],
+            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
+        )
+        os.close(slave)
+        screen = pyte.Screen(cols, rows)
+        stream = pyte.ByteStream(screen)
+        face = font()
+        frames = root / "frames"
+        frames.mkdir()
+        captures = []
+        state = "startup"
+        start = time.monotonic()
+        last_frame = 0.0
+        last_action = start
+        try:
+            while time.monotonic() - start < args.timeout:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        data = b""
+                    if data:
+                        stream.feed(data)
+                now = time.monotonic()
+                text = "\n".join(screen.display)
+                if now - last_frame >= 0.2:
+                    render(screen, face).save(frames / f"{len(captures):05}.png")
+                    captures.append(text)
+                    last_frame = now
+                assert RECAPS[1] not in text
+                requests = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+                if (state == "startup" and "Ask Symphony" in text and now - start > 1
+                        and {"kind": "agent_ready"} in requests):
+                    os.write(master, RECAP_PROMPTS[0].encode() + b"\r")
+                    state, last_action = "first", now
+                elif state == "first" and "Turn recap" in text and RECAPS[0] in text:
+                    if now - last_action > 2:
+                        os.write(master, RECAP_PROMPTS[1].encode() + b"\r")
+                        state, last_action = "second", now
+                elif state == "second" and RECAP_ANSWERS[1] in text and {"kind": "recap_started", "turn": 2} in requests:
+                    os.write(master, RECAP_PROMPTS[2].encode() + b"\r")
+                    state, last_action = "third", now
+                elif state == "third" and RECAPS[2] in text and "Turn recap" in text:
+                    if now - last_action > 3:
+                        break
+                if proc.poll() is not None:
+                    raise RuntimeError(f"TUI exited unexpectedly ({proc.returncode}):\n{text}")
+            else:
+                raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
+            assert {"kind": "recap_completed", "turn": 1} in requests
+            assert {"kind": "recap_cancelled", "turn": 2} in requests
+            assert {"kind": "recap_completed", "turn": 3} in requests
+            assert [r["turn"] for r in requests if r["kind"] == "recap_started"] == [1, 2, 3]
+            assert requests.index({"kind": "recap_cancelled", "turn": 2}) < requests.index(
+                {"kind": "foreground", "call": 4}
+            )
+            (output / "turn-recap.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
+            video = encode_mp4(frames, output / "turn-recap.mp4")
+            artifact, version = publish_html_player(
+                output, video, title="Symphony TUI: turn recap",
+                subtitle="Real terminal interaction with a scripted provider; a new question cancels a stale recap.",
+                artifact_name="tui-e2e-recap",
+            )
+            print(json.dumps({"scenario": "recap", "video": str(video), "artifact": str(artifact),
+                              "version": version, "frames": len(captures), "requests": requests}, indent=2))
+        except Exception:
+            (output / "turn-recap-failure.txt").write_text(f"state: {state}\n\n" + "\n".join(screen.display))
+            raise
+        finally:
+            _terminate_child(proc, master)
+            os.close(master)
+    return 0
+
+
 def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-wake-") as tmp:
         root = Path(tmp)
@@ -674,7 +844,7 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake"), default="subagent")
+    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "recap"), default="subagent")
     parser.add_argument("--size", default="100x32")
     parser.add_argument("--timeout", type=float, default=35, help="Scenario deadline in seconds")
     parser.add_argument("--output", type=Path, default=Path("artifacts/tui-e2e"))
@@ -686,6 +856,8 @@ def main() -> int:
             child_dynamic_models(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "wake":
             child_wake(Path(workspace_arg), Path(log_arg))
+        elif scenario_name == "recap":
+            child_recap(Path(workspace_arg), Path(log_arg))
         else:
             child_subagent(Path(workspace_arg), Path(log_arg))
         return 0
@@ -703,6 +875,8 @@ def main() -> int:
         return _run_dynamic_models(args, cols, rows, output)
     if args.scenario == "wake":
         return _run_wake(args, cols, rows, output)
+    if args.scenario == "recap":
+        return _run_recap(args, cols, rows, output)
     return _run_subagent(args, cols, rows, output)
 
 
