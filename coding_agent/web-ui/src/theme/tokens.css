@@ -1,58 +1,130 @@
 /*
- * Symphony Web tokens: the one source of truth for color, type, space and
- * radius, in light and dark. The page follows the OS (prefers-color-scheme);
- * there is no theme switcher.
- *
- * Colors are the design.md foundation values (Color, surfaces, and
- * boundaries) and nothing else: light bg #FFFFFF, secondary #FAFAFA, text
- * #171717, secondary text #4D4D4D, hairline #EAEAEA; dark bg #000000, text
- * #EDEDED, secondary text #A1A1A1, hairline #2E2E2E, and #171717 as the dark
- * raised fill. Step names follow the Geist color scale (100 default fill,
- * 200 hover or selected fill, 400 border, 600 active border, 900 secondary
- * text, 1000 primary text). Red and amber are the chat SDK's own shipped
- * values: red marks errors next to text or an icon, amber only colors icons
- * and the context ring, never text.
+ * Symphony Web Pluggable Theme Contract
+ * Any custom theme only needs to override `--sym-*` tokens under
+ * `:root[data-theme="<name>"]` (or `:root`). Every component reads from
+ * these semantic variables; no component hardcodes palette, radius, or font.
  */
 :root {
   color-scheme: light dark;
 
-  --bg-1: #ffffff;
-  --bg-2: #fafafa;
-  --gray-100: #fafafa;
-  --gray-200: #eaeaea;
-  --gray-400: #eaeaea;
-  --gray-600: #4d4d4d;
-  --gray-900: #4d4d4d;
-  --gray-1000: #171717;
-  --red-900: #b42318;
-  --amber-700: #d97706;
-  /* HTML artifacts are authored against a white page in both themes. */
-  --frame-bg: #ffffff;
+  /* Surfaces */
+  --sym-surface-rail: #f6f6f4;
+  --sym-surface-canvas: #ffffff;
+  --sym-surface-elevated: #ffffff;
+  --sym-surface-subtle: #f2f2ef;
+  --sym-surface-hover: #ecece8;
+  --sym-surface-frame: #ffffff;
 
-  --font-sans: "Geist Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --w-regular: 400;
-  --w-medium: 500;
-  --w-heading: 500;
+  /* Ink hierarchy (3 tiers) */
+  --sym-ink-primary: #171717;
+  --sym-ink-secondary: #52525b;
+  --sym-ink-muted: #8c8c96;
 
-  /* Type roles: size / line-height / tracking (design.md Typography). */
-  --text-heading-24: 1.5rem;
-  --leading-heading-24: 2rem;
-  --tracking-heading-24: -0.04em;
-  --text-heading-16: 1rem;
-  --leading-heading-16: 1.5rem;
+  /* Borders & elevation */
+  --sym-border: rgba(0, 0, 0, 0.08);
+  --sym-border-strong: rgba(0, 0, 0, 0.16);
+  --sym-scrollbar: rgba(0, 0, 0, 0.16);
+  --sym-scrollbar-hover: rgba(0, 0, 0, 0.32);
+  --sym-shadow-composer:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+  --sym-shadow-composer-focus:
+    0 0 0 1px rgba(0, 0, 0, 0.18),
+    0 8px 24px rgba(0, 0, 0, 0.08);
+  --sym-shadow-menu:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.1);
+  --sym-backdrop: rgba(0, 0, 0, 0.48);
+
+  /* Semantic accents */
+  --sym-accent: #0070f3;
+  --sym-success: #16a34a;
+  --sym-danger: #dc2626;
+  --sym-warning: #d97706;
+  --sym-purple: #7c3aed;
+
+  /* Typography — one UI font, mono strictly for code */
+  --sym-font-ui: "Geist Sans", "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --sym-font-code: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sym-weight-regular: 400;
+  --sym-weight-medium: 500;
+  --sym-weight-semibold: 550;
+
+  /* Type scale */
+  --sym-fs-11: 0.6875rem;
+  --sym-fs-12: 0.75rem;
+  --sym-fs-13: 0.8125rem;
+  --sym-fs-14: 0.875rem;
+  --sym-fs-15: 0.9375rem;
+  --sym-fs-24: 1.5rem;
+
+  /* Radii */
+  --sym-radius-xs: 3px;
+  --sym-radius-sm: 5px;
+  --sym-radius-md: 8px;
+  --sym-radius-lg: 10px;
+  --sym-radius-pill: 9999px;
+
+  /* Layout & rhythm */
+  --sym-topbar-height: 2.5rem;
+  --sym-rail-width: 224px;
+  --sym-rail-expanded-width: 380px;
+  --sym-turn-gap: 0.875rem;
+  --sym-composer-bottom: 1.25rem;
+  --sym-composer-radius-expanded: var(--sym-radius-sm);
+  --sym-user-bubble-radius: var(--sym-radius-pill);
+  --sym-user-bubble-radius-multiline: var(--sym-radius-xs);
+
+  /* Legacy internal aliases mapped to pluggable --sym-* tokens */
+  --surface-rail: var(--sym-surface-rail);
+  --surface-canvas: var(--sym-surface-canvas);
+  --surface-elevated: var(--sym-surface-elevated);
+  --surface-subtle: var(--sym-surface-subtle);
+  --surface-hover: var(--sym-surface-hover);
+  --ink-1: var(--sym-ink-primary);
+  --ink-2: var(--sym-ink-secondary);
+  --ink-3: var(--sym-ink-muted);
+  --border-hairline: var(--sym-border);
+  --border-strong: var(--sym-border-strong);
+  --shadow-composer: var(--sym-shadow-composer);
+  --shadow-menu: var(--sym-shadow-menu);
+  --bg-1: var(--sym-surface-canvas);
+  --bg-2: var(--sym-surface-rail);
+  --composer-bg: var(--sym-surface-elevated);
+  --gray-100: var(--sym-surface-subtle);
+  --gray-200: var(--sym-surface-hover);
+  --gray-400: var(--sym-border);
+  --gray-600: var(--sym-border-strong);
+  --gray-900: var(--sym-ink-secondary);
+  --gray-1000: var(--sym-ink-primary);
+  --green-700: var(--sym-success);
+  --red-900: var(--sym-danger);
+  --amber-700: var(--sym-warning);
+  --blue-600: var(--sym-accent);
+  --purple-600: var(--sym-purple);
+  --frame-bg: var(--sym-surface-frame);
+  --font-sans: var(--sym-font-ui);
+  --font-mono: var(--sym-font-code);
+  --w-regular: var(--sym-weight-regular);
+  --w-medium: var(--sym-weight-medium);
+  --w-heading: var(--sym-weight-semibold);
+  --text-heading-24: var(--sym-fs-24);
+  --leading-heading-24: 1.95rem;
+  --tracking-heading-24: -0.035em;
+  --text-heading-16: var(--sym-fs-15);
+  --leading-heading-16: 1.35rem;
   --tracking-heading-16: -0.02em;
-  --text-copy-16: 1rem;
-  --text-copy-14: 0.875rem;
-  --leading-copy-14: 1.25rem;
-  --text-label-14: 0.875rem;
+  --text-copy-16: var(--sym-fs-15);
+  --text-copy-14: var(--sym-fs-14);
+  --leading-copy-14: 1.45rem;
+  --text-label-14: var(--sym-fs-14);
   --leading-label-14: 1.25rem;
-  --text-label-13: 0.8125rem;
-  --leading-label-13: 1.125rem;
-  --text-label-12: 0.75rem;
+  --text-label-13: var(--sym-fs-13);
+  --leading-label-13: 1.15rem;
+  --text-label-12: var(--sym-fs-12);
   --leading-label-12: 1rem;
-
-  /* 4px spacing scale (design.md Spacing). */
+  --text-label-11: var(--sym-fs-11);
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -61,105 +133,170 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-10: 2.5rem;
-
-  /* Geist materials: controls 6px, surfaces 8px, menus and modals 12px. */
-  --radius-control: 6px;
-  --radius-surface: 8px;
-  --radius-menu: 12px;
-  --hairline: 1px solid var(--gray-400);
-  /* Menus and modals only; Tailwind's shadow-lg, translucent. */
-  --shadow-menu:
-    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --radius-control: var(--sym-radius-sm);
+  --radius-surface: var(--sym-radius-md);
+  --radius-menu: var(--sym-radius-lg);
+  --hairline: 1px solid var(--sym-border);
 }
 
+/* Built-in Dark Theme (OS default or explicit) */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg-1: #000000;
-    --bg-2: #171717;
-    --gray-100: #171717;
-    --gray-200: #2e2e2e;
-    --gray-400: #2e2e2e;
-    --gray-600: #a1a1a1;
-    --gray-900: #a1a1a1;
-    --gray-1000: #ededed;
-    --red-900: #f97066;
-    --amber-700: #fbbf24;
+  :root:not([data-theme="light"]):not([data-theme="warm"]) {
+    --sym-surface-rail: #0c0c0e;
+    --sym-surface-canvas: #131316;
+    --sym-surface-elevated: #1c1c21;
+    --sym-surface-subtle: #18181c;
+    --sym-surface-hover: #232329;
+    --sym-ink-primary: #f4f4f6;
+    --sym-ink-secondary: #a1a1aa;
+    --sym-ink-muted: #6b6b76;
+    --sym-border: rgba(255, 255, 255, 0.075);
+    --sym-border-strong: rgba(255, 255, 255, 0.16);
+    --sym-scrollbar: rgba(255, 255, 255, 0.16);
+    --sym-scrollbar-hover: rgba(255, 255, 255, 0.34);
+    --sym-shadow-composer:
+      0 0 0 1px rgba(255, 255, 255, 0.09),
+      0 8px 28px rgba(0, 0, 0, 0.42),
+      0 2px 6px rgba(0, 0, 0, 0.28);
+    --sym-shadow-composer-focus:
+      0 0 0 1px rgba(255, 255, 255, 0.18),
+      0 10px 30px rgba(0, 0, 0, 0.5);
+    --sym-shadow-menu:
+      0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 16px 40px rgba(0, 0, 0, 0.52);
+    --sym-backdrop: rgba(0, 0, 0, 0.6);
+    --sym-accent: #3b82f6;
+    --sym-success: #34d399;
+    --sym-danger: #f87171;
+    --sym-warning: #fbbf24;
+    --sym-purple: #a78bfa;
   }
 }
 
-/* shadcn (sidebar, dialogs, palette). */
-:root {
-  --radius: var(--radius-surface);
-  --background: var(--bg-1);
-  --foreground: var(--gray-1000);
-  --card: var(--bg-1);
-  --card-foreground: var(--gray-1000);
-  --popover: var(--bg-1);
-  --popover-foreground: var(--gray-1000);
-  --primary: var(--gray-1000);
-  --primary-foreground: var(--bg-1);
-  --secondary: var(--gray-100);
-  --secondary-foreground: var(--gray-1000);
-  --muted: var(--gray-100);
-  --muted-foreground: var(--gray-900);
-  --accent: var(--gray-100);
-  --accent-foreground: var(--gray-1000);
-  --destructive: var(--red-900);
-  --border: var(--gray-400);
-  --input: var(--gray-400);
-  --ring: var(--gray-600);
-  --sidebar: var(--bg-1);
-  --sidebar-foreground: var(--gray-1000);
-  --sidebar-primary: var(--gray-1000);
-  --sidebar-primary-foreground: var(--bg-1);
-  --sidebar-accent: var(--gray-100);
-  --sidebar-accent-foreground: var(--gray-1000);
-  --sidebar-border: var(--gray-400);
-  --sidebar-ring: var(--gray-600);
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sym-surface-rail: #0c0c0e;
+  --sym-surface-canvas: #131316;
+  --sym-surface-elevated: #1c1c21;
+  --sym-surface-subtle: #18181c;
+  --sym-surface-hover: #232329;
+  --sym-ink-primary: #f4f4f6;
+  --sym-ink-secondary: #a1a1aa;
+  --sym-ink-muted: #6b6b76;
+  --sym-border: rgba(255, 255, 255, 0.075);
+  --sym-border-strong: rgba(255, 255, 255, 0.16);
+  --sym-scrollbar: rgba(255, 255, 255, 0.16);
+  --sym-scrollbar-hover: rgba(255, 255, 255, 0.34);
+  --sym-shadow-composer:
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 8px 28px rgba(0, 0, 0, 0.42),
+    0 2px 6px rgba(0, 0, 0, 0.28);
+  --sym-shadow-composer-focus:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+  --sym-shadow-menu:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.52);
+  --sym-backdrop: rgba(0, 0, 0, 0.6);
+  --sym-accent: #3b82f6;
+  --sym-success: #34d399;
+  --sym-danger: #f87171;
+  --sym-warning: #fbbf24;
+  --sym-purple: #a78bfa;
 }
 
-/* Chat SDK. Same specificity as the SDK's theme rules, loaded after them. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Built-in Pluggable Theme Example: Warm Editorial (Cursor-inspired) */
+:root[data-theme="warm"] {
+  color-scheme: light;
+  --sym-surface-rail: #f2f1ed;
+  --sym-surface-canvas: #f7f7f4;
+  --sym-surface-elevated: #ffffff;
+  --sym-surface-subtle: #ecebe6;
+  --sym-surface-hover: #e5e4de;
+  --sym-ink-primary: #26251e;
+  --sym-ink-secondary: #5c584e;
+  --sym-ink-muted: #8a8478;
+  --sym-border: rgba(38, 37, 30, 0.09);
+  --sym-border-strong: rgba(38, 37, 30, 0.2);
+}
+
+/* shadcn token bridge */
+:root {
+  --radius: var(--sym-radius-md);
+  --background: var(--sym-surface-canvas);
+  --foreground: var(--sym-ink-primary);
+  --card: var(--sym-surface-elevated);
+  --card-foreground: var(--sym-ink-primary);
+  --popover: var(--sym-surface-elevated);
+  --popover-foreground: var(--sym-ink-primary);
+  --primary: var(--sym-ink-primary);
+  --primary-foreground: var(--sym-surface-canvas);
+  --secondary: var(--sym-surface-subtle);
+  --secondary-foreground: var(--sym-ink-primary);
+  --muted: var(--sym-surface-subtle);
+  --muted-foreground: var(--sym-ink-secondary);
+  --accent: var(--sym-surface-hover);
+  --accent-foreground: var(--sym-ink-primary);
+  --destructive: var(--sym-danger);
+  --border: var(--sym-border);
+  --input: var(--sym-border);
+  --ring: var(--sym-border-strong);
+  --sidebar: var(--sym-surface-rail);
+  --sidebar-foreground: var(--sym-ink-primary);
+  --sidebar-primary: var(--sym-ink-primary);
+  --sidebar-primary-foreground: var(--sym-surface-canvas);
+  --sidebar-accent: var(--sym-surface-hover);
+  --sidebar-accent-foreground: var(--sym-ink-primary);
+  --sidebar-border: var(--sym-border);
+  --sidebar-ring: var(--sym-border-strong);
+}
+
+/* Chat SDK token bridge */
 .chat-root,
 .chat-root[data-theme] {
-  --chat-bg: var(--bg-1);
-  --chat-bg-elevated: var(--bg-1);
-  --chat-fg: var(--gray-1000);
-  --chat-fg-muted: var(--gray-900);
-  --chat-fg-subtle: var(--gray-900);
-  --chat-user-bg: var(--gray-100);
-  --chat-user-fg: var(--gray-1000);
-  --chat-assistant-fg: var(--gray-1000);
-  --chat-border: var(--gray-400);
-  --chat-border-strong: var(--gray-600);
-  --chat-ring: var(--gray-600);
-  --chat-composer-bg: var(--bg-1);
-  --chat-composer-shadow: none;
-  --chat-control-bg: var(--gray-100);
-  --chat-control-hover: var(--gray-200);
-  --chat-primary: var(--gray-1000);
-  --chat-primary-fg: var(--bg-1);
-  --chat-danger: var(--red-900);
-  --chat-accent: var(--gray-1000);
-  --chat-warning: var(--gray-1000);
-  --chat-success: var(--gray-1000);
-  --chat-info: var(--gray-1000);
-  --chat-font-sans: var(--font-sans);
-  --chat-font-mono: var(--font-mono);
-  --chat-weight-medium: var(--w-medium);
-  --chat-weight-semibold: var(--w-medium);
-  --chat-weight-bold: var(--w-medium);
-  --chat-body-size: var(--text-copy-16);
-  --chat-body-leading: 1.5;
-  --chat-heading-1-weight: var(--w-heading);
-  --chat-heading-1-tracking: -0.02em;
-  --chat-heading-2-weight: var(--w-heading);
+  --chat-bg: var(--sym-surface-canvas);
+  --chat-bg-elevated: var(--sym-surface-elevated);
+  --chat-fg: var(--sym-ink-primary);
+  --chat-fg-muted: var(--sym-ink-secondary);
+  --chat-fg-subtle: var(--sym-ink-muted);
+  --chat-user-bg: var(--sym-surface-elevated);
+  --chat-user-fg: var(--sym-ink-primary);
+  --chat-assistant-fg: var(--sym-ink-primary);
+  --chat-border: var(--sym-border);
+  --chat-border-strong: var(--sym-border-strong);
+  --chat-ring: var(--sym-border-strong);
+  --chat-composer-bg: var(--sym-surface-elevated);
+  --chat-composer-shadow: var(--sym-shadow-composer);
+  --chat-control-bg: var(--sym-surface-subtle);
+  --chat-control-hover: var(--sym-surface-hover);
+  --chat-primary: var(--sym-ink-primary);
+  --chat-primary-fg: var(--sym-surface-canvas);
+  --chat-danger: var(--sym-danger);
+  --chat-accent: var(--sym-accent);
+  --chat-warning: var(--sym-warning);
+  --chat-success: var(--sym-success);
+  --chat-info: var(--sym-accent);
+  --chat-font-sans: var(--sym-font-ui);
+  --chat-font-mono: var(--sym-font-code);
+  --chat-weight-medium: var(--sym-weight-medium);
+  --chat-weight-semibold: var(--sym-weight-semibold);
+  --chat-weight-bold: var(--sym-weight-semibold);
+  --chat-body-size: var(--sym-fs-15);
+  --chat-body-leading: 1.62;
+  --chat-heading-1-weight: var(--sym-weight-semibold);
+  --chat-heading-1-tracking: -0.025em;
+  --chat-heading-2-weight: var(--sym-weight-semibold);
   --chat-heading-2-tracking: -0.02em;
-  --chat-label-size: var(--text-label-12);
-  --chat-label-weight: var(--w-medium);
+  --chat-label-size: var(--sym-fs-12);
+  --chat-label-weight: var(--sym-weight-medium);
   --chat-label-tracking: normal;
-  --chat-radius-sm: var(--radius-control);
-  --chat-radius-md: var(--radius-control);
-  --chat-radius: var(--radius-surface);
-  --chat-radius-lg: var(--radius-surface);
-  --chat-radius-pill: var(--radius-control);
+  --chat-radius-sm: var(--sym-radius-sm);
+  --chat-radius-md: var(--sym-radius-sm);
+  --chat-radius: var(--sym-radius-md);
+  --chat-radius-lg: var(--sym-radius-md);
+  --chat-radius-pill: var(--sym-radius-sm);
 }
