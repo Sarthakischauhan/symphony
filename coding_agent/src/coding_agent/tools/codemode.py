@@ -42,6 +42,7 @@ class CodeModeArgs(ToolArgsModel):
 
 class CodeModeTool(WorkspaceTool):
     name = "codemode"
+    sandbox_ready = True
     description = (
         "Run restricted Python in Monty. Use await tools.read_file(path='README.md') etc. "
         "Use keyword arguments, activity is inherited. Import asyncio and use await asyncio.gather(...) "

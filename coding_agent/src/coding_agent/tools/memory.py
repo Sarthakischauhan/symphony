@@ -42,6 +42,7 @@ class MemoryArgs(ToolArgsModel):
 
 class MemoryTool(WorkspaceTool):
     name = "memory"
+    sandbox_ready = True
     description = (
         "Save, correct, or delete a durable memory note. Use it when you learn "
         "something that will matter in a later session: a project convention, a command "
@@ -76,6 +77,7 @@ class MemorySearchArgs(ToolArgsModel):
 
 class MemorySearchTool(WorkspaceTool):
     name = "memory_search"
+    sandbox_ready = True
     description = (
         "Search saved memories for this workspace and the user's global preferences "
         "by keyword. Saved notes are not inserted into prompts automatically. Use this "
@@ -109,6 +111,7 @@ class MemoryGetArgs(ToolArgsModel):
 
 class MemoryGetTool(WorkspaceTool):
     name = "memory_get"
+    sandbox_ready = True
     description = (
         "Read every fact in one memory topic, as a Markdown title followed by bullets. "
         "Use it after memory_search when a hit looks relevant and you need the full "

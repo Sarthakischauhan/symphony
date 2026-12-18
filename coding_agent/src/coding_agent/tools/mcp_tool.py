@@ -62,6 +62,7 @@ def _first_line(text: str, limit: int) -> str:
 
 class McpTool(WorkspaceTool):
     name = "mcp"
+    sandbox_ready = True
     description = (
         "Use tools from the user's MCP servers (external services and local "
         "integrations configured in Symphony). Start with action=list to see the "

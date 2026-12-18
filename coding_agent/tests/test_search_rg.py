@@ -102,7 +102,7 @@ def test_search_uses_rg_when_present(tmp_path: Path, monkeypatch) -> None:
         commands.append(list(command))
         return real_popen(command, *args, **kwargs)
 
-    monkeypatch.setattr(search_module.subprocess, "Popen", spy)
+    monkeypatch.setattr(subprocess, "Popen", spy)
     monkeypatch.setattr(SearchTool, "_python_search", lambda *a, **k: pytest.fail("python fallback used"))
     result = SearchTool(tmp_path).run(query="alpha")
     assert "src/a.py:1:def alpha():" in result
@@ -114,7 +114,7 @@ def test_search_falls_back_to_python_when_rg_missing(tmp_path: Path, monkeypatch
     _tree(tmp_path)
     monkeypatch.setattr(search_module.shutil, "which", lambda name: None)
     monkeypatch.setattr(
-        search_module.subprocess, "Popen", lambda *a, **k: pytest.fail("rg must not run when missing")
+        subprocess, "Popen", lambda *a, **k: pytest.fail("rg must not run when missing")
     )
     result = SearchTool(tmp_path).run(query="alpha")
     assert result.splitlines()[1:] == ["src/a.py:1:def alpha():", "src/b.txt:1:alpha text"]

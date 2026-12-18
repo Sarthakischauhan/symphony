@@ -78,7 +78,7 @@ class AgentDashboard(ModalBase[None]):
                     activity = record.current_tool or "thinking"
                     row.append(f"\n         {activity}", style=SYMPHONY_COLORS["subtext"])
                 elif self.jobs is not None and record.child_id in self.jobs.logs:
-                    from coding_agent.tools.bash_jobs import log_tail
+                    from coding_agent.sandbox.local import log_tail
 
                     try:
                         output = log_tail(self.jobs.logs[record.child_id], 1024).strip()
@@ -192,7 +192,7 @@ class JobLogScreen(ModalBase[None]):
         )
 
     def _read_log(self) -> str:
-        from coding_agent.tools.bash_jobs import log_tail
+        from coding_agent.sandbox.local import log_tail
 
         try:
             return log_tail(self.path, 65536)
