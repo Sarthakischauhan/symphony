@@ -260,14 +260,14 @@ def ask(remote, sid, body=None):
 
     thread = threading.Thread(target=post)
     thread.start()
-    live = remote.web.backend.sessions[sid]
+    sink = remote.web.backend.sessions[sid].sink
     deadline = time.monotonic() + 15
-    while not live.sink.interaction.pending and thread.is_alive():
-        assert time.monotonic() < deadline
+    question = None
+    while question is None:
+        assert thread.is_alive() and time.monotonic() < deadline, found
+        asked = [event.payload for event in list(sink.stream.events) if event.event_type == "question_asked"]
+        question = next((item for item in asked if item["request_id"] in sink.interaction.pending), None)
         time.sleep(0.02)
-    question = next(
-        (event.payload for event in reversed(live.sink.stream.events) if event.event_type == "question_asked"), None
-    )
     return thread, question, found
 
 

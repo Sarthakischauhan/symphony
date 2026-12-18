@@ -13,6 +13,7 @@ Product layer for workspace tools, approvals, persistence, skills/plugins, stdio
 
 - UIs consume control-plane events and never scrape stdout.
 - One tool per file under `src/coding_agent/tools/` subclassing `WorkspaceTool`. Relative paths start at the workspace; absolute and `~` paths are allowed — there is no path jail and approval is not a sandbox.
+- Workspace tools reach files and processes only through `self.executor`. Set `sandbox_ready = True` only on a tool that never touches the host's files or processes.
 - Shared command/extension logic stays in `commands/` and `extensions/`; only terminal UI behavior belongs in `tui/`.
 
 <important if="you are changing approvals, bash execution, subagent spawning, or TUI/Web flows">
