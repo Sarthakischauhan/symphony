@@ -170,6 +170,39 @@ print(result.output_text)
 
 The application manages provider setup, workspace tools, approval behavior, sessions, and UI. The reusable agent accepts a registry, model, and workspace; build other products directly on [symphony-harness](#symphony-harness).
 
+### Durable coding workflows
+
+Use a dedicated session ID for each job. Run this script once to generate a plan. Review the printed plan, then run the same script again with `REVIEW=approved` to continue. The second invocation uses the saved plan and the same agent conversation.
+
+```python
+import asyncio
+import os
+
+from coding_agent import Workflow, WorkflowPaused, build_agent
+
+
+async def main():
+    agent = build_agent(workspace=".", session_id="issue-18-v1")
+    try:
+        with Workflow(agent) as flow:
+            plan = await flow.prompt("plan", "Inspect issue 18 in ISSUES.md and propose a fix. Do not edit files.")
+            print(plan)
+            if flow.wait("review", os.getenv("REVIEW")) == "approved":
+                print(await flow.prompt("implement", "Apply the plan and run the relevant tests."))
+    except WorkflowPaused as pause:
+        print("Waiting for", pause.name)
+    finally:
+        await agent.shutdown()
+
+
+asyncio.run(main())
+```
+
+- The host calls this Python API. Rerunning the script replays completed prompts and steps in order. Code outside steps runs again. A wait with no value raises `WorkflowPaused` and releases the session when the context exits. The first supplied string is saved. Your application authenticates reviewers and decides what values to accept.
+- For trusted application code use `await flow.step("check", async_function, argument)`. Use JSON inputs and outputs. Step names identify operations. Give the job a new session ID if the function implementation, workspace contents or hidden inputs change. Symphony checks names, order, workspace path and explicit input hashes. It does not snapshot files.
+- A crash, exception or cancellation after a step starts can leave external changes behind. On replay, `StepInterrupted` identifies that step. Inspect the effects before passing `retry="implement"` to `Workflow` to explicitly repeat it. Recovery is at step boundaries. A retry can repeat model calls or writes inside the interrupted step.
+- Use local JSONL persistence and one sequential owner per session. The session's private `workflow.json` stores results and review decisions in plaintext. Keep outputs small. The host must restart or reschedule the script. Normal agent approvals still apply. Trusted callbacks run directly in the host process.
+
 ### Choose a guide
 
 - [Daily TUI use](user-guide.md#use-the-terminal-interface) · [slash commands](reference.md#slash-commands)

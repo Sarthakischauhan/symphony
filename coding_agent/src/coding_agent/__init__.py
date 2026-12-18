@@ -7,6 +7,8 @@ entry point under it) imports no agent, tool or provider code.
 from importlib import import_module
 
 _EXPORTS = {
+    "Workflow": "coding_agent.workflow", "WorkflowPaused": "coding_agent.workflow",
+    "StepInterrupted": "coding_agent.workflow",
     "CodingAgent": "coding_agent.agent", "build_agent": "coding_agent.agent",
     "LearningAddon": "coding_agent.addons.learning.addon",
     "LearningLoop": "coding_agent.addons.learning.loop", "LearningReview": "coding_agent.addons.learning.loop",
