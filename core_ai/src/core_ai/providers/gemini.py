@@ -382,10 +382,30 @@ def _gemini_tool_schema(tool: Dict[str, Any]) -> Dict[str, Any]:
             result.pop("required", None)
         return result
 
+    def open_objects_as_strings(value: Any, *, root: bool = False) -> Any:
+        # Gemini rejects an OBJECT with no properties ("should be non-empty for
+        # OBJECT type"), so a free-form object argument goes out as a JSON
+        # string. A tool that takes one must also accept the string form.
+        if not isinstance(value, dict):
+            return value
+        if not root and value.get("type") == "object" and not value.get("properties"):
+            description = str(value.get("description") or "").strip()
+            return {"type": "string", "description": f"{description} A JSON object, encoded as a string.".strip()}
+        converted = dict(value)
+        if isinstance(value.get("properties"), dict):
+            converted["properties"] = {
+                name: open_objects_as_strings(item) for name, item in value["properties"].items()
+            }
+        if isinstance(value.get("items"), dict):
+            converted["items"] = open_objects_as_strings(value["items"])
+        if isinstance(value.get("anyOf"), list):
+            converted["anyOf"] = [open_objects_as_strings(item) for item in value["anyOf"]]
+        return converted
+
     return {
         "name": tool.get("name", ""),
         "description": tool.get("description", ""),
-        "parameters": resolve(schema, set()),
+        "parameters": open_objects_as_strings(resolve(schema, set()), root=True),
     }
 
 
