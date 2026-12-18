@@ -103,7 +103,7 @@
 .workspace .chat-message-bubble {
   border: 0;
   border-radius: var(--sym-user-bubble-radius);
-  background: var(--sym-surface-elevated);
+  background: var(--sym-user-bubble-bg);
   box-shadow: 0 0 0 1px var(--sym-border);
   color: var(--sym-ink-primary);
   transition: border-radius 150ms ease;
