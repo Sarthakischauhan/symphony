@@ -228,6 +228,15 @@ def test_diff_covers_edits_new_files_and_commits_without_touching_the_index(work
     assert (data["added"], data["removed"]) == (3, 2)
 
 
+def test_untouched_session_has_an_empty_diff(workspaces):
+    async def run():
+        session = await opened(workspaces)
+        return (await session_diff(session.executor, session.base)).to_json(), session.base
+
+    data, base = asyncio.run(run())
+    assert data == {"base": base, "files": [], "added": 0, "removed": 0}
+
+
 def test_oversized_diff_keeps_every_file_and_drops_only_early_patches(workspaces, service):
     async def run():
         session = await opened(workspaces)

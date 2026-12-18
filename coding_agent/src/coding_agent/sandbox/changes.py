@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Literal
 
 from coding_agent.sandbox.executor import Executor
@@ -116,7 +117,7 @@ def _files(patches: bytes, raw: bytes, numstat: bytes, *, truncated: bool) -> tu
         previous = counts.get(_text(path), (0, 0))
         counts[_text(path)] = (previous[0] + _count(added), previous[1] + _count(removed))
     starts = [match.start() for match in PATCH_START.finditer(patches)]
-    chunks = [patches[start:end] for start, end in zip(starts, [*starts[1:], len(patches)], strict=True)]
+    chunks = [patches[start:end] for start, end in pairwise([*starts, len(patches)])]
     if truncated and starts and starts[0] == 0:
         chunks = chunks[1:]
     fields = raw.split(b"\0")
