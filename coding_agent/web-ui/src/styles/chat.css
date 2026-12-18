@@ -186,7 +186,8 @@
 }
 
 .workspace :is(.md-content-assistant, .md-content-user) {
-  max-width: 72ch;
+  width: 100%;
+  max-width: 100%;
   color: var(--sym-ink-primary);
   font-family: var(--sym-font-ui);
   font-size: var(--sym-fs-14);
@@ -261,6 +262,7 @@
 .workspace .chat-tool-widget-meta,
 .workspace .chat-tool-widget-status {
   color: var(--sym-ink-muted);
+  font-size: var(--sym-fs-12);
   font-variant-numeric: tabular-nums;
 }
 .workspace .md-inline-code {

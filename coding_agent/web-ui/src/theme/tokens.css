@@ -53,11 +53,11 @@
   --sym-weight-semibold: 550;
 
   /* Type scale */
-  --sym-fs-11: 0.6875rem;
-  --sym-fs-12: 0.75rem;
-  --sym-fs-13: 0.8125rem;
-  --sym-fs-14: 0.875rem;
-  --sym-fs-15: 0.9375rem;
+  --sym-fs-11: 0.75rem;
+  --sym-fs-12: 0.8125rem;
+  --sym-fs-13: 0.875rem;
+  --sym-fs-14: 0.9375rem;
+  --sym-fs-15: 1rem;
   --sym-fs-24: 1.5rem;
 
   /* Radii */
