@@ -1,81 +1,129 @@
-/* Artifacts: a right-hand panel under the top bar with the session's list and
-   a preview of the picked artifact. One left hairline, sentence-case head. */
 .artifacts-panel {
-  position: absolute;
-  top: 3.5rem;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
   display: flex;
   flex-direction: column;
-  width: min(46rem, 58%);
-  border-left: var(--hairline);
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
   background: var(--bg-1);
   color: var(--gray-1000);
+  font-family: var(--font-sans);
 }
+
+.artifacts-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--sym-backdrop);
+  backdrop-filter: blur(3px);
+}
+
+.artifacts-panel[data-expanded="true"] {
+  width: min(94vw, 1240px);
+  height: min(88vh, 880px);
+  flex: 0 0 auto;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-menu);
+}
+
 .chat-root .artifacts-panel button {
   border: 0;
   background: transparent;
   box-shadow: none;
-  font: inherit;
+  font-family: var(--font-sans);
   color: inherit;
   cursor: pointer;
 }
+
 .artifacts-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
+  padding: 10px 14px;
+  border-bottom: var(--hairline);
   font-size: var(--text-label-14);
-  line-height: var(--leading-label-14);
   font-weight: var(--w-medium);
   color: var(--gray-1000);
 }
-.chat-root .artifacts-head button {
-  border-radius: var(--radius-control);
+
+.artifacts-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifacts-count {
+  padding: 1px 7px;
+  border-radius: var(--sym-radius-pill);
+  background: var(--gray-200);
+  color: var(--gray-900);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.artifacts-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-root .artifacts-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--sym-radius-sm);
   color: var(--gray-900);
 }
-.chat-root .artifacts-head button:hover {
+
+.chat-root .artifacts-icon-btn:hover {
+  background: var(--gray-100);
   color: var(--gray-1000);
 }
-.artifacts-head svg {
-  width: 1rem;
-  height: 1rem;
-}
+
 .artifacts-list {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
-  max-height: 35%;
+  gap: 2px;
+  max-height: 30%;
   margin: 0;
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 8px;
   overflow: auto;
   border-bottom: var(--hairline);
   list-style: none;
 }
+
 .chat-root .artifacts-panel .artifacts-list button {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 8px;
   width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
+  padding: 7px 10px;
+  border-radius: var(--sym-radius-sm);
   text-align: left;
-  font-size: var(--text-label-14);
-  line-height: var(--leading-label-14);
+  font-size: var(--text-label-13);
 }
+
 .chat-root .artifacts-list button:hover {
   background: var(--gray-100);
 }
+
 .chat-root .artifacts-list button[aria-current="true"] {
   background: var(--gray-200);
+  font-weight: var(--w-medium);
 }
+
 .artifacts-list svg {
   flex: none;
-  width: 1rem;
-  height: 1rem;
   color: var(--gray-900);
 }
+
 .artifact-title {
   flex: 1;
   min-width: 0;
@@ -83,112 +131,192 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .artifact-meta {
-  font-size: var(--text-label-13);
+  font-size: var(--text-label-12);
   color: var(--gray-900);
+  font-variant-numeric: tabular-nums;
 }
+
 .artifact-preview {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: 10px 12px 12px;
+  gap: 10px;
 }
-.chat-root .artifacts-panel .artifact-open {
-  align-self: flex-end;
+
+.artifact-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.artifact-preview-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.artifact-preview-name {
   font-size: var(--text-label-13);
+  font-weight: var(--w-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-kind-pill {
+  padding: 2px 6px;
+  border-radius: var(--sym-radius-sm);
+  background: var(--gray-100);
+  color: var(--gray-900);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.chat-root .artifacts-panel .artifact-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-sm);
+  font-size: var(--text-label-12);
+  color: var(--gray-1000);
+  text-decoration: none;
+  flex: 0 0 auto;
+}
+
+.chat-root .artifacts-panel .artifact-open:hover {
+  background: var(--gray-100);
+}
+
+.artifact-preview-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.artifact-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 36px 20px;
   color: var(--gray-900);
 }
-.chat-root .artifacts-panel .artifact-open:hover {
+
+.artifact-empty-state strong {
   color: var(--gray-1000);
+  font-size: var(--text-label-14);
+  font-weight: var(--w-medium);
 }
+
+.artifact-empty-state p {
+  margin: 0;
+  max-width: 240px;
+  font-size: var(--text-label-12);
+  line-height: 1.45;
+}
+
 .artifact-empty,
 .artifact-error {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 12px 14px;
   font-size: var(--text-copy-14);
-  line-height: var(--leading-copy-14);
   color: var(--gray-900);
 }
+
 .artifact-error {
   color: var(--red-900);
 }
+
 .html-frame {
   flex: 1;
   width: 100%;
   border: var(--hairline);
-  border-radius: var(--radius-surface);
+  border-radius: var(--sym-radius-md);
   background: var(--frame-bg);
 }
-/* Tables: hairline rows, sticky sans header, mono only for raw values. */
+
 .csv-scroll {
   flex: 1;
   min-width: 0;
   overflow: auto;
   border: var(--hairline);
-  border-radius: var(--radius-surface);
+  border-radius: var(--sym-radius-md);
 }
+
 .csv-table {
   width: 100%;
   border-collapse: collapse;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-label-13);
   font-variant-numeric: tabular-nums;
 }
+
 .csv-table th,
 .csv-table td {
-  padding: var(--space-2) var(--space-3);
+  padding: 7px 12px;
   border-bottom: var(--hairline);
   text-align: left;
   vertical-align: baseline;
   white-space: nowrap;
 }
+
 .csv-table th {
   position: sticky;
   top: 0;
   background: var(--bg-2);
-  font-family: var(--font-sans);
   font-weight: var(--w-medium);
   color: var(--gray-1000);
 }
+
 .json-tree {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: var(--space-3);
+  padding: 12px;
   border: var(--hairline);
-  border-radius: var(--radius-surface);
+  border-radius: var(--sym-radius-md);
   font-family: var(--font-mono);
   font-size: var(--text-label-13);
-  line-height: 1.25rem;
+  line-height: 1.45;
 }
+
 .json-children {
   margin-left: var(--space-1);
   padding-left: var(--space-5);
   border-left: var(--hairline);
 }
+
 .json-toggle {
   color: var(--gray-1000);
   text-align: left;
 }
-/* Monochrome: keys, null and counts in secondary text, values in primary. */
-.json-key {
+
+.json-key,
+.json-null,
+.json-count {
   color: var(--gray-900);
 }
+
 .json-string,
 .json-number,
 .json-boolean {
   color: var(--gray-1000);
 }
-.json-null {
-  color: var(--gray-900);
-}
+
 .json-count {
   margin-left: var(--space-1);
-  color: var(--gray-900);
 }
-/* Image viewer: a flat fill, not a checkerboard. */
+
 .chat-root .artifacts-panel .image-viewer {
   display: flex;
   flex: 1;
@@ -197,28 +325,24 @@
   min-height: 0;
   overflow: auto;
   border: var(--hairline);
-  border-radius: var(--radius-surface);
+  border-radius: var(--sym-radius-md);
   background: var(--gray-100);
   cursor: zoom-in;
 }
+
 .image-viewer img {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
 }
+
 .chat-root .artifacts-panel .image-viewer[data-actual="true"] {
   align-items: flex-start;
   justify-content: flex-start;
   cursor: zoom-out;
 }
+
 .image-viewer[data-actual="true"] img {
   max-width: none;
   max-height: none;
-}
-
-@media (max-width: 767px) {
-  .artifacts-panel {
-    width: 100%;
-    border-left: 0;
-  }
 }

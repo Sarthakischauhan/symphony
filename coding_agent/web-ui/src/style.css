@@ -12,6 +12,7 @@
 @import "./styles/chat.css";
 @import "./styles/composer.css";
 @import "./styles/artifacts.css";
+@import "./styles/right-rail.css";
 
 /* shadcn dark: utilities follow the OS, like the tokens. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
@@ -106,4 +107,27 @@ body {
 }
 :focus-visible {
   outline-color: var(--gray-600);
+}
+
+/* Pluggable 1px theme-matched scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sym-scrollbar) transparent;
+}
+*::-webkit-scrollbar {
+  width: 1px;
+  height: 1px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--sym-scrollbar);
+  border-radius: var(--sym-radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--sym-scrollbar-hover);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }

@@ -17,6 +17,7 @@ from coding_agent.web.routes.sessions import (
     create_sessions_router,
     stage_attachments,
 )
+from coding_agent.web.routes.workspace import create_workspace_router
 from core_server import ServerConfig
 
 
@@ -31,6 +32,7 @@ def create_web_router(
 ) -> APIRouter:
     router = APIRouter()
     router.include_router(create_sessions_router(backend, config, uploads=uploads))
+    router.include_router(create_workspace_router(backend))
     router.include_router(create_artifacts_router(backend, origin=origin, artifact_token=artifact_token))
     router.include_router(create_frontend_router(static=static))
     return router

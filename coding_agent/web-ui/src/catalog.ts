@@ -12,10 +12,25 @@ export type Catalog = {
   providers: {
     id: string;
     label: string;
+    logo?: string;
     defaultModel: string;
     models: CatalogModel[];
   }[];
 };
+
+const preloadedLogos = new Set<string>();
+
+export function preloadCatalogLogos(catalog: Catalog | null) {
+  if (!catalog || typeof window === "undefined") return;
+  for (const provider of catalog.providers) {
+    const url = provider.logo;
+    if (!url || preloadedLogos.has(url)) continue;
+    preloadedLogos.add(url);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+  }
+}
 // The catalog provider whose model rows include `model` (the row's
 // provider is the API route, not the id's prefix).
 export const providerOf = (catalog: Catalog | null, model: string) =>
