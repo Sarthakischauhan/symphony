@@ -10,7 +10,7 @@ Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`,
 
 ## Important deployment boundaries
 
-Symphony runs model-directed actions using the permissions of the process running it. **It is not a sandbox.**
+Symphony runs model-directed actions using the permissions of the process running it. **It is not a sandbox.** The one exception is a [sandbox session](#sandbox-sessions), whose commands and files live in an E2B sandbox.
 
 - `symphony-code` can read and write paths accessible to your user, run shell commands, and start child agents. The workspace is a default working directory, not a filesystem jail; absolute and home-relative paths are allowed.
 - There is no plan mode or separate plan-approval gate. Asking the agent to plan in conversation does not restrict its tools. Normal tool approval rules still apply. Legacy sessions recorded in plan mode must not silently resume with write-capable tools.
@@ -43,3 +43,39 @@ historical sessions owned by a live TUI are read-only in Web. Closing a browser
 tab does not cancel a run; use Cancel execution or stop the server. Downloads
 are limited to observed successful file writes within the selected workspace,
 served as attachments. See [the Web guide](docs/developer-guide.md#symphony-web).
+
+### Server mode
+
+`symphony web --server-origin` serves the Symphony app instead of a local
+browser. It answers only to that exact origin and Host, and every API request
+needs `Authorization: Bearer` with the token from the token file. The file must
+be readable by you alone. It is read on each request, so replacing it revokes
+the old token at once. Tokens are never accepted in a URL and are not logged.
+
+Anyone with the token can do what the server can do: start sessions, read every
+saved session, and answer approvals. With `--executor local`, that includes
+running commands on the server with your permissions. There is one token and no
+separate accounts, and failed attempts are not rate limited. Keep the server on
+a private network such as a tailnet. It listens on `127.0.0.1` unless you pass
+`--host`, and it does not provide TLS itself.
+
+### Sandbox sessions
+
+With `--executor e2b`, each session's shell commands and file tools run in its
+own E2B sandbox, on a clone of one repository from `sandbox.allowed_repos`.
+
+What this isolates:
+
+- Commands and file edits cannot reach the server's files, processes or environment. They run without approval prompts for that reason.
+- Model keys, the E2B key and the GitHub token stay on the server. Nothing from the server's environment is passed to a sandbox. The server clones a private repository itself and uploads it without the token.
+- Outgoing connections are limited to `sandbox.allowed_hosts`: GitHub, PyPI and npm by default. Other hosts are blocked, not offered for approval.
+- A pull request always needs your approval, whatever the approval mode. The question lists the files, and exactly those contents are sent.
+- MCP calls and web searches always ask in a sandbox session, including calls made by subagents, unless an `approvals.allow` rule matches.
+
+What it does not isolate:
+
+- The allowed hosts accept uploads. Code in the sandbox can send your repository's contents to GitHub, PyPI or npm if it brings its own credentials. Do not treat the allowlist as protection against deliberate leaks.
+- E2B runs the sandboxes and holds your repository's files while a session exists. A paused sandbox keeps its files and memory until you delete the session.
+- Files, command output and web pages can carry prompt injection. The agent can act on it inside the sandbox, and can ask you to approve something outside it.
+- MCP servers, web search, memory and Code Mode's script worker still run on the server.
+- `harness` limits bound a run's length. There is no budget in money; set one with E2B and your model provider.

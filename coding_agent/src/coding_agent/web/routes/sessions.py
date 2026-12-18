@@ -12,10 +12,13 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from coding_agent.protocols.requests import git_branch, session_records, session_summaries
-from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, run_context
+from coding_agent.protocols.requests import git_branch, session_records
+from coding_agent.sandbox.changes import ChangesError
+from coding_agent.sandbox.pull_requests import GitHubError, PullRequestError
+from coding_agent.sandbox.workspaces import WorkspaceChoiceError, WorkspaceError
+from coding_agent.web.backend import AgentStartError, CodingAgentBackend, LiveSession, SessionBusy, run_context
 from coding_agent.web.guard import MAX_ATTACHMENTS, MAX_IMAGE_BYTES
-from coding_agent.web.stream import StreamGone, parse_cursor
+from coding_agent.web.stream import StreamGone, parse_cursor, with_heartbeat
 from core_server import (
     RunAccepted,
     RunCapacityError,
@@ -34,6 +37,28 @@ class OpenSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: Optional[str] = Field(default=None, min_length=1, max_length=200)
+
+
+class CreateSession(OpenSession):
+
+    repo: Optional[str] = Field(default=None, min_length=3, max_length=200)
+    branch: Optional[str] = Field(default=None, min_length=1, max_length=200)
+
+
+class OpenPullRequest(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="", max_length=250)
+    body: str = Field(default="", max_length=60_000)
+    branch: str = Field(default="", max_length=200)
+
+
+class OpenedPullRequest(BaseModel):
+
+    url: str
+    number: int
+    branch: str
 
 
 class OpenedSession(BaseModel):
@@ -103,42 +128,96 @@ def create_sessions_router(
         if model and not is_accepted_model(config, model):
             raise HTTPException(status_code=422, detail="Unsupported model")
 
-    async def open_session(session_id: str | None, model: str | None) -> LiveSession:
+    async def known(session_id: uuid.UUID) -> str:
+        try:
+            await backend.require(str(session_id))
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Unknown session") from None
+        return str(session_id)
+
+    async def open_session(
+        session_id: str | None, model: str | None, *, repo: str | None = None, branch: str | None = None
+    ) -> LiveSession:
         check_model(model)
         try:
-            return await backend.open(session_id, model)
-        except AgentStartError as exc:
+            return await backend.open(session_id, model, repo=repo, branch=branch)
+        except WorkspaceChoiceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except (AgentStartError, WorkspaceError) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/api/info")
-    def info() -> dict[str, str]:
-        path = backend.workspace
+    def info() -> dict[str, object]:
+        path, repos = backend.workspace, backend.workspaces.repos
         home = Path.home()
         display = f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
-        return {"path": str(path), "display": display, "name": path.name, "branch": git_branch(path)}
+        offered = {
+            "diff": True,
+            "delete": True,
+            "pull_request": backend.open_github is not None,
+            "repos": backend.workspaces.isolated,
+        }
+        return {
+            "path": str(path),
+            "display": display,
+            "name": path.name,
+            "branch": "" if backend.workspaces.isolated else git_branch(path),
+            "capabilities": [name for name, available in offered.items() if available],
+            **({"allowed_repos": list(repos)} if backend.workspaces.isolated else {}),
+        }
 
     @router.get("/api/sessions")
     async def sessions() -> list[dict[str, object]]:
-        return [
-            {**item, "owned": item["session_id"] in backend.sessions}
-            for item in await session_summaries(backend.store)
-        ]
+        return await backend.summaries()
 
     @router.post("/api/sessions", response_model=OpenedSession)
-    async def create_session(body: OpenSession) -> OpenedSession:
-        live = await open_session(None, body.model)
+    async def create_session(body: CreateSession) -> OpenedSession:
+        live = await open_session(None, body.model, repo=body.repo, branch=body.branch)
         return OpenedSession(session_id=live.lease.session_id, model=live.agent.harness.model_id)
 
     @router.post("/api/sessions/{session_id}/resume", response_model=OpenedSession)
     async def resume_session(session_id: uuid.UUID, body: OpenSession) -> OpenedSession:
-        sid = str(session_id)
-        known = {str(item["session_id"]) for item in await session_summaries(backend.store)}
-        if sid not in known and sid not in backend.sessions:
-            raise HTTPException(status_code=404, detail="Unknown session")
+        sid = await known(session_id)
         live = await open_session(sid, body.model)
         return OpenedSession(session_id=sid, model=live.agent.harness.model_id)
+
+    @router.delete("/api/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def delete_session(session_id: uuid.UUID) -> None:
+        sid = await known(session_id)
+        try:
+            await backend.delete(sid)
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.get("/api/sessions/{session_id}/diff")
+    async def diff(session_id: uuid.UUID) -> dict[str, object]:
+        sid = await known(session_id)
+        try:
+            return (await backend.diff(sid)).to_json()
+        except ChangesError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (WorkspaceError, OSError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @router.post("/api/sessions/{session_id}/pull_request", response_model=OpenedPullRequest)
+    async def pull_request(session_id: uuid.UUID, body: OpenPullRequest) -> OpenedPullRequest:
+        sid = await known(session_id)
+        if sid not in backend.sessions:
+            raise HTTPException(status_code=409, detail="Resume session first")
+        title = body.title.strip() or await backend.title(sid)
+        try:
+            opened = await backend.pull_request(sid, title=title, body=body.body, branch=body.branch.strip())
+        except GitHubError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except (PullRequestError, ChangesError, SessionBusy) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return OpenedPullRequest(**opened)
 
     @router.get("/api/sessions/{session_id}")
     async def session(session_id: uuid.UUID) -> dict[str, object]:
@@ -175,7 +254,7 @@ def create_sessions_router(
                 yield encode_sse(event, event_id=live.sink.stream.event_id(number))
 
         return StreamingResponse(
-            stream(),
+            with_heartbeat(stream()),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -192,7 +271,9 @@ def create_sessions_router(
     async def fork_session(session_id: uuid.UUID, body: ForkSession) -> dict[str, object]:
         sid = str(session_id)
         try:
-            new_id, selected = await backend.store.fork_session(sid, body.checkpoint_id)
+            new_id, selected = await backend.fork(sid, body.checkpoint_id)
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             missing = str(exc) == "session not found"
             raise HTTPException(status_code=404 if missing else 400, detail=str(exc)) from exc

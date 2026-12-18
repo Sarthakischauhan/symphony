@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.approvals import ApprovalPolicy, SandboxApprovalPolicy
+from coding_agent.addons.approvals import ApprovalAddon, ApprovalPolicy, SandboxApprovalPolicy
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import ApprovalConfig, SandboxConfig
 from coding_agent.sandbox import e2b as e2b_module
@@ -20,6 +20,8 @@ from coding_agent.tools.search import SearchTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.tools.write_file import WriteFileTool
 from fake_e2b import FakeSandboxes, git, make_origin
+
+from core_harness import EventSink
 
 SECRET = "sk-host-secret-value"
 
@@ -297,6 +299,9 @@ def test_sandbox_approvals_ask_only_for_effects_outside(tmp_path):
     assert policy.prompt_for(open_mode, "mcp", call)
     assert ApprovalPolicy(tmp_path).prompt_for(open_mode, "mcp", call) == ""
     assert policy.choices == ("Allow once", "Deny")
+    child = ApprovalAddon(tmp_path, EventSink(), approvals=open_mode, policy=policy).fork_for_child(None)
+    assert child.policy is policy and child.approvals is open_mode
+    assert ApprovalAddon(tmp_path, EventSink(), approvals=open_mode).fork_for_child(None) is None
 
 
 def test_benchmark_script_reports_every_step(workspaces, service):

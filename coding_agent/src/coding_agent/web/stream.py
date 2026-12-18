@@ -23,6 +23,10 @@ from core_harness import ControlPlaneEvent, EventSink, HumanInteraction
 UNSAVED = SKIP_EVENTS
 
 
+HEARTBEAT = ": keep-alive\n\n"
+HEARTBEAT_SECONDS = 20.0
+
+
 class StreamGone(LookupError):
     """A session stream no longer holds the events after the cursor asked for."""
 
@@ -120,6 +124,25 @@ def parse_cursor(value: str, stream: SessionStream) -> int:
     return int(ordinal)
 
 
+async def with_heartbeat(frames: AsyncIterator[str], seconds: float = HEARTBEAT_SECONDS) -> AsyncIterator[str]:
+    """``frames``, with an SSE comment whenever ``seconds`` pass without one."""
+    following = asyncio.ensure_future(anext(frames, None))
+    try:
+        while True:
+            done, _ = await asyncio.wait({following}, timeout=seconds)
+            if not done:
+                yield HEARTBEAT
+                continue
+            frame = following.result()
+            if frame is None:
+                return
+            yield frame
+            following = asyncio.ensure_future(anext(frames, None))
+    finally:
+        following.cancel()
+        await asyncio.gather(following, return_exceptions=True)
+
+
 class SessionSink(EventSink):
     """One agent's sink: the widget fields on every event, to the session stream and the run in progress.
 
@@ -182,4 +205,5 @@ __all__ = [
     "StreamGone",
     "UNSAVED",
     "parse_cursor",
+    "with_heartbeat",
 ]

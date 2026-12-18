@@ -1,8 +1,8 @@
-"""Loopback request policy for Symphony Web, in front of every route.
+"""Request policy for Symphony Web, in front of every route.
 
-Exact ``Host`` stops DNS rebinding. ``Origin``, Fetch Metadata and a random
-per-launch capability stop cross-site requests, including form and SSE
-requests. Mutations must be JSON and within a size limit. Every response
+Exact ``Host`` stops DNS rebinding. ``Origin``, Fetch Metadata and the
+``Access`` credential (a per-launch capability on loopback, a bearer token in
+server mode) stop cross-site requests, including form and SSE requests. Mutations must be JSON and within a size limit. Every response
 gets the app's CSP, ``nosniff`` and ``no-referrer``.
 
 Artifact files (``/artifacts/...``) are requested from inside a sandboxed
@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import urlsplit
+
+from coding_agent.web.access import Access, Denied
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -31,7 +32,6 @@ APP_CSP = (
     "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 ARTIFACT_ROUTE = "artifacts"
-TOKEN_HEADER = "x-symphony-token"
 # A run with images: at most 8 images of under 20 MiB each, base64 (4/3) plus the prompt.
 MAX_ATTACHMENTS = 8
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -40,22 +40,14 @@ BODY_LIMIT = 1024 * 1024
 IMAGE_RUN = re.compile(r"/api/sessions/[^/]+/runs")
 
 
-class Denied(Exception):
-    """A request the policy refuses, with the HTTP status to answer it with."""
-
-    def __init__(self, status: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status = status
-
-
 class WebGuard:
-    """ASGI middleware enforcing the policy above for ``origin`` (``http://127.0.0.1:<port>``)."""
+    """ASGI middleware enforcing the policy above for ``origin``."""
 
-    def __init__(self, app: ASGIApp, *, origin: str, token: str) -> None:
+    def __init__(self, app: ASGIApp, *, origin: str, access: Access) -> None:
         self.app = app
         self.origin = origin
-        self.host = origin.removeprefix("http://")
-        self.token = token
+        self.host = urlsplit(origin).netloc
+        self.access = access
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -64,7 +56,7 @@ class WebGuard:
         try:
             self.check(scope)
         except Denied as exc:
-            await _reject(send, exc.status, str(exc))
+            await _reject(send, exc)
             return
 
         async def secured(message: Message) -> None:
@@ -87,7 +79,7 @@ class WebGuard:
             raise Denied(403, "Invalid Origin")
         if headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
             raise Denied(403, "Cross-site request denied")
-        if scope["method"] not in ("GET", "HEAD"):
+        if scope["method"] not in ("GET", "HEAD") and not _bare_delete(scope["method"], headers):
             if headers.get("content-type") != "application/json":
                 raise Denied(403, "JSON content type required")
             limit = PROMPT_LIMIT if IMAGE_RUN.fullmatch(path) else BODY_LIMIT
@@ -99,10 +91,11 @@ class WebGuard:
                 raise Denied(413 if length > limit else 400,
                              f"Request must be between 1 byte and {limit // (1024 * 1024)} MiB")
         if path.startswith("/api/"):
-            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-            supplied = headers.get(TOKEN_HEADER) or query.get("token", [""])[0]
-            if not secrets.compare_digest(supplied, self.token):
-                raise Denied(403, "Invalid capability")
+            self.access.check(headers, scope.get("query_string", b"").decode("latin-1"))
+
+
+def _bare_delete(method: str, headers: dict[str, str]) -> bool:
+    return method == "DELETE" and headers.get("content-length", "0") == "0" and "transfer-encoding" not in headers
 
 
 def _secure(headers: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
@@ -118,12 +111,15 @@ def _secure(headers: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
             *[(name, value) for name, value in policy if name == b"cache-control" or name not in present]]
 
 
-async def _reject(send: Send, status: int, detail: str) -> None:
-    body = json.dumps({"detail": detail}).encode()
+async def _reject(send: Send, denied: Denied) -> None:
+    body = json.dumps({"detail": str(denied)}).encode()
+    headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
+    if denied.challenge:
+        headers.append((b"www-authenticate", denied.challenge.encode()))
     await send({
         "type": "http.response.start",
-        "status": status,
-        "headers": _secure([(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]),
+        "status": denied.status,
+        "headers": _secure(headers),
     })
     await send({"type": "http.response.body", "body": body})
 
