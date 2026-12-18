@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MCP support through the official MCP Python SDK: stdio, streamable HTTP and legacy SSE servers from `mcp.servers` in `config.json` (the Claude Code `.mcp.json` shape), with `${VAR}` expansion and OAuth sign-in. One `mcp` tool lists, describes and calls server tools, behind an approval prompt matched as `mcp:<server>/<tool>`. `symphony mcp add|list|remove|enable|disable|login|logout`, the `/mcp` panel, `MCP server › tool` cards in the transcript, and the `mcp_status` event.
+
 ## 0.0.15
 
 Release: `symphony-code` and `symphony-harness` 0.0.15, and `symphony-core` 0.0.12. `symphony-server` stays at 0.0.2.

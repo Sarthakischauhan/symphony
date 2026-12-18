@@ -406,6 +406,41 @@ def test_gemini_inlines_schema_refs() -> None:
     assert parameters["properties"]["kind"]["description"] == "html or csv."
 
 
+def test_gemini_sends_open_object_arguments_as_json_strings() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, text=_sse('{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}'))
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "arguments": {"type": "object", "additionalProperties": True, "description": "Tool arguments."},
+            "activity": {"type": "object", "properties": {"verb": {"type": "string"}}},
+            "rows": {"type": "array", "items": {"type": "object"}},
+        },
+    }
+
+    async def collect() -> None:
+        provider = GeminiProvider(api_key="test", transport=httpx.MockTransport(handler))
+        async for _event in provider.stream(
+            "gemini-3.8-flash",
+            [Message(role="user", content="go")],
+            tools=[{"name": "mcp", "description": "Call", "parameters": schema}],
+        ):
+            pass
+
+    asyncio.run(collect())
+    parameters = captured["payload"]["tools"][0]["functionDeclarations"][0]["parameters"]  # type: ignore[index]
+    assert parameters["type"] == "object"
+    assert parameters["properties"]["arguments"] == {
+        "type": "string", "description": "Tool arguments. A JSON object, encoded as a string.",
+    }
+    assert parameters["properties"]["activity"]["properties"]["verb"] == {"type": "string"}
+    assert parameters["properties"]["rows"]["items"]["type"] == "string"
+
+
 def _generation_config(model: str, effort: str | None) -> dict:
     captured: dict[str, object] = {}
 

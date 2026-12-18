@@ -256,7 +256,9 @@ async def reload_project(app: CodingAgentApp) -> None:
         app.invalidate_workspace_caches()
         if previous_agent is not None:
             await previous_agent.harness.inbox.close()
+            await previous_agent.mcp.aclose()
         reloaded_agent.harness.inbox.serve(app)
+        reloaded_agent.start_mcp()
         app.add_update("Configuration reloaded.")
         surface = reloaded_agent.user_addons.surface
         app.add_notice(f"Addons: {tool_change_notice(previous_addons, surface.tool_names)}")
@@ -445,6 +447,22 @@ class CommandManager:
                 session_id=agent.session_id if agent is not None else None,
                 store=agent.learning_store if agent is not None else None,
             ))
+        elif command == "mcp" and not argument:
+            from coding_agent.tui.mcp import open_mcp_modal
+
+            open_mcp_modal(app)
+        elif command == "mcp":
+            if app._agent is None:
+                app.add_notice(OFFLINE_HINT, "error")
+            else:
+                from coding_agent.mcp_client.commands import run_mcp_command
+
+                agent = app._agent
+
+                async def mcp_command() -> None:
+                    app.add_notice(await run_mcp_command(agent.mcp, argument))
+
+                app.run_worker(mcp_command(), group="mcp-command")
         elif command in {"installed", "extensions"} or (command in COMMANDS and not argument):
             show_installed(app)
         elif command == "effort":

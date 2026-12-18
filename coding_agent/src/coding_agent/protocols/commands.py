@@ -165,6 +165,10 @@ async def execute(agent: Any, value: str) -> str:
             # Lightweight protocol hosts/tests may not expose the agent's store.
             store = LearningStore(agent.workspace)
         return store.to_markdown()
+    if command == "mcp":
+        from coding_agent.mcp_client.commands import run_mcp_command
+
+        return await run_mcp_command(agent.mcp, argument)
     if command in {"installed", "extensions"}:
         return installed_report(agent.skills, agent.plugins, agent.config.skills.max_context_tokens)
     if command in COMMANDS:

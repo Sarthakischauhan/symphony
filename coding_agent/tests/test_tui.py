@@ -15,6 +15,7 @@ import pytest
 from rich.console import Console, Group
 from addon_fakes import no_user_addons
 from fake_inbox import FakeInbox
+from fake_mcp import mcp_fields
 from rich.style import Style
 from rich.text import Text
 from textual import events
@@ -3201,6 +3202,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
         shutdown=_no_children,
         learning_loop=None,
         user_addons=no_user_addons(),
+        **mcp_fields(),
     )
 
     def _load_provider_env(_workspace: Any) -> None:
@@ -3226,6 +3228,7 @@ def test_reload_refreshes_config_without_clearing_conversation(
                 shutdown=_no_children,
                 user_addons=no_user_addons(),
                 dispose_user_addons=lambda: None,
+                **mcp_fields(),
             )
             app._mount_transcript(UserMessage("Keep this conversation"))
             await pilot.pause()

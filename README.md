@@ -42,13 +42,16 @@ curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/inst
 - **Use your subscription.** Sign in with ChatGPT, Claude, or Grok through
   `/login` instead of paying per token.
 - **You stay in control.** Approval prompts before shell commands, file
-  overwrites, and web searches. Inspect the workspace diff any time with `/diff`.
+  overwrites, web searches, and MCP tool calls. Inspect the workspace diff any time with `/diff`.
 - **Sessions that last.** Every conversation is saved. Resume one with
   `--resume`, or let an interrupted run pick up from its checkpoint.
 - **It learns how you work.** Corrections and preferences are kept as memory you
   can read and edit with `/learning`. Turn it off with `--no-learning`.
 - **Subagents.** The agent can hand bounded tasks to child agents. Watch or steer
   them with `Ctrl+G`.
+- **MCP servers.** Connect stdio, streamable HTTP, or SSE servers with
+  `symphony mcp add`, sign in with OAuth, and watch them in `/mcp`. The agent
+  reaches every server through one `mcp` tool. [Guide](docs/user-guide.md#mcp-servers).
 - **Agent profiles.** Put a model, instructions, and a tool allowlist in a YAML
   file (`reviewer`, `docs-writer`, …) and select it with `--profile`.
 - **Extensible.** Install skills and plugins from a path, a git URL, or a

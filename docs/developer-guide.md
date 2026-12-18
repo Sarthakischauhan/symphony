@@ -1027,6 +1027,29 @@ sends it when the approval mode changes.
 }
 ```
 
+### `mcp_status` (conditional)
+
+Emitted by `symphony-code` whenever an MCP server changes state: connecting,
+connected, failed, needs sign-in, stopped, or a new tool list after the server
+sends `notifications/tools/list_changed`. The payload always carries every
+configured server, so a client can replace its view on each event.
+
+```json
+{
+  "event_type": "mcp_status",
+  "payload": {"servers": [{
+    "name": "linear", "transport": "http", "target": "https://mcp.linear.app/mcp",
+    "state": "connected", "error": "", "server_name": "Linear", "server_version": "1.0.0",
+    "tool_count": 1, "authorize_url": "",
+    "tools": [{"name": "list_issues", "title": "", "description": "List issues.", "read_only": true, "destructive": null}]
+  }]}
+}
+```
+
+`state` is one of `connecting`, `connected`, `needs_auth`, `failed`,
+`disabled` or `stopped`. `authorize_url` is set while a sign-in waits on the
+browser.
+
 ### Reserved event types
 
 These `ControlPlaneEventType` members exist for upcoming surfaces. The harness
@@ -1244,7 +1267,7 @@ Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everyt
 | `commands/` | skipped: plugin slash commands are not supported |
 | `hooks/`, `hooks.json` | skipped: hooks are not supported; Symphony runs plugin code only as an addon |
 | `automations/` | skipped: automations are not supported |
-| `mcpServers`, `.mcp.json` | skipped: MCP servers are not supported yet |
+| `mcpServers`, `.mcp.json` | skipped: plugin MCP servers are not loaded; add them with `symphony mcp add` |
 | `.app.json`, `lspServers`, `outputStyles` | skipped |
 
 #### Marketplaces and sources

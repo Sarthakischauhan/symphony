@@ -29,6 +29,8 @@ WAKE_PROMPT = "Run the slow build in the background and check it."
 WAKE_COMMAND = "sleep 3; echo build-ok"
 WAKE_REPLY = "The background build finished with exit 0 and printed build-ok."
 
+MCP_PROMPT = "Add 20 and 22 with the calculator MCP server."
+
 DYNAMIC_PROMPT = "Verify live Astra model routing."
 DYNAMIC_START_MODEL = "openai:gpt-5.6-luna"
 DYNAMIC_TARGETS = (
@@ -343,6 +345,47 @@ def child_wake(workspace: Path, log: Path) -> None:
 
     tui_app.build_agent = agent_module.build_agent = build_agent
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False, unattended=True).run()
+
+
+def child_mcp(workspace: Path, log: Path) -> None:
+    """The unmodified TUI with real MCP servers from config.json and a scripted model."""
+    sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
+    from coding_agent.tui import app as tui_app
+    from core_ai.models import list_models
+    from scripted_registry import ScriptedRegistry, first_user_text
+
+    class Registry(ScriptedRegistry):
+        def __init__(self):
+            super().__init__({MCP_PROMPT: [
+                [("mcp", {"action": "list"})],
+                [("mcp", {"action": "describe", "server": "calculator", "tool": "add"})],
+                [("mcp", {"action": "call", "server": "calculator", "tool": "add", "arguments": {"a": 20, "b": 22}})],
+                [("mcp", {"action": "call", "server": "docs", "tool": "echo", "arguments": {"text": "20 + 22 = 42"}})],
+            ]})
+
+        def namespaces(self):
+            return ("openai",)
+
+        def models(self, provider=None):
+            return list_models(provider)
+
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            with log.open("a", encoding="utf-8") as output:
+                tool_results = [str(m.content) for m in messages if m.role == "tool"]
+                output.write(json.dumps({"prompt": first_user_text(messages), "tool_results": tool_results}) + "\n")
+            async for event in super().stream(model_id, messages, tools, **kwargs):
+                yield event
+
+    def build_agent(**kwargs):
+        return CodingAgent(
+            registry=Registry(), model_id=PARENT_MODEL, workspace=workspace,
+            sink=kwargs["sink"], config=kwargs["config"],
+        )
+
+    tui_app.build_agent = agent_module.build_agent = build_agent
+    tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
 
 def child_dynamic_models(workspace: Path, log: Path) -> None:
@@ -841,6 +884,133 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
     return 0
 
 
+def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
+    """Real stdio and SSE MCP servers, an approval, the MCP widgets and the /mcp modal."""
+    sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
+    from mcp_servers import FIXTURE, serving
+
+    with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-mcp-") as tmp, serving("sse") as sse_port:
+        root = Path(tmp)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        (root / "home").mkdir()
+        (root / "home" / "config.json").write_text(json.dumps({"mcp": {"servers": {
+            "calculator": {"command": sys.executable, "args": [str(FIXTURE), "stdio"]},
+            "docs": {"type": "sse", "url": f"http://127.0.0.1:{sse_port}/sse"},
+            "github": {"command": "github-mcp-server-not-installed", "args": ["stdio"]},
+        }}}), encoding="utf-8")
+        log = root / "requests.jsonl"
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        proc = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--child", "mcp", str(workspace), str(log)],
+            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
+        )
+        os.close(slave)
+        screen = pyte.Screen(cols, rows)
+        stream = pyte.ByteStream(screen)
+        face = font()
+        frames = root / "frames"
+        frames.mkdir()
+        captures: list[str] = []
+        seen: set[str] = set()
+        state = "startup"
+        start = time.monotonic()
+        last_frame = 0.0
+        last_action = start
+        approvals = 0
+        try:
+            while time.monotonic() - start < args.timeout:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        data = b""
+                    if data:
+                        stream.feed(data)
+                now = time.monotonic()
+                text = "\n".join(screen.display)
+                if now - last_frame >= 0.2:
+                    render(screen, face).save(frames / f"{len(captures):05}.png")
+                    captures.append(text)
+                    last_frame = now
+                for marker in ("MCP · github failed", "Call this MCP tool?", "MCP calculator › add",
+                               "MCP docs › echo", "all done", "MCP servers", "2/3 connected",
+                               "calculator", "CONNECTED · 6 TOOLS", "FAILED"):
+                    if marker in text:
+                        seen.add(marker)
+                if state == "startup" and "Ask Symphony" in text and "MCP · github failed" in text and now - start > 1:
+                    os.write(master, MCP_PROMPT.encode() + b"\r")
+                    state, last_action = "running", now
+                elif state == "running" and "Call this MCP tool?" in text and now - last_action > 1:
+                    approvals += 1
+                    render(screen, face).save(output / f"mcp-approval-{approvals}.png")
+                    os.write(master, b"\r")
+                    last_action = now
+                    if approvals == 2:
+                        state = "finishing"
+                elif state == "finishing" and "all done" in text and now - last_action > 1.5:
+                    render(screen, face).save(output / "mcp-transcript.png")
+                    os.write(master, b"/mcp")
+                    state, last_action = "typed", now
+                elif state == "typed" and now - last_action > 1:
+                    render(screen, face).save(output / "mcp-slash-menu.png")
+                    os.write(master, b"\r")
+                    state, last_action = "modal", now
+                elif state == "modal" and "MCP servers" in text and "CONNECTED · 6 TOOLS" in text and now - last_action > 1.5:
+                    render(screen, face).save(output / "mcp-modal.png")
+                    os.write(master, b"\x1b[B")
+                    state, last_action = "modal_down", now
+                elif state == "modal_down" and now - last_action > 1.2:
+                    render(screen, face).save(output / "mcp-modal-selected.png")
+                    os.write(master, b"\x1b[B")
+                    state, last_action = "modal_failed", now
+                elif state == "modal_failed" and "FAILED" in text and now - last_action > 1.2:
+                    render(screen, face).save(output / "mcp-modal-failed.png")
+                    os.write(master, b"\x1b")
+                    state, last_action = "closed", now
+                elif state == "closed" and now - last_action > 1.2:
+                    break
+                if proc.poll() is not None:
+                    raise RuntimeError(f"TUI exited unexpectedly ({proc.returncode}):\n{text}")
+            else:
+                raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
+            requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            # The idle turn recap sends its own request, without tool results, after the turn.
+            results = [request["tool_results"] for request in requests if request["tool_results"]][-1]
+            assert results[0].startswith("calculator (stdio) — connected, 6 tools"), results
+            assert results[1].startswith("calculator/add"), results
+            assert results[2] == "42" and results[3] == "echo: 20 + 22 = 42", results
+            assert approvals == 2
+            assert {"MCP · github failed", "MCP calculator › add", "MCP docs › echo", "all done",
+                    "MCP servers", "2/3 connected", "CONNECTED · 6 TOOLS", "FAILED"} <= seen, seen
+            (output / "mcp.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
+            video = encode_mp4(frames, output / "mcp.mp4")
+            artifact, version = publish_html_player(
+                output,
+                video,
+                title="Symphony TUI: MCP servers and the mcp tool",
+                subtitle=(
+                    "Real TUI on a pseudo-terminal recorded as MP4. Real MCP servers over stdio and SSE built on the "
+                    "official SDK; a missing server fails visibly; two approved calls; then the /mcp modal. Model "
+                    "replies use a scripted provider."
+                ),
+                artifact_name="tui-e2e-mcp",
+            )
+            print(json.dumps({
+                "scenario": "mcp", "format": "mp4", "video": str(video), "artifact": str(artifact),
+                "version": version, "frames": len(captures), "tool_results": results, "visible": sorted(seen),
+            }, indent=2))
+        except Exception:
+            (output / "mcp-failure.txt").write_text(f"state: {state}\n\n" + "\n".join(screen.display), encoding="utf-8")
+            raise
+        finally:
+            _terminate_child(proc, master)
+            os.close(master)
+    return 0
+
+
 def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-models-") as tmp:
         root = Path(tmp)
@@ -991,7 +1161,7 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "recap", "usage"), default="subagent")
+    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "mcp", "recap", "usage"), default="subagent")
     parser.add_argument("--size", default="100x32")
     parser.add_argument("--timeout", type=float, default=35, help="Scenario deadline in seconds")
     parser.add_argument("--output", type=Path, default=Path("artifacts/tui-e2e"))
@@ -1003,6 +1173,8 @@ def main() -> int:
             child_dynamic_models(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "wake":
             child_wake(Path(workspace_arg), Path(log_arg))
+        elif scenario_name == "mcp":
+            child_mcp(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "recap":
             child_recap(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "usage":
@@ -1024,6 +1196,8 @@ def main() -> int:
         return _run_dynamic_models(args, cols, rows, output)
     if args.scenario == "wake":
         return _run_wake(args, cols, rows, output)
+    if args.scenario == "mcp":
+        return _run_mcp(args, cols, rows, output)
     if args.scenario == "recap":
         return _run_recap(args, cols, rows, output)
     if args.scenario == "usage":

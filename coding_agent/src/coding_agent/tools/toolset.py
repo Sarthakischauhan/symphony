@@ -15,6 +15,7 @@ from coding_agent.tools.delete_artifact import DeleteArtifactTool
 from coding_agent.tools.base import WorkspaceTool
 from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
@@ -36,6 +37,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     SearchTool,
     WebSearchTool,
     AskUserTool,
+    McpTool,
 )
 
 
@@ -47,6 +49,7 @@ def build_tools(
     unattended: bool = False,
     bash_jobs: BashJobs | None = None,
     learning_store: object | None = None,
+    mcp_manager: object | None = None,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
     configured = {
@@ -58,12 +61,16 @@ def build_tools(
         MemoryTool: {"store": learning_store},
         MemorySearchTool: {"store": learning_store},
         MemoryGetTool: {"store": learning_store},
+        McpTool: {"manager": mcp_manager},
     }
     skipped: set[Type[WorkspaceTool]] = set()
     if not learning_enabled:
         skipped |= {MemoryTool, MemorySearchTool, MemoryGetTool}
     if not tools_config.web_search.enabled:
         skipped.add(WebSearchTool)
+    # The gateway exists only when there is a server to reach.
+    if mcp_manager is None or not getattr(mcp_manager, "enabled", False):
+        skipped.add(McpTool)
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)
     return [
         tool_class(workspace, **configured.get(tool_class, {})).as_harness_tool()
