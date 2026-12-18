@@ -153,6 +153,7 @@ def test_agent_run_uses_one_browser_run_and_cleans_up(tmp_path, monkeypatch):
 
     asyncio.run(run())
     events = [e.payload for e in agent.sink.events if e.event_type == "plugin_event"]
+    assert events[0]["data"]["widget"]["title"] == "Browser"
     assert [(e["topic"], e["data"]["status"]) for e in events] == [
         ("browser.open", "started"), ("browser.open", "completed"),
         ("browser.snapshot", "started"), ("browser.snapshot", "completed"),
@@ -220,12 +221,11 @@ def test_plugin_publisher_and_tui():
     asyncio.run(api.emit("run_completed", {"plugin": "other"}))
     assert sink.events[-1].event_type == "plugin_event"
     assert sink.events[-1].payload["plugin"] == "build-verify"
-    asyncio.run(api.emit("browser.click", {"action": "click", "status": "started"}))
-    view.set_working.assert_called_with("Browser · click")
-    asyncio.run(api.emit("browser.click", {"action": "click", "status": "failed"}))
-    view.add_notice.assert_called_with("Browser · click failed", "warning")
-    asyncio.run(api.emit("browser.assert_text", {"action": "assert_text", "status": "completed"}))
-    view.add_notice.assert_called_with("Browser · Assertion passed", "info")
+    for flags, message in [({"busy": True}, "Starting"), ({"warning": True}, "Failed"), ({"notify": True}, "Done")]:
+        asyncio.run(api.emit("test.update", {"widget": {"title": "Tests", "message": message, **flags}}))
+    view.set_working.assert_called_with("Tests · Starting")
+    view.add_notice.assert_any_call("Tests · Failed", "warning")
+    view.add_notice.assert_called_with("Tests · Done", "info")
 
 
 @pytest.mark.parametrize("error,status", [(RuntimeError, "failed"), (asyncio.CancelledError, "cancelled")])

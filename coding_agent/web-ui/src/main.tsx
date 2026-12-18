@@ -351,23 +351,21 @@ export function App() {
                           />
                         );
                       })}
-                      {state.browser && (
-                        <section aria-label="Browser verification">
-                          {state.browser.jpeg && (
+                      {Object.entries(state.widgets ?? {}).map(([plugin, widget]) => (
+                        <section key={plugin} aria-label={widget.title}>
+                          {widget.jpeg && (
                             <details>
-                              <summary>Last browser screenshot</summary>
-                              <img width="100%" alt="Last browser screenshot" src={`data:image/jpeg;base64,${state.browser.jpeg}`} />
+                              <summary>{widget.title} preview</summary>
+                              <img width="100%" alt={widget.title + " preview"} src={`data:image/jpeg;base64,${widget.jpeg}`} />
                             </details>
                           )}
-                          <div className="run-status" role="status" style={{ flexWrap: "wrap" }}>
-                            <strong>Browser</strong>
-                            <span>{state.browser.action.replaceAll("_", " ")} · {state.browser.status === "started" && !state.busy ? "interrupted" : state.browser.status}</span>
-                            <span className="run-status-target">
-                              {state.browser.passed} {state.browser.passed === 1 ? "assertion" : "assertions"} passed · {state.browser.diagnostics} diagnostics
-                            </span>
+                          <div className="run-status" role={widget.warning ? "alert" : "status"} style={{ flexWrap: "wrap" }}>
+                            <strong>{widget.title}</strong>
+                            <span>{widget.busy && !state.busy ? "Interrupted" : widget.message}</span>
+                            <span className="run-status-target">{widget.detail}</span>
                           </div>
                         </section>
-                      )}
+                      ))}
                       {state.busy && !pending.length && (
                         <div className="run-status">
                           <LoadingState label={status.verb} compact />

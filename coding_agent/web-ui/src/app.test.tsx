@@ -140,7 +140,7 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
     ["plugin_event", { plugin: "build-verify", topic: "browser.assert_text",
       data: { action: "assert_text", status: "completed", diagnostics: 2 } }],
     ["plugin_event", { plugin: "build-verify", topic: "browser.screenshot",
-      data: { action: "screenshot", status: "completed", jpeg: "YWJj" } }],
+      data: { action: "screenshot", status: "completed", jpeg: "YWJj", widget: { title: "Browser", message: "Captured", detail: "1 assertion passed · 2 diagnostics" } } }],
     ["context", { tokens_used: 92200, context_limit: 128000 }],
     [
       "question_asked",
@@ -155,7 +155,7 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   // The user turn comes from the protocol's run_started prompt.
   expect(screen.getAllByText("Build a report").length).toBeGreaterThan(0);
   expect(screen.getByText("1 assertion passed · 2 diagnostics")).toBeTruthy();
-  expect(screen.getByAltText("Last browser screenshot").getAttribute("src")).toBe("data:image/jpeg;base64,YWJj");
+  expect(screen.getByAltText("Browser preview").getAttribute("src")).toBe("data:image/jpeg;base64,YWJj");
   expect(screen.getByText("Working on it")).toBeTruthy();
   expect(screen.getByText("Allow writing?")).toBeTruthy();
   expect(screen.getByText("Research")).toBeTruthy();

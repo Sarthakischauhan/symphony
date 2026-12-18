@@ -1075,17 +1075,16 @@ class EventPresenter:
 
     def _on_plugin_event(self, payload: Mapping[str, Any]) -> None:
         data = payload.get("data")
-        if payload.get("plugin") != "build-verify" or not isinstance(data, Mapping):
+        widget = data.get("widget") if isinstance(data, Mapping) else None
+        if not isinstance(widget, Mapping) or not widget.get("title") or not widget.get("message"):
             return
-        action, status = data.get("action"), data.get("status")
-        if status == "started":
-            self.view.set_working(f"Browser · {action}")
-        elif status in {"failed", "cancelled"}:
-            self.view.add_notice(f"Browser · {action} {status}", "warning")
-        elif status == "completed" and action in {"open", "assert_text", "screenshot", "close", "diagnostics"}:
-            label = {"open": "Opened", "assert_text": "Assertion passed", "screenshot": "Screenshot captured",
-                     "close": "Closed", "diagnostics": f"{data.get('diagnostics', 0)} diagnostics"}
-            self.view.add_notice(f"Browser · {label[action]}", "info")
+        label = f"{widget['title']} · {widget['message']}"
+        if widget.get("busy"):
+            self.view.set_working(label)
+        elif widget.get("warning"):
+            self.view.add_notice(label, "warning")
+        elif widget.get("notify"):
+            self.view.add_notice(label, "info")
 
     def _on_mcp_status(self, payload: Mapping[str, Any]) -> None:
         servers = payload.get("servers")
