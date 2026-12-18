@@ -6,17 +6,22 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import math
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 
 from core_ai.oauth.anthropic import OAUTH_BETA
 from core_ai.oauth.openai_codex import chatgpt_account_id
+from core_ai.oauth.pkce import decode_jwt_payload
 from core_ai.oauth.store import load_token, load_valid_token
+from core_ai.oauth.types import OAuthToken
+from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, grok_cli_request_headers
+from core_ai.quota_details import SubscriptionDetails, cents, number, obj, parse_codex_details, parse_grok_details, short_text
 from core_ai.providers.catalog import get_provider, provider_api_key, provider_auth_preference
 
 
@@ -25,6 +30,8 @@ class QuotaWindow:
     label: str
     used_percent: float
     resets_at: datetime | None = None
+    unit: str = "percent"
+    reached: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,8 @@ class QuotaResult:
     provider: str
     windows: tuple[QuotaWindow, ...] = ()
     message: str = ""
+    details: SubscriptionDetails | None = None
+    fetched_at: datetime | None = None
 
 
 def _percent(value: Any) -> float | None:
@@ -67,14 +76,14 @@ def parse_openrouter(payload: Any) -> tuple[QuotaWindow, ...]:
     if not isinstance(data, dict):
         return ()
     labels = (("usage_daily", "Today"), ("usage_weekly", "This week"), ("usage_monthly", "This month"), ("usage", "Total"))
-    return tuple(QuotaWindow(label, amount) for key, label in labels if (amount := _amount(data.get(key))) is not None)
+    return tuple(QuotaWindow(label, amount, unit="usd") for key, label in labels if (amount := _amount(data.get(key))) is not None)
 
 
 def parse_vercel(payload: Any) -> tuple[QuotaWindow, ...]:
     if not isinstance(payload, dict):
         return ()
     labels = (("balance", "Balance"), ("total_used", "Total used"))
-    return tuple(QuotaWindow(label, amount) for key, label in labels if (amount := _amount(payload.get(key))) is not None)
+    return tuple(QuotaWindow(label, amount, unit="usd") for key, label in labels if (amount := _amount(payload.get(key))) is not None)
 
 
 def parse_anthropic(payload: Any) -> tuple[QuotaWindow, ...]:
@@ -105,24 +114,80 @@ def parse_openai(payload: Any) -> tuple[QuotaWindow, ...]:
             item = pool.get(key)
             if not isinstance(item, dict):
                 continue
-            percent = _percent(item.get("used_percent"))
+            percent = number(item.get("used_percent"), maximum=10_000)
             if percent is None:
                 continue
             seconds = item.get("limit_window_seconds")
-            period = "5 hour" if seconds == 18000 else "7 day" if seconds == 604800 else key.replace("_window", "").title()
+            period = key.replace("_window", "").title()
+            if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0:
+                for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+                    if seconds % size == 0:
+                        period = f"{seconds // size} {unit}"
+                        break
             reset = _date(item.get("reset_at"))
-            if reset is None and isinstance(item.get("reset_after_seconds"), (int, float)):
-                reset = _date(time.time() + item["reset_after_seconds"])
-            windows.append(QuotaWindow(f"{prefix} · {period}", percent, reset))
+            after = number(item.get("reset_after_seconds"), maximum=1e9)
+            if reset is None and after is not None:
+                reset = _date(time.time() + after)
+            windows.append(QuotaWindow(f"{prefix} · {period}", percent, reset, reached=pool.get("limit_reached") if isinstance(pool.get("limit_reached"), bool) else None))
 
     add(payload.get("rate_limit"), "Codex")
     add(payload.get("code_review_rate_limit"), "Code review")
     extra = payload.get("additional_rate_limits")
     if isinstance(extra, list):
-        for item in extra:
+        for item in extra[:32]:
             if isinstance(item, dict):
-                add(item, str(item.get("limit_name") or item.get("title") or item.get("metered_feature") or "Additional"))
+                add(item, short_text(item.get("limit_name") or item.get("title") or item.get("metered_feature")) or "Additional")
     return tuple(windows)
+
+
+def parse_grok(payload: Any) -> tuple[QuotaWindow, ...]:
+    config = obj(obj(payload).get("config"))
+    period = obj(config.get("currentPeriod"))
+    kind = short_text(period.get("type"))
+    label = "Weekly allowance" if kind.endswith("_WEEKLY") else "Monthly allowance" if kind.endswith("_MONTHLY") else "Plan allowance"
+    used = number(config.get("creditUsagePercent"), maximum=10_000)
+    if used is None and "creditUsagePercent" not in config:
+        limit, amount = cents(config.get("monthlyLimit")), cents(config.get("used"))
+        if limit and amount is not None:
+            used, label = amount / limit * 100, "Monthly allowance"
+        elif kind.endswith(("_WEEKLY", "_MONTHLY")):
+            # xAI's proto3 response omits zero-valued scalar fields.
+            used = 0
+    if used is None:
+        return ()
+    return (QuotaWindow(label, used, _date(period.get("end")) or _date(config.get("billingPeriodEnd"))),)
+
+
+async def _read_json(client: httpx.AsyncClient, url: str, headers: dict[str, str], *, params: dict | None = None) -> tuple[int, Any]:
+    """Limit provider bodies; don't follow redirects or expose response errors."""
+    try:
+        async with client.stream("GET", url, headers=headers, params=params) as response:
+            if response.status_code != 200:
+                return response.status_code, None
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(body) + len(chunk) > 1024 * 1024:
+                    return 0, None
+                body.extend(chunk)
+            return 200, json.loads(body)
+    except (httpx.HTTPError, ValueError, RecursionError):
+        return 0, None
+
+
+async def _grok_account(client: httpx.AsyncClient, token: OAuthToken, headers: dict[str, str]) -> str:
+    if token.account_id:
+        return short_text(token.account_id)
+    claims = decode_jwt_payload(token.access_token)
+    if claims.get("principal_type") == "Team":
+        return short_text(claims.get("principal_id"))
+    _, profile = await _read_json(client, "https://auth.x.ai/oauth2/userinfo", headers)
+    return short_text(obj(profile).get("sub"))
+
+
+def _status_message(status: int) -> str:
+    if status in (401, 403):
+        return "Login rejected; sign in again with /login."
+    return "Unable to fetch provider usage."
 
 
 class QuotaService:
@@ -159,16 +224,16 @@ class QuotaService:
         key = provider_api_key(spec)
         if provider in {"openrouter", "vercel"} and key:
             return await self._api_key_usage(provider, key, refresh=refresh)
-        if provider not in {"openai", "anthropic"} or preference == "key" or (preference == "auto" and key):
-            message = "Usage is available in the provider dashboard, not through this credential." if provider in {"gemini", "grok"} else "Usage unavailable for this provider."
+        if provider not in {"openai", "anthropic", "grok"} or preference == "key" or (preference == "auto" and key):
+            message = "Usage is available in the provider dashboard, not through this credential." if provider in {"gemini", "grok", "openai"} else "Usage unavailable for this provider."
             return QuotaResult(provider, message=message)
         try:
             stored = await asyncio.to_thread(load_token, provider)
         except (ValueError, OSError, TypeError):
             stored = None
         if stored is None:
-            return QuotaResult(provider, message="Usage unavailable without a subscription login.")
-        fingerprint = hashlib.sha256(stored.access_token.encode()).hexdigest()
+            return QuotaResult(provider, message="Usage unavailable without a subscription login. See the provider dashboard.")
+        fingerprint = hashlib.sha256((stored.access_token + "\0" + stored.account_id).encode()).hexdigest()
         cached = self._cache.get(provider)
         if not refresh and cached and cached[0] == fingerprint and time.monotonic() - cached[1] < 60:
             return cached[2]
@@ -178,30 +243,65 @@ class QuotaService:
             token = None
         if token is None:
             return QuotaResult(provider, message="Login expired; sign in again with /login.")
-        fingerprint = hashlib.sha256(token.access_token.encode()).hexdigest()
-        headers = {"Authorization": f"Bearer {token.access_token}", "Accept": "application/json"}
-        if provider == "openai":
-            url = "https://chatgpt.com/backend-api/wham/usage"
-            account = token.account_id or chatgpt_account_id(token.access_token, token.id_token)
-            if account:
-                headers["ChatGPT-Account-Id"] = account
-        else:
-            url = "https://api.anthropic.com/api/oauth/usage"
-            headers["anthropic-beta"] = OAUTH_BETA
+        fingerprint = hashlib.sha256((token.access_token + "\0" + token.account_id).encode()).hexdigest()
         try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=10, follow_redirects=False) as client:
-                response = await client.get(url, headers=headers)
-            if response.status_code in (401, 403):
-                result = QuotaResult(provider, message="Login rejected; sign in again with /login.")
-            else:
-                response.raise_for_status()
-                payload = response.json()
-                windows = parse_openai(payload) if provider == "openai" else parse_anthropic(payload)
-                result = QuotaResult(provider, windows, "" if windows else "Usage unavailable in provider response.")
-        except (httpx.HTTPError, ValueError):
+            result = await self._subscription(provider, token)
+        except (httpx.HTTPError, ValueError, TypeError):
             result = QuotaResult(provider, message="Unable to fetch provider usage.")
         self._cache[provider] = (fingerprint, time.monotonic(), result)
         return result
+
+    async def _subscription(self, provider: str, token: OAuthToken) -> QuotaResult:
+        headers = {"Authorization": f"Bearer {token.access_token}", "Accept": "application/json"}
+        now = datetime.now(timezone.utc)
+        async with httpx.AsyncClient(transport=self.transport, timeout=10, follow_redirects=False) as client:
+            if provider == "openai":
+                account = token.account_id or chatgpt_account_id(token.access_token, token.id_token)
+                if account:
+                    headers["ChatGPT-Account-Id"] = account
+                headers["originator"] = "symphony"
+                base = "https://chatgpt.com/backend-api/wham"
+                today = now.date()
+                start = min(today.replace(day=1), today - timedelta(days=6))
+                (status, usage), (_, profile), (_, breakdown) = await asyncio.gather(
+                    _read_json(client, base + "/usage", headers),
+                    _read_json(client, base + "/profiles/me", headers),
+                    _read_json(client, base + "/usage/daily-token-usage-breakdown", headers,
+                               params={"start_date": start.isoformat()}),
+                )
+                if status in (401, 403):
+                    return QuotaResult(provider, message=_status_message(status))
+                windows = parse_openai(usage)
+                details = parse_codex_details(usage, profile, breakdown)
+                message = "" if windows else ("Usage limits unavailable in provider response." if status == 200 else _status_message(status))
+                return QuotaResult(provider, windows, message, details, now)
+            if provider == "grok":
+                account = await _grok_account(client, token, headers)
+                if not account:
+                    return QuotaResult(provider, message="Unable to identify Grok account; sign in again with /login.")
+                headers.update(grok_cli_request_headers())
+                headers["x-userid"] = account
+                (status, billing), (_, settings) = await asyncio.gather(
+                    _read_json(client, CLI_CHAT_PROXY_BASE_URL + "/billing", headers, params={"format": "credits"}),
+                    _read_json(client, CLI_CHAT_PROXY_BASE_URL + "/settings", headers),
+                )
+                details = parse_grok_details(billing, settings)
+                if details.dashboard_url:
+                    return QuotaResult(provider, message="Usage is managed by your team.", details=SubscriptionDetails(
+                        plan=details.plan, dashboard_url=details.dashboard_url), fetched_at=now)
+                if status in (401, 403):
+                    return QuotaResult(provider, message=_status_message(status))
+                windows = parse_grok(billing)
+                message = "" if windows or details.products or details.prepaid_usd is not None or details.on_demand_used_usd is not None else (
+                    "Usage unavailable in provider response." if status == 200 else _status_message(status))
+                return QuotaResult(provider, windows, message, details, now)
+            headers["anthropic-beta"] = OAUTH_BETA
+            status, payload = await _read_json(client, "https://api.anthropic.com/api/oauth/usage", headers)
+            if status != 200:
+                return QuotaResult(provider, message=_status_message(status))
+            windows = parse_anthropic(payload)
+            return QuotaResult(provider, windows, "" if windows else "Usage unavailable in provider response.", fetched_at=now)
+
 
 
 quota_service = QuotaService()
