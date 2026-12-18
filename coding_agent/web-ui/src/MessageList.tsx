@@ -1,13 +1,11 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, Zap } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, Zap } from "lucide-react";
 import { MessageContent, useTheme } from "@sarchauhan/chat";
-import { isDataPart, type AgentDataPart } from "@sarchauhan/protocol";
+import { isDataPart, isToolPart, type AgentDataPart } from "@sarchauhan/protocol";
 import { type Row } from "./events";
 import type { Workspace } from "./frames";
 import { Welcome } from "./Welcome";
 
-// The SDK keys some rules on data-theme, so it carries the OS theme the
-// tokens follow.
 export function ChatRoot({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   return (
@@ -17,18 +15,80 @@ export function ChatRoot({ children }: { children: ReactNode }) {
   );
 }
 
-// reduce() copy-on-write keeps unchanged row objects by identity, so a
-// streamed token only changes the row it lands in. MessageRow's memo
-// compares that identity. MessageList still re-renders during a stream
-// because reduce() allocates a new rows array; its memo only skips when
-// App re-renders for other state (approvals, session list) and rows is
-// unchanged.
 function assistantPlainText(row: Row) {
   return row.parts
     .filter((p) => p.type === "text" && typeof p.text === "string")
     .map((p) => (p as { text: string }).text)
     .join("\n\n")
     .trim();
+}
+
+function isToolOnlyRow(row: Row) {
+  if (row.role !== "assistant") return false;
+  if (assistantPlainText(row)) return false;
+  return row.parts.some((p) => isToolPart(p) || p.type === "reasoning");
+}
+
+function summarizeWorkRows(rows: Row[]): string {
+  let reads = 0;
+  let searches = 0;
+  let commands = 0;
+  let edits = 0;
+  let other = 0;
+  let thoughts = 0;
+
+  for (const row of rows) {
+    for (const part of row.parts) {
+      if (part.type === "reasoning") {
+        thoughts += 1;
+        continue;
+      }
+      if (!isToolPart(part)) continue;
+      const name = part.toolName.toLowerCase();
+      if (name.includes("read") || name.includes("view") || name.includes("open")) {
+        reads += 1;
+      } else if (
+        name.includes("search") ||
+        name.includes("grep") ||
+        name.includes("glob") ||
+        name.includes("find")
+      ) {
+        searches += 1;
+      } else if (
+        name.includes("bash") ||
+        name.includes("shell") ||
+        name.includes("command") ||
+        name.includes("exec")
+      ) {
+        commands += 1;
+      } else if (
+        name.includes("edit") ||
+        name.includes("write") ||
+        name.includes("patch") ||
+        name.includes("replace")
+      ) {
+        edits += 1;
+      } else {
+        other += 1;
+      }
+    }
+  }
+
+  const pieces: string[] = [];
+  if (reads) pieces.push(`${reads} ${reads === 1 ? "file" : "files"}`);
+  if (searches) pieces.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
+  if (commands) pieces.push(`${commands} ${commands === 1 ? "command" : "commands"}`);
+  if (edits) pieces.push(`${edits} ${edits === 1 ? "edit" : "edits"}`);
+  if (other) pieces.push(`${other} ${other === 1 ? "tool" : "tools"}`);
+
+  if (pieces.length) {
+    const verb = edits ? "Updated" : reads || searches ? "Explored" : "Ran";
+    return `${verb} ${pieces.join(", ")}`;
+  }
+  if (thoughts) {
+    return thoughts === 1 ? "Thought" : `Thought (${thoughts} steps)`;
+  }
+  return `${rows.length} steps`;
 }
 
 function TurnUsage({ parts }: { parts: AgentDataPart[] }) {
@@ -55,10 +115,7 @@ function TurnUsage({ parts }: { parts: AgentDataPart[] }) {
   const c = 2 * Math.PI * r;
 
   return (
-    <div
-      className="turn-usage"
-      aria-label="Context and token usage"
-    >
+    <div className="turn-usage" aria-label="Context and token usage">
       {hasCtx && (
         <span
           className="turn-usage-item"
@@ -76,7 +133,8 @@ function TurnUsage({ parts }: { parts: AgentDataPart[] }) {
             />
           </svg>
           <span>
-            {ctx!.current_tokens!.toLocaleString()} / {ctx!.context_window!.toLocaleString()} ({pct}%)
+            {ctx!.current_tokens!.toLocaleString()} /{" "}
+            {ctx!.context_window!.toLocaleString()} ({pct}%)
           </span>
         </span>
       )}
@@ -93,31 +151,37 @@ function TurnUsage({ parts }: { parts: AgentDataPart[] }) {
   );
 }
 
+const USER_BUBBLE_COLLAPSE_PX = 220;
+
 function UserBubble({ row }: { row: Row }) {
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [multiline, setMultiline] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   useLayoutEffect(() => {
     const el = bubbleRef.current;
-    if (!el) return;
+    const content = contentRef.current;
+    if (!el || !content) return;
     const measure = () => {
-      const hasBlockChild = !!el.querySelector(
-        "pre, ul, ol, blockquote, img, table",
+      const hasBlockChild = !!content.querySelector(
+        "pre, ul, ol, blockquote, img, table, h1, h2, h3, h4",
       );
-      if (hasBlockChild) {
-        setMultiline(true);
-        return;
-      }
       const style = window.getComputedStyle(el);
       const padY =
         (parseFloat(style.paddingTop) || 0) +
         (parseFloat(style.paddingBottom) || 0);
-      const contentH = el.getBoundingClientRect().height - padY;
+      const contentH = content.scrollHeight;
+      const boxH = el.getBoundingClientRect().height - padY;
       const lineH =
         parseFloat(style.lineHeight) ||
         (parseFloat(style.fontSize) || 14) * 1.55;
-      if (contentH > 0) {
-        setMultiline(contentH > lineH * 1.6);
+
+      if (hasBlockChild) {
+        setMultiline(true);
+      } else if (boxH > 0) {
+        setMultiline(boxH > lineH * 1.6);
       } else {
         const text = row.parts
           .filter((p) => p.type === "text" && typeof p.text === "string")
@@ -125,6 +189,7 @@ function UserBubble({ row }: { row: Row }) {
           .join("\n");
         setMultiline(text.includes("\n"));
       }
+      setOverflows(contentH > USER_BUBBLE_COLLAPSE_PX);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -133,13 +198,28 @@ function UserBubble({ row }: { row: Row }) {
     return () => ro.disconnect();
   }, [row.parts]);
 
+  const clamped = overflows && !expanded;
+
   return (
     <div
       ref={bubbleRef}
       className="chat-message-bubble"
       data-multiline={multiline ? "true" : "false"}
+      data-clamped={clamped ? "true" : undefined}
     >
-      <MessageContent parts={row.parts} isUser />
+      <div ref={contentRef} className="user-bubble-content">
+        <MessageContent parts={row.parts} isUser />
+      </div>
+      {overflows && (
+        <button
+          type="button"
+          className="user-bubble-toggle"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <span>{expanded ? "Show less" : "Show more"}</span>
+          {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+        </button>
+      )}
     </div>
   );
 }
@@ -203,6 +283,81 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
+const WorkGroup = memo(function WorkGroup({
+  rows,
+  showUsage,
+  live,
+}: {
+  rows: Row[];
+  showUsage: boolean;
+  live: boolean;
+}) {
+  const [open, setOpen] = useState(live);
+  const prevLive = useRef(live);
+
+  useLayoutEffect(() => {
+    if (prevLive.current && !live) {
+      setOpen(false);
+    } else if (!prevLive.current && live) {
+      setOpen(true);
+    }
+    prevLive.current = live;
+  }, [live]);
+
+  const summary = summarizeWorkRows(rows);
+
+  return (
+    <div className="work-group" data-open={open ? "true" : "false"}>
+      <button
+        type="button"
+        className="work-group-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{summary}</span>
+        {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+      </button>
+      {open && (
+        <div className="work-group-body">
+          {rows.map((row) => (
+            <MessageRow key={row.id} row={row} showUsage={showUsage} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+type RenderSegment =
+  | { kind: "row"; row: Row }
+  | { kind: "work"; id: string; rows: Row[]; isLast: boolean };
+
+function segmentRows(rows: Row[]): RenderSegment[] {
+  const out: RenderSegment[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    if (isToolOnlyRow(rows[i])) {
+      const start = i;
+      while (i < rows.length && isToolOnlyRow(rows[i])) i += 1;
+      const chunk = rows.slice(start, i);
+      if (chunk.length >= 2) {
+        out.push({
+          kind: "work",
+          id: `work-${chunk[0].id}`,
+          rows: chunk,
+          isLast: i === rows.length,
+        });
+      } else {
+        out.push({ kind: "row", row: chunk[0] });
+      }
+    } else {
+      out.push({ kind: "row", row: rows[i] });
+      i += 1;
+    }
+  }
+  return out;
+}
+
 export const MessageList = memo(function MessageList({
   rows,
   showUsage,
@@ -241,6 +396,8 @@ export const MessageList = memo(function MessageList({
     });
   }, [rows, busy]);
 
+  const segments = segmentRows(rows);
+
   return (
     <>
       <span ref={anchorRef} style={{ display: "none" }} aria-hidden="true" />
@@ -252,9 +409,18 @@ export const MessageList = memo(function MessageList({
           onOpenPalette={onOpenPalette}
         />
       )}
-      {rows.map((row) => (
-        <MessageRow key={row.id} row={row} showUsage={showUsage} />
-      ))}
+      {segments.map((seg) =>
+        seg.kind === "work" ? (
+          <WorkGroup
+            key={seg.id}
+            rows={seg.rows}
+            showUsage={showUsage}
+            live={busy && seg.isLast}
+          />
+        ) : (
+          <MessageRow key={seg.row.id} row={seg.row} showUsage={showUsage} />
+        ),
+      )}
     </>
   );
 });

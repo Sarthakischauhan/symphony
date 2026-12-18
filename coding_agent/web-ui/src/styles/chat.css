@@ -99,35 +99,146 @@
   margin-top: calc(var(--sym-turn-gap) * -1 + 4px);
 }
 
-/* Messages — unified UI font, crisp balance on headings, quiet tool rows. */
+/* Messages — Cursor-inspired quiet hierarchy: borderless tonal user card,
+   whisper-quiet grouped work summaries, crisp prose, inline code pills, and
+   structured markdown tables. */
 .workspace .chat-message-bubble {
+  position: relative;
   border: 0;
   border-radius: var(--sym-user-bubble-radius);
   background: var(--sym-user-bubble-bg);
-  box-shadow: 0 0 0 1px var(--sym-border);
   color: var(--sym-ink-primary);
+  padding: 9px 16px;
   transition: border-radius 150ms ease;
 }
 .workspace .chat-message-bubble[data-multiline="true"] {
   border-radius: var(--sym-user-bubble-radius-multiline);
+  padding: 13px 16px;
 }
+.workspace .user-bubble-content {
+  position: relative;
+}
+.workspace .chat-message-bubble[data-clamped="true"] .user-bubble-content {
+  max-height: 210px;
+  overflow: hidden;
+}
+.workspace .chat-message-bubble[data-clamped="true"] .user-bubble-content::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 54px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--sym-user-bubble-bg) 0%, transparent),
+    var(--sym-user-bubble-bg) 92%
+  );
+}
+.workspace .user-bubble-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sym-ink-muted);
+  font-family: var(--sym-font-ui);
+  font-size: var(--sym-fs-13);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+.workspace .user-bubble-toggle:hover {
+  color: var(--sym-ink-primary);
+}
+
+/* Grouped agent work summary ("Explored 5 files, 4 searches, 1 command") */
+.workspace .work-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.workspace .work-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--sym-ink-muted);
+  font-family: var(--sym-font-ui);
+  font-size: var(--sym-fs-13);
+  font-weight: var(--sym-weight-regular);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+.workspace .work-group-toggle:hover {
+  color: var(--sym-ink-secondary);
+}
+.workspace .work-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.workspace .work-group-body .chat-message-assistant {
+  margin-top: 0;
+}
+
 .workspace :is(.md-content-assistant, .md-content-user) {
-  max-width: 68ch;
+  max-width: 72ch;
   color: var(--sym-ink-primary);
   font-family: var(--sym-font-ui);
+  font-size: var(--sym-fs-14);
+  line-height: 1.65;
 }
-.workspace .md-content-assistant :is(h1, h2, h3) {
+.workspace .md-content-assistant :is(h1, h2, h3, h4),
+.workspace .md-content-user :is(h1, h2, h3, h4) {
   color: var(--sym-ink-primary);
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   font-weight: var(--sym-weight-semibold);
   text-wrap: balance;
 }
-.workspace .md-content-assistant strong {
+.workspace .md-content-assistant strong,
+.workspace .md-content-user strong {
   color: var(--sym-ink-primary);
   font-weight: var(--sym-weight-semibold);
 }
-.workspace .chat-tool-widget > summary {
+.workspace .md-content-assistant table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 12px 0;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-md);
+  overflow: hidden;
+  font-size: var(--sym-fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.workspace .md-content-assistant thead th {
+  background: var(--sym-surface-subtle);
+  color: var(--sym-ink-primary);
+  font-weight: var(--sym-weight-medium);
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: var(--hairline);
+  border-right: var(--hairline);
+}
+.workspace .md-content-assistant tbody td {
+  padding: 9px 12px;
   color: var(--sym-ink-secondary);
+  border-bottom: var(--hairline);
+  border-right: var(--hairline);
+  vertical-align: top;
+}
+.workspace .md-content-assistant :is(thead th, tbody td):last-child {
+  border-right: 0;
+}
+.workspace .md-content-assistant tbody tr:last-child td {
+  border-bottom: 0;
+}
+.workspace .chat-tool-widget > summary {
+  color: var(--sym-ink-muted);
   font-family: var(--sym-font-ui);
   font-size: var(--sym-fs-13);
 }
@@ -141,8 +252,11 @@
 }
 .workspace .chat-tool-widget-title {
   margin-right: auto;
+  color: var(--sym-ink-secondary);
+  font-weight: var(--sym-weight-regular);
+}
+.workspace .chat-tool-widget > summary:hover .chat-tool-widget-title {
   color: var(--sym-ink-primary);
-  font-weight: var(--sym-weight-medium);
 }
 .workspace .chat-tool-widget-meta,
 .workspace .chat-tool-widget-status {
@@ -150,9 +264,13 @@
   font-variant-numeric: tabular-nums;
 }
 .workspace .md-inline-code {
-  border-radius: var(--radius-control);
-  background: var(--gray-100);
-  font-size: var(--text-label-13);
+  padding: 1px 5px;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-sm);
+  background: var(--sym-surface-elevated);
+  color: var(--sym-ink-primary);
+  font-family: var(--sym-font-code);
+  font-size: 0.85em;
 }
 /* Code blocks scroll inside their own box; parents never clip them.
    The SDK sets border, radius and background with !important inside

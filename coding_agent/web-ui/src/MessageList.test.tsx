@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MessageList } from "./MessageList";
 import type { Row } from "./events";
 
@@ -113,5 +113,56 @@ describe("MessageList widget disclosure", () => {
     expect(bubbles).toHaveLength(2);
     expect(bubbles[0].getAttribute("data-multiline")).toBe("false");
     expect(bubbles[1].getAttribute("data-multiline")).toBe("true");
+  });
+
+  it("folds consecutive tool-only rows into a quiet WorkGroup summary when idle", () => {
+    const toolRows: Row[] = [
+      {
+        id: "t-1",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool",
+            toolCallId: "c1",
+            toolName: "read_file",
+            state: "output-available",
+            input: { path: "a.py" },
+            output: "ok",
+          },
+        ],
+      },
+      {
+        id: "t-2",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool",
+            toolCallId: "c2",
+            toolName: "grep_search",
+            state: "output-available",
+            input: { query: "foo" },
+            output: "1 match",
+          },
+        ],
+      },
+      {
+        id: "a-final",
+        role: "assistant",
+        parts: [{ type: "text", text: "All done." }],
+      },
+    ];
+
+    render(
+      <div className="chat-messages-inner">
+        <MessageList rows={toolRows} showUsage={false} busy={false} />
+      </div>,
+    );
+
+    const toggle = screen.getByRole("button", { name: /Explored 1 file, 1 search/i });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("All done.")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 });

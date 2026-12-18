@@ -75,7 +75,7 @@
   --sym-composer-bottom: 1.25rem;
   --sym-composer-radius-expanded: var(--sym-radius-sm);
   --sym-user-bubble-radius: var(--sym-radius-pill);
-  --sym-user-bubble-radius-multiline: var(--sym-radius-xs);
+  --sym-user-bubble-radius-multiline: var(--sym-radius-lg);
 
   /* Legacy internal aliases mapped to pluggable --sym-* tokens */
   --surface-rail: var(--sym-surface-rail);
