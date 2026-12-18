@@ -80,6 +80,7 @@ class WebSearchConfig(BaseModel):
 class ToolsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    codemode: bool = True
     bash: BashConfig = Field(default_factory=BashConfig)
     read_file: ReadFileConfig = Field(default_factory=ReadFileConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)

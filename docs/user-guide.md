@@ -372,6 +372,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 
 | Tool | Use |
 | --- | --- |
+| `codemode` | Combine workspace calls in Python when [Code Mode](#code-mode) is enabled |
 | `read_file` | Read text or images, or sample video frames |
 | `write_file` | Create or replace a file |
 | `patch` | Apply a targeted text change |
@@ -384,6 +385,35 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
+
+### Code Mode
+
+Code Mode is enabled by default and Monty is included with Symphony Code. To disable it, merge `{"tools":{"codemode":false}}` into `~/.symphony/config.json` and restart.
+
+The model can still call tools directly. For a multi-file task it can send one Python script in the `code` field of `codemode`. Monty supports a subset of Python with top-level `await` and selected standard library modules. The workspace's installed packages are unavailable.
+
+```python
+import asyncio
+
+paths = ["README.md", "coding_agent/README.md"]
+files = await asyncio.gather(*[tools.read_file(path=p) for p in paths])
+[p for p, content in zip(paths, files) if "MCP" in content]
+```
+
+Use keyword arguments and await calls. The model sees printed text, the final non-None expression (text or a JSON-compatible value) and errors. Each nested call inherits the outer activity, counts against the run limit, goes through normal approvals and can appear in events or logs. Catch `RuntimeError` to handle a tool failure. Writes completed before a failure persist.
+
+Each script starts a fresh Monty worker with a 64 MiB heap limit, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Each batch allows 1 MiB of JSON arguments and 16 MiB of JSON results. Only enabled workspace tools are exposed, including the MCP gateway when configured. Tools retain their normal host access.
+
+#### Calling MCP tools from Python
+
+When an [MCP server](#mcp-servers) is configured, use `await mcp.list()` to discover tools or `await mcp.list("local")` to inspect one server. Use `await mcp.describe("local", "add")` to check the input schema before calling an unfamiliar tool. For a server named `local` with an `add` tool that returns a number as text, a script can compute a result before sending it to the model.
+
+```python
+total = await mcp.call("local", "add", {"a": 20, "b": 22})
+int(total) + 1
+```
+
+These helpers use the same gateway as `tools.mcp(action=...)`. Listing and describing require no approval. Calls run serially under the current agent's approval policy. Treat server output as untrusted data. A denied call raises `RuntimeError`.
 
 ### Reading images and video
 
