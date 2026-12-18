@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from core_harness.addons import Addon, CompactionAddon, compaction_from_config
+from core_harness.addons import Addon, CompactionAddon, ContextHeapAddon, compaction_from_config
+from core_harness.budget import DEFAULT_COMPACT_RATIO, ContextBudget, ContextGrowth
 from core_harness.children import ChildConfig, ChildIdentity, ChildTask
 from core_harness.compaction import (
                                      Compactor,
@@ -48,6 +49,7 @@ from core_harness.extensions import (
                                      dispose_addons,
                                      load_addons,
 )
+from core_harness.heap import HEAP_NOTICE_MARK, ContextHeap, HeapEntry, HeapHit, HeapKind, heap_notice, message_text
 from core_harness.inbox import (
                                      InboxAddon,
                                      InboxConflict,
@@ -93,17 +95,17 @@ from core_harness.types import (
 __all__ = [
     "Addon", "AddonFailure", "Answer", "CLEARED_TOOL_RESULT_MARK", "COMPACTED_CONTEXT_MARK", "COMPACTION_CONTINUATION",
     "Checkpoint", "CheckpointStatus", "ChildConfig", "ChildIdentity", "ChildTask", "CommandSpec", "CompactionAddon",
-    "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "CoreHarness",
-    "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
+    "Compactor", "ContextBudget", "ContextGrowth", "ContextHeap", "ContextHeapAddon", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "CoreHarness",
+    "DEFAULT_COMPACT_RATIO", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
     "ExtensionSnapshot", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
-    "HumanInteraction", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
+    "HEAP_NOTICE_MARK", "HeapEntry", "HeapHit", "HeapKind", "HumanInteraction", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
     "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "MemoryInboxStore",
     "NullPersistence", "Op", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "Tool", "ToolCall",
     "ToolResult", "UsageTotals", "UserInput", "bound_tool_result", "build_context_report", "compaction_from_config",
     "compaction_header", "compaction_target", "current_tool_call_id", "delivered_ids", "dispatch_event",
     "dispose_addons", "dropped_turn_facts", "duration_human", "duration_ms", "estimate_message_tokens",
-    "estimate_prompt_tokens", "estimate_text_tokens", "load_addons", "load_harness_config", "normalize_tool_protocol",
+    "estimate_prompt_tokens", "estimate_text_tokens", "heap_notice", "load_addons", "load_harness_config", "message_text", "normalize_tool_protocol",
     "parse_envelope", "plan_keep_drop", "render_envelope", "resolve_harness_config", "summarize_dropped_turns",
     "with_ended", "with_started", "with_turn_context",
 ]

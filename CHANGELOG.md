@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dynamic context budget. Compaction now fires at 40% of the window by default (was 80%). The harness keeps a reply reserve and the largest recent per-turn growth free below the hard limit, and it raises the trigger after a compaction that leaves a large kept window, so it does not compact on every turn. New harness settings: `context_compact_ceiling_tokens`, `context_reserve_tokens`, `context_growth_turns`. The `context` event reports `compact_threshold`.
+- Context heap. Each compaction archives the full text of dropped messages and its summary to `heap.jsonl` in the session, and the summary says where they went. The new `recall` tool searches the heap, reads an entry in full, or saves a scratch note; recent notes are repeated in every compaction summary. Subagents share the parent's heap. Turn it off with `compaction.heap: false`.
+
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
 
 ## 0.0.17

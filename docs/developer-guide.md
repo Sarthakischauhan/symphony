@@ -593,6 +593,7 @@ the same snapshot more than once, or emit a snapshot without prior deltas.
     "estimated_message_tokens": 12,
     "context_left": 399977,
     "utilization": 0.0000575,
+    "compact_threshold": 160000,
     "message_sizes": [
       {
         "role": "system",
@@ -627,7 +628,8 @@ This event can occur more than once if the request is retried.
     "context_limit": 400000,
     "tokens_used": 360000,
     "context_left": 40000,
-    "threshold": 50000
+    "ratio": 0.4,
+    "threshold": 160000
   }
 }
 ```
@@ -693,10 +695,14 @@ This event can occur more than once if the request is retried.
     "estimated_tokens_before": 360000,
     "estimated_tokens_after": 24000,
     "duration_ms": 420,
-    "context_limit": 400000
+    "context_limit": 400000,
+    "heap_entries": 15
   }
 }
 ```
+
+`heap_entries` is present only when a `ContextHeapAddon` is mounted; it counts
+the dropped messages and summaries archived by that compaction.
 
 A user-requested compact (for example `/compact` in the TUI) adds
 `"manual": true` to both `compaction_started` and `compaction_completed`.

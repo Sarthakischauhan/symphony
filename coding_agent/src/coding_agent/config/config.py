@@ -247,6 +247,7 @@ class CompactionConfig(BaseModel):
 
     max_output_tokens: int = Field(default=700, ge=1)
     max_transcript_chars: int = Field(default=24_000, ge=1)
+    heap: bool = True
 
 
 def default_coding_agent_harness() -> HarnessConfig:
@@ -258,7 +259,9 @@ def default_coding_agent_harness() -> HarnessConfig:
         spawn_max_turns=None,
         tool_result_max_chars=32_000,
         context_warn_threshold=32_000,
-        context_compact_ratio=0.8,
+        context_compact_ratio=0.4,
+        context_reserve_tokens=16_000,
+        context_growth_turns=3,
         context_target_tokens=80_000,
         compaction_keep_recent_tools=32,
         subagent_system_prompt=SUBAGENT_SYSTEM_PROMPT,

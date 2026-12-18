@@ -314,6 +314,19 @@ The `skills` and `plugins` sections of `config.json`:
 
 The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
 
+Compaction fires at a dynamic threshold. It starts at `harness.context_compact_ratio` of the model's window (default `0.4`) and moves:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `harness.context_compact_ratio` | `0.4` | Base trigger as a share of the context window; `null` turns automatic compaction off |
+| `harness.context_compact_ceiling_tokens` | `null` | Absolute cap on the base trigger, for very large windows |
+| `harness.context_reserve_tokens` | `16000` | Room kept free for the reply and the summary (at most a quarter of the window) |
+| `harness.context_growth_turns` | `3` | Recent turns whose largest token jump is also kept free, so one big tool result cannot overshoot the window |
+
+After a compaction the trigger also rises to at least the compacted size plus half the base trigger, so a large kept window does not compact again on every turn.
+
+Dropped turns are not lost. With `compaction.heap` on (the default), each compaction archives the full text of the dropped messages and its summary to the session's context heap, and the summary tells the agent where they went. The agent uses the `recall` tool to search the heap, read an entry in full, or save a scratch note; the most recent notes are repeated in every compaction summary. Subagents share their parent's heap.
+
 ## Sessions
 
 Symphony Code saves conversations so you can inspect or continue work later. Sessions can include messages, tool activity, images, checkpoints, and compaction data; treat the archive as private project data.
@@ -350,6 +363,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | --- | --- |
 | `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
+| `heap.jsonl` | The context heap, append-only: full text of compacted turns, compaction summaries and `recall` scratch notes |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
 

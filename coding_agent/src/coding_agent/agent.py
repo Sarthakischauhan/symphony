@@ -10,6 +10,7 @@ from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.artifacts.addon import ArtifactsAddon
 from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.compaction.addon import ai_compaction_from_config
+from coding_agent.addons.heap.store import JsonlContextHeap
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 from coding_agent.addons.learning.addon import LearningAddon
 from coding_agent.addons.learning.loop import LearningLoop
@@ -39,6 +40,8 @@ from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
 from core_harness import (
     EMPTY_SNAPSHOT,
+    ContextHeap,
+    ContextHeapAddon,
     ControlPlaneEventType,
     CoreHarness,
     EventSink,
@@ -61,12 +64,15 @@ def default_addons(
     include_subagent: bool = True,
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
+    heap: Optional[ContextHeap] = None,
 ) -> list:
     compaction = compaction or CompactionConfig()
     addons: list = [
         PersistenceAddon(persistence),
         ai_compaction_from_config(harness_config, compaction),
     ]
+    if heap is not None:
+        addons.append(ContextHeapAddon(heap))
     if include_subagent:
         addons.append(SubagentAddon(configure=spawn_configure, background=True, exclude_tools=("spawn_agent", "message_agent", "browser")))
     if learning is not None:
@@ -125,6 +131,9 @@ class CodingAgent(SessionRuntime, ChildThreads):
             if self.config.learning.enabled
             else None
         )
+        self.heap: Optional[JsonlContextHeap] = (
+            JsonlContextHeap(self._session_dir(self.session_id)) if self.config.compaction.heap else None
+        )
         self.discover_extensions()
         self.bash_jobs = BashJobs(
             sessions_dir() / "jobs",
@@ -141,6 +150,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
             mcp_manager=self.mcp,
+            heap=self.heap,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -153,6 +163,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             spawn_configure=self._spawn_child_config if include_subagent else None,
             include_subagent=include_subagent,
             learning=self.learning_loop,
+            heap=self.heap,
         )
         self.approval = ApprovalAddon(
             self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended

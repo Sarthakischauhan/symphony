@@ -17,11 +17,12 @@ from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
+from coding_agent.tools.recall import RecallTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.update_artifact import UpdateArtifactTool
 from coding_agent.tools.web_search import WebSearchTool
 from coding_agent.tools.write_file import WriteFileTool
-from core_harness import Tool
+from core_harness import ContextHeap, Tool
 
 TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     ReadFileTool,
@@ -32,6 +33,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     MemoryTool,
     MemorySearchTool,
     MemoryGetTool,
+    RecallTool,
     PatchTool,
     BashTool,
     SearchTool,
@@ -50,6 +52,7 @@ def build_tools(
     bash_jobs: BashJobs | None = None,
     learning_store: object | None = None,
     mcp_manager: object | None = None,
+    heap: ContextHeap | None = None,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
     configured = {
@@ -62,10 +65,13 @@ def build_tools(
         MemorySearchTool: {"store": learning_store},
         MemoryGetTool: {"store": learning_store},
         McpTool: {"manager": mcp_manager},
+        RecallTool: {"heap": heap},
     }
     skipped: set[Type[WorkspaceTool]] = set()
     if not learning_enabled:
         skipped |= {MemoryTool, MemorySearchTool, MemoryGetTool}
+    if heap is None:
+        skipped.add(RecallTool)
     if not tools_config.web_search.enabled:
         skipped.add(WebSearchTool)
     # The gateway exists only when there is a server to reach.

@@ -32,7 +32,7 @@ def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path)
     saved = CodingAgentConfig.model_validate_json(settings_path.read_text(encoding="utf-8"))
     assert saved.harness.max_turns is None
     assert saved.harness.tool_result_max_chars == 32_000
-    assert saved.harness.context_compact_ratio == 0.8
+    assert saved.harness.context_compact_ratio == 0.4
     assert saved.harness.context_target_tokens == 80_000
     assert saved.harness.compaction_keep_recent_tools == 32
     assert isinstance(agent.harness.state.compactor, InferenceCompactor)
