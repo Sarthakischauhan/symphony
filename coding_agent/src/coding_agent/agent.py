@@ -6,7 +6,7 @@ from typing import Any, Callable, Collection, List, Optional, Union
 
 from core_ai.registry import ModelRegistry
 
-from coding_agent.addons.approvals import ApprovalAddon
+from coding_agent.addons.approvals import ApprovalAddon, ApprovalPolicy, SandboxApprovalPolicy
 from coding_agent.addons.artifacts.addon import ArtifactsAddon
 from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.compaction.addon import ai_compaction_from_config
@@ -19,7 +19,8 @@ from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.addons.plugins.resolve import PluginSet, resolve_plugins
 from coding_agent.addons.recap import TurnRecap
-from coding_agent.addons.skills.discovery import discover_skills
+from coding_agent.addons.skills.catalog import SkillCatalog
+from coding_agent.addons.skills.discovery import SkillSet, discover_skills
 from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.child_threads import ChildThreads
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
@@ -32,7 +33,9 @@ from coding_agent.config.config import (
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.mcp_client.manager import McpManager
-from coding_agent.session import SessionRuntime
+from coding_agent.sandbox.executor import Executor
+from coding_agent.sandbox.local import LocalExecutor
+from coding_agent.session import SessionRuntime, sandbox_instructions
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
@@ -89,9 +92,13 @@ class CodingAgent(SessionRuntime, ChildThreads):
         system_prompt: str = SYSTEM_PROMPT,
         tools: Optional[List[Tool]] = None,
         profile: Optional[AgentProfile] = None,
+        executor: Optional[Executor] = None,
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
+        self.executor = executor or LocalExecutor(self.workspace)
+        isolated = self.executor.isolated
+        self.sandbox_instructions = sandbox_instructions(self.executor) if isolated else ""
         loaded = None if config is None else resolve_coding_agent_config(config)
         self.config = ensure_spawn_settings(self.workspace, config=loaded)
         self.sink = sink or EventSink()
@@ -127,14 +134,15 @@ class CodingAgent(SessionRuntime, ChildThreads):
         )
         self.discover_extensions()
         self.bash_jobs = BashJobs(
-            sessions_dir() / "jobs",
+            self.executor.jobs_dir,
             max_seconds=self.config.tools.bash.max_background_seconds,
+            executor=self.executor,
         )
         self.mcp = McpManager(
             self.config.mcp, workspace=self.workspace, on_change=self._mcp_changed,
         )
         self.tools = tools if tools is not None else build_tools(
-            self.workspace,
+            self.executor,
             config=self.config.tools,
             learning_enabled=self.config.learning.enabled,
             unattended=self.unattended,
@@ -154,13 +162,14 @@ class CodingAgent(SessionRuntime, ChildThreads):
             include_subagent=include_subagent,
             learning=self.learning_loop,
         )
+        policy = SandboxApprovalPolicy(self.workspace) if isolated else ApprovalPolicy(self.workspace)
         self.approval = ApprovalAddon(
-            self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended
+            self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended, policy=policy
         )
         addons.append(self.approval)
         self.artifacts: Optional[ArtifactsAddon] = (
             ArtifactsAddon(ArtifactStore(self.persistence.root), self.workspace)
-            if isinstance(self.persistence, JsonlPersistence) else None
+            if isinstance(self.persistence, JsonlPersistence) and not isolated else None
         )
         if self.artifacts is not None:
             addons.append(self.artifacts)
@@ -188,7 +197,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.user_addons = UserAddonRuntime(
             builtin_tool_names=tuple(self.harness.tools),
             reserved_names=tuple(addon.name for addon in self.harness.addons),
-            loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
+            loader=self._load_user_addons if include_subagent and not isolated else lambda _names: EMPTY_SNAPSHOT,
         )
         self._install_addon_tools()
         if profile and profile.tools is not None:
@@ -211,6 +220,10 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.mcp.start()
 
     def discover_extensions(self) -> None:
+        if self.executor.isolated:
+            self.plugins = PluginSet()
+            self.skills = SkillSet(SkillRegistry(()), SkillCatalog(), ())
+            return
         self.plugins = (
             resolve_plugins(self.workspace) if self.config.plugins.enabled else PluginSet()
         )
@@ -273,6 +286,7 @@ def build_agent(
     config: Optional[SettingsSource] = None,
     client: str = "",
     profile_name: Optional[str] = None,
+    executor: Optional[Executor] = None,
 ) -> CodingAgent:
     from core_ai import build_default_registry, default_model_id
 
@@ -297,6 +311,7 @@ def build_agent(
         session_id=session_id,
         config=resolved,
         persistence=store,
+        executor=executor,
     )
     store.client = client
     store.fields = EventFields()

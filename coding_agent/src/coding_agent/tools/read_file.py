@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import warnings
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
+from typing import BinaryIO
 
 from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import Field, ValidationError
 
 from coding_agent.config.config import ReadFileConfig
+from coding_agent.sandbox.executor import Executor
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from coding_agent.tools.video import VIDEO_EXTENSIONS, sample_video
 from core_harness import current_tool_call_id
@@ -57,6 +59,7 @@ class ReadFileArgs(ToolArgsModel):
 
 class ReadFileTool(WorkspaceTool):
     name = "read_file"
+    sandbox_ready = True
     description = (
         "Read one file from disk. Use it before you edit, quote, or reason about a "
         "file's contents, and to look at images and video frames. "
@@ -76,7 +79,7 @@ class ReadFileTool(WorkspaceTool):
 
     def __init__(
         self,
-        workspace: str | Path,
+        workspace: str | Path | Executor,
         *,
         config: ReadFileConfig = DEFAULT_READ_FILE_CONFIG,
     ) -> None:
@@ -101,32 +104,34 @@ class ReadFileTool(WorkspaceTool):
         if not isinstance(limit, int) or limit < 0:
             return "error: limit must be an integer >= 0"
 
-        if not target.exists():
-            return f"error: file not found: {path}"
-        if not target.is_file():
-            return f"error: not a file: {path}"
-
         try:
-            size = target.stat().st_size
-            with target.open("rb") as handle:
+            entry = self.executor.stat(target)
+            if entry is None:
+                return f"error: file not found: {path}"
+            if entry.kind != "file":
+                return f"error: not a file: {path}"
+            with self.executor.read_file(target) as handle:
                 header = handle.read(32)
+                handle.seek(0)
+                media_type = sniff_image_media_type(header, filename=target.name)
+                if media_type:
+                    return self.read_image(handle, target.name, path, media_type, entry.size)
+                if target.suffix.lower() not in VIDEO_EXTENSIONS:
+                    return self.read_text(handle, path, offset, limit)
         except OSError as exc:
             return f"error: failed to read {path}: {exc}"
-
-        media_type = sniff_image_media_type(header, filename=target.name)
-        if media_type:
-            return self.read_image(target, path, media_type, size)
-        if target.suffix.lower() in VIDEO_EXTENSIONS:
-            try:
-                args = ReadFileArgs(path=path, frames=frames, start=start, end=end)
-            except ValidationError as exc:
-                return f"error: invalid video arguments: {exc}"
-            return sample_video(target, path, args.frames, args.start, args.end)
-        return self.read_text(target, path, offset, limit)
+        if self.executor.isolated:
+            return f"error: video cannot be sampled in a sandbox session; extract frames with bash, then read them: {path}"
+        try:
+            args = ReadFileArgs(path=path, frames=frames, start=start, end=end)
+        except ValidationError as exc:
+            return f"error: invalid video arguments: {exc}"
+        return sample_video(target, path, args.frames, args.start, args.end)
 
     def read_image(
         self,
-        target: Path,
+        handle: BinaryIO,
+        filename: str,
         path: str,
         media_type: str,
         size: int,
@@ -134,8 +139,7 @@ class ReadFileTool(WorkspaceTool):
         if size > MAX_IMAGE_INPUT_BYTES:
             return f"error: image input exceeds {MAX_IMAGE_INPUT_BYTES:,} bytes: {path}"
         try:
-            with target.open("rb") as handle:
-                payload = handle.read(MAX_IMAGE_INPUT_BYTES + 1)
+            payload = handle.read(MAX_IMAGE_INPUT_BYTES + 1)
             if len(payload) > MAX_IMAGE_INPUT_BYTES:
                 return f"error: image input exceeds {MAX_IMAGE_INPUT_BYTES:,} bytes: {path}"
             size = len(payload)
@@ -188,13 +192,13 @@ class ReadFileTool(WorkspaceTool):
             image_part_from_bytes(
                 payload,
                 media_type=media_type,
-                filename=target.name,
+                filename=filename,
             ),
         ]
 
-    def read_text(self, target: Path, path: str, offset: int, limit: int) -> str:
+    def read_text(self, handle: BinaryIO, path: str, offset: int, limit: int) -> str:
         try:
-            with target.open("r", encoding="utf-8") as fh:
+            with TextIOWrapper(handle, encoding="utf-8") as fh:
                 lines: list[str] = []
                 bytes_read = 0
                 collected = 0

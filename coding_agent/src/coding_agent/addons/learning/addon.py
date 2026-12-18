@@ -102,7 +102,7 @@ class SessionMemoryAddon(Addon):
         # memory so concurrent children cannot rebind the parent's store.
         for name, tool in list(harness.tools.items()):
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
-                harness.tools[name] = type(tool)(tool.workspace, store=self.store)
+                harness.tools[name] = type(tool)(tool.executor, store=self.store)
 
     async def before_run(self, **payload: Any) -> None:
         self.task = next((text_from_content(m.content) for m in reversed(payload.get("messages") or [])

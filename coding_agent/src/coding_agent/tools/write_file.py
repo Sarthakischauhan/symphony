@@ -29,6 +29,7 @@ class WriteFileArgs(ToolArgsModel):
 
 class WriteFileTool(WorkspaceTool):
     name = "write_file"
+    sandbox_ready = True
     description = (
         "Create a new file, or replace an existing file's entire contents. Use it for "
         "new files and for rewrites where most of the file changes. To change part of "
@@ -45,9 +46,8 @@ class WriteFileTool(WorkspaceTool):
     def run(self, path: str, content: str) -> str:
         try:
             target = self.resolve_path(path)
-            target.parent.mkdir(parents=True, exist_ok=True)
             encoded = content.encode("utf-8")
-            target.write_bytes(encoded)
+            self.executor.write_file(target, encoded)
         except (TypeError, ValueError, OSError) as exc:
             return f"error: failed to write {path}: {exc}"
         return f"wrote {path} ({len(encoded)} bytes)"

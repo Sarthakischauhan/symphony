@@ -29,6 +29,8 @@ dependencies = [
 [project.optional-dependencies]
 # `symphony-code[diagrams]` draws ```mermaid fences in the TUI; without it they stay code blocks.
 diagrams = ["termaid>=0.9.0"]
+# `symphony web --executor e2b` runs each session's files and commands in an E2B sandbox.
+e2b = ["e2b>=2.68,<3"]
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"

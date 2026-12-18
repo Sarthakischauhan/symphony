@@ -12,7 +12,7 @@ from coding_agent.tui.transcript import clip_text
 from coding_agent.tui.widgets.call import LIVE_STATUSES, BashToolHeader, ToolCallWidget
 
 if TYPE_CHECKING:
-    from coding_agent.tools.bash import Stream
+    from coding_agent.sandbox.executor import Stream
 
 LIVE_OUTPUT_TAIL_LINES: Final = 6
 

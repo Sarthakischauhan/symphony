@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import ConfigDict, Field
 
+from coding_agent.sandbox.executor import Executor
 from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool
 from core_harness import current_tool_call_id
 
@@ -62,6 +63,7 @@ class PatchArgs(ToolArgsModel):
 
 class PatchTool(WorkspaceTool):
     name = "patch"
+    sandbox_ready = True
     description = (
         "Edit an existing text file by replacing one exact span of text. This is the "
         "default way to change code: use it instead of write_file for partial edits and "
@@ -77,7 +79,7 @@ class PatchTool(WorkspaceTool):
     )
     args_model = PatchArgs
 
-    def __init__(self, workspace: str | Path) -> None:
+    def __init__(self, workspace: str | Path | Executor) -> None:
         # Where each applied patch's (first) old_str matched, as a 1-based line
         # of the file before the edit, keyed by tool_call_id. EventFields reads
         # it for the protocol summary's ``start_line``, the way it reads
@@ -94,13 +96,14 @@ class PatchTool(WorkspaceTool):
             target = self.resolve_path(path)
         except (TypeError, ValueError) as exc:
             return f"error: {exc}"
-        if not target.exists():
-            return f"error: file not found: {path}"
-        if not target.is_file():
-            return f"error: not a file: {path}"
         try:
-            with target.open("r", encoding="utf-8", newline="") as handle:
-                original = handle.read()
+            entry = self.executor.stat(target)
+            if entry is None:
+                return f"error: file not found: {path}"
+            if entry.kind != "file":
+                return f"error: not a file: {path}"
+            with self.executor.read_file(target) as handle:
+                original = handle.read().decode("utf-8")
         except UnicodeDecodeError:
             return f"error: file is not valid UTF-8 text: {path}"
         except OSError as exc:
@@ -138,8 +141,7 @@ class PatchTool(WorkspaceTool):
 
         updated = bom + from_lf(updated_base, ending)
         try:
-            with target.open("w", encoding="utf-8", newline="") as handle:
-                handle.write(updated)
+            self.executor.write_file(target, updated.encode("utf-8"))
         except OSError as exc:
             return f"error: failed to write {path}: {exc}"
         call_id = current_tool_call_id.get()

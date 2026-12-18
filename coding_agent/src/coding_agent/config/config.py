@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Final, Literal, Union
+from typing import Annotated, Any, Final, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -171,6 +171,29 @@ class McpConfig(BaseModel):
 LEARNING_MIN_OUTPUT_TOKENS: Final[int] = 8192
 
 
+REPOSITORY = r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"
+PACKAGE_HOSTS: Final = (
+    "github.com",
+    "codeload.github.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+)
+
+
+class SandboxConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template: str = "symphony-sandbox"
+    allowed_repos: list[Annotated[str, Field(pattern=REPOSITORY)]] = Field(default_factory=list)
+    allowed_hosts: list[str] = Field(default_factory=lambda: list(PACKAGE_HOSTS))
+    idle_seconds: int = Field(default=900, ge=120, le=3600)
+    github_server: str = Field(default="github", pattern=MCP_SERVER_NAME)
+
+
 class LearningConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -289,6 +312,7 @@ class CodingAgentConfig(BaseModel):
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     mcp: McpConfig = Field(default_factory=McpConfig)
+    sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     last_model: str | None = None
     # Default "direct" inserts that catalog segment. null = stock prompt only.
     personality: str | None = "direct"
@@ -442,6 +466,7 @@ __all__ = [
     "PluginsConfig",
     "ReadFileConfig",
     "SPAWN_SETTINGS_NAME",
+    "SandboxConfig",
     "THEME_FILE",
     "SearchConfig",
     "SettingsSource",

@@ -174,10 +174,24 @@ From the repository root, run `uv sync`, `uv run pytest`, and `uv run ruff check
 
 ### Symphony Web
 
-`symphony web [--workspace PATH] [--model PROVIDER:MODEL] [--port PORT] [--no-browser]`
-starts the local browser interface using the existing coding agent and TUI session
-storage. See the [Web guide](developer-guide.md#symphony-web) for operation, security,
-and frontend/wheel build instructions.
+```sh
+symphony web [--workspace PATH] [--model PROVIDER:MODEL] [--port PORT] [--no-browser] [--executor local|e2b]
+symphony web --server-origin ORIGIN [--token-file PATH] [--host ADDRESS] [...]
+symphony web token new [--token-file PATH]
+```
+
+The first form starts the local browser interface using the existing coding agent and TUI session
+storage. The second serves the Symphony app; see [Run Symphony as a server](../deploy/README.md).
+
+| Option | Meaning |
+| --- | --- |
+| `--executor` | `local` (default) works in `--workspace`. `e2b` gives each session its own [sandbox](user-guide.md#sandbox-sessions) and does not take `--workspace` |
+| `--server-origin` | The exact origin clients use, such as `https://machine.tailnet.ts.net`. Turns on server mode, which needs a bearer token |
+| `--token-file` | The server-mode token file. Default: `~/.config/symphony/token` |
+| `--host` | The address to listen on. Default: `127.0.0.1`. Another address needs `--server-origin` |
+
+`symphony web token new` writes a fresh token with mode 600 and prints it once. See the
+[Web guide](developer-guide.md#symphony-web) for operation, security, and frontend/wheel build instructions.
 
 ## Slash commands
 
@@ -240,6 +254,9 @@ and similarly for Anthropic or Grok.
 | --- | --- |
 | `SYMPHONY_HOME` | User-wide data and config directory used instead of `~/.symphony` (config, `.env`, OAuth tokens, sessions). The process home is not changed. |
 | `SYMPHONY_NO_UPDATE_CHECK` | Set to `1` to skip the startup PyPI version check for that process. |
+| `E2B_API_KEY` | E2B key for `symphony web --executor e2b`. Stays on the server. |
+| `SYMPHONY_E2B_TEMPLATE` | E2B template for sandbox sessions, used instead of `sandbox.template`. |
+| `GITHUB_TOKEN` | Clones private repositories for sandbox sessions, on the server only. A systemd credential named `github-token` is used when this is not set. |
 | `SYMPHONY_BENCH_CONFIG` | Path to the `symphony-bench` config TOML. Checked before `/opt/symphony/bench/config.toml` and the repo's `bench/config.toml`. |
 
 

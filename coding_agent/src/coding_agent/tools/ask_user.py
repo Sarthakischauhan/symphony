@@ -66,6 +66,7 @@ class AskUserArgs(ToolArgsModel):
 
 class AskUserTool(WorkspaceTool):
     name = "ask_user"
+    sandbox_ready = True
     description = (
         "Ask the user a question and wait for the answer. Use it only when the task is "
         "blocked on a decision only they can make: unclear requirements, a choice "

@@ -23,6 +23,8 @@ ALLOW_ONCE = "Allow once"
 ALLOW_ALWAYS = "Always allow"
 DENY = "Deny"
 APPROVAL_CHOICES = (ALLOW_ONCE, ALLOW_ALWAYS, DENY)
+SINGLE_USE_CHOICES = (ALLOW_ONCE, DENY)
+CONTAINED_TOOLS = frozenset({"bash", "write_file", "patch"})
 AUTO_DECISION = "auto_decision"
 RULE_SUBJECTS = {
     "bash": "command", "write_file": "path", "patch": "path", "generate_image": "path",
@@ -84,6 +86,9 @@ def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, 
 
 class ApprovalPolicy:
     """Path-aware rules. Callers pass the current ``ApprovalConfig``."""
+
+    choices: tuple[str, ...] = APPROVAL_CHOICES
+    gates_children = False
 
     def __init__(self, workspace: Union[str, Path]) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
@@ -154,6 +159,24 @@ class ApprovalPolicy:
             return False
 
 
+class SandboxApprovalPolicy(ApprovalPolicy):
+    choices = SINGLE_USE_CHOICES
+    gates_children = True
+
+    def prompt_for(self, config: ApprovalConfig, tool_name: str, arguments: Dict[str, Any]) -> str:
+        if tool_name in CONTAINED_TOOLS:
+            return ""
+        return super().prompt_for(_asking(config), tool_name, arguments)
+
+    def interpret(self, config: ApprovalConfig, answer: str) -> tuple[bool, bool]:
+        allowed, _ = super().interpret(_asking(config), answer)
+        return allowed, False
+
+
+def _asking(config: ApprovalConfig) -> ApprovalConfig:
+    return config.model_copy(update={"mode": "ask", "require_for_mcp": True})
+
+
 class ApprovalAddon(Addon):
     """Gate tools through deny rules, then :class:`ApprovalPolicy` prompts.
 
@@ -175,8 +198,9 @@ class ApprovalAddon(Addon):
         approvals: Optional[ApprovalConfig] = None,
         unattended: bool = False,
         deny_only: bool = False,
+        policy: Optional[ApprovalPolicy] = None,
     ) -> None:
-        self.policy = ApprovalPolicy(workspace)
+        self.policy = policy or ApprovalPolicy(workspace)
         self.plane = plane
         self.approvals = approvals
         self.unattended = unattended
@@ -184,6 +208,11 @@ class ApprovalAddon(Addon):
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
+        if self.policy.gates_children:
+            return ApprovalAddon(
+                self.policy.workspace, self.plane,
+                approvals=self.approvals, unattended=self.unattended, policy=self.policy,
+            )
         if not self.unattended:
             return None
         return ApprovalAddon(
@@ -222,7 +251,7 @@ class ApprovalAddon(Addon):
         ask_on = sink or self.plane
         answer = await ask_on.interaction.request_user_input(
             question=prompt,
-            choices=APPROVAL_CHOICES,
+            choices=self.policy.choices,
             default=ALLOW_ONCE,
             kind="approval",
             metadata=approval_metadata(tool_name, arguments, prompt, tool_call.id if tool_call is not None else ""),
@@ -256,6 +285,8 @@ __all__ = [
     "ALLOW_ALWAYS",
     "ALLOW_ONCE",
     "APPROVAL_CHOICES",
+    "SINGLE_USE_CHOICES",
+    "SandboxApprovalPolicy",
     "AUTO_DECISION",
     "ApprovalAddon",
     "ApprovalPolicy",

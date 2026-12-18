@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `symphony web --server-origin` serves the Symphony app: bearer-token sign-in from a file that `symphony web token new` writes, keep-alive comments on session streams, and a `capabilities` list in `/api/info`.
+- `symphony web --executor e2b` runs each session's commands and edits in its own E2B sandbox on a clone of an allowed repository. Install `symphony-code[e2b]` to use it.
+- Symphony Web sessions report a title, status, repository, branch, model and line counts. New routes return a session's diff, open or update its pull request after approval, and delete it.
+- Workspace tools reach files and commands through an `Executor`. Local sessions behave as before.
+
 ## 0.0.17
 
 Release: `symphony-code` and `symphony-harness` 0.0.17. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.

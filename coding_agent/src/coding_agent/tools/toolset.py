@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import List, Type
 
 from coding_agent.config.config import ToolsConfig
+from coding_agent.sandbox.executor import Executor
+from coding_agent.sandbox.local import LocalExecutor
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.base import WorkspaceTool
 from coding_agent.tools.bash import BashTool
@@ -42,7 +44,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
 
 
 def build_tools(
-    workspace: str | Path,
+    workspace: str | Path | Executor,
     *,
     config: ToolsConfig | None = None,
     learning_enabled: bool = False,
@@ -52,6 +54,7 @@ def build_tools(
     mcp_manager: object | None = None,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
+    executor = workspace if isinstance(workspace, Executor) else LocalExecutor(workspace)
     configured = {
         AskUserTool: {"unattended": unattended},
         BashTool: {"config": tools_config.bash, "jobs": bash_jobs},
@@ -71,11 +74,13 @@ def build_tools(
     # The gateway exists only when there is a server to reach.
     if mcp_manager is None or not getattr(mcp_manager, "enabled", False):
         skipped.add(McpTool)
+    if executor.isolated:
+        skipped |= {tool for tool in TOOL_CLASSES if not tool.sandbox_ready}
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)
     tools = [
-        tool_class(workspace, **configured.get(tool_class, {})).as_harness_tool()
+        tool_class(executor, **configured.get(tool_class, {})).as_harness_tool()
         for tool_class in classes
     ]
     if tools_config.codemode:
-        tools.append(CodeModeTool(workspace, tools))
+        tools.append(CodeModeTool(executor, tools))
     return tools

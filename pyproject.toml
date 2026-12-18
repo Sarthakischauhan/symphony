@@ -18,6 +18,8 @@ dev = [
     "pyte>=0.8.2",
     # Tests cover the TUI's Mermaid drawing, which ships in symphony-code[diagrams].
     "termaid>=0.9.0",
+    # Tests fake the E2B service but use the SDK's own error and file types.
+    "e2b>=2.68,<3",
     "ruff>=0.15.0",
 ]
 

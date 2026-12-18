@@ -5,13 +5,13 @@ from __future__ import annotations
 import fnmatch
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Optional, TypedDict
 
 from pydantic import Field
 
 from coding_agent.config.config import SearchConfig
+from coding_agent.sandbox.executor import Executor
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
 from core_harness import current_tool_call_id
@@ -25,6 +25,7 @@ def _display_path(path: Path, base: Path) -> str:
 
 
 DEFAULT_SEARCH_CONFIG = SearchConfig()
+COMMAND_NOT_FOUND = 127
 
 
 def find_rg() -> Optional[str]:
@@ -94,6 +95,7 @@ def _strip_dot(path: str) -> str:
 
 class SearchTool(WorkspaceTool):
     name = "search"
+    sandbox_ready = True
     description = (
         "Find text inside files, or find files by path. Use it to locate definitions, "
         "callers, config keys, error strings, and files before reading them. Use it "
@@ -112,7 +114,7 @@ class SearchTool(WorkspaceTool):
 
     def __init__(
         self,
-        workspace: str | Path,
+        workspace: str | Path | Executor,
         *,
         config: SearchConfig = DEFAULT_SEARCH_CONFIG,
     ) -> None:
@@ -150,8 +152,13 @@ class SearchTool(WorkspaceTool):
             root = self.resolve_path(path)
         except (TypeError, ValueError) as exc:
             return f"error: {exc}"
-        if not root.exists():
+        try:
+            entry = self.executor.stat(root)
+        except OSError as exc:
+            return f"error: failed to read {path}: {exc}"
+        if entry is None:
             return f"error: path not found: {path}"
+        is_dir = entry.kind == "directory"
 
         flags = re.IGNORECASE if case_insensitive else 0
         try:
@@ -161,17 +168,20 @@ class SearchTool(WorkspaceTool):
 
         limit = max(1, max_results)
         line_cap = max(1, max_line_chars)
-        base = root if root.is_dir() else root.parent
+        base = root if is_dir else root.parent
+        target = "." if is_dir else root.name
 
-        rg = find_rg() if root.is_dir() else None
+        rg = "rg" if self.executor.isolated else find_rg() if is_dir else None
         if rg is not None:
             try:
                 results = self._rg_search(
-                    rg, root, mode=mode, query=query, glob=glob, regex=regex,
+                    rg, base, target, mode=mode, query=query, glob=glob, regex=regex,
                     case_insensitive=case_insensitive, matcher=matcher,
                     limit=limit, line_cap=line_cap,
                 )
-            except RgUnavailable:
+            except RgUnavailable as exc:
+                if self.executor.isolated:
+                    return f"error: search failed in the sandbox: {exc}"
                 results = self._python_search(root, base, mode, glob, matcher, limit, line_cap)
         else:
             results = self._python_search(root, base, mode, glob, matcher, limit, line_cap)
@@ -187,7 +197,8 @@ class SearchTool(WorkspaceTool):
     def _rg_search(
         self,
         rg: str,
-        root: Path,
+        base: Path,
+        target: str,
         *,
         mode: str,
         query: str,
@@ -198,7 +209,7 @@ class SearchTool(WorkspaceTool):
         limit: int,
         line_cap: int,
     ) -> list[SearchHit]:
-        """Search ``root`` (a directory) with ripgrep. Output matches the Python walker.
+        """Search ``target`` inside ``base`` with ripgrep. Output matches the Python walker.
 
         ripgrep already skips hidden files, binary files, and gitignored paths;
         ``--no-require-git`` applies .gitignore outside a git checkout too, and
@@ -218,50 +229,35 @@ class SearchTool(WorkspaceTool):
             if not regex:
                 command.append("--fixed-strings")
             command += ["--regexp", query]
-        command.append(".")
+        command += ["--", target]
 
         results: list[SearchHit] = []
+
+        def collect(line: str) -> bool:
+            if mode == "files":
+                relative = _strip_dot(line)
+                if not matcher.search(relative):
+                    return True
+                results.append(SearchHit(path=relative, line=None, text=""))
+            else:
+                path, sep, rest = line.partition("\0")
+                line_no, sep2, content = rest.partition(":")
+                if not sep or not sep2 or not line_no.isdigit():
+                    return True
+                content = content.rstrip()
+                if len(content) > line_cap:
+                    content = content[:line_cap] + "…"
+                results.append(SearchHit(path=_strip_dot(path), line=int(line_no), text=content))
+            return len(results) < limit
+
         try:
-            process = subprocess.Popen(
-                command, cwd=root, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            )
+            code = self.executor.stream_lines(command, base, collect)
         except OSError as exc:
             raise RgUnavailable(str(exc)) from exc
-        if process.stdout is None:
-            process.kill()
-            process.wait()
-            raise RgUnavailable("rg produced no output stream")
-        capped = False
-        try:
-            for raw in process.stdout:
-                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                if mode == "files":
-                    relative = _strip_dot(line)
-                    if not matcher.search(relative):
-                        continue
-                    results.append(SearchHit(path=relative, line=None, text=""))
-                else:
-                    path, sep, rest = line.partition("\0")
-                    line_no, sep2, content = rest.partition(":")
-                    if not sep or not sep2 or not line_no.isdigit():
-                        continue
-                    content = content.rstrip()
-                    if len(content) > line_cap:
-                        content = content[:line_cap] + "…"
-                    results.append(SearchHit(path=_strip_dot(path), line=int(line_no), text=content))
-                if len(results) >= limit:
-                    capped = True
-                    break
-        finally:
-            if capped:
-                process.kill()
-            process.stdout.close()
-            code = process.wait()
         # 0 = matches, 1 = no matches. Anything else (e.g. a regex ripgrep
         # does not support) falls back to Python's re semantics.
-        if not capped and code not in (0, 1):
-            raise RgUnavailable(f"rg exited with {code}")
+        if code not in (None, 0, 1):
+            raise RgUnavailable("ripgrep is not installed" if code == COMMAND_NOT_FOUND else f"rg exited with {code}")
         return results
 
     def _python_search(

@@ -250,6 +250,28 @@ Configuration is loaded and maintained as a complete settings file. The TUI crea
 
 Known settings are validated. Unrecognized settings are ignored when the file is loaded and removed the next time Symphony refreshes it, including settings added by a newer version. Keep a backup if you switch between versions and want to preserve those settings.
 
+### Sandbox sessions
+
+`symphony web --executor e2b` gives each session its own [E2B](https://e2b.dev) sandbox: a clone of one repository where the agent's commands and edits run, away from your machine. Install `symphony-code[e2b]`, set `E2B_API_KEY`, and list the repositories sessions may use:
+
+```json
+{
+  "sandbox": {
+    "allowed_repos": ["owner/name"]
+  }
+}
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `allowed_repos` | none | GitHub repositories a session may clone. At least one is required |
+| `template` | `symphony-sandbox` | E2B template. Build it with `python -m coding_agent.sandbox.template` |
+| `allowed_hosts` | GitHub, PyPI, npm | Hosts a sandbox may connect to. Setting this replaces the default list |
+| `idle_seconds` | 900 | A sandbox pauses after this long without use, and resumes when needed |
+| `github_server` | `github` | The [MCP server](#mcp-servers) that opens pull requests |
+
+Commands and edits inside the sandbox do not ask for approval. Opening a pull request always does. Image generation, artifacts, video sampling, skills, plugins and user addons are not available in these sessions, because they work with files on your machine. Forking a session copies its sandbox as it is now, even when you fork from an earlier turn. Read [what a sandbox does and does not isolate](../SECURITY.md#sandbox-sessions), and [Run Symphony as a server](../deploy/README.md) to use this from the app.
+
 ### Updates
 
 Before the TUI starts, an installed `symphony-code` release is compared with the latest release on PyPI. Only a uv tool install of the PyPI release (what `install.sh` or `uv tool install symphony-code` sets up, as `uv tool list` reports it) is ever upgraded, with `uv tool install --upgrade`. A run from a source checkout, a local `file://` install (editable or not), a git install, and a pip install are never replaced; upgrade a pip install with pip yourself. When the versions differ, Symphony opens a screen with **Update now** and **Not now**. Set `updates.auto` to install the newer release without that screen:

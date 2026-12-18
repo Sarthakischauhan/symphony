@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -17,6 +16,7 @@ from coding_agent.commands.performance import RunPerformance
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
+from coding_agent.sandbox.executor import Executor
 
 
 def catalog(
@@ -93,12 +93,9 @@ def _save_state(agent: Any, **changes: str) -> None:
     publish(path, (json.dumps({**data, **changes}, indent=2) + "\n").encode("utf-8"))
 
 
-def _git_diff(workspace: Path) -> str:
-    result = subprocess.run(
-        ["git", "diff", "--stat", "HEAD"], cwd=workspace, capture_output=True,
-        text=True, timeout=10, check=False,
-    )
-    return result.stdout.strip() or result.stderr.strip() or "No changes in tracked files."
+async def _git_diff(executor: Executor) -> str:
+    result = await executor.run("git diff --stat HEAD", executor.workspace, 10)
+    return result.output.decode("utf-8", errors="replace").strip() or "No changes in tracked files."
 
 
 async def execute(agent: Any, value: str) -> str:
@@ -177,7 +174,7 @@ async def execute(agent: Any, value: str) -> str:
             raise ValueError(outcome.text)
         return outcome.text
     if command == "diff":
-        return _git_diff(agent.workspace)
+        return await _git_diff(agent.executor)
     if command == "dashboard":
         root = symphony_dir() / "active"
         entries = sorted(root.iterdir()) if root.exists() else []

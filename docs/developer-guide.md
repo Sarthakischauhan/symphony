@@ -1408,7 +1408,26 @@ checkpoint that has not completed. A prompt with images
 goes to `POST /api/sessions/{id}/runs`, which stages them for the agent; when
 the run queue is full it answers 503 with `Retry-After: 1`, as `POST /api/runs`
 does, and removes the staged images.
-`/api/info` names the workspace path and git branch.
+`/api/info` names the workspace path and git branch, and lists `capabilities`
+(`diff`, `delete`, `pull_request`, `repos`) so a client shows only what this
+server can do. With `repos` it also lists `allowed_repos`.
+
+`GET /api/sessions` adds these fields to each session when they are known:
+`title`, `status` (`running`, `needs_approval`, `done`, `failed`, `stopped`),
+`repo`, `branch`, `model` and `diff` (`{added, removed}`). They are kept under
+`details` in the session's `session.json`. These routes work on a session's files:
+
+| Route | Behavior |
+| --- | --- |
+| `POST /api/sessions` | Also takes `repo` and `branch` when the server offers `repos`. `repo` may be omitted when one repository is allowed. Answers once the clone is ready, so allow more than a few seconds. 422 for a repository or branch it refuses, 503 when the sandbox cannot start |
+| `GET /api/sessions/{id}/diff` | `{base, files: [{path, status, added, removed, patch}], added, removed}` against the commit the session started from, new files and commits included. `status` is `A`, `M` or `D`. 409 when the session has no starting commit |
+| `POST /api/sessions/{id}/pull_request` | Optional `title`, `body`, `branch`. Asks for approval, then answers `{url, number, branch}`. A second call updates the same pull request. 409 when declined, when there is nothing to send or while a run is going; 502 when GitHub refuses |
+| `DELETE /api/sessions/{id}` | Stops the session's runs, deletes its sandbox, then its history. 204. Files in a local workspace stay |
+
+The pull request route answers only after the user does, so call it without a
+short timeout. Its question is an ordinary `question_asked` approval on the
+session stream. Answer it at `POST /api/runs/{server_run_id}/answer`, using the
+`server_run_id` in the question.
 
 The model and reasoning effort picked in the composer apply to each run: the
 agent switches models through `select_model`, and an unknown model or an
@@ -1440,14 +1459,20 @@ cursor. The saved transcript covers everything through that in-memory cursor
 side of the boundary each arrive once. The cursor is not written to disk: on
 reopen the full journal is history and numbering starts again from 1. A cursor
 the stream no longer holds answers 410, and the page reads the session
-afresh. Closing the server (Ctrl-C)
+afresh. A quiet stream sends an SSE comment every 20 seconds so
+that proxies and phones keep it open. Closing the server (Ctrl-C)
 closes every session stream before uvicorn waits for open connections, then
 stops runs and releases leases. Restarting the server restores durable
 transcripts, not token deltas.
 
-The service has no remote-bind option. `coding_agent.web.guard` checks exact
-Host, same-origin Origin and Fetch Metadata, and a random capability on every
-API read/write, `core_server`'s routes included. Mutations require JSON and are
+`coding_agent.web.guard` checks exact Host, same-origin Origin and Fetch
+Metadata, and a credential on every API read/write, `core_server`'s routes
+included. The credential is an `Access` policy from `coding_agent.web.access`:
+`LaunchCapability` on loopback, or `BearerToken` in server mode
+(`--server-origin`), which answers 401 without a valid `Authorization: Bearer`
+header. Server mode takes no token in a URL. The bundled browser page still
+uses the launch capability, so it works on loopback only; server mode is for
+the app and other API clients. Mutations require JSON and are
 capped at 1 MiB (a prompt with images at the image limit). No CORS access is
 granted. Responses set CSP, no-referrer and
 nosniff headers; URLs are not logged. Artifact downloads are restricted to files
@@ -1456,6 +1481,35 @@ served as attachments. HTML and SVG are not embedded as active documents.
 This protects against untrusted websites, not local processes or malicious
 browser extensions that can read your launch capability. Agent tools run with
 your user permissions; the browser UI does not add a filesystem sandbox.
+
+### Executors and session workspaces
+
+Workspace tools reach files and commands only through `self.executor`, an
+`Executor` from `coding_agent.sandbox.executor`. `LocalExecutor` works on this
+machine; `E2BExecutor` works in a sandbox. An executor with `isolated = True`
+also changes the session around it: only tools marked `sandbox_ready` load,
+`SandboxApprovalPolicy` replaces the normal approvals, and project instructions
+are read from the sandbox. Set `sandbox_ready = True` on a new tool only if it
+does not touch this machine's files or processes.
+
+`Workspaces` (`sandbox/workspaces.py`) decides where a session works. It
+creates, reattaches, forks and deletes a `SessionWorkspace`: an executor plus
+the repository, branch and starting commit. To add another sandbox service,
+write an `Executor` and a `Workspaces`, then pass its factory to `create_app` as
+`open_workspaces`. `session_diff` needs only an executor with git, and
+`publish_pull_request` needs only an object with `GitHub.call`.
+
+`E2BExecutor` reconnects before a command when more than a minute has passed
+since it last did, which also resumes a paused sandbox. File methods block and
+must be called off the event loop; `WorkspaceTool.execute` does that for
+isolated executors. Tests use `tests/fake_e2b.py`. To run the one live test:
+
+```sh
+SYMPHONY_E2B_LIVE=1 E2B_API_KEY=... uv run pytest coding_agent/tests/test_sandbox.py -k live
+```
+
+It uses E2B's `base` template unless `SYMPHONY_E2B_TEMPLATE` is set. Timings
+are in [Sandbox timings](benchmarks/sandbox.md).
 
 ### Frontend and wheel pipeline
 
