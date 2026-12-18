@@ -121,3 +121,30 @@ OPENAI_API_KEY=... uv run --no-sync python bench/run.py --live --model gpt-4o-mi
 
 `core_ai/tests/test_bench_smoke.py` runs the Symphony clients against the
 fixture streams in CI.
+
+## Code Mode
+
+Compare Monty with the former QuickJS implementation from PR #257. Run from the repository root on Linux using Python 3.11. The worktree supplies only the older coding agent. Both runs share the harness and interpreter environment.
+
+```sh
+git worktree add --detach ../quickjs 81638b08d6d02c4abbd33fe1212657e689ae0c06
+uv sync --locked --all-packages --dev
+uv pip install quickjs-ng==0.18.0.2
+PYTHONPATH=../quickjs/coding_agent/src .venv/bin/python bench/codemode.py quickjs
+.venv/bin/python bench/codemode.py monty
+git worktree remove ../quickjs
+```
+
+Each row uses two warmups and 50 timed runs per engine with a new worker each time. The timer covers harness dispatch through worker shutdown. Each invocation must produce the expected value, tool count and a single transcript result. Reads use 16,000-byte local files and three parallel slots. No model, network, interactive approval or paid API calls are involved.
+
+Linux, Python 3.11.18, Monty 1.7.0 and quickjs-ng 0.18.0.2. Times in milliseconds.
+
+| Workload | QuickJS p50 | Monty p50 | QuickJS p95 | Monty p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Constant expression | 43.76 | 5.04 | 69.10 | 13.99 |
+| Sum 10,000 squares | 43.12 | 7.80 | 65.72 | 20.90 |
+| One read | 45.84 | 7.12 | 71.46 | 17.49 |
+| 12 serial reads | 58.71 | 26.35 | 90.71 | 48.39 |
+| 12 parallel reads | 59.40 | 24.54 | 95.51 | 48.76 |
+
+An extra untimed parallel run sampled child RSS after each nested read. The largest sample was 14.64 MiB for QuickJS and 13.04 MiB for Monty. This excludes the parent and can miss transient peaks. The old worker starts a Python interpreter to host QuickJS. These results include that overhead and vary with host load and filesystem caching. Fixed scripts measure execution, not model generation quality.
