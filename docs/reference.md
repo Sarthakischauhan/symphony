@@ -599,3 +599,9 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
   a permission request, so it takes its default answer.
 - A cancelled or malformed permission outcome denies an approval.
 - Config options and slash commands are not exposed.
+
+### Bundled plugin events
+
+Bundled addons can call `await api.emit("browser.click", {"action": "click", "status": "started"})`. The loader binds the plugin name to its addon directory. The sink receives `plugin_event` with `plugin`, `topic` and `data`. Optional `run_id` and `tool_call_id` fields also appear at the envelope level. A topic cannot dispatch a harness lifecycle event. Other addon roots retain subscription access and receive a permission error if they try to publish.
+
+The build-verify plugin sends `browser.<action>` with started, completed, failed or cancelled status. Web displays the latest action, passed assertions, diagnostic count and the latest explicit screenshot when its base64 JPEG fits 350,000 characters. Screenshots can contain sensitive page content. Use disposable test data. Live status resets on a new run. Publish screenshots as artifacts for durable evidence.

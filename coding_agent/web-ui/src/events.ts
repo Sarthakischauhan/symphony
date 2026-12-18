@@ -119,6 +119,7 @@ export type ContextGauge = { used: number; limit: number | null };
 // The latest top-level `usage` event. A key is set only when the payload has it.
 export type UsageBreakdown = { input?: number; output?: number; reasoning?: number };
 export type State = {
+  browser?: { jpeg?: string; action: string; status: string; diagnostics: number; passed: number };
   rows: Row[];
   pending: Record<string, InputRequestedFrame>;
   busy: boolean;
@@ -263,6 +264,22 @@ export function reduce(state: State, frame: Frame, id: number): State {
 // copied with own/editRow/editPart.
 function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   s.rows = own(d, s.rows);
+  if (frame.event === "plugin_event") {
+    const { plugin, topic, data } = frame.payload;
+    if (plugin !== "build-verify" || !data || typeof data.action !== "string" ||
+        topic !== "browser." + data.action || typeof data.status !== "string") return s;
+    const prior = data.action === "open" && data.status === "started" ? undefined : s.browser;
+    s.browser = {
+      jpeg: data.action === "screenshot" && data.status === "completed"
+        ? typeof data.jpeg === "string" && data.jpeg.length <= 350000 ? data.jpeg : undefined
+        : prior?.jpeg,
+      action: data.action,
+      status: data.status,
+      diagnostics: typeof data.diagnostics === "number" ? data.diagnostics : prior?.diagnostics ?? 0,
+      passed: (prior?.passed ?? 0) + Number(data.action === "assert_text" && data.status === "completed"),
+    };
+    return s;
+  }
   if (frame.event === "subagent_step") {
     const card = editSubagent(
       d,
@@ -349,6 +366,7 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   // The protocol's run_started event carries the prompt for this turn.
   if (frame.event === "run_started") {
     settle(d, s.rows, s.rows.length - 1);
+    s.browser = undefined;
     s.busy = true;
     if (frame.payload.prompt)
       s.rows.push({

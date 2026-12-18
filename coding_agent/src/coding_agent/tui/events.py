@@ -448,6 +448,7 @@ class EventPresenter:
             "subagent_step": self._on_subagent_step,
             "question_asked": self._on_question_asked,
             "config_changed": self._on_config_changed,
+            "plugin_event": self._on_plugin_event,
             "mcp_status": self._on_mcp_status,
         }
 
@@ -1071,6 +1072,20 @@ class EventPresenter:
         addons = payload.get("addons")
         if isinstance(addons, str) and addons:
             self.view.add_notice(addons)
+
+    def _on_plugin_event(self, payload: Mapping[str, Any]) -> None:
+        data = payload.get("data")
+        if payload.get("plugin") != "build-verify" or not isinstance(data, Mapping):
+            return
+        action, status = data.get("action"), data.get("status")
+        if status == "started":
+            self.view.set_working(f"Browser · {action}")
+        elif status in {"failed", "cancelled"}:
+            self.view.add_notice(f"Browser · {action} {status}", "warning")
+        elif status == "completed" and action in {"open", "assert_text", "screenshot", "close", "diagnostics"}:
+            label = {"open": "Opened", "assert_text": "Assertion passed", "screenshot": "Screenshot captured",
+                     "close": "Closed", "diagnostics": f"{data.get('diagnostics', 0)} diagnostics"}
+            self.view.add_notice(f"Browser · {label[action]}", "info")
 
     def _on_mcp_status(self, payload: Mapping[str, Any]) -> None:
         servers = payload.get("servers")

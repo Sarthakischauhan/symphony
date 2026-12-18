@@ -351,6 +351,23 @@ export function App() {
                           />
                         );
                       })}
+                      {state.browser && (
+                        <section aria-label="Browser verification">
+                          {state.browser.jpeg && (
+                            <details>
+                              <summary>Last browser screenshot</summary>
+                              <img width="100%" alt="Last browser screenshot" src={`data:image/jpeg;base64,${state.browser.jpeg}`} />
+                            </details>
+                          )}
+                          <div className="run-status" role="status" style={{ flexWrap: "wrap" }}>
+                            <strong>Browser</strong>
+                            <span>{state.browser.action.replaceAll("_", " ")} · {state.browser.status === "started" && !state.busy ? "interrupted" : state.browser.status}</span>
+                            <span className="run-status-target">
+                              {state.browser.passed} {state.browser.passed === 1 ? "assertion" : "assertions"} passed · {state.browser.diagnostics} diagnostics
+                            </span>
+                          </div>
+                        </section>
+                      )}
                       {state.busy && !pending.length && (
                         <div className="run-status">
                           <LoadingState label={status.verb} compact />

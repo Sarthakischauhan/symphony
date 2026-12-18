@@ -152,6 +152,12 @@ def test_agent_run_uses_one_browser_run_and_cleans_up(tmp_path, monkeypatch):
         await agent.shutdown()
 
     asyncio.run(run())
+    events = [e.payload for e in agent.sink.events if e.event_type == "plugin_event"]
+    assert [(e["topic"], e["data"]["status"]) for e in events] == [
+        ("browser.open", "started"), ("browser.open", "completed"),
+        ("browser.snapshot", "started"), ("browser.snapshot", "completed"),
+    ]
+    assert all(e["plugin"] == "build-verify" and e["run_id"] == observed[0][0] and e["tool_call_id"] for e in events)
     assert len(observed) == 2 and observed[0][0] == observed[1][0] != "direct"
     assert [action for _, action in observed] == ["open", "snapshot"]
     assert observed[0][0] in finished and tool.disposed and tool.worker is None
@@ -197,3 +203,42 @@ def test_real_browser_verification_flow(application, monkeypatch, tmp_path):
     finally:
         asyncio.run(agent.shutdown())
     assert tool.runtime.browser is None and not tool.runtime.sessions
+
+
+def test_plugin_publisher_and_tui():
+    from coding_agent.tui.events import EventPresenter, UiRunState
+    from core_harness.events import EventSink
+    from core_harness.extensions import AddonRecorder
+
+    sink = EventSink()
+    view = Mock()
+    presenter = EventPresenter(state=UiRunState(), view=view, set_status=Mock())
+    sink.subscribe(presenter.handle)
+    api = AddonRecorder(("build-verify", sink.emit))
+    with pytest.raises(PermissionError):
+        asyncio.run(AddonRecorder().emit("browser.click", {}))
+    asyncio.run(api.emit("run_completed", {"plugin": "other"}))
+    assert sink.events[-1].event_type == "plugin_event"
+    assert sink.events[-1].payload["plugin"] == "build-verify"
+    asyncio.run(api.emit("browser.click", {"action": "click", "status": "started"}))
+    view.set_working.assert_called_with("Browser · click")
+    asyncio.run(api.emit("browser.click", {"action": "click", "status": "failed"}))
+    view.add_notice.assert_called_with("Browser · click failed", "warning")
+    asyncio.run(api.emit("browser.assert_text", {"action": "assert_text", "status": "completed"}))
+    view.add_notice.assert_called_with("Browser · Assertion passed", "info")
+
+
+@pytest.mark.parametrize("error,status", [(RuntimeError, "failed"), (asyncio.CancelledError, "cancelled")])
+def test_browser_event_terminal_status(monkeypatch, error, status):
+    from core_harness.events import EventSink
+
+    sink = EventSink()
+    tool = BrowserTool(sink.emit)
+    monkeypatch.setattr(tool, "perform", Mock(side_effect=error))
+    try:
+        with pytest.raises(error):
+            asyncio.run(tool.run(action="fill", text="private value"))
+        assert [event.payload["status"] for event in sink.events] == ["started", status]
+        assert "private value" not in str(sink.events)
+    finally:
+        tool.dispose()
