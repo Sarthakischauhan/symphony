@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_workspace_release_dependency_floors():
     projects = {}
-    for directory in ("core_ai", "core_harness", "coding_agent", "core_server", "browser_agent"):
+    for directory in ("core_ai", "core_harness", "coding_agent", "core_server"):
         with (ROOT / directory / "pyproject.toml").open("rb") as file:
             projects[directory] = tomllib.load(file)["project"]
 
@@ -21,15 +21,12 @@ def test_workspace_release_dependency_floors():
         "core_harness": ("symphony-core",),
         "coding_agent": ("symphony-core", "symphony-harness", "symphony-server"),
         "core_server": ("symphony-core", "symphony-harness"),
-        "browser_agent": ("symphony-core", "symphony-harness"),
     }.items():
         dependencies = {req.name: req for req in map(Requirement, projects[directory]["dependencies"])}
         for name in required:
             specifier = dependencies[name].specifier
             if name == "symphony-server":
                 minimum, previous = "0.0.3", "0.0.2"
-            elif directory == "browser_agent":
-                minimum, previous = "0.0.7", "0.0.6"
             elif name == "symphony-core":
                 minimum, previous = "0.0.13", "0.0.12"
             else:

@@ -2,7 +2,7 @@
 
 ## What & why
 
-A [uv](https://docs.astral.sh/uv/) workspace of five Python packages separated so provider adapters and the agent loop stay product-agnostic:
+A [uv](https://docs.astral.sh/uv/) workspace of four Python packages separated so provider adapters and the agent loop stay product-agnostic:
 
 | Directory | Import | Command |
 | --- | --- | --- |
@@ -10,7 +10,6 @@ A [uv](https://docs.astral.sh/uv/) workspace of five Python packages separated s
 | `core_harness/` | `core_harness` | — |
 | `coding_agent/` | `coding_agent` | `symphony` (`symphony-code`, `coding-agent-tui`) |
 | `core_server/` | `core_server` | `core-server` |
-| `browser_agent/` | `browser_agent` | `symphony-browser` |
 
 Dependency direction is strictly `core_ai` → `core_harness` → products (`tests/test_architecture.py` enforces this). Files, shells, TUIs, HTTP/SSE, and session storage stay out of `core_harness`.
 

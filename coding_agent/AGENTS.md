@@ -2,7 +2,7 @@
 
 ## What & why
 
-Product layer for workspace tools, approvals, persistence, skills/plugins, stdio/ACP protocols, Web, and TUI (`symphony-code`). Imports `core_harness` and `core_ai` (and `core_server` under `web/`), never `browser_agent`.
+Product layer for workspace tools, approvals, persistence, skills/plugins, stdio/ACP protocols, Web, and TUI (`symphony-code`). Imports `core_harness` and `core_ai` (and `core_server` under `web/`).
 
 ## How
 

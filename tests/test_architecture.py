@@ -7,11 +7,10 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_AGENTS_MD_BYTES = 8000
 
 FORBIDDEN_IMPORTS: dict[str, frozenset[str]] = {
-    "core_ai": frozenset({"core_harness", "coding_agent", "core_server", "browser_agent"}),
-    "core_harness": frozenset({"coding_agent", "core_server", "browser_agent"}),
-    "core_server": frozenset({"coding_agent", "browser_agent"}),
-    "browser_agent": frozenset({"coding_agent", "core_server"}),
-    "coding_agent": frozenset({"browser_agent"}),
+    "core_ai": frozenset({"core_harness", "coding_agent", "core_server"}),
+    "core_harness": frozenset({"coding_agent", "core_server"}),
+    "core_server": frozenset({"coding_agent"}),
+    "coding_agent": frozenset(),
 }
 
 
