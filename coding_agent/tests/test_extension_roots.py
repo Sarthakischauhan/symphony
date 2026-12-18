@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from coding_agent.config.paths import symphony_dir
-from coding_agent.extensions.roots import BUNDLED_SKILLS, extension_roots
+from coding_agent.extensions.roots import BUNDLED_PLUGINS, BUNDLED_SKILLS, extension_roots
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def test_order_is_nearest_project_dirs_then_user_then_agents_then_bundled(tmp_pa
         ("bundled", BUNDLED_SKILLS),
     ]
     assert roots[0].plugins == workspace.resolve() / ".symphony" / "plugins"
-    assert roots[-1].plugins is None
+    assert roots[-1].plugins == BUNDLED_PLUGINS
 
 
 def test_symphony_home_is_respected_not_the_process_home(tmp_path: Path, home: Path) -> None:

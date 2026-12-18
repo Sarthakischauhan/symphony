@@ -111,7 +111,7 @@ class SessionRuntime:
         if namespaces and selected_provider not in namespaces:
             raise ValueError(f"Child provider {selected_provider!r} is not configured; no fallback was used.")
         if child_profile and child_profile.tools is not None:
-            unavailable = set(child_profile.tools) - (set(self.harness.tools) - {"spawn_agent", "message_agent"})
+            unavailable = set(child_profile.tools) - (set(self.harness.tools) - {"spawn_agent", "message_agent", "browser"})
             if unavailable:
                 raise ValueError(f"child profile requests unavailable tools: {', '.join(sorted(unavailable))}")
         allowed = child_profile.tools if child_profile else None
@@ -289,6 +289,7 @@ class SessionRuntime:
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
+        self.dispose_user_addons()
         await self.turn_recap.stop()
         await self.mcp.aclose()
         await self.harness.inbox.close()

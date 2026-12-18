@@ -94,18 +94,19 @@ def test_install_copies_files_and_does_not_run_addon_code(tmp_path: Path, worksp
     plugin = resolve_plugins(workspace).find("coded")
     assert plugin.runs_addon and plugin.addon_root is not None
     assert "addon loads while this plugin is enabled" in plugin.addon_note
-    assert resolve_plugins(workspace).addon_roots == (plugin.addon_root,)
+    assert resolve_plugins(workspace).addon_roots == (plugin.addon_root, resolve_plugins(workspace).find("build-verify").addon_root)
     assert not (tmp_path / "ran").exists()
 
 
 def test_disabling_a_plugin_stops_its_addon_and_skills(tmp_path: Path, workspace: Path) -> None:
     install_plugin(str(addon_plugin_tree(tmp_path / "coded")), cwd=tmp_path)
     plugin = resolve_plugins(workspace).find("coded")
-    assert plugin.runs_addon and resolve_plugins(workspace).addon_roots == (plugin.addon_root,)
+    assert plugin.runs_addon and resolve_plugins(workspace).addon_roots == (plugin.addon_root, resolve_plugins(workspace).find("build-verify").addon_root)
     set_enabled("coded", False, workspace)
     disabled = resolve_plugins(workspace).find("coded")
     assert not disabled.runs_addon and "plugin disabled" in disabled.addon_note
-    assert resolve_plugins(workspace).addon_roots == () and resolve_plugins(workspace).skill_sources == ()
+    assert resolve_plugins(workspace).addon_roots == (resolve_plugins(workspace).find("build-verify").addon_root,)
+    assert [source.namespace for source in resolve_plugins(workspace).skill_sources] == ["build-verify"]
     set_enabled("coded", True, workspace)
     assert resolve_plugins(workspace).find("coded").runs_addon
 

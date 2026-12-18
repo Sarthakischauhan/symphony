@@ -37,6 +37,7 @@ export const RENDERED_EVENTS = [
   "context",
   "tool_execution_started",
   "tool_execution_completed",
+  "plugin_event",
   "tool_execution_output",
   "subagent_step",
   "agent_spawned",

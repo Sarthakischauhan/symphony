@@ -448,6 +448,7 @@ class EventPresenter:
             "subagent_step": self._on_subagent_step,
             "question_asked": self._on_question_asked,
             "config_changed": self._on_config_changed,
+            "plugin_event": self._on_plugin_event,
             "mcp_status": self._on_mcp_status,
         }
 
@@ -1071,6 +1072,19 @@ class EventPresenter:
         addons = payload.get("addons")
         if isinstance(addons, str) and addons:
             self.view.add_notice(addons)
+
+    def _on_plugin_event(self, payload: Mapping[str, Any]) -> None:
+        data = payload.get("data")
+        widget = data.get("widget") if isinstance(data, Mapping) else None
+        if not isinstance(widget, Mapping) or not widget.get("title") or not widget.get("message"):
+            return
+        label = f"{widget['title']} · {widget['message']}"
+        if widget.get("busy"):
+            self.view.set_working(label)
+        elif widget.get("warning"):
+            self.view.add_notice(label, "warning")
+        elif widget.get("notify"):
+            self.view.add_notice(label, "info")
 
     def _on_mcp_status(self, payload: Mapping[str, Any]) -> None:
         servers = payload.get("servers")

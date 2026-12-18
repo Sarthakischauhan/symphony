@@ -19,7 +19,7 @@ from coding_agent.addons.skills.registry import skill_directories
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.extensions.roots import extension_roots
 
-Scope = Literal["project", "user", "agents", "installed"]
+Scope = Literal["project", "user", "agents", "installed", "bundled"]
 _RESERVED_DIRECTORIES = frozenset({"cache", "marketplaces"})
 _DEFAULT_SKILLS = "./skills/"
 
@@ -109,7 +109,7 @@ def _in_place(scope: Scope, directory: Path | None) -> Iterable[tuple[Scope, Pat
     for child in sorted(directory.iterdir()):
         if child.is_dir() and not child.is_symlink() and child.name not in _RESERVED_DIRECTORIES and not child.name.startswith("."):
             resolved = child.resolve()
-            yield scope, resolved, f"path:{resolved}"
+            yield scope, resolved, f"bundled:{child.name}" if scope == "bundled" else f"path:{resolved}"
 
 
 def _skill_dirs(loaded: LoadedManifest, diagnostics: list[Diagnostic]) -> tuple[Path, ...]:

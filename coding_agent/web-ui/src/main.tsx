@@ -351,6 +351,21 @@ export function App() {
                           />
                         );
                       })}
+                      {Object.entries(state.widgets ?? {}).map(([plugin, widget]) => (
+                        <section key={plugin} aria-label={widget.title}>
+                          {widget.jpeg && (
+                            <details>
+                              <summary>{widget.title} preview</summary>
+                              <img width="100%" alt={widget.title + " preview"} src={`data:image/jpeg;base64,${widget.jpeg}`} />
+                            </details>
+                          )}
+                          <div className="run-status" role={widget.warning ? "alert" : "status"} style={{ flexWrap: "wrap" }}>
+                            <strong>{widget.title}</strong>
+                            <span>{widget.busy && !state.busy ? "Interrupted" : widget.message}</span>
+                            <span className="run-status-target">{widget.detail}</span>
+                          </div>
+                        </section>
+                      ))}
                       {state.busy && !pending.length && (
                         <div className="run-status">
                           <LoadingState label={status.verb} compact />

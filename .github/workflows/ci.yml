@@ -79,23 +79,23 @@ jobs:
           - suite: core-server
             paths: core_server/tests
           - suite: coding-agent-1
-            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            paths: coding_agent/tests --ignore=coding_agent/tests/web --ignore=coding_agent/tests/test_browser_verification.py
             shard: 1/4
           - suite: coding-agent-2
-            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            paths: coding_agent/tests --ignore=coding_agent/tests/web --ignore=coding_agent/tests/test_browser_verification.py
             shard: 2/4
           - suite: coding-agent-3
-            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            paths: coding_agent/tests --ignore=coding_agent/tests/web --ignore=coding_agent/tests/test_browser_verification.py
             shard: 3/4
           - suite: coding-agent-4
-            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            paths: coding_agent/tests --ignore=coding_agent/tests/web --ignore=coding_agent/tests/test_browser_verification.py
             shard: 4/4
           - suite: web-integration
             paths: coding_agent/tests/web
             frontend: true
             chromium: true
-          - suite: browser-agent
-            paths: browser_agent/tests
+          - suite: browser-verification
+            paths: coding_agent/tests/test_browser_verification.py
             chromium: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

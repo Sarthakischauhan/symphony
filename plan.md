@@ -4,17 +4,16 @@ This file is the maintainer's snapshot of what exists and what remains. It is no
 
 ## Current system
 
-Symphony is a Python workspace with replaceable model providers, a reusable agent loop, and separate consumers. Its primary entry point is Symphony Code, a terminal coding agent. The harness can also be consumed by the browser agent and HTTP server.
+Symphony is a Python workspace with replaceable model providers, a reusable agent loop, and separate consumers. Its primary entry point is Symphony Code, a terminal coding agent. The harness can also be consumed by the HTTP server. Browser verification is a coding-agent plugin.
 
 | Workspace component | Import | Workspace command | Responsibility |
 | --- | --- | --- | --- |
 | `core_ai/` | `core_ai` | — | Providers, model catalog, shared stream types |
 | `core_harness/` | `core_harness` | — | Agent loop, tools, events, limits, extensions |
 | `coding_agent/` | `coding_agent` | `symphony` | Coding tools, approvals, sessions, terminal UI |
-| `browser_agent/` | `browser_agent` | `symphony-browser` | Browser-use agent |
 | `core_server/` | `core_server` | `core-server` | HTTP/SSE interface |
 
-`symphony-core`, `symphony-harness`, and `symphony-code` 0.0.1 are published on PyPI. This checkout can be ahead of that release. `core-server` is prepared for its first PyPI release, 0.0.1, but not uploaded yet; `symphony-browser` is not published.
+`symphony-core`, `symphony-harness`, and `symphony-code` 0.0.1 are published on PyPI. This checkout can be ahead of that release. `core-server` is prepared for its first PyPI release, 0.0.1, but not uploaded yet.
 
 ## Design constraints
 

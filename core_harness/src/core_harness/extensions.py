@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import re
 import sys
 import tomllib
 import uuid
@@ -11,7 +12,7 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import Any, Awaitable, Callable, Collection, Iterable, Mapping, Optional, Protocol, Union
 
-from core_harness.events import ControlPlaneEventType, event_name
+from core_harness.events import ControlPlaneEventType, Emit, event_name
 from core_harness.tools import Tool
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,8 @@ class CommandSpec:
 
 
 class ExtensionAPI(Protocol):
+    async def emit(self, topic: str, payload: EventPayload) -> None: ...
+
     def register_tool(self, tool: Tool) -> None: ...
 
     def register_command(self, command: CommandSpec) -> None: ...
@@ -112,7 +115,17 @@ class AddonManifest:
 
 
 class AddonRecorder:
-    def __init__(self) -> None:
+    async def emit(self, topic: str, payload: EventPayload) -> None:
+        if self.publisher is None:
+            raise PermissionError("Plugin event publishing is unavailable")
+        if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,79}", topic):
+            raise ValueError("Invalid plugin event topic")
+        namespace, publish = self.publisher
+        await publish("plugin_event", {"plugin": namespace, "topic": topic, "data": dict(payload),
+                                       **{k: payload[k] for k in ("run_id", "tool_call_id") if k in payload}})
+
+    def __init__(self, publisher: tuple[str, Emit] | None = None) -> None:
+        self.publisher = publisher
         self.tools: list[Tool] = []
         self.commands: list[CommandSpec] = []
         self.subscriptions: list[Subscription] = []
@@ -175,12 +188,13 @@ def read_manifest(folder: Path) -> AddonManifest:
     )
 
 
-def load_addons(roots: Iterable[Path], *, reserved_names: Collection[str] = ()) -> ExtensionSnapshot:
+def load_addons(roots: Iterable[Path], *, reserved_names: Collection[str] = (),
+                publishers: Mapping[Path, tuple[str, Emit]] | None = None) -> ExtensionSnapshot:
     folders = [path for root in roots if root.is_dir() for path in sorted(root.iterdir())
                if path.is_dir() and not path.name.startswith((".", "_"))]
     loaded, failed, notices, seen = [], [], [], set()
     for folder in folders:
-        outcome = _load_one(folder, reserved_names, seen)
+        outcome = _load_one(folder, reserved_names, seen, (publishers or {}).get(folder.parent))
         if isinstance(outcome, LoadedAddon):
             loaded.append(outcome)
             continue
@@ -245,7 +259,7 @@ def _import(manifest: AddonManifest) -> ModuleType:
     return module
 
 
-def _load_one(folder: Path, reserved_names: Collection[str], seen: set[str]) -> LoadedAddon | AddonFailure:
+def _load_one(folder: Path, reserved_names: Collection[str], seen: set[str], publisher: tuple[str, Emit] | None = None) -> LoadedAddon | AddonFailure:
     try:
         manifest = read_manifest(folder)
     except Exception as exc:
@@ -262,7 +276,7 @@ def _load_one(folder: Path, reserved_names: Collection[str], seen: set[str]) -> 
     factory = module.__dict__.get(manifest.factory)
     if not callable(factory):
         return AddonFailure(manifest.name, "import", f"no callable {manifest.factory}()")
-    recorder = AddonRecorder()
+    recorder = AddonRecorder(publisher)
     try:
         factory(recorder)
     except Exception as exc:

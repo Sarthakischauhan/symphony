@@ -16,6 +16,7 @@ from coding_agent.config.paths import symphony_dir
 
 Scope = Literal["project", "user", "agents", "bundled"]
 BUNDLED_SKILLS = Path(__file__).resolve().parents[1] / "addons" / "skills" / "bundled_skills"
+BUNDLED_PLUGINS = Path(__file__).resolve().parents[1] / "addons" / "plugins" / "bundled_plugins"
 _PROJECT_DIRS = (".symphony", ".agents")
 
 
@@ -64,8 +65,8 @@ def extension_roots(workspace: str | Path) -> tuple[ExtensionRoot, ...]:
             continue
         if root.skills not in {item.skills for item in unique}:
             unique.append(root)
-    unique.append(ExtensionRoot("bundled", BUNDLED_SKILLS, None))
+    unique.append(ExtensionRoot("bundled", BUNDLED_SKILLS, BUNDLED_PLUGINS))
     return tuple(unique)
 
 
-__all__ = ["BUNDLED_SKILLS", "ExtensionRoot", "Scope", "extension_roots", "project_root"]
+__all__ = ["BUNDLED_PLUGINS", "BUNDLED_SKILLS", "ExtensionRoot", "Scope", "extension_roots", "project_root"]

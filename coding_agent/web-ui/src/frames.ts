@@ -97,6 +97,7 @@ type AgentPayload = Routed & Spawned & {
   output_text?: string;
 };
 export type StdioEvent =
+  | { event: "plugin_event"; payload: Routed & { plugin: string; topic: string; data: Record<string, unknown> } }
   | {
       event: "run_started";
       payload: Routed & { prompt?: string; model_id?: string };
@@ -169,6 +170,7 @@ const EVENTS = new Set<string>([
   "context",
   "tool_execution_started",
   "tool_execution_completed",
+  "plugin_event",
   "tool_execution_output",
   "subagent_step",
   "agent_spawned",

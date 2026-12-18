@@ -68,7 +68,7 @@ def default_addons(
         ai_compaction_from_config(harness_config, compaction),
     ]
     if include_subagent:
-        addons.append(SubagentAddon(configure=spawn_configure, background=True))
+        addons.append(SubagentAddon(configure=spawn_configure, background=True, exclude_tools=("spawn_agent", "message_agent", "browser")))
     if learning is not None:
         addons.append(LearningAddon(learning, should_review=should_review))
     return addons
@@ -225,7 +225,9 @@ class CodingAgent(SessionRuntime, ChildThreads):
         return self.plugins.diagnostics + self.skills.diagnostics
 
     def _load_user_addons(self, reserved_names: Collection[str]) -> ExtensionSnapshot:
-        return load_user_addons(reserved_names, plugin_roots=self.plugins.addon_roots)
+        publishers = {p.addon_root: (p.name, self.sink.emit) for p in self.plugins.plugins
+                      if p.enabled and p.addon_root}
+        return load_user_addons(reserved_names, plugin_roots=self.plugins.addon_roots, publishers=publishers)
 
     def reload_extensions(self) -> str:
         saved = ensure_spawn_settings(self.workspace)

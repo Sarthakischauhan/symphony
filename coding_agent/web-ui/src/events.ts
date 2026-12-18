@@ -119,6 +119,7 @@ export type ContextGauge = { used: number; limit: number | null };
 // The latest top-level `usage` event. A key is set only when the payload has it.
 export type UsageBreakdown = { input?: number; output?: number; reasoning?: number };
 export type State = {
+  widgets?: Record<string, { jpeg?: string; title: string; message: string; detail: string; busy: boolean; warning: boolean }>;
   rows: Row[];
   pending: Record<string, InputRequestedFrame>;
   busy: boolean;
@@ -263,6 +264,23 @@ export function reduce(state: State, frame: Frame, id: number): State {
 // copied with own/editRow/editPart.
 function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   s.rows = own(d, s.rows);
+  if (frame.event === "plugin_event") {
+    const { plugin, data } = frame.payload;
+    const widget = data?.widget;
+    if (typeof plugin !== "string" || !widget || typeof widget !== "object" ||
+        !("title" in widget) || typeof widget.title !== "string" ||
+        !("message" in widget) || typeof widget.message !== "string") return s;
+    const prior = s.widgets?.[plugin];
+    s.widgets = { ...s.widgets, [plugin]: {
+      title: widget.title, message: widget.message,
+      detail: "detail" in widget && typeof widget.detail === "string" ? widget.detail : "",
+      busy: "busy" in widget && widget.busy === true,
+      warning: "warning" in widget && widget.warning === true,
+      jpeg: typeof data.jpeg === "string" && data.jpeg.length <= 350000 ? data.jpeg
+        : "clear_image" in widget && widget.clear_image ? undefined : prior?.jpeg,
+    } };
+    return s;
+  }
   if (frame.event === "subagent_step") {
     const card = editSubagent(
       d,
@@ -349,6 +367,7 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   // The protocol's run_started event carries the prompt for this turn.
   if (frame.event === "run_started") {
     settle(d, s.rows, s.rows.length - 1);
+    s.widgets = undefined;
     s.busy = true;
     if (frame.payload.prompt)
       s.rows.push({

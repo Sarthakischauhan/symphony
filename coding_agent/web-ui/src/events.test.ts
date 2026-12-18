@@ -745,3 +745,11 @@ describe("failed ask_user calls", () => {
     expect(widget?.props.error).toBe(error);
   });
 });
+
+it("keeps separate widgets for plugins sharing a topic", () => {
+  const update = (plugin: string, message: string) =>
+    event("plugin_event", { plugin, topic: "progress", data: { widget: { title: "Progress", message } } });
+  const state = run([update("checks", "Running"), update("reports", "Queued"), update("checks", "Done")]);
+  expect(state.widgets?.checks.message).toBe("Done");
+  expect(state.widgets?.reports.message).toBe("Queued");
+});

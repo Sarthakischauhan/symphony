@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
+
 ## 0.0.17
 
 Release: `symphony-code` and `symphony-harness` 0.0.17. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.

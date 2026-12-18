@@ -60,7 +60,7 @@ def test_skills_list_shows_mode_tokens_origin_and_path(workspace: Path, tmp_path
     skills_cli.run(["mode", "hello", "name-only"], context)
     listed = skills_cli.run(["list"], context).text
     lines = listed.splitlines()
-    assert lines[0].startswith("Skills (10) · catalog ") and lines[0].endswith("/6000 tokens")
+    assert lines[0].startswith("Skills (11) · catalog ") and lines[0].endswith("/6000 tokens")
     assert lines[1].split() == ["NAME", "MODE", "TOKENS", "ORIGIN", "PATH"]
     row = next(line for line in lines if line.startswith("hello"))
     assert "name only" in row and "user" in row and row.rstrip().endswith("SKILL.md")
@@ -86,7 +86,8 @@ def test_plugin_commands_end_to_end_in_a_shell(workspace: Path, tmp_path: Path) 
     assert plugins_cli.run(["marketplace", "update"], context).text.startswith("acme: updated")
     assert plugins_cli.run(["marketplace", "remove", "acme"], context).text == "Removed marketplace acme (1 installed plugins kept)"
     assert plugins_cli.run(["remove", "demo"], context).text == "Removed demo@acme"
-    assert plugins_cli.run(["list"], context).text == "Plugins (0)"
+    remaining = plugins_cli.run(["list"], context).text
+    assert remaining.startswith("Plugins (1)") and "build-verify" in remaining and "demo" not in remaining
 
 
 def test_enable_and_disable_an_addon_from_the_command_line(workspace: Path, tmp_path: Path) -> None:
@@ -143,12 +144,13 @@ def test_tui_slash_commands_install_and_the_installed_screen_shows_cost_and_skip
 
     texts = asyncio.run(_run())
     joined = "\n".join(texts)
-    assert any(text.startswith("SKILLS  ·  11  ·  catalog ") and text.endswith("of 6000 tokens") for text in texts)
+    assert any(text.startswith("SKILLS  ·  12  ·  catalog ") and text.endswith("of 6000 tokens") for text in texts)
     assert "ON · " in joined and " tok" in joined
     assert "hello" in texts and "plug:alpha" in texts
     assert "plug 1.0.0" in texts and "ENABLED" in texts
     assert "skipped  hooks: hooks are not supported; Symphony runs plugin code only as an addon" in texts
-    assert "PLUGINS  ·  1" in texts
+    assert "PLUGINS  ·  2" in texts
+    assert "build-verify 1.0.0" in texts
 
 
 def test_tui_shows_a_failed_command_as_an_error_notice_not_an_exception(workspace: Path) -> None:

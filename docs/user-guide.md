@@ -10,7 +10,7 @@ Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1
 | `symphony-harness` | `core_harness` | Agent loop, tools, limits, and events |
 | `symphony-code` | `coding_agent` | Coding agent and `symphony` terminal command |
 
-The server distribution is named `symphony-server` (import `core_server`, command `core-server`). `symphony-browser` is not published and requires a source checkout.
+The server distribution is named `symphony-server` (import `core_server`, command `core-server`).
 
 ### Install a published package
 
@@ -57,7 +57,7 @@ You also need credentials for a supported model provider. The first launch can g
 
 ### Work from source
 
-Contributors, and anyone using `core-server` or `symphony-browser`, clone the workspace:
+Contributors and anyone using the source version of `core-server` clone the workspace:
 
 ```sh
 git clone https://github.com/Sarthakischauhan/symphony.git
@@ -269,9 +269,9 @@ Older Symphony releases can reject settings written by a newer release, includin
 
 ### Tool approvals
 
-By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, web searches, and MCP tool calls. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
+By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, web searches, MCP tool calls, and opening a local browser origin. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
 
-Patterns match the bash command or the file path. A web search is matched as `web_search:<query>` and an MCP call as `mcp:<server>/<tool>`, so a bash rule such as `git *` never applies to either. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt.
+Patterns match the bash command or the file path. A web search is matched as `web_search:<query>` and an MCP call as `mcp:<server>/<tool>`, so a bash rule such as `git *` never applies to either. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt. The browser matches `browser:<action>` and, for calls with a URL, `browser:<action>:<url>`. `approvals.require_for_browser: false` skips the open prompt; `"deny": ["browser:*"]` blocks browser calls. The browser is not available to subagents.
 
 **Approvals are not a sandbox.** Bash and workspace tools execute with the current user's permissions; absolute paths are available. A bare `CoreHarness` has no approval policy. Review [Security](../SECURITY.md) before changing defaults or running unattended.
 
@@ -380,11 +380,20 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `web_search` | Look up documentation and other pages on the web |
 | `mcp` | List, describe and call tools on your [MCP servers](#mcp-servers) (only when one is configured) |
 | `bash` | Run a shell command |
+| `browser` | Inspect and test a local web app (bundled build-verify plugin) |
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
+
+### Build and verify web apps
+
+The bundled `build-verify` plugin gives the coding agent a real Chromium browser and a skill for testing its own frontend work. Ask Symphony to build or change a web interface and check the resulting user flow. The coding agent starts the app with its existing shell tool, opens the reported local URL, inspects the rendered accessibility tree, interacts with the page, checks expected behavior and runtime diagnostics, and fixes and verifies defects. Screenshots are returned as images and can be published as session artifacts.
+
+Playwright is installed with Symphony Code. Its Chromium headless shell is downloaded on the first approved browser open if missing, not at CLI startup. The browser uses a temporary context, not your Chrome profile. The tool supports only an explicitly opened loopback HTTP(S) origin, with cross-origin requests filtered on a best-effort basis. Some apps using external APIs or CDNs may not work in this mode. Use disposable local test data.
+
+Disable both the browser tool and its skill with `symphony plugins disable build-verify` (or re-enable with `symphony plugins enable build-verify`). Reload or restart the agent to apply the change. See [security](../SECURITY.md) for limitations.
 
 ### Code Mode
 

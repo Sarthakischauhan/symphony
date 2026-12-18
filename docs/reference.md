@@ -126,18 +126,6 @@ uv run --package symphony-code symphony bench \
 
 Set options with `--model`, `--max-turns`, `--timeout`, and `--personality`. Defaults may come from `bench/config.toml`. The [bench README](../bench/README.md) describes the Harbor adapter.
 
-#### `symphony-browser`
-
-Run a browser task in Chromium. Without `--url`, it searches DuckDuckGo HTML for the task; otherwise it opens the supplied HTTP(S) URL.
-
-```sh
-uv run --package symphony-browser playwright install chromium
-uv run --package symphony-browser symphony-browser \
-  "Find the first espresso article" --url https://example.com
-```
-
-Use `--model`, `--max-steps`, `--headed`, `--no-sandbox`, or `--trace PATH` as needed. Never put secrets in the task: it may appear in events and traces. The browser agent has no general website trust boundary; treat page content as untrusted input. See the [browser guide](developer-guide.md#symphony-browser).
-
 #### `core-server`
 
 ```sh
@@ -347,27 +335,14 @@ can list them. They are not added to the checked-in models.dev snapshot.
 | --- | --- |
 | `EXA_API_KEY` | Sent to Exa by the `web_search` tool. Unset, the tool uses Exa's free, rate-limited keyless access. Set, searches use (and are billed to) that Exa account. |
 
-### Browser agent (`symphony-browser`)
+### Browser verification
 
-The browser agent uses the same chat provider as `symphony`. Set a
-provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`, and the
-other catalog keys) or `SYMPHONY_MODEL`. `--model provider:model` overrides
-the resolved id. With no configured provider the command exits before
-launching Chromium.
+| Variable | Role |
+| --- | --- |
+| `SYMPHONY_BROWSER_EXECUTABLE` | Optional path to a trusted, installed Chromium executable; otherwise Playwright installs its pinned headless shell on demand. |
+| `PLAYWRIGHT_BROWSERS_PATH` | Optional Playwright browser-cache directory. |
 
-In a source checkout the command first loads `core_ai/.env` (the nearest
-`.env` above the provider modules) over the process environment, as
-`symphony` does. It then loads `~/.symphony/.env` without overriding
-process variables.
-The Chromium sandbox is on by default; `--no-sandbox` turns it off for root or
-container runs only.
-
-The goal is the harness prompt. It is emitted in `run_started` and written to
-`--trace`, so it must not contain credentials. Fields the page marks secret
-(`type=password` or a credential `autocomplete`) never leave the browser: the
-snapshot carries `***` when filled and `""` when empty. Fields caught only by
-their name (password / PIN / OTP / card) are masked to `***` before the model
-sees them.
+The browser runs with Chromium's sandbox enabled. On Linux, required system libraries and browser sandbox support must already be installed. This plugin never installs system libraries with elevated privileges.
 
 ### Catalog generation (maintainers)
 
@@ -624,3 +599,11 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
   a permission request, so it takes its default answer.
 - A cancelled or malformed permission outcome denies an approval.
 - Config options and slash commands are not exposed.
+
+### Plugin events
+
+Any enabled plugin with a Python addon can call `await api.emit("browser.click", {"action": "click", "status": "started"})`. The loader binds the plugin name to its addon directory. The sink receives `plugin_event` with `plugin`, `topic` and `data`. Optional `run_id` and `tool_call_id` fields also appear at the envelope level. A topic cannot dispatch a harness lifecycle event. Standalone addons outside plugins retain subscription access and receive a permission error if they try to publish.
+
+The build-verify plugin sends `browser.<action>` with started, completed, failed or cancelled status. Web displays the latest action, passed assertions, diagnostic count and the latest explicit screenshot when its base64 JPEG fits 350,000 characters. Screenshots can contain sensitive page content. Use disposable test data. Live status resets on a new run. Publish screenshots as artifacts for durable evidence.
+
+Any enabled plugin addon can include a `widget` in any event. For example, `await api.emit("tests.progress", {"widget": {"title": "Tests", "message": "Running", "busy": True, "detail": "12 of 20"}})`. Web keeps one widget per plugin until the next run. Each update replaces its text. Optional top-level `jpeg` holds a base64 preview and `widget.clear_image` removes a stale preview. The terminal uses `busy` for working text, `warning` for warnings and `notify` for transcript notices. Events without a widget do not change either UI.
