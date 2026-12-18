@@ -35,6 +35,7 @@ class ApprovalConfig(BaseModel):
     require_for_web_search: bool = True
     # Ask before each ``mcp`` call (listing and describing tools never asks).
     require_for_mcp: bool = True
+    require_for_browser: bool = True
     # fnmatch patterns on the bash command, on the path for write_file /
     # patch / generate_image, on ``web_search:<query>`` for a web search, or
     # on ``mcp:<server>/<tool>`` for an MCP tool call.

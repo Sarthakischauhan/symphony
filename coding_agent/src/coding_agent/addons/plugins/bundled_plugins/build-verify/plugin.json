@@ -1,0 +1,7 @@
+{
+  "name": "build-verify",
+  "version": "1.0.0",
+  "description": "Build, inspect, and verify the actual local web application with a real headless browser.",
+  "skills": "./skills/",
+  "extensions": {"symphony": {"addons": "./addons"}}
+}

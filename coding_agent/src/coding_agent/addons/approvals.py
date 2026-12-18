@@ -44,6 +44,10 @@ def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) ->
     if tool_name == "mcp":
         target = mcp_target(arguments)
         return {f"mcp:{target}"} if target else set()
+    if tool_name == "browser":
+        action = str(arguments.get("action") or "").strip()
+        url = str(arguments.get("url") or "").strip()
+        return {f"browser:{action}", f"browser:{action}:{url}"} if url else {f"browser:{action}"}
     field = RULE_SUBJECTS.get(tool_name)
     raw = str(arguments.get(field) or "").strip() if field else ""
     if not raw or field == "command":
@@ -70,6 +74,8 @@ def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, 
     target = str(arguments.get(field) or "").strip() if field else ""
     if tool_name == "mcp":
         target = mcp_target(arguments)
+    if tool_name == "browser":
+        target = str(arguments.get("url") or arguments.get("action") or "")
     written = arguments.get("content") if tool_name == "write_file" else (
         arguments.get("new_str") if tool_name == "patch" else None
     )
@@ -114,6 +120,9 @@ class ApprovalPolicy:
             if len(preview) > 400:
                 preview = preview[:399] + "…"
             return f"Allow MCP tool call once?\n{target}\n{preview}"
+        if tool_name == "browser" and config.require_for_browser and arguments.get("action") == "open":
+            url = str(arguments.get("url") or "").strip()
+            return f"Allow browser verification on this local origin?\n{url}\nA headless Chromium download may be needed."
         if tool_name in {"write_file", "generate_image"}:
             path = str(arguments.get("path") or "").strip()
             if config.require_for_overwrite and path and self._exists(path):

@@ -68,7 +68,7 @@ def default_addons(
         ai_compaction_from_config(harness_config, compaction),
     ]
     if include_subagent:
-        addons.append(SubagentAddon(configure=spawn_configure, background=True))
+        addons.append(SubagentAddon(configure=spawn_configure, background=True, exclude_tools=("spawn_agent", "message_agent", "browser")))
     if learning is not None:
         addons.append(LearningAddon(learning, should_review=should_review))
     return addons
