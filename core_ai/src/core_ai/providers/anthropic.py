@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
@@ -14,16 +16,13 @@ from core_ai.providers.http import (
 )
 from core_ai.types import Message, StreamEvent
 
-
 DEFAULT_MAX_TOKENS = 8192
-# A cache breakpoint caches the prompt up to and including its block.
 _EPHEMERAL = {"type": "ephemeral"}
+
 Content = Union[str, List[Dict[str, Any]]]
 
 
 class AnthropicProvider(BaseProvider):
-    """Anthropic Messages API streaming provider."""
-
     def __init__(
         self,
         api_key: str,
@@ -36,8 +35,6 @@ class AnthropicProvider(BaseProvider):
     ):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
-        # One client per provider, so back-to-back requests reuse a pooled
-        # connection instead of a new TCP and TLS handshake each time.
         self._client = provider_client(transport)
         self.api_version = api_version
         self.extra_headers = dict(extra_headers or {})
@@ -78,6 +75,9 @@ class AnthropicProvider(BaseProvider):
         async for event in stream_with_retries(attempt):
             yield event
 
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
     def _refresh_credentials(self) -> bool:
         refresher = self.credential_refresher
         if refresher is None:
@@ -88,16 +88,13 @@ class AnthropicProvider(BaseProvider):
             return False
         return apply_refreshed_credentials(self, refreshed)
 
-    async def aclose(self) -> None:
-        await self._client.aclose()
-
-    async def _stream_once(
+    def _build_stream_payload(
         self,
         model_name: str,
         messages: List[Message],
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
-    ) -> AsyncGenerator[StreamEvent, None]:
+    ) -> Dict[str, Any]:
         system, payload_messages = self._messages_payload(messages)
         payload: Dict[str, Any] = {
             "model": model_name,
@@ -105,13 +102,8 @@ class AnthropicProvider(BaseProvider):
             "stream": True,
             "messages": payload_messages,
         }
-        # Native Messages API moves this breakpoint with each new turn.
-        # Compatible gateways retain the existing explicit breakpoints.
         if self.base_url == "https://api.anthropic.com":
             payload["cache_control"] = _EPHEMERAL
-        # Tools come before the system prompt in Anthropic's cache order, so
-        # the breakpoint on the system block caches both. The one on the last
-        # tool keeps the tools cached when the system prompt changes.
         if system:
             payload["system"] = [
                 {"type": "text", "text": system, "cache_control": _EPHEMERAL}
@@ -126,7 +118,22 @@ class AnthropicProvider(BaseProvider):
                 for tool in tools
             ]
             payload["tools"][-1]["cache_control"] = _EPHEMERAL
+        return payload
 
+    async def _stream_once(
+        self,
+        model_name: str,
+        messages: List[Message],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        max_output_tokens: Optional[int] = None,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        payload = self._build_stream_payload(
+            model_name,
+            messages,
+            tools,
+            max_output_tokens=max_output_tokens,
+        )
+        parser = _AnthropicStreamParser()
         async with self._client.stream(
             "POST",
             f"{self.base_url}/v1/messages",
@@ -135,63 +142,11 @@ class AnthropicProvider(BaseProvider):
             timeout=60.0,
         ) as response:
             response.raise_for_status()
-            # message_start carries the prompt counts and message_delta the
-            # final output count; the harness reads one usage event per
-            # message, so the two are reported together. message_delta's
-            # input and cache counts may be null; a null keeps the earlier count.
-            usage: Dict[str, Any] = {}
             async for data in iter_sse_json(response):
-                event_type = data.get("type")
-                if event_type == "message_start":
-                    usage.update((data.get("message") or {}).get("usage") or {})
-                    continue
-                if event_type == "message_delta":
-                    usage.update({key: value for key, value in (data.get("usage") or {}).items() if value is not None})
-                    continue
-                event = self._translate(data)
-                if event is not None:
+                for event in parser.feed(data):
                     yield event
-            if usage:
-                yield message_usage(usage)
-        yield StreamEvent(type="done", content_index=0)
-
-    def _translate(self, data: Dict[str, Any]) -> Optional[StreamEvent]:
-        event_type = data.get("type")
-        if event_type == "content_block_start":
-            block = data.get("content_block") or {}
-            index = int(data.get("index") or 0)
-            if block.get("type") == "tool_use":
-                return StreamEvent(
-                    type="toolcall_start",
-                    content_index=index,
-                    tool_call_id=block.get("id"),
-                    tool_name=block.get("name"),
-                )
-            return None
-        if event_type == "content_block_delta":
-            delta = data.get("delta") or {}
-            index = int(data.get("index") or 0)
-            delta_type = delta.get("type")
-            if delta_type == "text_delta":
-                return StreamEvent(
-                    type="text_delta",
-                    content_index=index,
-                    delta=delta.get("text") or "",
-                )
-            if delta_type == "thinking_delta":
-                return StreamEvent(
-                    type="reasoning_delta",
-                    content_index=index,
-                    delta=delta.get("thinking") or "",
-                )
-            if delta_type == "input_json_delta":
-                return StreamEvent(
-                    type="toolcall_delta",
-                    content_index=index,
-                    delta=delta.get("partial_json") or "",
-                )
-            return None
-        return None
+        for event in parser.finish():
+            yield event
 
     @property
     def _headers(self) -> Dict[str, str]:
@@ -213,57 +168,26 @@ class AnthropicProvider(BaseProvider):
         items: List[Dict[str, Any]] = []
         pending_tool_results: List[Dict[str, Any]] = []
 
-        def flush_tool_results() -> None:
-            if pending_tool_results:
-                cls._append_role(items, "user", list(pending_tool_results))
-                pending_tool_results.clear()
-
         for message in messages:
             if message.role == "system":
-                flush_tool_results()
+                _flush_tool_results(cls, items, pending_tool_results)
                 if isinstance(message.content, str) and message.content:
                     system_chunks.append(message.content)
                 continue
             if message.role == "tool":
                 pending_tool_results.append(cls._tool_result_block(message))
                 continue
-            flush_tool_results()
+            _flush_tool_results(cls, items, pending_tool_results)
             if message.role == "assistant":
-                content: List[Dict[str, Any]] = to_anthropic_blocks(message.content)
-                tool_uses: List[Dict[str, Any]] = []
-                for tool_call in message.tool_calls or []:
-                    function = tool_call.get("function") or {}
-                    raw_args = function.get("arguments") or "{}"
-                    try:
-                        parsed = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                    except json.JSONDecodeError:
-                        parsed = {}
-                    tool_uses.append(
-                        {
-                            "type": "tool_use",
-                            "id": tool_call.get("id"),
-                            "name": function.get("name"),
-                            "input": parsed if isinstance(parsed, dict) else {},
-                        }
-                    )
+                content = to_anthropic_blocks(message.content)
+                tool_uses = _assistant_tool_uses(message)
                 content.extend(tool_uses)
                 if content:
                     cls._append_role(items, "assistant", content)
-                # Messages API requires a tool_result for every tool_use before
-                # the next model request. Inject one when history omitted it.
-                for tool_use in tool_uses:
-                    if not cls._has_tool_result(messages, tool_use["id"]):
-                        pending_tool_results.append(
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": tool_use["id"],
-                                "content": "No tool output was recorded for this function call.",
-                                "is_error": True,
-                            }
-                        )
+                pending_tool_results.extend(_missing_tool_results(cls, messages, tool_uses))
                 continue
             cls._append_role(items, "user", to_anthropic_blocks(message.content))
-        flush_tool_results()
+        _flush_tool_results(cls, items, pending_tool_results)
         return "\n\n".join(system_chunks), items
 
     @staticmethod
@@ -309,12 +233,84 @@ class AnthropicProvider(BaseProvider):
         return list(content)
 
 
-def message_usage(usage: Dict[str, Any]) -> StreamEvent:
-    """One usage event for a whole message from Anthropic's merged usage counts.
+class _AnthropicStreamParser:
+    def __init__(self) -> None:
+        self._usage: Dict[str, Any] = {}
 
-    ``input_tokens`` counts only the uncached part of the prompt, so cache
-    reads and writes are added back to give the full prompt size.
-    """
+    def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
+        event_type = data.get("type")
+        if event_type == "message_start":
+            self._usage.update((data.get("message") or {}).get("usage") or {})
+            return []
+        if event_type == "message_delta":
+            self._usage.update(
+                {
+                    key: value
+                    for key, value in (data.get("usage") or {}).items()
+                    if value is not None
+                }
+            )
+            return []
+        if event_type == "content_block_start":
+            return self._content_block_start(data)
+        if event_type == "content_block_delta":
+            return self._content_block_delta(data)
+        return []
+
+    def finish(self) -> List[StreamEvent]:
+        events: List[StreamEvent] = []
+        if self._usage:
+            events.append(message_usage(self._usage))
+        events.append(StreamEvent(type="done", content_index=0))
+        return events
+
+    @staticmethod
+    def _content_block_start(data: Dict[str, Any]) -> List[StreamEvent]:
+        block = data.get("content_block") or {}
+        if block.get("type") != "tool_use":
+            return []
+        return [
+            StreamEvent(
+                type="toolcall_start",
+                content_index=int(data.get("index") or 0),
+                tool_call_id=block.get("id"),
+                tool_name=block.get("name"),
+            )
+        ]
+
+    @staticmethod
+    def _content_block_delta(data: Dict[str, Any]) -> List[StreamEvent]:
+        delta = data.get("delta") or {}
+        index = int(data.get("index") or 0)
+        delta_type = delta.get("type")
+        if delta_type == "text_delta":
+            return [
+                StreamEvent(
+                    type="text_delta",
+                    content_index=index,
+                    delta=delta.get("text") or "",
+                )
+            ]
+        if delta_type == "thinking_delta":
+            return [
+                StreamEvent(
+                    type="reasoning_delta",
+                    content_index=index,
+                    delta=delta.get("thinking") or "",
+                )
+            ]
+        if delta_type == "input_json_delta":
+            return [
+                StreamEvent(
+                    type="toolcall_delta",
+                    content_index=index,
+                    delta=delta.get("partial_json") or "",
+                )
+            ]
+        return []
+
+
+def message_usage(usage: Dict[str, Any]) -> StreamEvent:
     cache_read = usage.get("cache_read_input_tokens")
     cache_write = usage.get("cache_creation_input_tokens")
     prompt_tokens = (usage.get("input_tokens") or 0) + (cache_read or 0) + (cache_write or 0)
@@ -327,3 +323,52 @@ def message_usage(usage: Dict[str, Any]) -> StreamEvent:
         cache_read_tokens=cache_read,
         cache_write_tokens=cache_write,
     )
+
+
+def _flush_tool_results(
+    provider_cls: type[AnthropicProvider],
+    items: List[Dict[str, Any]],
+    pending_tool_results: List[Dict[str, Any]],
+) -> None:
+    if pending_tool_results:
+        provider_cls._append_role(items, "user", list(pending_tool_results))
+        pending_tool_results.clear()
+
+
+def _assistant_tool_uses(message: Message) -> List[Dict[str, Any]]:
+    tool_uses: List[Dict[str, Any]] = []
+    for tool_call in message.tool_calls or []:
+        function = tool_call.get("function") or {}
+        raw_args = function.get("arguments") or "{}"
+        try:
+            parsed = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        except json.JSONDecodeError:
+            parsed = {}
+        tool_uses.append(
+            {
+                "type": "tool_use",
+                "id": tool_call.get("id"),
+                "name": function.get("name"),
+                "input": parsed if isinstance(parsed, dict) else {},
+            }
+        )
+    return tool_uses
+
+
+def _missing_tool_results(
+    provider_cls: type[AnthropicProvider],
+    messages: List[Message],
+    tool_uses: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    missing: List[Dict[str, Any]] = []
+    for tool_use in tool_uses:
+        if not provider_cls._has_tool_result(messages, tool_use["id"]):
+            missing.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use["id"],
+                    "content": "No tool output was recorded for this function call.",
+                    "is_error": True,
+                }
+            )
+    return missing

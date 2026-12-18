@@ -7,16 +7,16 @@ from typing import Callable, List, Optional, Union
 
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message
-from core_harness import (
-    KeepDropPlan,
-    plan_keep_drop,
-)
 
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.compaction.transcript import (
     DEFAULT_TRANSCRIPT_MAX_CHARS,
     build_compacted_message,
     render_dropped_turns,
+)
+from core_harness import (
+    KeepDropPlan,
+    plan_keep_drop,
 )
 
 logger = logging.getLogger(__name__)

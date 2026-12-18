@@ -35,6 +35,9 @@ line-length = 120
 extend-exclude = ["core_ai/src/core_ai/models/generated.py"]
 
 [tool.ruff.lint]
-# Correctness-only baseline: pyflakes plus pycodestyle errors. Style rules
-# can be layered on later once the codebase is formatted for them.
-select = ["E4", "E7", "E9", "F"]
+# Correctness-only baseline: pyflakes plus pycodestyle errors, import sorting,
+# and no relative imports.
+select = ["E4", "E7", "E9", "F", "I", "TID252"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"

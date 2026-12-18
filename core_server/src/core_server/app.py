@@ -1,36 +1,35 @@
-"""HTTP API: start runs, read their status, stream events over SSE, and answer or interrupt them."""
+from __future__ import annotations
 
-import json
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
-from typing import Annotated, Any, AsyncIterator, Optional
+from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
-from core_harness import ControlPlaneEvent
-
-from core_server.config import (AnswerRequest, ModelRegistryResponse, RunAccepted, RunInterrupted, RunRequest,
-                                RunStatusResponse, RunSubmission, ServerConfig, is_accepted_model,
-                                model_registry_response)
-from core_server.runs import (InProcessRunBackend, RunBackend, RunCapacityError, RunControl, RunExecutor, RunManager,
-                              RunNotFoundError, RunState, parse_last_event_id)
+from core_server.catalog import is_accepted_model, model_registry_response
+from core_server.config import ServerConfig
+from core_server.middleware import install_middlewares
+from core_server.models import (
+    AnswerRequest,
+    ModelRegistryResponse,
+    RunAccepted,
+    RunInterrupted,
+    RunRequest,
+    RunStatusResponse,
+    RunSubmission,
+)
+from core_server.runs.backend import InProcessRunBackend, RunExecutor
+from core_server.runs.manager import RunManager
+from core_server.runs.protocols import RunBackend, RunCapacityError, RunControl, RunNotFoundError, RunState
+from core_server.sse import encode_sse, parse_last_event_id
 
 try:
     PACKAGE_VERSION = version("symphony-server")
-except PackageNotFoundError:  # a source tree that was never installed
+except PackageNotFoundError:
     PACKAGE_VERSION = "unknown"
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"}
-
-
-def encode_sse(event: ControlPlaneEvent, *, event_id: Optional[str] = None) -> str:
-    """One SSE frame. The id defaults to ``<run_id>:<seq>`` from the payload."""
-    run_id, seq = event.payload.get("run_id"), event.payload.get("seq")
-    event_id = event_id or (f"{run_id}:{seq}" if run_id is not None and seq is not None else None)
-    id_line = f"id: {event_id}\n" if event_id else ""
-    return f"{id_line}event: {event.event_type}\ndata: {json.dumps(event.model_dump(), ensure_ascii=False)}\n\n"
 
 
 def _validate_request(run: RunRequest, config: ServerConfig) -> None:
@@ -46,11 +45,9 @@ def _validate_request(run: RunRequest, config: ServerConfig) -> None:
 
 
 def create_router(config: ServerConfig, *, run_backend: RunBackend, prefix: str = "") -> APIRouter:
-    """Routes for an application-owned FastAPI app, which must call ``run_backend.shutdown()`` on exit."""
     router = APIRouter(prefix=prefix)
 
     async def authorized(run_id: str, request: Request) -> RunState:
-        """The run behind ``{run_id}``; 404 when it is missing or the caller may not see it."""
         try:
             record = await run_backend.get(run_id)
         except RunNotFoundError:
@@ -59,13 +56,10 @@ def create_router(config: ServerConfig, *, run_backend: RunBackend, prefix: str 
             raise HTTPException(status_code=404, detail="Run not found")
         return record
 
-    AuthorizedRun = Annotated[RunState, Depends(authorized)]
-
     @router.get("/health")
     def health() -> dict[str, object]:
         return {"ok": True, "version": PACKAGE_VERSION}
 
-    # A model without a known context window omits ``contextWindow``.
     @router.get("/models", response_model=ModelRegistryResponse, response_model_exclude_none=True)
     def models() -> ModelRegistryResponse:
         return model_registry_response(config)
@@ -112,74 +106,20 @@ def create_router(config: ServerConfig, *, run_backend: RunBackend, prefix: str 
 
         @router.post("/runs/{run_id}/answer", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
                      responses={status.HTTP_409_CONFLICT: conflict})
-        async def answer_run(run_id: str, answer: AnswerRequest, authorized: AuthorizedRun) -> Response:
+        async def answer_run(run_id: str, answer: AnswerRequest, _: RunState = Depends(authorized)) -> Response:
             if not await control.answer(run_id, answer.request_id, answer.value):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No open question with that request_id")
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
         @router.post("/runs/{run_id}/interrupt", response_model=RunInterrupted)
-        async def interrupt_run(run_id: str, authorized: AuthorizedRun) -> RunInterrupted:
+        async def interrupt_run(run_id: str, _: RunState = Depends(authorized)) -> RunInterrupted:
             return RunInterrupted(interrupted=await control.interrupt(run_id))
 
     return router
 
 
-class RequestSizeLimitMiddleware:
-    """Reject an oversized ``POST`` body to ``path`` with 413, by header or while it streams in."""
-
-    class _TooLarge(Exception):
-        pass
-
-    def __init__(self, app: Any, *, max_bytes: int, path: str = "/runs") -> None:
-        self.app, self.max_bytes, self.path = app, max_bytes, path
-
-    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        if (scope.get("type"), scope.get("method"), scope.get("path")) != ("http", "POST", self.path):
-            return await self.app(scope, receive, send)
-        for name, value in scope.get("headers", []):
-            if name.lower() == b"content-length" and value.isdigit() and int(value) > self.max_bytes:
-                return await self._reject(send)
-        received, started = 0, False
-
-        async def limited_receive() -> dict[str, Any]:
-            nonlocal received
-            message = await receive()
-            if message.get("type") == "http.request":
-                received += len(message.get("body", b""))
-                if received > self.max_bytes:
-                    raise self._TooLarge
-            return message
-
-        async def tracked_send(message: dict[str, Any]) -> None:
-            nonlocal started
-            started = started or message.get("type") == "http.response.start"
-            await send(message)
-
-        try:
-            await self.app(scope, limited_receive, tracked_send)
-        except self._TooLarge:
-            if started:
-                raise
-            await self._reject(send)
-
-    @staticmethod
-    async def _reject(send: Any) -> None:
-        body = json.dumps({"detail": "Request body is too large"}).encode()
-        await send({"type": "http.response.start", "status": 413, "headers": [
-            (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
-        await send({"type": "http.response.body", "body": body})
-
-
-def install_middlewares(app: FastAPI, config: ServerConfig, *, prefix: str = "") -> None:
-    """Request-size limit on ``POST {prefix}/runs`` and CORS for ``config.cors_origins``."""
-    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=config.max_request_bytes,
-                       path=f"{prefix.rstrip('/')}/runs")
-    app.add_middleware(CORSMiddleware, allow_origins=config.cors_origins, allow_methods=["*"], allow_headers=["*"])
-
-
 def create_app(config: ServerConfig, *, run_backend: RunBackend | None = None,
                run_manager: RunManager | None = None) -> FastAPI:
-    """A standalone app; embedding applications should use ``create_router``."""
     if run_backend is not None and run_manager is not None:
         raise ValueError("pass run_backend or run_manager, not both")
     backend = run_backend if run_backend is not None else InProcessRunBackend(RunExecutor(config), manager=run_manager)

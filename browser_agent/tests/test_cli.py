@@ -5,8 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
-
-from browser_agent.run.cli import main
+from browser_agent.cli import main
 
 
 def test_non_http_url_exits_2(capsys: pytest.CaptureFixture[str]) -> None:

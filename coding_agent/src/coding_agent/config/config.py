@@ -8,7 +8,6 @@ from typing import Any, Final, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from core_harness import HarnessConfig
 from coding_agent.config.paths import (
     DEFAULT_THEME,
     SPAWN_SETTINGS_NAME,
@@ -17,6 +16,7 @@ from coding_agent.config.paths import (
     user_theme_path,
 )
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT
+from core_harness import HarnessConfig
 
 SettingsSource = Union["CodingAgentConfig", str, Path]
 

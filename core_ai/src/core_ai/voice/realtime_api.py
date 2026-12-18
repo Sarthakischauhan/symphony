@@ -1,11 +1,4 @@
-"""The OpenAI-style realtime protocol xAI and OpenAI share, as one ``VoiceSession`` base.
-
-Both speak ``session.update`` / ``conversation.item.create`` / ``response.create`` and the
-server events in ``core_ai.voice.realtime_events``, authenticated with a Bearer key on
-``wss://…/realtime?model=``. A provider supplies its ``session`` payload and how input audio
-goes on the wire. ``websockets`` is imported when a session opens, so importing core_ai never
-loads it (the coding agent's startup budget checks this).
-"""
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -60,9 +53,6 @@ SessionT = TypeVar("SessionT", bound="RealtimeApiSession")
 
 
 class RealtimeApiSession(VoiceSession):
-    """One realtime connection. ``response()`` yields only requested responses (see
-    ``core_ai.voice.responses``)."""
-
     def __init__(
         self,
         connection: "ClientConnection",
@@ -101,8 +91,7 @@ class RealtimeApiSession(VoiceSession):
         return session
 
     @abstractmethod
-    def session_payload(self, config: VoiceConfig) -> dict[str, Any]:
-        """The provider's ``session`` object of a ``session.update`` for ``config``."""
+    def session_payload(self, config: VoiceConfig) -> dict[str, Any]: ...
 
     async def add_message(self, role: Literal["user", "assistant"], text: str) -> None:
         part = "input_text" if role == "user" else "output_text"
@@ -119,8 +108,6 @@ class RealtimeApiSession(VoiceSession):
         await self._send({"type": "response.create", "response": {"metadata": {"request_id": request_id}}})
 
     async def cancel(self) -> None:
-        # The cancelled id stays current until the next response.created, so audio still in
-        # flight for it is dropped with it.
         if self._responses.cancel_current():
             await self._send({"type": "response.cancel"})
 
@@ -216,7 +203,6 @@ class RealtimeApiSession(VoiceSession):
             self._events.put_nowait(AudioDelta(audio))
 
     def _tool_call(self, response_id: Optional[str], call_id: str, name: str, arguments: str) -> None:
-        """A call is reported twice (arguments.done and output_item.done); keep the first."""
         if call_id in self._calls:
             return
         self._calls.add(call_id)
@@ -237,6 +223,5 @@ class RealtimeApiSession(VoiceSession):
 
 
 def realtime_url(base_url: str) -> str:
-    """``wss://…/realtime`` on the same host as a REST base URL."""
     scheme, rest = base_url.split("://", 1)
     return f"{'wss' if scheme == 'https' else 'ws'}://{rest}/realtime"

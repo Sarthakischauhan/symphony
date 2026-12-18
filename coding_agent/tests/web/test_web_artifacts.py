@@ -4,9 +4,8 @@ import http.client
 import uuid
 
 import pytest
-
-from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.artifacts.capture import snapshot_path
+from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.web.routes import Attachment, stage_attachments
 from web_harness import PNG, events, open_session, request, start, status_of

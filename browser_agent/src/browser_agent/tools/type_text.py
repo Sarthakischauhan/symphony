@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from browser_agent.models import Decision
-from browser_agent.session import PageSession
+from browser_agent.page.decision import Decision
+from browser_agent.page.protocol import PageSession
 from browser_agent.tools.base import PageTool, index_of
 
 

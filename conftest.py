@@ -23,9 +23,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from core_ai.providers.spec import PROVIDERS
 
 from coding_agent import updates
-from core_ai.providers.catalog import PROVIDERS
 
 REPO = Path(__file__).resolve().parent
 

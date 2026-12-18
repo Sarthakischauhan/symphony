@@ -6,33 +6,29 @@ from typing import Any, Optional
 
 import httpx
 import pytest
-
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
+from core_harness.context import message_size_breakdown
+
 from core_harness import (
+    CLEARED_TOOL_RESULT_MARK,
+    COMPACTED_CONTEXT_MARK,
     CompactionAddon,
     ControlPlaneEventType,
     CoreHarness,
+    EventSink,
     HarnessCancelled,
     HarnessConfig,
-    KeepSystemRecentCompactor,
-    EventSink,
-    Tool,
-    plan_keep_drop,
-)
-from core_harness import (
     HarnessState,
-    estimate_prompt_tokens,
-    CLEARED_TOOL_RESULT_MARK,
-    COMPACTED_CONTEXT_MARK,
+    KeepSystemRecentCompactor,
+    Tool,
     bound_tool_result,
     build_context_report,
+    estimate_prompt_tokens,
     normalize_tool_protocol,
+    plan_keep_drop,
 )
-from core_harness.context import message_size_breakdown
-
-
 
 TERMINAL_RUN_TYPES = {"run_completed", "run_cancelled", "run_limit_exceeded", "run_failed"}
 

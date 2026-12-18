@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from core_ai.types import Content
-from core_harness import CoreHarness, UserInput
-from core_harness.subagents import ChildTask
+from core_harness.children import ChildTask
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from core_harness import CoreHarness, UserInput
 
 
 @dataclass(frozen=True)

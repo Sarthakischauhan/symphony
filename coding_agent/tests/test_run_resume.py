@@ -8,13 +8,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.run.cli import continue_interrupted
 from core_ai.content import text_from_content
+from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
-from coding_agent.config.config import ensure_spawn_settings
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
-from coding_agent.run.cli import continue_interrupted
-from scripted_registry import ScriptedRegistry
 
 GOAL = "GOAL: create done.txt"
 NOTE = "previous run was interrupted at"
@@ -156,9 +156,9 @@ def test_continue_refuses_while_detached_pid_is_alive(
     import os
     import subprocess
 
-    from core_harness import Checkpoint
-
     from coding_agent.addons.persistence.files import publish
+
+    from core_harness import Checkpoint
 
     live = subprocess.Popen(["sleep", "30"], start_new_session=True)
     orphan = subprocess.Popen(["sleep", "30"], start_new_session=True)
@@ -189,9 +189,9 @@ def test_continue_allows_a_dead_detached_pid(
 ) -> None:
     import subprocess
 
-    from core_harness import Checkpoint
-
     from coding_agent.addons.persistence.files import publish
+
+    from core_harness import Checkpoint
 
     orphan = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:

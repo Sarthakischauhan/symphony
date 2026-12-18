@@ -9,24 +9,19 @@ import time
 from pathlib import Path
 
 import pytest
+from coding_agent.config.config import ApprovalConfig, ReadFileConfig
 from coding_agent.tools.ask_user import AskUserFailed, AskUserTool
-from coding_agent.tools.bash import CommandFailed
-
-
-from coding_agent.tools.bash import BashTool
+from coding_agent.tools.bash import BashTool, CommandFailed
 from coding_agent.tools.generate_image import GenerateImageTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
-from coding_agent.tools.write_file import WriteFileArgs, WriteFileTool
 from coding_agent.tools.toolset import build_tools
-from coding_agent.config.config import ApprovalConfig, ReadFileConfig
+from coding_agent.tools.write_file import WriteFileArgs, WriteFileTool
 from coding_agent.tui.sink import TextualEventSink
-from coding_agent.tui.tool_views import GenerateImageWidget
-from coding_agent.tui.tool_views import ReadFileWidget
-from coding_agent.tui.tool_views import ToolCallWidget
-
-
+from coding_agent.tui.widgets.call import ToolCallWidget
+from coding_agent.tui.widgets.image import GenerateImageWidget
+from coding_agent.tui.widgets.read import ReadFileWidget
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -46,8 +41,9 @@ def test_tool_surface_is_small(tmp_path: Path) -> None:
 
 
 def test_image_generation_is_not_exposed(tmp_path: Path) -> None:
-    import coding_agent
     from coding_agent.config.config import ToolsConfig
+
+    import coding_agent
 
     assert "GenerateImageTool" not in coding_agent.__all__
     assert "GenerateImageArgs" not in coding_agent.__all__
@@ -304,6 +300,7 @@ def test_a_tool_call_without_verb_and_reason_is_rejected(tmp_path: Path) -> None
     assert schema["properties"]["activity"]["required"] == ["verb", "reason"]
 
     from core_harness.harness import _require_activity
+
     from core_harness import ToolCall
 
     def call(arguments: dict) -> str | None:

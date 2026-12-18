@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
@@ -15,16 +17,11 @@ class BaseProvider(ABC):
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
-        """
-        Takes unified messages, translates to provider-specific format,
-        and yields unified StreamEvents.
-        """
         pass
-        # Need a yield statement to make it an async generator for type checkers
         yield StreamEvent(type="done", content_index=0)
 
     async def aclose(self) -> None:
-        """Release the provider's connections. Providers without any keep this default."""
+        pass
 
     async def generate_image(
         self,
@@ -32,7 +29,6 @@ class BaseProvider(ABC):
         prompt: str,
         output_format: str = "png",
     ) -> tuple[bytes, str]:
-        """Return ``(image_bytes, media_type)``. Providers that cannot generate images keep this default."""
         del model_name, prompt, output_format
         raise NotImplementedError(
             f"{type(self).__name__} does not support image generation"

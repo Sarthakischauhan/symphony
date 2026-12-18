@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from browser_agent.session import PageSession
-from browser_agent.tools.base import PageTool, render_page
+from browser_agent.page.protocol import PageSession
+from browser_agent.page.render import render_page
+from browser_agent.tools.base import PageTool
 
 _SCHEMA = {"type": "object", "additionalProperties": False, "properties": {}, "required": []}
 

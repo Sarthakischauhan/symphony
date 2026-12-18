@@ -27,8 +27,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 from core_ai.content import normalize_content
-from core_harness import Addon, CoreHarness
-from core_harness import ToolCall, ToolResult
 
 from coding_agent.addons.artifacts.capture import (
     SITE_ENTRY,
@@ -41,6 +39,7 @@ from coding_agent.addons.artifacts.capture import (
 from coding_agent.addons.artifacts.kinds import ArtifactKind, kind_of
 from coding_agent.addons.artifacts.noise import git_tracked, is_app_project, is_noise
 from coding_agent.addons.artifacts.store import ArtifactStore, Saved
+from core_harness import Addon, CoreHarness, ToolCall, ToolResult
 
 ARTIFACT_CREATED = "artifact_created"
 ARTIFACT_UPDATED = "artifact_updated"

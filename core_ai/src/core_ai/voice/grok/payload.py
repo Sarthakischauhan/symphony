@@ -1,9 +1,9 @@
-"""The xAI ``session`` of a ``session.update``."""
+from __future__ import annotations
 
 from typing import Any
 
-from core_ai.voice.types import AudioFormat
 from core_ai.voice.session import VoiceConfig
+from core_ai.voice.types import AudioFormat
 
 _AUDIO_TYPES: dict[str, str] = {
     "pcm16": "audio/pcm",
@@ -12,16 +12,7 @@ _AUDIO_TYPES: dict[str, str] = {
 }
 
 
-def _audio_config(audio: AudioFormat) -> dict[str, Any]:
-    direction = {
-        "format": {"type": _AUDIO_TYPES[audio.encoding], "rate": audio.sample_rate},
-        "transport": "binary",
-    }
-    return {"input": direction, "output": direction}
-
-
 def session_payload(config: VoiceConfig) -> dict[str, Any]:
-    """The ``session`` object of a ``session.update`` for this config."""
     session: dict[str, Any] = {
         "voice": config.voice,
         "instructions": config.instructions,
@@ -32,3 +23,11 @@ def session_payload(config: VoiceConfig) -> dict[str, Any]:
     if config.reasoning_effort is not None:
         session["reasoning"] = {"effort": config.reasoning_effort}
     return session
+
+
+def _audio_config(audio: AudioFormat) -> dict[str, Any]:
+    direction = {
+        "format": {"type": _AUDIO_TYPES[audio.encoding], "rate": audio.sample_rate},
+        "transport": "binary",
+    }
+    return {"input": direction, "output": direction}

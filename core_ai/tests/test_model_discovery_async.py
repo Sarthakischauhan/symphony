@@ -3,9 +3,7 @@ import json
 import sys
 
 import pytest
-
-from core_ai.models import get_model, unregister_model
-from core_ai.models import discovery
+from core_ai.models import discovery, get_model, unregister_model
 
 
 def test_refresh_uses_child_and_registers_result(monkeypatch):

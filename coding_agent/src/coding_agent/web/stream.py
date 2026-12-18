@@ -15,10 +15,9 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from core_harness import ControlPlaneEvent, EventSink, HumanInteraction
-
 from coding_agent.addons.persistence.jsonl import SKIP_EVENTS
 from coding_agent.widget_fields import EventFields
+from core_harness import ControlPlaneEvent, EventSink, HumanInteraction
 
 # Mid-token deltas the journal does not keep.
 UNSAVED = SKIP_EVENTS

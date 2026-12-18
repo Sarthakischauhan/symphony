@@ -4,11 +4,10 @@ import asyncio
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
+from coding_agent.agent import CodingAgent
 from core_ai.providers.base import BaseProvider
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
-
-from coding_agent.agent import CodingAgent
 
 
 class ClosingProvider(BaseProvider):

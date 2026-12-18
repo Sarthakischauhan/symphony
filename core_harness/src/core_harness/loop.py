@@ -1,0 +1,669 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from itertools import count
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Type, TypeVar
+
+from core_ai.content import text_from_content
+from core_ai.models.pricing import turn_cost
+from core_ai.providers.http import RequestTooLargeError
+from core_ai.registry import ModelRegistry
+from core_ai.types import Content, Message, StreamEvent
+
+from core_harness.addons import HOOKS, Addon
+from core_harness.context import (
+    estimate_completion_tokens,
+    estimate_prompt_tokens,
+    message_size_breakdown,
+    normalize_tool_protocol,
+    with_turn_context,
+)
+from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, event_name, with_ended, with_started
+from core_harness.inbox import InboxItem, SessionInbox, inbox_message
+from core_harness.persistence import Checkpoint, NullPersistence
+from core_harness.request_projection import project_images, reduce_request
+from core_harness.state import HarnessState
+from core_harness.tool_runner import run_tools
+from core_harness.tools import Tool
+from core_harness.types import (
+    EVENT_SCHEMA_VERSION,
+    Answer,
+    HarnessCancelled,
+    HarnessLimitExceeded,
+    HarnessResult,
+    Interrupt,
+    Op,
+    PendingToolCall,
+    RunLimits,
+    SettingsSource,
+    ToolCall,
+    UsageTotals,
+    UserInput,
+    resolve_harness_config,
+)
+
+logger = logging.getLogger(__name__)
+AddonT = TypeVar("AddonT", bound=Addon)
+
+
+class CoreHarness:
+    def __init__(self, *, registry: ModelRegistry, model_id: str, system_prompt: str, config: SettingsSource,
+                 reasoning_effort: Optional[str] = None, tools: Optional[List[Tool]] = None,
+                 sink: Optional[EventSink] = None, session_id: Optional[str] = None,
+                 addons: Optional[Sequence[Addon]] = None, agent_id: Optional[str] = None,
+                 parent_id: Optional[str] = None, spawn_depth: int = 0) -> None:
+        self.config = config = resolve_harness_config(config)
+        self.registry = registry
+        self.model_id = model_id
+        self.reasoning_effort = reasoning_effort
+        self.system_prompt = system_prompt
+        self.sink = sink or EventSink()
+        self.persistence = NullPersistence()
+        self.session_id = session_id
+        self._anonymous_session_id = str(uuid.uuid4())
+        self.limits = RunLimits(max_turns=config.max_turns, max_tool_calls=config.max_tool_calls,
+                                max_runtime_seconds=config.max_runtime_seconds, max_tokens=config.max_tokens)
+        self.max_turns = config.max_turns
+        self.tool_result_max_chars = config.tool_result_max_chars
+        self.context_target_tokens = config.context_target_tokens
+        self.agent_id = agent_id or str(uuid.uuid4())
+        self.parent_id = parent_id
+        self.spawn_depth = spawn_depth
+        self.max_spawn_depth = config.max_spawn_depth
+        self.state = HarnessState(context_limits=config.context_limits,
+                                  context_warn_threshold=config.context_warn_threshold,
+                                  context_compact_ratio=config.context_compact_ratio,
+                                  context_target_tokens=config.context_target_tokens)
+        self._active_run_id: Optional[str] = None
+        self._active_session_id: Optional[str] = None
+        self._active_run_started_ts: Optional[float] = None
+        self._event_seq = 0
+        self.child_tasks: Dict[str, Any] = {}
+        self.inbox = SessionInbox(self)
+        self._run_task: Optional[asyncio.Task[Any]] = None
+        self._interrupt_reason: Optional[str] = None
+        self._last_run_status = "idle"
+        self.addons: List[Addon] = []
+        self.tools: Dict[str, Tool] = {}
+        for tool in tools or []:
+            self.register_tool(tool)
+        for addon in addons or []:
+            self.register_addon(addon)
+
+    def register_tool(self, tool: Tool) -> None:
+        if tool.name in self.tools:
+            raise ValueError(f"duplicate tool name: {tool.name!r}")
+        self.tools[tool.name] = tool
+
+    def tool_schemas(self) -> List[Dict[str, Any]]:
+        return [tool.get_schema() for tool in self.tools.values()]
+
+    def register_addon(self, addon: Addon) -> None:
+        if any(existing.name == addon.name for existing in self.addons):
+            raise ValueError(f"duplicate addon name: {addon.name!r}")
+        addon.attach(self)
+        self.addons.append(addon)
+
+    def find_addon(self, kind: Type[AddonT]) -> Optional[AddonT]:
+        return next((addon for addon in self.addons if isinstance(addon, kind)), None)
+
+    async def notify_addons(self, hook: str, **payload: Any) -> Any:
+        if hook not in HOOKS:
+            raise ValueError(f"unknown addon hook: {hook!r}")
+        for addon in self.addons:
+            reason = await getattr(addon, hook)(**payload)
+            if hook == "before_tool" and reason:
+                return reason
+        return None
+
+    async def emit(self, event_type: Any, payload: Optional[Dict[str, Any]] = None) -> None:
+        if self._active_run_id is None:
+            self._active_run_id, self._event_seq = str(uuid.uuid4()), 0
+        self._active_session_id = self._active_session_id or self.session_id or self._anonymous_session_id
+        self._event_seq += 1
+        name, now = event_name(event_type), time.time()
+        stamped = {**(payload or {}), "run_id": self._active_run_id, "session_id": self._active_session_id,
+                   "seq": self._event_seq, "ts": now, "schema_version": EVENT_SCHEMA_VERSION,
+                   "agent_id": self.agent_id, "parent_id": self.parent_id}
+        if name == "run_started":
+            self._active_run_started_ts = now
+            stamped.setdefault("started_at", now)
+        elif name in TERMINAL_RUN_EVENTS:
+            stamped.setdefault("ended_at", now)
+            if self._active_run_started_ts is not None:
+                stamped.setdefault("duration_ms", max(0, round((now - self._active_run_started_ts) * 1000)))
+                stamped.setdefault("elapsed_seconds", stamped["duration_ms"] / 1000.0)
+        await self.persistence.append_event(event_type=name, payload=stamped)
+        await self.sink.emit(name, stamped)
+
+    def submit(self, op: Op) -> bool:
+        if isinstance(op, Answer):
+            return self.sink.interaction.answer(op.request_id, op.value)
+        task = self._run_task
+        if task is None or task.done():
+            return False
+        if isinstance(op, Interrupt):
+            if self._interrupt_reason is None:
+                self._interrupt_reason = op.reason
+                task.cancel()
+            return True
+        if isinstance(op, UserInput):
+            self.inbox.steer(op.content, self.current_session_id)
+            return True
+        raise TypeError(f"unknown op: {type(op).__name__}")
+
+    @property
+    def running(self) -> bool:
+        return self._run_task is not None and not self._run_task.done()
+
+    @property
+    def current_session_id(self) -> str:
+        return (self._active_session_id if self.running else None) or self.session_id or self._anonymous_session_id
+
+    async def spawn(self, prompt: Content, *, label: str = "", child_config: Any = None) -> HarnessResult:
+        from core_harness.subagents import SubagentAddon
+
+        addon = self.find_addon(SubagentAddon)
+        if addon is None:
+            raise RuntimeError("spawn requires a registered SubagentAddon")
+        return await addon.spawn(self, prompt, label=label, config=child_config)
+
+    async def shutdown_children(self) -> None:
+        tasks = [record.task for record in self.child_tasks.values() if record.task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def run(self, user_input: Optional[Content] = None, *, conversation: Optional[List[Message]] = None,
+                  session_id: Optional[str] = None) -> HarnessResult:
+        if self.running:
+            raise RuntimeError("this harness already has an active run")
+        session = session_id or self.current_session_id
+        self._run_task = asyncio.current_task()
+        self._interrupt_reason = None
+        status = "failed"
+        try:
+            result = await _Run(self, session).execute(user_input, conversation)
+            status = "completed"
+            return result
+        except HarnessCancelled:
+            status = "cancelled"
+            raise
+        except HarnessLimitExceeded:
+            status = "limit_exceeded"
+            raise
+        finally:
+            self._run_task = None
+            await self.inbox.end_run(session, status)
+
+    async def _initial_messages(self, session_id: str, user_input: Optional[Content],
+                                conversation: Optional[List[Message]]) -> List[Message]:
+        prior = conversation
+        if prior is None:
+            prior = await self.persistence.load_conversation(session_id=session_id)
+        history = [message for message in normalize_tool_protocol(prior or []) if message.role != "system"]
+        messages = [Message(role="system", content=self.system_prompt), *history]
+        if user_input is not None:
+            self.state.add_user_message(messages, user_input)
+        return messages
+
+
+@dataclass
+class StreamedTurn:
+    assistant_text: str = ""
+    reasoning_texts: Dict[int, str] = field(default_factory=dict)
+    provider_state: Optional[Dict[str, Any]] = None
+    pending_calls: Dict[int, PendingToolCall] = field(default_factory=dict)
+    saw_usage: bool = False
+    saw_done: bool = False
+    incomplete_reason: Optional[str] = None
+    interruption: Optional[str] = None
+    attempt_usage: UsageTotals = field(default_factory=UsageTotals)
+    budget_tokens: int = 0
+    estimated_message_tokens: int = 0
+
+    @property
+    def started(self) -> bool:
+        return bool(self.assistant_text or self.reasoning_texts or self.pending_calls)
+
+    async def fold(self, event: StreamEvent, *, turn: int, usage: UsageTotals,
+                   emit: Callable[..., Awaitable[None]], model_id: str = "") -> None:
+        kind = event.type
+        if kind == "text_delta" and event.delta:
+            self.reasoning_texts.clear()
+            self.assistant_text += event.delta
+            await emit("text_delta", {"turn": turn, "delta": event.delta})
+        elif kind == "reasoning_delta" and event.delta:
+            index = event.content_index
+            text = self.reasoning_texts[index] = self.reasoning_texts.get(index, "") + event.delta
+            await emit("reasoning_delta", {"turn": turn, "summary_index": index, "delta": event.delta, "text": text})
+        elif kind in {"toolcall_start", "toolcall_delta", "toolcall_arguments"}:
+            await self._fold_toolcall(event, turn=turn, emit=emit)
+        elif kind == "provider_state":
+            self.provider_state = event.provider_state
+        elif kind == "retry":
+            await self._fold_retry(event, turn=turn, usage=usage, emit=emit)
+        elif kind == "incomplete":
+            self.incomplete_reason = event.incomplete_reason or "incomplete"
+        elif kind == "done":
+            self.saw_done = True
+            self.interruption = None
+        elif kind == "usage":
+            await self._fold_usage(event, turn=turn, usage=usage, emit=emit, model_id=model_id)
+
+    async def _fold_toolcall(self, event: StreamEvent, *, turn: int, emit: Callable[..., Awaitable[None]]) -> None:
+        if event.type == "toolcall_start":
+            self.reasoning_texts.clear()
+            pending = self._pending_call(event, turn)
+            if event.tool_call_id:
+                pending.id = event.tool_call_id
+            pending.name = event.tool_name or pending.name
+            pending.metadata.update(event.tool_call_metadata or {})
+            await emit("tool_call_started", {"turn": turn, "tool_call_id": pending.id, "tool_name": pending.name})
+        elif event.type == "toolcall_delta" and event.delta:
+            pending = self._pending_call(event, turn)
+            pending.arguments_json += event.delta
+            await emit("tool_call_delta", {"turn": turn, "tool_call_id": pending.id, "delta": event.delta})
+        elif event.type == "toolcall_arguments" and event.delta is not None:
+            pending = self._pending_call(event, turn)
+            pending.arguments_json = event.delta
+            await emit("tool_call_arguments", {"turn": turn, "tool_call_id": pending.id, "arguments": event.delta})
+
+    async def _fold_retry(self, event: StreamEvent, *, turn: int, usage: UsageTotals,
+                          emit: Callable[..., Awaitable[None]]) -> None:
+        if event.retry_resets_stream:
+            usage.add(self.attempt_usage, -1)
+            self.assistant_text, self.saw_usage, self.saw_done = "", False, False
+            self.incomplete_reason = self.interruption = None
+            self.reasoning_texts.clear()
+            self.pending_calls.clear()
+            self.provider_state = None
+            self.attempt_usage = UsageTotals()
+            self.budget_tokens = self.estimated_message_tokens
+        await emit("model_retry_scheduled", {"turn": turn, "retry_after": event.retry_after or 0.0,
+                                             "attempt": event.retry_attempt or 1,
+                                             "reason": event.retry_reason or "rate_limit",
+                                             "resets_stream": event.retry_resets_stream})
+
+    async def _fold_usage(self, event: StreamEvent, *, turn: int, usage: UsageTotals,
+                          emit: Callable[..., Awaitable[None]], model_id: str) -> None:
+        attempt = UsageTotals(prompt_tokens=event.prompt_tokens or 0, completion_tokens=event.completion_tokens or 0,
+                              reasoning_tokens=event.reasoning_tokens or 0, total_tokens=event.total_tokens or 0)
+        usage.add(attempt)
+        self.attempt_usage.add(attempt)
+        self.saw_usage = True
+        self.budget_tokens = event.prompt_tokens or usage.total_tokens
+        cache = {"cache_read_tokens": event.cache_read_tokens, "cache_write_tokens": event.cache_write_tokens}
+        cost = turn_cost(model_id, input_tokens=attempt.prompt_tokens, output_tokens=attempt.completion_tokens,
+                         reasoning_tokens=attempt.reasoning_tokens,
+                         **{key: value or 0 for key, value in cache.items()})
+        await emit("usage", {"turn": turn, **attempt.model_dump(), "cumulative_tokens": usage.total_tokens,
+                             "estimated": False, **cache, "model_id": model_id, "session_cost": cost})
+
+    def _pending_call(self, event: StreamEvent, turn: int) -> PendingToolCall:
+        pending = self.pending_calls.get(event.content_index)
+        if pending is None:
+            pending = self.pending_calls[event.content_index] = PendingToolCall(
+                id=event.tool_call_id or f"toolcall-{turn}-{event.content_index}",
+                metadata=dict(event.tool_call_metadata or {}) if event.type == "toolcall_start" else {})
+        elif event.tool_call_id and pending.id.startswith("toolcall-"):
+            pending.id = event.tool_call_id
+        return pending
+
+
+async def dispatch_stream_event(event: StreamEvent, *, turn: int, usage: UsageTotals, streamed: StreamedTurn,
+                                emit: Callable[..., Awaitable[None]], model_id: str = "") -> None:
+    await streamed.fold(event, turn=turn, usage=usage, emit=emit, model_id=model_id)
+
+
+def build_tool_calls(pending_calls: Dict[int, PendingToolCall]) -> List[ToolCall]:
+    calls = []
+    for pending in pending_calls.values():
+        arguments: Dict[str, Any] = {}
+        error = None
+        if pending.arguments_json.strip():
+            try:
+                arguments = json.loads(pending.arguments_json)
+            except json.JSONDecodeError as exc:
+                error = f"Invalid tool arguments: {pending.arguments_json} ({exc})"
+            else:
+                if not isinstance(arguments, dict):
+                    arguments, error = {}, "Tool arguments must decode to a JSON object."
+        call = ToolCall(id=pending.id, name=pending.name or "unknown_tool", arguments=arguments or {},
+                        metadata=dict(pending.metadata))
+        if error:
+            call.result_status = "error"
+            call.arguments["_decode_error"] = error
+        calls.append(call)
+    return calls
+
+
+class _Run:
+    def __init__(self, harness: CoreHarness, session_id: str) -> None:
+        self.h = harness
+        self.session_id = session_id
+        self.run_id = str(uuid.uuid4())
+        self.started = time.monotonic()
+        limit = harness.limits.max_runtime_seconds
+        self.deadline = None if limit is None else self.started + limit
+        self.messages: List[Message] = []
+        self.usage = UsageTotals()
+        self.turn = 0
+        self.context_limit: Optional[int] = None
+        self.context_left: Optional[int] = None
+        self.tool_calls: List[ToolCall] = []
+        self.tools_started = 0
+        self.tool_schemas: List[Dict[str, Any]] = []
+
+    async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
+        if user_input is None and not await self.h.inbox.has_waking(self.session_id):
+            return HarnessResult(output_text="", messages=[])
+        await self._begin_run(user_input, conversation)
+        try:
+            return await self._run_turns(user_input)
+        except (asyncio.CancelledError, Exception) as exc:
+            await self._handle_run_error(exc)
+            raise
+
+    async def _begin_run(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> None:
+        h = self.h
+        h.inbox.begin_run(automatic=user_input is None)
+        h._active_run_id, h._active_session_id = self.run_id, self.session_id
+        h._active_run_started_ts, h._event_seq = None, 0
+        started_at = time.time()
+        self.messages = await h._initial_messages(self.session_id, user_input, conversation)
+        await h.emit("run_started", with_started({
+            "model_id": h.model_id, "tool_names": list(h.tools),
+            "prompt": "" if user_input is None else text_from_content(user_input),
+            "origin": "automated" if user_input is None else "user"}, at=started_at))
+        await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
+        self.context_limit = h.state.context_limit(h.model_id)
+        self.tool_schemas = h.tool_schemas()
+        await self.persist("running")
+
+    async def _run_turns(self, user_input: Optional[Content]) -> HarnessResult:
+        h = self.h
+        for self.turn in count() if h.max_turns is None else range(h.max_turns):
+            self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
+            self.check_limit("max_tokens", self.usage.total_tokens)
+            await self.inject(await h.inbox.deliver(self.session_id))
+            context: Dict[str, str] = {}
+            await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
+            text, calls, budget, sizes = await self.model_turn(context)
+            await h.notify_addons("after_turn", turn=self.turn, messages=self.messages,
+                                  had_tool_calls=bool(calls))
+            self.tool_calls.extend(calls)
+            self.check_limit("max_tool_calls", len(self.tool_calls))
+            self.check_limit("max_tokens", self.usage.total_tokens)
+            if not calls and not await h.inbox.has_waking(self.session_id):
+                return await self.complete(user_input, text, budget, sizes)
+            await self.persist("running")
+        raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
+                                   f"Harness exceeded max_turns={h.max_turns}")
+
+    async def _handle_run_error(self, exc: BaseException) -> None:
+        if isinstance(exc, asyncio.CancelledError):
+            task = asyncio.current_task()
+            if task is not None:
+                task.uncancel()
+            reason = self.h._interrupt_reason or "cancelled"
+            await self.stop("run_cancelled", "cancelled", "cancelled", {"reason": reason})
+            raise HarnessCancelled(reason) from None
+        if isinstance(exc, HarnessCancelled):
+            await self.stop("run_cancelled", "cancelled", "cancelled", {"reason": str(exc)})
+            return
+        if isinstance(exc, HarnessLimitExceeded):
+            await self.stop("run_limit_exceeded", "limit_exceeded", "failed",
+                            {"limit": exc.limit, "value": exc.value, "max": exc.maximum, "message": str(exc)},
+                            persisted={"limit": exc.limit, "message": str(exc)})
+            return
+        error = {"error_type": type(exc).__name__, "message": str(exc)}
+        await self.stop("run_failed", "failed", "failed", error)
+
+    async def complete(self, user_input: Optional[Content], text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
+        h = self.h
+        await self.persist("completed", output_text=text)
+        context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
+                   "utilization": budget / self.context_limit if self.context_limit else None, "message_sizes": sizes}
+        await h.emit("run_completed", with_ended({"turn": self.turn, "output_text": text,
+                                                  "usage": self.usage.model_dump(), "context": context}, self.started))
+        await self.summary("completed")
+        result = HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
+                               context_limit=self.context_limit, context_left=self.context_left)
+        task = "" if user_input is None else text_from_content(user_input)
+        try:
+            await h.notify_addons("after_run", task=task, result=result, messages=self.messages, emit=h.emit)
+        except Exception:
+            logger.exception("after_run addon failed; completed run is unaffected")
+        return result
+
+    async def stop(self, event: str, summary: str, status: str, details: Dict[str, Any],
+                   persisted: Optional[Dict[str, Any]] = None) -> None:
+        await self.h.shutdown_children()
+        await self.h.emit(event, with_ended({"turn": self.turn, **details}, self.started))
+        await self.summary(summary)
+        await self.persist(status, **(details if persisted is None else persisted))
+
+    async def summary(self, status: str) -> None:
+        await self.h.emit("run_summary", with_ended({"label": "summary so far", "summary": "", "status": status,
+                                                     "turn": self.turn}, self.started))
+
+    async def persist(self, status: str, **metadata: Any) -> None:
+        store = self.h.persistence
+        await store.save_conversation(session_id=self.session_id, messages=list(self.messages))
+        await store.save_checkpoint(checkpoint=Checkpoint(
+            session_id=self.session_id, turn=self.turn, messages=list(self.messages),
+            usage=self.usage.model_copy(deep=True), context_limit=self.context_limit,
+            context_left=self.context_left, status=status, metadata={**metadata, "run_id": self.run_id}))
+        await self.h.inbox.acknowledge(self.session_id)
+
+    async def inject(self, items: List[InboxItem]) -> None:
+        for item in items:
+            self.messages.append(inbox_message(item))
+            user = item.origin == "user"
+            await self.h.emit("message_injected", {
+                "turn": self.turn, "role": "user", "content": item.content, "source": "user" if user else item.kind,
+                "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
+                "source_id": item.source_id, "wake": item.wake, "injected_at": time.time()})
+
+    def check_limit(self, name: str, value: float) -> None:
+        maximum = getattr(self.h.limits, name)
+        if maximum is not None and (value > maximum or (name == "max_runtime_seconds" and value >= maximum)):
+            raise HarnessLimitExceeded(name, value, float(maximum), f"Harness exceeded {name}={maximum}")
+
+    def remaining(self) -> Optional[float]:
+        return None if self.deadline is None else self.deadline - time.monotonic()
+
+    def runtime_exceeded(self) -> HarnessLimitExceeded:
+        maximum = self.h.limits.max_runtime_seconds or 0.0
+        elapsed = maximum - max(self.remaining() or 0.0, 0.0)
+        return HarnessLimitExceeded("max_runtime_seconds", float(elapsed), float(maximum),
+                                    f"Harness exceeded max_runtime_seconds={maximum}")
+
+    async def model_turn(self, context: Mapping[str, str]):
+        h = self.h
+        estimate = await self.compact_if_needed()
+        request = with_turn_context(self.messages, context)
+        if request is not self.messages:
+            estimate = estimate_prompt_tokens(request)
+        turn_started = time.monotonic()
+        await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
+        streamed, request = await self.stream(request, estimate, turn_started)
+        estimate = estimate_prompt_tokens(request)
+        sizes = message_size_breakdown(request)
+        budget = streamed.budget_tokens
+        self.context_left = max(self.context_limit - budget, 0) if self.context_limit is not None else None
+        await h.emit("context", {"turn": self.turn, "context_limit": self.context_limit, "tokens_used": budget,
+                                 "estimated_message_tokens": estimate, "context_left": self.context_left,
+                                 "utilization": budget / self.context_limit if self.context_limit else None,
+                                 "message_sizes": sizes})
+        if h.state.should_warn(self.context_left):
+            await h.emit("context_warning", {"turn": self.turn, "context_limit": self.context_limit,
+                                             "tokens_used": budget, "context_left": self.context_left,
+                                             "threshold": h.state.context_warn_threshold})
+        calls = build_tool_calls(streamed.pending_calls)
+        h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
+                                      provider_state=streamed.provider_state)
+        if calls:
+            await run_tools(self, calls)
+        return streamed.assistant_text, calls, budget, sizes
+
+    async def compact_if_needed(self) -> int:
+        estimate = estimate_prompt_tokens(self.messages)
+        limit, left = self.context_limit, self.context_left
+        used = max(estimate, limit - left if limit is not None and left is not None else 0)
+        left_now = max(limit - used, 0) if limit is not None else None
+        compacted = await self.h.state.maybe_compact(self.messages, turn=self.turn, context_limit=limit,
+                                                     tokens_used=used, context_left=left_now, emit=self.h.emit)
+        if compacted is self.messages:
+            return estimate
+        await self.h.notify_addons("on_compact", turn=self.turn, messages=compacted, context_limit=limit,
+                                   tokens_used=used, context_left=left_now)
+        self.messages[:] = compacted
+        return estimate_prompt_tokens(self.messages)
+
+    async def stream(self, request: List[Message], estimate: int, turn_started: float) -> tuple[StreamedTurn, List[Message]]:
+        streamed = StreamedTurn(budget_tokens=estimate, estimated_message_tokens=estimate)
+        first_output_ms: Optional[int] = None
+        projected = request
+        for attempt in range(4):
+            projected, retry_request, first_output_ms = await self._stream_attempt(
+                request, attempt, streamed, turn_started, first_output_ms)
+            if retry_request is None:
+                break
+            request = retry_request
+        await self._finalize_stream(projected, streamed, turn_started, first_output_ms)
+        return streamed, projected
+
+    async def _stream_attempt(self, request: List[Message], attempt: int, streamed: StreamedTurn,
+                              turn_started: float, first_output_ms: Optional[int]) -> tuple[List[Message], Optional[List[Message]], Optional[int]]:
+        h = self.h
+        projected = project_images(request)
+        if projected is not request:
+            await h.emit("context_image_projection", {"turn": self.turn, "message":
+                "Older images were omitted from the model request to limit its size. Original images are retained."})
+        saw_event = False
+        try:
+            async for event in self.provider_events(projected):
+                saw_event = True
+                if first_output_ms is None and (event.type == "toolcall_start" or (
+                        event.type in {"text_delta", "reasoning_delta"} and event.delta)):
+                    first_output_ms = round((time.monotonic() - turn_started) * 1000)
+                await streamed.fold(event, turn=self.turn, usage=self.usage, emit=h.emit,
+                                    model_id=str(h.model_id or ""))
+            if not streamed.saw_done or streamed.incomplete_reason:
+                streamed.interruption = streamed.interruption or "stream_ended"
+            return projected, None, first_output_ms
+        except asyncio.CancelledError:
+            raise
+        except RequestTooLargeError:
+            reduced = reduce_request(projected) if not saw_event and attempt < 3 else None
+            if reduced is None:
+                raise
+            streamed.interruption = None
+            await h.emit("model_retry_scheduled", {"turn": self.turn, "retry_after": 0.0,
+                "attempt": attempt + 1, "reason": "request_too_large", "resets_stream": False,
+                "message": "Request too large; retrying with a smaller projection. Original conversation is retained."})
+            return projected, reduced, first_output_ms
+        except Exception as exc:
+            if isinstance(exc, (HarnessCancelled, HarnessLimitExceeded)) or not streamed.started:
+                raise
+            streamed.interruption = _interruption_reason(exc)
+            return projected, None, first_output_ms
+
+    async def _finalize_stream(self, projected: List[Message], streamed: StreamedTurn,
+                               turn_started: float, first_output_ms: Optional[int]) -> None:
+        if streamed.interruption and streamed.started:
+            await self.h.emit("response_interrupted", {
+                "turn": self.turn, "reason": streamed.interruption,
+                "message": _interruption_message(streamed.interruption),
+            })
+        estimate = estimate_prompt_tokens(projected)
+        streamed.estimated_message_tokens = estimate
+        if not streamed.saw_usage:
+            streamed.budget_tokens = estimate
+            await self.estimate_usage(projected, streamed)
+        await self.h.emit("turn_completed", with_ended({"turn": self.turn, "had_tool_calls": bool(streamed.pending_calls),
+                                                        "first_output_ms": first_output_ms}, turn_started))
+
+    async def provider_events(self, request: List[Message]) -> AsyncIterator[StreamEvent]:
+        h = self.h
+        options: Dict[str, Any] = {}
+        if h.reasoning_effort is not None:
+            options["reasoning_effort"] = h.reasoning_effort
+        if self.session_id and str(h.model_id).startswith("grok:"):
+            options["extra_headers"] = {"x-grok-conv-id": self.session_id}
+        events = h.registry.stream(h.model_id, request, self.tool_schemas, **options)
+        try:
+            remaining = self.remaining()
+            if remaining is None:
+                async for event in events:
+                    yield event
+                return
+            if remaining <= 0:
+                raise self.runtime_exceeded()
+            try:
+                async with asyncio.timeout(remaining):
+                    async for event in events:
+                        yield event
+            except TimeoutError:
+                raise self.runtime_exceeded() from None
+        finally:
+            try:
+                await events.aclose()
+            except RuntimeError:
+                pass
+
+    async def estimate_usage(self, request: List[Message], streamed: StreamedTurn) -> None:
+        prompt = estimate_prompt_tokens(request)
+        arguments = "".join(pending.arguments_json for pending in streamed.pending_calls.values())
+        completion = estimate_completion_tokens(streamed.assistant_text, tool_arguments_json=arguments)
+        self.usage.add(UsageTotals(prompt_tokens=prompt, completion_tokens=completion,
+                                   total_tokens=prompt + completion))
+        streamed.budget_tokens = prompt
+        await self.h.emit("usage", {
+            "turn": self.turn, "prompt_tokens": prompt, "completion_tokens": completion,
+            "total_tokens": prompt + completion, "cumulative_tokens": self.usage.total_tokens, "estimated": True,
+            "model_id": self.h.model_id,
+            "session_cost": turn_cost(str(self.h.model_id or ""), input_tokens=prompt, output_tokens=completion)})
+
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    chain = [exc]
+    seen = {id(exc)}
+    current: Optional[BaseException] = exc
+    while current is not None:
+        nxt = current.__cause__ or current.__context__
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        chain.append(nxt)
+        current = nxt
+    return chain
+
+
+def _interruption_reason(exc: BaseException) -> str:
+    reason = ""
+    for item in _exception_chain(exc):
+        text = f"{type(item).__name__} {item}".lower()
+        if "sleep" in text or "suspend" in text:
+            return "sleep"
+        if not reason and "timeout" in text:
+            reason = "stalled"
+        elif not reason and any(token in text for token in ("connect", "reset", "closed", "broken", "protocol", "network")):
+            reason = "connection"
+    return reason or "connection"
+
+
+def _interruption_message(reason: str) -> str:
+    detail = {
+        "sleep": "Your computer went to sleep mid-response.",
+        "connection": "The connection dropped mid-response.",
+        "stalled": "The response stopped arriving.",
+        "stream_ended": "The response stream ended early.",
+    }.get(reason, "The response stream ended early.")
+    return f"{detail} The response above may be incomplete."

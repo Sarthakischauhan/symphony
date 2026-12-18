@@ -13,9 +13,9 @@ import json
 from pathlib import Path
 
 import pytest
-
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget
+from coding_agent.tui.widgets.bash import BashToolWidget
+from coding_agent.tui.widgets.patch import PatchDiffWidget
 
 
 def _lines(label) -> list[str]:

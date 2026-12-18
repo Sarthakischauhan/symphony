@@ -2,10 +2,10 @@
 import asyncio
 from unittest.mock import Mock
 
-from core_ai.types import Message
 from coding_agent.addons.learning.addon import LearningAddon, SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
+from core_ai.types import Message
 
 
 def test_budget_dedup_and_current_intent_priority(tmp_path):

@@ -7,8 +7,6 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
-from websockets.asyncio.server import ServerConnection, serve
-
 from core_ai.voice import (
     VOICE_MODELS,
     GeminiVoiceSession,
@@ -19,8 +17,9 @@ from core_ai.voice import (
     VoiceConfig,
     VoiceModelSpec,
     open_voice_session,
+    vercel,
 )
-from core_ai.voice import vercel
+from websockets.asyncio.server import ServerConnection, serve
 
 SESSION_CLASSES = {
     "grok": GrokVoiceSession,

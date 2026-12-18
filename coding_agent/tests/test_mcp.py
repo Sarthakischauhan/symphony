@@ -17,8 +17,6 @@ from typing import Any
 import httpx
 import mcp_types as types
 import pytest
-
-from core_harness import EventSink
 from coding_agent.addons.approvals import ApprovalPolicy, matching_rule, rule_subjects
 from coding_agent.agent import CodingAgent
 from coding_agent.commands.cli_support import Context
@@ -40,6 +38,8 @@ from coding_agent.tools.mcp_tool import McpTool, McpToolError
 from coding_agent.tools.toolset import build_tools
 from mcp_servers import FIXTURE, serving, stdio_server
 from scripted_registry import ScriptedRegistry
+
+from core_harness import EventSink
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 

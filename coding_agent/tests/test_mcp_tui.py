@@ -10,11 +10,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.mcp import McpModal
-from coding_agent.tui.tool_views import McpToolWidget, ToolCallModal, make_tool_widget
 from coding_agent.tui.transcript import Notice
+from coding_agent.tui.widgets.call import McpToolWidget, make_tool_widget
+from coding_agent.tui.widgets.modal import ToolCallModal
 
 # Set to a directory to keep SVG screenshots of the cards and the modal.
 SHOTS = os.environ.get("SYMPHONY_TEST_SHOTS", "")

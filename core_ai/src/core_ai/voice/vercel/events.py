@@ -1,11 +1,4 @@
-"""The AI Gateway realtime server events this client reads, as typed models.
-
-AI Gateway speaks the AI SDK's normalized realtime protocol and translates it to the upstream
-provider (``GatewayRealtimeModel`` in https://github.com/vercel/ai, packages/gateway); the
-events are ``RealtimeModelV4ServerEvent`` in packages/provider/src/realtime-model/v4. The
-normalized ``response-created`` carries no request metadata, so requested responses are
-matched in request order.
-"""
+from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 

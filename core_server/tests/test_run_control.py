@@ -11,11 +11,11 @@ from typing import Any, Iterator
 
 import httpx
 import uvicorn
-from core_harness import Addon, Tool
 from fastapi.testclient import TestClient
-
-from core_server import InProcessRunBackend, RunControl, RunExecutor, ServerConfig, create_app
 from test_server import BlockingRegistry, FakeRegistry, echo
+
+from core_harness import Addon, Tool
+from core_server import InProcessRunBackend, RunControl, RunExecutor, ServerConfig, create_app
 
 
 class AskAddon(Addon):

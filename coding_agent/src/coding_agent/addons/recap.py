@@ -13,9 +13,9 @@ from core_ai.content import text_from_content
 from core_ai.models import get_model
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message
-from core_harness import HarnessResult
 
 from coding_agent.addons.learning.sanitize import sanitize_text
+from core_harness import HarnessResult
 
 logger = logging.getLogger(__name__)
 

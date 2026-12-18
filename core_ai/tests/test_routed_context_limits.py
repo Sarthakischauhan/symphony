@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
 from core_ai.models import ModelInfo, get_model, register_model, unregister_model
 from core_ai.providers import openrouter, vercel
-from core_ai.providers.defaults import build_default_registry
+from core_ai.providers.factory import build_default_registry
 from core_ai.providers.listing import ListedModel, upstream_context_limit, with_context_limits
 
 LISTED_WINDOW = 1_000_000

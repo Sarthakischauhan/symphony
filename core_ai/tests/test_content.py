@@ -1,6 +1,5 @@
 import struct
 
-from core_ai.image_size import image_dimensions
 from core_ai.content import (
     IMAGE_TOKEN_ESTIMATE,
     estimate_content_tokens,
@@ -14,7 +13,7 @@ from core_ai.content import (
     to_openai_chat_content,
     to_openai_responses_content,
 )
-
+from core_ai.image_size import image_dimensions
 
 PNG_B64 = "aaa"
 

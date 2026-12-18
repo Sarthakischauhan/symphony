@@ -16,10 +16,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
-from core_harness import Addon, EventSink
-from core_harness import ToolCall
-
 from coding_agent.config.config import ApprovalConfig, ensure_spawn_settings
+from core_harness import Addon, EventSink, ToolCall
 
 ALLOW_ONCE = "Allow once"
 ALLOW_ALWAYS = "Always allow"

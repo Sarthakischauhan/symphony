@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from coding_agent import CodingAgent
 from scripted_registry import ScriptedRegistry
+
+from coding_agent import CodingAgent
 
 
 def _agent(workspace: Path, **kwargs: object) -> CodingAgent:
@@ -46,9 +47,10 @@ def test_a_store_that_is_not_on_disk_has_no_cost_and_keeps_the_learning_director
 
 
 def test_fork_switches_the_tui_into_the_copied_session(tmp_path: Path) -> None:
-    from core_ai.types import Message
-    from core_harness import Checkpoint
     from coding_agent.tui.app import CodingAgentApp
+    from core_ai.types import Message
+
+    from core_harness import Checkpoint
 
     app = CodingAgentApp(workspace=tmp_path)
     agent = _agent(tmp_path)

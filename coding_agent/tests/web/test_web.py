@@ -8,9 +8,8 @@ import time
 import uuid
 
 import pytest
-
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.addons.persistence.active import active_session_ids, claim_session
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from web_harness import Web, events, open_session, request, start, status_of, wait_for
 
 

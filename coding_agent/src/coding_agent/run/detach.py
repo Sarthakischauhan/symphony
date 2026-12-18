@@ -9,8 +9,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.addons.persistence.files import publish
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 
 
 def detach(run_argv: list[str], workspace: Path) -> int:

@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from coding_agent.addons.plugins.resolve import ResolvedPlugin, resolve_plugins
 from coding_agent.addons.plugins.install import (
     UpdateResult,
     install_plugin,
@@ -23,7 +22,9 @@ from coding_agent.addons.plugins.marketplaces import (
     remove_marketplace,
     update_marketplaces,
 )
-from coding_agent.commands.cli_support import Context, Outcome, Parser, main as run_main, run_command, table
+from coding_agent.addons.plugins.resolve import ResolvedPlugin, resolve_plugins
+from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command, table
+from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import diagnostics_report, plugin_details, plugins_report
 
 

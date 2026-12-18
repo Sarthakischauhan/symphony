@@ -5,12 +5,28 @@ import json
 from typing import Any, Awaitable, Callable, List, Optional
 
 import pytest
-
 from core_ai.types import Message, StreamEvent
-from core_harness import (Addon, CoreHarness, EventSink, HarnessCancelled, HarnessConfig, InboxAddon, InboxConflict,
-                          InboxError, InboxItem, MemoryInboxStore, NullPersistence, PersistenceAddon, SubagentAddon,
-                          UserInput, delivered_ids, parse_envelope, render_envelope)
 from core_harness.inbox import inbox_message
+
+from core_harness import (
+    Addon,
+    CoreHarness,
+    EventSink,
+    HarnessCancelled,
+    HarnessConfig,
+    InboxAddon,
+    InboxConflict,
+    InboxError,
+    InboxItem,
+    MemoryInboxStore,
+    NullPersistence,
+    PersistenceAddon,
+    SubagentAddon,
+    UserInput,
+    delivered_ids,
+    parse_envelope,
+    render_envelope,
+)
 
 SESSION = "session-1"
 

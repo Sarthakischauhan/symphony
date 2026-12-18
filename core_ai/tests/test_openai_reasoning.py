@@ -6,7 +6,6 @@ from typing import List, Optional
 
 import httpx
 import pytest
-
 from core_ai.models.types import ModelInfo
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message

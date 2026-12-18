@@ -1,9 +1,4 @@
-"""AI Gateway client payloads: the normalized session config, the realtime URL and auth.
-
-``RealtimeModelV4SessionConfig`` and the gateway's URL and subprotocols follow
-https://github.com/vercel/ai (packages/provider/src/realtime-model/v4,
-packages/gateway/src/gateway-realtime-model.ts and gateway-realtime-auth.ts).
-"""
+from __future__ import annotations
 
 from typing import Any
 from urllib.parse import urlencode
@@ -27,14 +22,7 @@ def audio_format(audio: AudioFormat) -> dict[str, Any]:
     return {"type": _AUDIO_TYPES[audio.encoding], "rate": audio.sample_rate}
 
 
-def _tool(tool: dict[str, Any]) -> dict[str, Any]:
-    """``RealtimeModelV4ToolDefinition``: a function with JSON-schema ``parameters``."""
-    return {"type": "function", **tool}
-
-
 def provider_options(model_id: str, effort: str) -> dict[str, Any]:
-    """``providerOptions`` carrying ``effort``: the realtime docs document only Google's
-    ``thinkingConfig.thinkingLevel`` (https://vercel.com/docs/ai-gateway/capabilities/realtime)."""
     owner = model_id.split("/", 1)[0]
     if owner != "google":
         raise ValueError(f"AI Gateway documents no realtime reasoning effort option for {model_id}")
@@ -42,7 +30,6 @@ def provider_options(model_id: str, effort: str) -> dict[str, Any]:
 
 
 def session_config(config: VoiceConfig, model_id: str) -> dict[str, Any]:
-    """The ``config`` of a normalized ``session-update`` for this config and model."""
     session: dict[str, Any] = {
         "instructions": config.instructions,
         "outputModalities": ["audio"],
@@ -61,15 +48,17 @@ def session_config(config: VoiceConfig, model_id: str) -> dict[str, Any]:
 
 
 def realtime_url(base_url: str, model_id: str) -> str:
-    """``wss://…/realtime-model?ai-model-id=…`` for a gateway REST base URL."""
     return f"{base_url.replace('http', 'ws', 1)}/realtime-model?{urlencode({'ai-model-id': model_id})}"
 
 
 def client_secret_url(base_url: str) -> str:
-    """The mint route lives at the gateway origin, not under the ``/v4/ai`` base path."""
     scheme, rest = base_url.split("://", 1)
     return f"{scheme}://{rest.split('/', 1)[0]}/v1/realtime/client-secrets"
 
 
 def subprotocols(token: str) -> list[str]:
     return [REALTIME_SUBPROTOCOL, f"{AUTH_SUBPROTOCOL_PREFIX}{token}"]
+
+
+def _tool(tool: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "function", **tool}

@@ -5,15 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
 from coding_agent.tui.events import HarnessEvent
 from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentTasksScreen
-from coding_agent.tui.tool_views import BashToolWidget, ToolCallWidget
-from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript import Notice
+from coding_agent.tui.transcript import AssistantMessage, Notice, UserMessage
+from coding_agent.tui.widgets.bash import BashToolWidget
+from coding_agent.tui.widgets.call import CompletedRunSummary, ToolCallSummary, ToolCallWidget
 
 
 def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) -> None:

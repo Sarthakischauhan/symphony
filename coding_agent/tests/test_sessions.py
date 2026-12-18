@@ -11,12 +11,18 @@ import time
 from pathlib import Path
 
 import pytest
-
-from core_ai.types import Message, StreamEvent
-from core_harness import (COMPACTED_CONTEXT_MARK, Checkpoint, ChildConfig, CoreHarness, HarnessConfig, PersistenceAddon,
-                          SubagentAddon)
-
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from core_ai.types import Message, StreamEvent
+
+from core_harness import (
+    COMPACTED_CONTEXT_MARK,
+    Checkpoint,
+    ChildConfig,
+    CoreHarness,
+    HarnessConfig,
+    PersistenceAddon,
+    SubagentAddon,
+)
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32).decode()
 

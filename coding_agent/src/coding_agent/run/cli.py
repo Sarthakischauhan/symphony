@@ -8,17 +8,16 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from core_ai import has_configured_provider
-
+from coding_agent.addons.persistence.active import claim_session
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.agent import build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
-from coding_agent.addons.persistence.active import claim_session
 from coding_agent.resources.usage import process_alive
 from coding_agent.run.detach import detach
 from coding_agent.run.interrupted import detached_run_pid, interrupted_session, resume_note, stop_orphaned_jobs
 from coding_agent.run.log_sink import LogLineSink
+from core_ai import has_configured_provider
 
 
 def build_parser() -> argparse.ArgumentParser:

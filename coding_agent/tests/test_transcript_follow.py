@@ -8,19 +8,18 @@ import re
 from pathlib import Path
 
 import pytest
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.composer import QueuedTurn
+from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, UserMessage
+from coding_agent.tui.widgets.bash import LIVE_OUTPUT_TAIL_LINES, BashToolWidget
+from coding_agent.tui.widgets.call import CompletedRunSummary, ToolCallSummary
+from coding_agent.tui.widgets.image import GenerateImageWidget
+from coding_agent.tui.widgets.modal import ToolCallModal
+from coding_agent.tui.widgets.patch import PatchDiffWidget
 from textual import events
 from textual.pilot import Pilot
 from textual.widget import Widget
 from textual.widgets import Static
-
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.composer import QueuedTurn
-from coding_agent.tui.tool_views import BashToolWidget, GenerateImageWidget, PatchDiffWidget
-from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
-from coding_agent.tui.tool_views import ToolCallModal
-from coding_agent.tui.tool_views import LIVE_OUTPUT_TAIL_LINES
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript import TranscriptScroll
 
 SIZE = (100, 30)
 

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from addon_fakes import no_user_addons
+from coding_agent.protocols import stdio
 
 from core_ai import ModelInfo
-from coding_agent.protocols import stdio
-from addon_fakes import no_user_addons
 
 
 def test_interactive_input_is_correlated(monkeypatch):
@@ -183,8 +183,8 @@ def test_command_attachments_are_rejected_without_inference(monkeypatch):
 
 
 def test_reload_refreshes_live_agent_configuration(monkeypatch, tmp_path):
-    from coding_agent.protocols import commands
     import coding_agent.config.credentials as credentials
+    from coding_agent.protocols import commands
     called = []
     monkeypatch.setattr(credentials, "load_provider_env", lambda workspace, **kwargs: called.append("env"))
     config = SimpleNamespace(personality="warm")
@@ -394,13 +394,12 @@ def test_overlapping_run_is_rejected(monkeypatch):
 def test_tool_execution_started_frame_carries_started_at(monkeypatch):
     """Capture the real stdout bytes of a harness tool call through StdioSink."""
     import time
-    from typing import Any
-
     from collections.abc import AsyncGenerator
-    from typing import Optional
+    from typing import Any, Optional
 
     from core_ai.registry import ModelRegistry
     from core_ai.types import Message, StreamEvent
+
     from core_harness import CoreHarness, HarnessConfig, Tool
 
     class Scripted(ModelRegistry):

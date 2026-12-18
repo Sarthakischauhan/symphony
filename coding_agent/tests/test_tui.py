@@ -2,20 +2,89 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import base64
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from rich.console import Console, Group
 from addon_fakes import no_user_addons
+from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
+from coding_agent.agent import CodingAgent
+from coding_agent.commands.catalog import (
+    EFFORT_CATALOG,
+    SLASH_COMMANDS,
+    ModelOption,
+    command_matches,
+    effort_matches,
+    effort_options_for_model,
+    find_personality,
+    model_matches,
+    model_supports_effort,
+    personality_matches,
+)
+from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig
+from coding_agent.extensions.roots import BUNDLED_SKILLS
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.base import ContentModal
+from coding_agent.tui.blocks import Block
+from coding_agent.tui.chrome import (
+    ComposerOverlay,
+    SessionChrome,
+    TopBar,
+    context_percent,
+    display_workspace_path,
+    footer_hint,
+    footer_segments,
+    read_git_branch,
+    render_footer,
+    topbar_text,
+)
+from coding_agent.tui.composer import PromptInput, QueuedTurn, SlashMenu
+from coding_agent.tui.events import ControlPlaneEvent, RunMetrics, UiRunState
+from coding_agent.tui.history import load_session_history
+from coding_agent.tui.images import (
+    ImageAttachment,
+    ImageModal,
+    build_user_content,
+    display_from_content,
+    dropped_image_paths,
+    image_summary,
+)
+from coding_agent.tui.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.screens.diff import DiffFileCard, DiffModal
+from coding_agent.tui.screens.files import (
+    WorkspaceFileIndex,
+    active_file_mention,
+    complete_file_mention,
+    file_matches,
+)
+from coding_agent.tui.screens.modals import ContextModal
+from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
+from coding_agent.tui.sink import TextualEventSink
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
+from coding_agent.tui.theme import SYMPHONY_COLORS, PaletteVariables, themed_markdown
+from coding_agent.tui.tools import header_target, tool_header_text
+from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScroll, UserMessage, clip_text
+from coding_agent.tui.widgets.bash import BashToolWidget
+from coding_agent.tui.widgets.call import (
+    CompletedRunSummary,
+    ThoughtSnapshot,
+    ToolCallSummary,
+    ToolCallWidget,
+    make_tool_widget,
+)
+from coding_agent.tui.widgets.image import GenerateImageWidget
+from coding_agent.tui.widgets.modal import ToolCallModal
+from coding_agent.tui.widgets.patch import PatchDiffWidget, diff_stats
+from core_ai.types import Message, StreamEvent
 from fake_inbox import FakeInbox
 from fake_mcp import mcp_fields
+from rich.console import Console, Group
 from rich.style import Style
 from rich.text import Text
 from textual import events
@@ -26,76 +95,12 @@ from textual.selection import Selection
 from textual.widget import Widget
 from textual.widgets import OptionList, Static
 
-from core_ai.types import Message, StreamEvent
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.jsonl import SessionSummary
-from coding_agent.tui.modals import ContextModal
-from coding_agent.tui.theme import PaletteVariables
-from core_harness import HarnessResult
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
+    HarnessResult,
     build_context_report,
     estimate_prompt_tokens,
 )
-from coding_agent.agent import CodingAgent
-from coding_agent.extensions.roots import BUNDLED_SKILLS
-from coding_agent.config.config import CodingAgentConfig, LearningConfig, ApprovalConfig
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.composer import QueuedTurn
-from coding_agent.commands.catalog import (
-    EFFORT_CATALOG,
-    ModelOption,
-    SLASH_COMMANDS,
-    command_matches,
-    effort_matches,
-    effort_options_for_model,
-    find_personality,
-    model_matches,
-    model_supports_effort,
-    personality_matches,
-)
-from coding_agent.tui.events import ControlPlaneEvent
-from coding_agent.tui.sink import TextualEventSink
-from coding_agent.tui.panels import (
-    WorkspaceFileIndex,
-    active_file_mention,
-    complete_file_mention,
-    file_matches,
-)
-from coding_agent.tui.tool_views import ImageAttachment
-from coding_agent.tui.images import build_user_content, display_from_content, dropped_image_paths, image_summary
-from coding_agent.tui.base import ContentModal
-from coding_agent.tui.panels import DiffFileCard, DiffModal
-from coding_agent.tui.images import ImageModal
-from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
-from coding_agent.tui.history import load_session_history
-from coding_agent.tui.startup import ResumeApp, SessionOption, load_session_options
-from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
-from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme import themed_markdown
-from coding_agent.tui.tool_views import BashToolWidget, GenerateImageWidget, PatchDiffWidget, ToolCallWidget, diff_stats, make_tool_widget
-from coding_agent.tui.tool_views import CompletedRunSummary, ToolCallSummary
-from coding_agent.tui.tool_views import ToolCallModal
-from coding_agent.tui.tools import header_target, tool_header_text
-from coding_agent.tui.tool_views import ThoughtSnapshot
-from coding_agent.tui.transcript import clip_text
-from coding_agent.tui.chrome import (
-    ComposerOverlay,
-    context_percent,
-    footer_hint,
-    footer_segments,
-    render_footer,
-)
-from coding_agent.tui.chrome import TopBar
-from coding_agent.tui.chrome import display_workspace_path, read_git_branch, topbar_text
-from coding_agent.tui.composer import PromptInput
-from coding_agent.tui.composer import SlashMenu
-from coding_agent.tui.events import RunMetrics, UiRunState
-from coding_agent.tui.blocks import Block
-from coding_agent.tui.transcript import AssistantMessage, LazyRow, UserMessage
-from coding_agent.tui.process import ReasoningHeader, ReasoningWidget, RunProcess, ThinkingStatus
-from coding_agent.tui.transcript import TranscriptScroll
 
 
 def _static_text(widget: Static) -> str:
@@ -1071,7 +1076,7 @@ def test_diff_modal_shows_file_names_and_change_stats(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        "coding_agent.tui.panels.read_workspace_diff",
+        "coding_agent.tui.screens.diff.read_workspace_diff",
         lambda _workspace: (
             "diff --git a/src/app.py b/src/app.py\n"
             "--- a/src/app.py\n"
@@ -1903,13 +1908,13 @@ def test_workspace_file_index_scans_once(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "turn.py").write_text("pass\n", encoding="utf-8")
     walks = {"n": 0}
-    from coding_agent.tui.panels import _scan_workspace
+    from coding_agent.tui.screens.files import _scan_workspace
 
     def counting_scan(*args: object, **kwargs: object):
         walks["n"] += 1
         return _scan_workspace(*args, **kwargs)
 
-    monkeypatch.setattr("coding_agent.tui.panels._scan_workspace", counting_scan)
+    monkeypatch.setattr("coding_agent.tui.screens.files._scan_workspace", counting_scan)
     index = WorkspaceFileIndex(tmp_path)
     first = file_matches(tmp_path, "turn", index=index)
     second = file_matches(tmp_path, "turn", index=index)
@@ -1963,7 +1968,7 @@ def test_resume_options_skip_sessions_with_no_messages() -> None:
 
 
 def test_resume_title_clipping_has_linear_measurement_cost(monkeypatch) -> None:
-    from coding_agent.tui import startup as resume
+    from coding_agent.tui.screens import resume
 
     original = resume.cell_len
     measured = 0
@@ -2766,7 +2771,7 @@ def test_reasoning_title_uses_only_a_standalone_markdown_heading(
 
 
 def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    from coding_agent.tui.process import TranscriptSurface
+    from coding_agent.tui.transcript.surface import TranscriptSurface
 
     now = [100.0]
     monkeypatch.setattr("coding_agent.tui.process.monotonic", lambda: now[0])
@@ -2962,8 +2967,9 @@ def test_file_selector_scrolls_to_keep_selection_visible(
 
 
 def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
-    from coding_agent.tools.ask_user import AskUserTool
     import json
+
+    from coding_agent.tools.ask_user import AskUserTool
 
     app = CodingAgentApp(workspace=tmp_path)
 

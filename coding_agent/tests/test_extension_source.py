@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from coding_agent.extensions import source as sources
 from coding_agent.extensions.source import GITHUB_BASE, Source, parse_source, stage
 from extension_fixtures import commit_all, git, write_skill

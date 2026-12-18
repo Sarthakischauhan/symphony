@@ -9,11 +9,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.chrome import SessionChrome
 from fake_inbox import FakeInbox
 from rich.console import Console
 
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import SessionChrome
 from core_harness import ChildTask
 
 CONTEXT_LIMIT = 100_000

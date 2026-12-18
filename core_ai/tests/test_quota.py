@@ -2,7 +2,6 @@ import asyncio
 
 import httpx
 import pytest
-
 from core_ai.oauth.types import OAuthToken
 from core_ai.quota import QuotaService, parse_anthropic, parse_openai
 
@@ -227,7 +226,7 @@ def test_grok_team_redirect_and_key_only_never_request_subscription(monkeypatch)
 
 def test_grok_legacy_usage_and_missing_data():
     from core_ai.quota import parse_grok
-    from core_ai.quota_details import parse_grok_details, parse_codex_activity, parse_codex_breakdown
+    from core_ai.quota_details import parse_codex_activity, parse_codex_breakdown, parse_grok_details
 
     old = {"config": {"monthlyLimit": {"val": "10000"}, "used": {"val": 2500}}}
     assert parse_grok(old)[0].used_percent == 25

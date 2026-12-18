@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+import warnings
 from io import BytesIO
 from pathlib import Path
-import warnings
 
+from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import Field, ValidationError
 
-from coding_agent.tools.video import VIDEO_EXTENSIONS, sample_video
-
 from coding_agent.config.config import ReadFileConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
-from core_ai.content import image_part_from_bytes, sniff_image_media_type
+from coding_agent.tools.video import VIDEO_EXTENSIONS, sample_video
 from core_harness import current_tool_call_id
 
 DEFAULT_READ_FILE_CONFIG = ReadFileConfig()

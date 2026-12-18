@@ -6,14 +6,14 @@ import asyncio
 from pathlib import Path
 
 import pytest
-
-from coding_agent import CodingAgent
 from coding_agent.addons.plugins.install import install_plugin, set_enabled
 from coding_agent.addons.plugins.resolve import resolve_plugins
 from coding_agent.config.paths import symphony_dir
 from coding_agent.protocols import commands as stdio_commands
 from extension_fixtures import addon_plugin_tree, plugin_tree, write_json
 from scripted_registry import ScriptedRegistry
+
+from coding_agent import CodingAgent
 
 
 @pytest.fixture

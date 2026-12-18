@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 
-from core_ai.content import text_from_content
-from core_ai.types import Message, StreamEvent
-
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+from core_ai.content import text_from_content
+from core_ai.types import Message, StreamEvent
 
 Turn = list[tuple[str, dict]]
 

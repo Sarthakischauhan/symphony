@@ -13,11 +13,11 @@ import stat
 from pathlib import Path
 
 import pytest
+from coding_agent.config.config import load_coding_agent_config
+from coding_agent.config.paths import symphony_dir
 from rich.console import Console
 
 from coding_agent import doctor
-from coding_agent.config.config import load_coding_agent_config
-from coding_agent.config.paths import symphony_dir
 
 
 def _ctx(tmp_path: Path, **kwargs) -> doctor.DoctorContext:

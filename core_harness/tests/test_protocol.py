@@ -7,21 +7,21 @@ import time
 from typing import Any, Optional
 
 import pytest
-
 from core_ai.types import Message, StreamEvent
+
 from core_harness import (
-    Addon,
-    CoreHarness,
     EVENT_SCHEMA_VERSION,
+    Addon,
+    Checkpoint,
+    CoreHarness,
+    EventSink,
     HarnessCancelled,
     HarnessConfig,
     HarnessLimitExceeded,
-    EventSink,
     NullPersistence,
+    PersistenceAddon,
     Tool,
 )
-from core_harness import Checkpoint, PersistenceAddon
-
 
 IDENTITY_KEYS = ("run_id", "session_id", "agent_id", "parent_id", "seq", "ts", "schema_version")
 

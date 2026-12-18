@@ -5,10 +5,11 @@ import statistics
 import tempfile
 import time
 
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
+
 from core_harness import CoreHarness, HarnessConfig, Tool
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 def history(count):

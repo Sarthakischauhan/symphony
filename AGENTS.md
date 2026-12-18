@@ -1,80 +1,48 @@
-# Working in this repository
+# Symphony
 
-Guidance for coding agents (and humans) making changes to Symphony.
+## What & why
 
-## What this is
+A [uv](https://docs.astral.sh/uv/) workspace of five Python packages separated so provider adapters and the agent loop stay product-agnostic:
 
-A [uv](https://docs.astral.sh/uv/) workspace of five Python packages. Names
-differ by layer on purpose; use the right one for the context you are in:
-
-| Workspace directory | Import | Workspace command |
+| Directory | Import | Command |
 | --- | --- | --- |
 | `core_ai/` | `core_ai` | — |
 | `core_harness/` | `core_harness` | — |
-| `coding_agent/` | `coding_agent` | `symphony` (`symphony-code`, `coding-agent-tui` aliases) |
+| `coding_agent/` | `coding_agent` | `symphony` (`symphony-code`, `coding-agent-tui`) |
 | `core_server/` | `core_server` | `core-server` |
 | `browser_agent/` | `browser_agent` | `symphony-browser` |
 
-`symphony-core`, `symphony-harness`, and `symphony-code` 0.0.1 are on PyPI.
-The server distribution is named `symphony-server` (import `core_server`), and
-`symphony-browser` is not published. See the
-[installation guide](docs/user-guide.md#install-symphony). Do not document a
-newer PyPI release until it has actually been uploaded.
+Dependency direction is strictly `core_ai` → `core_harness` → products (`tests/test_architecture.py` enforces this). Files, shells, TUIs, HTTP/SSE, and session storage stay out of `core_harness`.
 
-Dependency direction is strictly `core_ai` → `core_harness` → `coding_agent` /
-`core_server` / `browser_agent`. The harness must stay product-agnostic: anything that knows
-about files, shells, TUIs, or session files belongs in `coding_agent`, not
-`core_harness`.
+## How
 
-## Commands
+- Run `uv run pytest -n auto` and `uv run ruff check .` (deterministic backpressure; never call live provider APIs in tests).
+- Use Conventional Commits (`fix(memory): ...`); CI checks every non-merge commit.
 
-```sh
-uv sync --all-packages     # install all workspace packages + dev tools (locked)
-uv run pytest              # every suite; or pass a package's tests/ dir
-uv run ruff check .        # lint; CI runs exactly this
-uv run pytest -n auto      # every suite in parallel, as CI runs it
-uv run pytest -m "not slow" -n auto   # fast parallel subset
-git config core.hooksPath .githooks   # enable the conventional commit message hook
-uv build --package symphony-core -o dist   # same build CI and releases run
-uv run --package symphony-code symphony    # launch the TUI
-```
+## Standing principles
 
-Tests do not need provider keys. Keep it that way: mock providers, never call
-a live API from a test. Commit subjects must use Conventional Commits, for example
-`fix(memory): handle empty capture`; PR CI checks every non-merge commit. Merge
-commits are exempt from the check; still prefer a conventional `chore(merge): ...`
-subject, or rebase onto the base branch.
+- **Fix root causes:** Trace failures to the first wrong decision. Never hide an illegal state with a guard, retry, or swallowed error; fix every instance of the pattern.
+- **Prove it works:** Verify against the real artifact (run the test/feature, read actual output, inspect the diff) — never infer from proxies or "it compiles".
+- **No comments or docstrings:** Types, names, tests, and docs carry the contract. If a workaround needs a comment to justify it, fix the code. Do not touch existing comments unless the task changes that line.
 
-## Conventions
+## Progressive disclosure
 
-- One tool per file under `coding_agent/src/coding_agent/tools/`, subclassing
-  `WorkspaceTool`. Relative paths start at the working directory; absolute
-  and `~` paths are allowed. There is no path jail. Do not describe this as
-  a sandbox.
-- UIs consume control-plane events; they never scrape stdout. If you add or
-  rename a harness event, update `ControlPlaneEventType` in
-  `core_harness/src/core_harness/types.py` **and** the event catalog in
-  `docs/developer-guide.md`.
-- Import what you use from the module that defines it. Package `__init__`
-  files stay empty (only `core_harness`, `core_server` and the top-level
-  `coding_agent` export a public API).
-- `core_ai/src/core_ai/models/generated.py` is a generated snapshot. Do not
-  edit it by hand and do not make anything regenerate it on install or build.
-  Refresh it deliberately with `cd core_ai && uv run python scripts/generate_models.py`
-  and commit the result.
-- Approval prompts, `bash` execution, and subagent spawning form the trust
-  model of `symphony-code`. Changes there are behavioural, not cosmetic;
-  discuss them before making them and update `SECURITY.md` if the guarantees
-  change.
-- Docs describe what is in the tree today. Roadmap items go in `plan.md`
-  under "Open backlog", not into README feature tables.
-- Lint rules are the correctness-only ruff set in the root `pyproject.toml`.
-  Fix violations rather than adding ignores.
+Read only what the task needs:
 
-## Where things are documented
+<important if="you are editing a specific package">
+Read `<package>/AGENTS.md` first for package-local boundaries and doc anchors.
+</important>
 
-- `README.md` — project overview and source-install path
-- `docs/` — canonical user, package, developer, and reference guides; start at `docs/README.md`
-- `<package>/README.md` — concise package entry points that link to the canonical guides; keep release instructions accurate
-- `plan.md` — current implementation status and open backlog
-- `SECURITY.md` — vulnerability reporting and the current trust model
+<important if="you are running builds, releases, or workspace checks">
+Read `.agents/skills/repo-commands/SKILL.md` or `.agents/skills/publishing/SKILL.md`.
+</important>
+
+<important if="you are adding tools, events, modules, or refactoring code">
+Read `.agents/skills/repo-conventions/SKILL.md`.
+</important>
+
+<important if="you are opening a PR or verifying a TUI workflow">
+Read `.agents/skills/write-pull-requests/SKILL.md` or `.agents/skills/symphony-tui-e2e/SKILL.md`.
+</important>
+
+Canonical docs: `docs/README.md`, `SECURITY.md`, `plan.md`, `<package>/README.md`.

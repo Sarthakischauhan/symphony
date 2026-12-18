@@ -6,11 +6,11 @@ from typing import Any
 
 import httpx
 import pytest
+from core_server.__main__ import main as cli_main
 from fastapi.testclient import TestClient
+from test_server import FakeRegistry
 
 from core_server import PACKAGE_VERSION, ServerConfig, build_config
-from core_server.__main__ import main as cli_main
-from test_server import FakeRegistry
 
 
 def test_cli_version_prints_the_package_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -29,8 +29,8 @@ def test_cli_cors_flags_allow_only_the_named_origins(
     def capture(app: Any, *, host: str, port: int) -> None:
         served.update(app=app, host=host, port=port)
 
-    monkeypatch.setattr("core_server.__main__.uvicorn.run", capture)
-    monkeypatch.setattr("core_server.__main__.build_config", _cli_config)
+    monkeypatch.setattr("core_server.cli.uvicorn.run", capture)
+    monkeypatch.setattr("core_server.cli.build_config", _cli_config)
     cli_main(["--cors", "http://localhost:3000", "--cors", "http://127.0.0.1:3000"])
     assert served["host"] == "127.0.0.1"
     allowed = preflight_on(served["app"], "http://localhost:3000")
@@ -60,8 +60,8 @@ def test_cli_rejects_a_wildcard_cors_origin(
     def never_serve(app: Any, *, host: str, port: int) -> None:
         raise AssertionError("core-server must not start with --cors '*'")
 
-    monkeypatch.setattr("core_server.__main__.uvicorn.run", never_serve)
-    monkeypatch.setattr("core_server.__main__.build_config", _cli_config)
+    monkeypatch.setattr("core_server.cli.uvicorn.run", never_serve)
+    monkeypatch.setattr("core_server.cli.build_config", _cli_config)
     with pytest.raises(SystemExit) as exited:
         cli_main(["--cors", "http://localhost:3000", "--cors", "*"])
     assert exited.value.code == 2

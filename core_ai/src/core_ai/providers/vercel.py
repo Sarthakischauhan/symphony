@@ -1,14 +1,3 @@
-"""Vercel AI Gateway via OpenAI-compatible Chat Completions and evaluations.
-
-The Vercel AI SDK talks to this gateway. Symphony uses the same HTTP surface
-rather than embedding the TypeScript SDK:
-
-- language models: ``POST https://ai-gateway.vercel.sh/v1/chat/completions``
-- evaluation models (for example ``typesafe-ai/jev``):
-  ``POST https://ai-gateway.vercel.sh/v4/ai/evaluation-model``
-  (see ``core_ai.providers.vercel_evaluation``)
-"""
-
 from __future__ import annotations
 
 from typing import Any, AsyncGenerator, Dict, List, Optional
@@ -18,19 +7,33 @@ import httpx
 import core_ai.providers.vercel_evaluation as _evaluation
 from core_ai.models import get_model
 from core_ai.providers.http import stream_with_retries
-from core_ai.providers.listing import ListedModel, with_context_limits
-from core_ai.providers.ollama import openai_compatible_model_ids
-from core_ai.providers.openai import OpenAIProvider, openai_compat_base_url
+from core_ai.providers.listing import (
+    ListedModel,
+    openai_compatible_model_ids,
+    with_context_limits,
+)
+from core_ai.providers.openai import OpenAIProvider
+from core_ai.providers.openai_compat import openai_compat_base_url
 from core_ai.types import Message, StreamEvent
 
-EVALUATION_SPEC_VERSION = _evaluation.EVALUATION_SPEC_VERSION
-evaluation_model_url = _evaluation.evaluation_model_url
-evaluation_request_body = _evaluation.evaluation_request_body
-evaluation_request_headers = _evaluation.evaluation_request_headers
-format_evaluation_answers = _evaluation.format_evaluation_answers
-is_evaluation_model = _evaluation.is_evaluation_model
-stream_evaluation_model = _evaluation.stream_evaluation_model
+__all__ = [
+    "DISCOVER_TIMEOUT",
+    "EVALUATION_SPEC_VERSION",
+    "VERCEL_DEFAULT_BASE_URL",
+    "VERCEL_DEFAULT_GATEWAY_BASE_URL",
+    "VercelProvider",
+    "discover_vercel_models",
+    "evaluation_model_url",
+    "evaluation_request_body",
+    "evaluation_request_headers",
+    "format_evaluation_answers",
+    "is_evaluation_model",
+    "vercel_chat_base_url",
+    "vercel_gateway_base_url",
+    "vercel_model_ids",
+]
 
+EVALUATION_SPEC_VERSION = _evaluation.EVALUATION_SPEC_VERSION
 VERCEL_DEFAULT_BASE_URL = "https://ai-gateway.vercel.sh/v1"
 VERCEL_DEFAULT_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v4/ai"
 DISCOVER_TIMEOUT = 8.0
@@ -44,10 +47,15 @@ _NON_LANGUAGE_TYPES = {
     "rerank",
 }
 
+evaluation_model_url = _evaluation.evaluation_model_url
+evaluation_request_body = _evaluation.evaluation_request_body
+evaluation_request_headers = _evaluation.evaluation_request_headers
+format_evaluation_answers = _evaluation.format_evaluation_answers
+is_evaluation_model = _evaluation.is_evaluation_model
+stream_evaluation_model = _evaluation.stream_evaluation_model
+
 
 class VercelProvider(OpenAIProvider):
-    """Vercel AI Gateway chat completions and evaluation models."""
-
     include_stream_options = True
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
@@ -130,7 +138,6 @@ def vercel_chat_base_url(value: str = "") -> str:
 
 
 def vercel_gateway_base_url(value: str = "") -> str:
-    """Normalize a host or OpenAI-compat URL to the Gateway protocol ``.../v4/ai`` base."""
     raw = (value or "").strip()
     if raw:
         normalized = raw if "://" in raw else f"http://{raw}"
@@ -150,7 +157,6 @@ def discover_vercel_models(
     timeout: float = DISCOVER_TIMEOUT,
     transport: Optional[httpx.BaseTransport] = None,
 ) -> list[ListedModel]:
-    """List AI Gateway language and evaluation model slugs with their ``context_window``. Never raises."""
     chat_url = vercel_chat_base_url(base_url)
     if not chat_url or not api_key:
         return []
@@ -166,7 +172,6 @@ def discover_vercel_models(
 
 
 def vercel_model_ids(payload: object) -> list[str]:
-    """Keep language and evaluation models; drop embeddings/media/rerankers."""
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list):
         return openai_compatible_model_ids(payload)
@@ -182,21 +187,3 @@ def vercel_model_ids(payload: object) -> list[str]:
             continue
         names.append(model_id)
     return names
-
-
-__all__ = [
-    "DISCOVER_TIMEOUT",
-    "EVALUATION_SPEC_VERSION",
-    "VERCEL_DEFAULT_BASE_URL",
-    "VERCEL_DEFAULT_GATEWAY_BASE_URL",
-    "VercelProvider",
-    "discover_vercel_models",
-    "evaluation_model_url",
-    "evaluation_request_body",
-    "evaluation_request_headers",
-    "format_evaluation_answers",
-    "is_evaluation_model",
-    "vercel_chat_base_url",
-    "vercel_gateway_base_url",
-    "vercel_model_ids",
-]

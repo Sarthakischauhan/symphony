@@ -4,7 +4,6 @@ import asyncio
 from typing import List
 
 import httpx
-
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
 

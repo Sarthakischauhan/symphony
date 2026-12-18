@@ -1,12 +1,4 @@
-"""Gemini Live speech-to-speech sessions over the ``BidiGenerateContent`` WebSocket.
-
-Per https://ai.google.dev/api/live: ``setup`` first, then ``realtimeInput`` audio,
-``clientContent`` turns and ``toolResponse``. Live has no response ids, no cancel message and
-no mid-session config change, so: a model turn is one response, numbered here, claimed in
-request order and ended by ``turnComplete`` (or by a ``toolCall``, after which the model waits
-for the ``toolResponse`` and continues on its own); ``cancel`` drops the turn locally; and
-``update`` resumes the session on a new connection with the new config (session resumption).
-"""
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -45,8 +37,7 @@ log = logging.getLogger(__name__)
 
 
 class GeminiNotResumable(RuntimeError):
-    """Live config can only change through session resumption, and the server has not (yet)
-    offered a resumable point (``sessionResumptionUpdate.resumable``)."""
+    pass
 
 
 async def open_gemini_live(
@@ -56,15 +47,12 @@ async def open_gemini_live(
     observer: Optional[FrameObserver] = None,
     base_url: str = GEMINI_LIVE_URL,
 ) -> "GeminiVoiceSession":
-    """Connect to Gemini Live model ``model_name`` with a Gemini API key and apply ``config``."""
     session = GeminiVoiceSession(live_url(base_url, api_key), model_name, config, observer)
     await session.connect(resume_handle=None)
     return session
 
 
 class GeminiVoiceSession(VoiceSession):
-    """One Gemini Live session (possibly across resumed connections)."""
-
     def __init__(self, url: str, model_id: str, config: VoiceConfig, observer: Optional[FrameObserver] = None) -> None:
         self.url = url
         self.model_id = model_id
@@ -111,7 +99,7 @@ class GeminiVoiceSession(VoiceSession):
     async def respond(self) -> None:
         self._responses.request()
         if self._tool_answered:
-            self._tool_answered = False  # the model continues after a toolResponse by itself
+            self._tool_answered = False
         elif self._in_activity:
             self._in_activity = False
             await self._send({"realtimeInput": {"activityEnd": {}}})
@@ -146,7 +134,6 @@ class GeminiVoiceSession(VoiceSession):
             await self._reader
 
     async def _disconnect(self) -> None:
-        """Drop the current connection without ending the session."""
         if self._reader is not None:
             self._reader.cancel()
             try:
@@ -183,7 +170,6 @@ class GeminiVoiceSession(VoiceSession):
         self._events.put_nowait(VoiceClosed())
 
     def _handle(self, frame: str | bytes) -> None:
-        """Live sends its JSON messages as text or binary frames alike."""
         try:
             message = ServerMessage.model_validate_json(frame)
         except ValidationError as exc:
@@ -231,11 +217,6 @@ class GeminiVoiceSession(VoiceSession):
         self._finish_turn()
 
     def _turn(self) -> str:
-        """The model turn in progress, starting one (and claiming it) on its first output.
-
-        Live only generates in reply to input, so with server VAD a turn nobody requested
-        answers the user's speech.
-        """
         current = self._responses.current
         if current is not None:
             return current

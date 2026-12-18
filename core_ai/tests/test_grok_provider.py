@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-
 from core_ai.models import ModelInfo, register_model, unregister_model
 from core_ai.providers.grok import GrokProvider
 from core_ai.types import Message, StreamEvent

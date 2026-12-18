@@ -1,17 +1,15 @@
-"""Ollama via the OpenAI-compatible Chat Completions API.
-
-Matches pi-ai: `api: openai-completions`, `baseUrl: http://localhost:11434/v1`,
-dummy key, no `stream_options`, `max_tokens` instead of `max_completion_tokens`.
-Models are discovered at registry build from `/api/tags` (fallback `/v1/models`).
-"""
-
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, Optional
 
 import httpx
 
-from core_ai.providers.openai import OpenAIProvider, openai_compat_base_url
+from core_ai.providers.listing import is_embedding_model as _is_embedding
+from core_ai.providers.listing import (
+    openai_compatible_model_ids as openai_compatible_model_ids,
+)
+from core_ai.providers.openai import OpenAIProvider
+from core_ai.providers.openai_compat import openai_compat_base_url
 
 OLLAMA_DEFAULT_HOST = "http://localhost:11434"
 OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1"
@@ -20,8 +18,6 @@ DISCOVER_TIMEOUT = 2.0
 
 
 class OllamaProvider(OpenAIProvider):
-    """Local Ollama daemon over Chat Completions."""
-
     include_stream_options = False
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
@@ -63,7 +59,6 @@ def ollama_chat_base_url(value: str = "") -> str:
 
 
 def ollama_native_base_url(openai_url: str) -> str:
-    """Strip a trailing `/v1` so native Ollama routes like `/api/tags` resolve."""
     raw = (openai_url or "").rstrip("/")
     if raw.endswith("/v1"):
         return raw[: -len("/v1")] or OLLAMA_DEFAULT_HOST
@@ -76,7 +71,6 @@ def discover_ollama_models(
     timeout: float = DISCOVER_TIMEOUT,
     transport: Optional[httpx.BaseTransport] = None,
 ) -> list[str]:
-    """List locally pulled chat models. Never raises; returns [] if Ollama is down."""
     chat_url = ollama_chat_base_url(base_url)
     native = ollama_native_base_url(chat_url)
     try:
@@ -117,26 +111,3 @@ def _from_openai_models(client: httpx.Client, chat_url: str) -> list[str]:
     except (httpx.HTTPError, ValueError, OSError):
         return []
     return openai_compatible_model_ids(payload)
-
-
-def openai_compatible_model_ids(payload: object) -> list[str]:
-    data = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(data, list):
-        return []
-    names: list[str] = []
-    for item in data:
-        if not isinstance(item, dict):
-            continue
-        model_id = str(item.get("id") or "").strip()
-        if model_id and not _is_embedding(model_id, item):
-            names.append(model_id)
-    return names
-
-
-def _is_embedding(name: str, item: Mapping[str, Any] | None = None) -> bool:
-    haystacks = [name]
-    if item:
-        details = item.get("details") if isinstance(item.get("details"), dict) else {}
-        haystacks.append(str(details.get("family") or ""))
-        haystacks.append(str(item.get("owned_by") or ""))
-    return any("embed" in value.lower() for value in haystacks if value)

@@ -1,34 +1,81 @@
-"""Outbound events (``EventSink``), questions for a human, and duration stamps.
-
-Events go out through a sink; operations come in through ``CoreHarness.submit``.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
 import uuid
+from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Union
 
-from core_harness.types import ControlPlaneEvent, ControlPlaneEventType, event_name
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+TERMINAL_RUN_EVENTS = frozenset({"run_completed", "run_cancelled", "run_limit_exceeded", "run_failed"})
+
 Emit = Callable[[str, Dict[str, Any]], Awaitable[None]]
 Listener = Callable[[str, Dict[str, Any]], None]
-normalize_event_type = event_name
 
-TERMINAL_RUN_EVENTS = frozenset({"run_completed", "run_cancelled", "run_limit_exceeded", "run_failed"})
+
+class ControlPlaneEventType(str, Enum):
+    RUN_STARTED = "run_started"
+    RUN_COMPLETED = "run_completed"
+    RUN_FAILED = "run_failed"
+    RUN_CANCELLED = "run_cancelled"
+    RUN_LIMIT_EXCEEDED = "run_limit_exceeded"
+    TURN_STARTED = "turn_started"
+    TURN_COMPLETED = "turn_completed"
+    RESPONSE_INTERRUPTED = "response_interrupted"
+    TEXT_DELTA = "text_delta"
+    REASONING_DELTA = "reasoning_delta"
+    MODEL_RETRY_SCHEDULED = "model_retry_scheduled"
+    TOOL_CALL_STARTED = "tool_call_started"
+    TOOL_CALL_DELTA = "tool_call_delta"
+    TOOL_CALL_ARGUMENTS = "tool_call_arguments"
+    TOOL_EXECUTION_STARTED = "tool_execution_started"
+    TOOL_EXECUTION_COMPLETED = "tool_execution_completed"
+    USAGE = "usage"
+    CONTEXT = "context"
+    CONTEXT_WARNING = "context_warning"
+    CONTEXT_IMAGE_PROJECTION = "context_image_projection"
+    COMPACTION_STARTED = "compaction_started"
+    COMPACTION_COMPLETED = "compaction_completed"
+    MESSAGE_INJECTED = "message_injected"
+    RUN_SUMMARY = "run_summary"
+    RUN_PHASE = "run_phase"
+    ASSISTANT_MESSAGE_STARTED = "assistant_message_started"
+    ASSISTANT_MESSAGE_COMPLETED = "assistant_message_completed"
+    REASONING_COMPLETED = "reasoning_completed"
+    TOOL_EXECUTION_FAILED = "tool_execution_failed"
+    TOOL_DENIED = "tool_denied"
+    USER_INPUT_REQUESTED = "user_input_requested"
+    USER_INPUT_RECEIVED = "user_input_received"
+    QUESTION_ASKED = "question_asked"
+    RUN_PROGRESS = "run_progress"
+    RUN_METRICS = "run_metrics"
+    CONFIG_CHANGED = "config_changed"
+    CHILD_PROGRESS = "child_progress"
+    AGENT_SPAWNED = "agent_spawned"
+    AGENT_COMPLETED = "agent_completed"
+    AGENT_FAILED = "agent_failed"
+    WAITING_FOR_CHILDREN = "waiting_for_children"
+    INBOX_ITEM_RECEIVED = "inbox_item_received"
+    INBOX_WAKE_SUPPRESSED = "inbox_wake_suppressed"
+    INBOX_FAILED = "inbox_failed"
+    MCP_STATUS = "mcp_status"
+
+
+class ControlPlaneEvent(BaseModel):
+    event_type: str
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def typed(cls, event_type: Union[ControlPlaneEventType, str],
+              payload: Optional[Dict[str, Any]] = None) -> "ControlPlaneEvent":
+        return cls(event_type=event_name(event_type), payload=payload or {})
 
 
 class InteractionPort:
-    """Answers questions a run puts to a human. The default has no human and returns ``default``.
-
-    A sink has exactly one port. ``CoreHarness.submit(Answer(...))`` resolves a
-    pending question through ``answer``.
-    """
-
     def __init__(self) -> None:
         self.pending: Dict[str, asyncio.Future[str]] = {}
 
@@ -38,7 +85,6 @@ class InteractionPort:
         return self.pending[request_id]
 
     def answer(self, request_id: str, value: str = "") -> bool:
-        """Resolve one question. False when nothing was waiting on it."""
         future = self.pending.get(request_id)
         if future is None or future.done():
             return False
@@ -57,12 +103,6 @@ class InteractionPort:
 
 
 class HumanInteraction(InteractionPort):
-    """Publish ``question_asked`` on the sink and wait for the matching ``Answer``.
-
-    One question is open at a time. ``fork`` gives a child sink a port that
-    publishes on the child and is answered through the parent.
-    """
-
     def __init__(self, sink: "EventSink") -> None:
         super().__init__()
         self.sink = sink
@@ -90,11 +130,6 @@ class HumanInteraction(InteractionPort):
 
 
 class EventSink:
-    """In-memory event log. Override ``deliver`` to stream events (TUI, SSE).
-
-    ``emit`` calls ``deliver`` and then every ``subscribe`` listener.
-    """
-
     def __init__(self, interaction: Optional[InteractionPort] = None) -> None:
         self.events: List[ControlPlaneEvent] = []
         self.interaction = interaction or InteractionPort()
@@ -110,7 +145,6 @@ class EventSink:
         self.events.append(ControlPlaneEvent.typed(event_type, payload))
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
-        """Add a read-only listener that runs inline and must return at once. Returns an unsubscribe."""
         self._listeners.append(listener)
 
         def unsubscribe() -> None:
@@ -131,7 +165,12 @@ class EventLog(Protocol):
     async def append_event(self, *, event_type: str, payload: Dict[str, Any]) -> None: ...
 
 
-# --- duration stamps --------------------------------------------------------------
+def event_name(event_type: Union[str, ControlPlaneEventType]) -> str:
+    return event_type.value if isinstance(event_type, ControlPlaneEventType) else event_type
+
+
+def normalize_event_type(event_type: Union[str, ControlPlaneEventType]) -> str:
+    return event_name(event_type)
 
 
 def duration_ms(started_mono: float, ended_mono: Optional[float] = None) -> int:
@@ -152,7 +191,6 @@ def with_started(payload: Optional[Mapping[str, Any]] = None, *, at: Optional[fl
 
 def with_ended(payload: Optional[Mapping[str, Any]], started_mono: float, *,
                ended_mono: Optional[float] = None, include_human: bool = True) -> Dict[str, Any]:
-    """Add ``ended_at``, ``duration_ms`` (+ ``duration_human``, ``elapsed_seconds``) unless present."""
     ms = duration_ms(started_mono, ended_mono)
     out = {"ended_at": time.time(), "duration_ms": ms, **(payload or {})}
     if include_human:

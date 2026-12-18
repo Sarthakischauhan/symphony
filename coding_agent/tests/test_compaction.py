@@ -7,19 +7,25 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from core_ai.types import Message, StreamEvent
-from core_harness import CompactionAddon, CoreHarness, HarnessConfig, EventSink
-from core_harness import KeepSystemRecentCompactor
-from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens
-
-from coding_agent import CodingAgent
-from coding_agent.agent import default_addons
 from coding_agent.addons.compaction.addon import AiCompactionAddon, ai_compaction_from_config
 from coding_agent.addons.compaction.compactor import InferenceCompactor
-from coding_agent.addons.compaction.transcript import render_dropped_turns
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
-from coding_agent.config.config import CodingAgentConfig, CompactionConfig, LearningConfig
+from coding_agent.addons.compaction.transcript import render_dropped_turns
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.agent import default_addons
+from coding_agent.config.config import CodingAgentConfig, CompactionConfig, LearningConfig
+from core_ai.types import Message, StreamEvent
+
+from coding_agent import CodingAgent
+from core_harness import (
+    COMPACTED_CONTEXT_MARK,
+    CompactionAddon,
+    CoreHarness,
+    EventSink,
+    HarnessConfig,
+    KeepSystemRecentCompactor,
+    estimate_prompt_tokens,
+)
 
 
 class StubRegistry:

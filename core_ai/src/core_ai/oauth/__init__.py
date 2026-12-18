@@ -1,4 +1,4 @@
-"""Subscription OAuth for OpenAI Codex, Anthropic, and xAI."""
+from __future__ import annotations
 
 from core_ai.oauth.login import LoginFlow, start_login
 from core_ai.oauth.runtime import OAuthRuntime, oauth_runtime_for, refresh_oauth_credentials

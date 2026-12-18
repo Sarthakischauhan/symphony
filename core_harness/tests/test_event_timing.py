@@ -6,17 +6,20 @@ import asyncio
 from typing import Any, List
 
 import pytest
-
 from core_ai.types import Message, StreamEvent
+
 from core_harness import (
     ControlPlaneEventType,
     CoreHarness,
+    EventSink,
     HarnessCancelled,
     HarnessConfig,
-    EventSink,
     Tool,
+    duration_human,
+    duration_ms,
+    with_ended,
+    with_started,
 )
-from core_harness import duration_human, duration_ms, with_ended, with_started
 
 
 class ScriptedRegistry:
@@ -92,8 +95,6 @@ def test_control_plane_includes_new_members() -> None:
         "reasoning_completed",
         "tool_execution_failed",
         "tool_denied",
-        "approval_required",
-        "approval_resolved",
         "user_input_requested",
         "user_input_received",
         "run_progress",

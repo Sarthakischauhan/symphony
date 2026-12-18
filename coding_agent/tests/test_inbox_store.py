@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import pytest
+from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 
 from core_harness import InboxConflict, InboxError, InboxItem, InboxOwnershipError, MemoryInboxStore
-
-from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 
 Factory = Callable[[Path], Any]
 STORES: dict[str, Factory] = {

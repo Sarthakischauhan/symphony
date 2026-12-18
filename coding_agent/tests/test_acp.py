@@ -8,9 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt, UserInput
-
 from coding_agent.protocols import acp
 from coding_agent.protocols.acp import (
     permission_answer,
@@ -18,6 +15,8 @@ from coding_agent.protocols.acp import (
     prompt_text,
     session_updates,
 )
+
+from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt, UserInput
 
 
 def test_stream_events_become_session_updates() -> None:

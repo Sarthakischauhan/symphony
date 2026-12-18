@@ -1,8 +1,7 @@
 from io import BytesIO
 
-from PIL import Image
-
 from coding_agent.tools.read_file import ReadFileTool
+from PIL import Image
 
 
 def test_large_image_is_resized(tmp_path):

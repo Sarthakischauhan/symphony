@@ -10,12 +10,11 @@ import signal
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
-from core_harness import EventSink
-from core_harness import current_tool_call_id
 from pydantic import Field
 
 from coding_agent.config.config import BashConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+from core_harness import EventSink, current_tool_call_id
 
 if TYPE_CHECKING:
     from coding_agent.tools.bash_jobs import BashJobs

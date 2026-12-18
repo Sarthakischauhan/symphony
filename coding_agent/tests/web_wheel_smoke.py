@@ -6,16 +6,16 @@ installed `symphony web` serves it with no download and no source checkout.
 
 import json
 import os
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
-from pathlib import Path
 import re
 import subprocess
 import sysconfig
 import tempfile
+import threading
 import time
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from pathlib import Path
 
 
 class LocalModels(BaseHTTPRequestHandler):

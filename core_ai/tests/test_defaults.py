@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import pytest
-
 from core_ai.providers.anthropic import AnthropicProvider
-from core_ai.providers.catalog import MissingProviderCredentials, configured_provider_ids, find_provider
-from core_ai.providers.defaults import (
-    _qualified_model_id,
-    _unqualified_model,
-    build_default_registry,
-    default_model_id,
-)
+from core_ai.providers.credentials import configured_provider_ids, find_provider
+from core_ai.providers.factory import build_default_registry
 from core_ai.providers.gemini import GeminiProvider
 from core_ai.providers.grok import GrokProvider
+from core_ai.providers.model_ids import (
+    _qualified_model_id,
+    _unqualified_model,
+    default_model_id,
+)
 from core_ai.providers.openai import OpenAIProvider
+from core_ai.providers.spec import MissingProviderCredentials
 
 
 def test_build_default_registry_registers_available_providers(monkeypatch: pytest.MonkeyPatch) -> None:

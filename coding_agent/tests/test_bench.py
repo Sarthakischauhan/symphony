@@ -9,7 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from coding_agent.bench.cli import build_parser, run_bench
 from coding_agent.bench.patch import git_head, workspace_diff, write_workspace_patch
 
@@ -102,8 +101,8 @@ def test_run_bench_writes_patch_and_result(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_run_bench_reuses_coding_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from core_ai.types import StreamEvent
     from coding_agent.agent import CodingAgent
+    from core_ai.types import StreamEvent
 
     workspace = _repo(tmp_path)
     instruction = tmp_path / "instruction.md"

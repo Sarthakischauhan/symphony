@@ -7,9 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from textual.app import App, ComposeResult
-
 from coding_agent.tui.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
+from textual.app import App, ComposeResult
 
 RECENT = tuple(
     RecentSession(f"session-{index}", f"Conversation number {index}", f"{index + 1}h ago") for index in range(5)

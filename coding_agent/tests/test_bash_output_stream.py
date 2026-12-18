@@ -7,15 +7,12 @@ import time
 from pathlib import Path
 
 import pytest
-
-from core_harness import EventSink
-from core_harness import current_tool_call_id
+from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.tools.bash import OUTPUT_EVENT, OUTPUT_EVENT_CHARS, BashTool
+from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
-from coding_agent.config.config import CodingAgentConfig, LearningConfig
-from coding_agent.tools.bash import BashTool
-from coding_agent.tools.bash import OUTPUT_EVENT, OUTPUT_EVENT_CHARS
-from scripted_registry import ScriptedRegistry
+from core_harness import EventSink, current_tool_call_id
 
 LINES_COMMAND = "for i in 1 2 3 4 5 6; do echo line $i; sleep 0.12; done; echo oops >&2"
 

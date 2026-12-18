@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Callable, List, Optional
+
+from core_ai.content import text_from_content
+from core_ai.types import Content
+
+from core_harness.context import bound_tool_result
+from core_harness.events import with_ended, with_started
+from core_harness.tools import Tool, current_tool_call_id
+from core_harness.types import HarnessLimitExceeded, ToolCall, ToolResult
+
+if TYPE_CHECKING:
+    from core_harness.loop import _Run
+
+
+@dataclass
+class _ToolBatchState:
+    limit_error: Optional[HarnessLimitExceeded] = None
+
+
+async def run_tools(run: _Run, calls: List[ToolCall]) -> None:
+    h = run.h
+    state = _ToolBatchState()
+    slots = asyncio.Semaphore(h.config.max_parallel_tool_calls)
+    for batch in _batches(calls, lambda call: getattr(h.tools.get(call.name), "parallel", False)):
+        if len(batch) == 1:
+            results = [await _run_one_tool(run, batch[0], state)]
+        else:
+            tasks = [asyncio.create_task(_run_tool_in_slot(run, call, slots, state)) for call in batch]
+            try:
+                results = await asyncio.gather(*tasks)
+            except BaseException:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+        for call, result in zip(batch, results):
+            h.state.add_tool_message(run.messages, call, _bounded(run, result.for_model()))
+            await h.notify_addons("on_tool", tool_call=call, result=result)
+    if state.limit_error is not None:
+        raise state.limit_error
+
+
+async def _run_one_tool(run: _Run, call: ToolCall, state: _ToolBatchState) -> ToolResult:
+    maximum = run.h.limits.max_tool_calls
+    if state.limit_error is None and maximum is not None and run.tools_started >= maximum:
+        state.limit_error = HarnessLimitExceeded("max_tool_calls", float(run.tools_started + 1), float(maximum),
+                                                 f"Harness exceeded max_tool_calls={maximum}")
+    if state.limit_error is not None:
+        result = ToolResult(status="error", content=f"max_tool_calls={maximum} exceeded",
+                            error_type="HarnessLimitExceeded")
+        await _report_tool(run, call, result)
+    else:
+        run.tools_started += 1
+        result = await _execute_tool(run, call)
+        if result.status == "timeout" and run.deadline is not None and time.monotonic() >= run.deadline:
+            state.limit_error = run.runtime_exceeded()
+    call.result_status = result.status
+    return result
+
+
+async def _run_tool_in_slot(run: _Run, call: ToolCall, slots: asyncio.Semaphore,
+                            state: _ToolBatchState) -> ToolResult:
+    async with slots:
+        return await _run_one_tool(run, call, state)
+
+
+async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
+    h = run.h
+    tool = h.tools.get(call.name)
+    problem = call.arguments.pop("_decode_error", None)
+    error_type = "ValueError"
+    if not problem and tool is None:
+        problem, error_type = f"Tool '{call.name}' is not registered.", "KeyError"
+    if not problem:
+        problem = _require_activity(call, tool)
+    if not problem:
+        problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=dict(call.arguments),
+                                        tool_call=call, emit=h.emit, sink=h.sink)
+        error_type = "PermissionError"
+    if problem:
+        result = ToolResult(status="error", content=str(problem), error_type=error_type)
+        await _report_tool(run, call, result)
+        return result
+    started = await _tool_started(run, call)
+    result = await _invoke_tool(run, tool, call)
+    await _tool_completed(run, call, result, started)
+    return result
+
+
+async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
+    token = current_tool_call_id.set(call.id)
+    try:
+        pending = tool.execute(sink=run.h.sink, args=call.arguments)
+        remaining = run.remaining()
+        raw = await (pending if remaining is None else asyncio.wait_for(pending, max(remaining, 0.0)))
+        return ToolResult(status="success", content=_as_content(raw))
+    except asyncio.TimeoutError:
+        return ToolResult(status="timeout", content="tool execution exceeded remaining run time",
+                          error_type="TimeoutError")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        return ToolResult(status="error", content=str(exc) or type(exc).__name__, error_type=type(exc).__name__)
+    finally:
+        current_tool_call_id.reset(token)
+
+
+async def _report_tool(run: _Run, call: ToolCall, result: ToolResult) -> None:
+    await _tool_completed(run, call, result, await _tool_started(run, call))
+
+
+async def _tool_started(run: _Run, call: ToolCall) -> float:
+    await run.h.emit("tool_execution_started", with_started(
+        {"tool_call_id": call.id, "tool_name": call.name, "arguments": call.arguments}))
+    return time.monotonic()
+
+
+async def _tool_completed(run: _Run, call: ToolCall, result: ToolResult, started: float) -> None:
+    original = result.for_model()
+    original_text = original if isinstance(original, str) else text_from_content(original)
+    bounded = _bounded(run, original)
+    preview = bounded if isinstance(bounded, str) else text_from_content(bounded)
+    await run.h.emit("tool_execution_completed", with_ended({
+        "tool_call_id": call.id, "tool_name": call.name, "status": result.status, "result": preview,
+        "truncated": preview != original_text, "original_chars": len(original_text)}, started))
+
+
+def _bounded(run: _Run, value: Content) -> Content:
+    limit = run.h.tool_result_max_chars
+    if isinstance(value, list):
+        return [{**part, "text": bound_tool_result(str(part.get("text") or ""), max_chars=limit)}
+                if isinstance(part, dict) and part.get("type") == "text" else part for part in value]
+    return bound_tool_result(value, max_chars=limit)
+
+
+def _require_activity(call: ToolCall, tool: Any = None) -> Optional[str]:
+    parameters = getattr(tool, "parameters", None)
+    if not isinstance(parameters, dict) or "activity" not in parameters.get("required", ()):
+        return None
+    activity = call.arguments.get("activity")
+    if not isinstance(activity, dict):
+        return f"{call.name} requires activity.verb and activity.reason"
+    for key in ("verb", "reason"):
+        value = activity.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return f"{call.name} requires activity.{key}"
+    return None
+
+
+def _batches(calls: List[ToolCall], parallel: Callable[[ToolCall], bool]) -> List[List[ToolCall]]:
+    batches: List[List[ToolCall]] = []
+    for call in calls:
+        if parallel(call) and batches and parallel(batches[-1][0]):
+            batches[-1].append(call)
+        else:
+            batches.append([call])
+    return batches
+
+
+def _as_content(value: Any) -> Content:
+    if isinstance(value, (str, list)):
+        return value
+    try:
+        return json.dumps(value)
+    except TypeError:
+        return str(value)

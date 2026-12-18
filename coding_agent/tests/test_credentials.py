@@ -5,7 +5,6 @@ import stat
 from pathlib import Path
 
 import pytest
-
 from coding_agent.config.credentials import (
     global_env_path,
     load_provider_env,

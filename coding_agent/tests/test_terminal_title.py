@@ -6,11 +6,11 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.chrome import POP_TITLE, PUSH_TITLE, SET_TITLE
 from textual.drivers.headless_driver import HeadlessDriver
 
 from coding_agent import cli
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import POP_TITLE, PUSH_TITLE, SET_TITLE
 
 
 def test_terminal_title_sequences_are_the_xterm_ones() -> None:

@@ -7,7 +7,6 @@ import ssl
 
 import httpx
 import pytest
-
 from core_ai.providers.http import (
     HARD_ERROR_MAX_RETRIES,
     RetryableStreamError,

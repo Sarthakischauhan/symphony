@@ -4,13 +4,13 @@ import asyncio
 import http.client
 
 import pytest
-from core_server import RunContext
-from core_server.runs import ManagedEventSink, RunRecord
-
 from coding_agent.web import backend as web_backend
 from coding_agent.web.backend import CodingAgentBackend
 from coding_agent.web.stream import SessionSink, SessionStream, StreamGone, parse_cursor
+from core_server.runs import ManagedEventSink, RunRecord
 from web_harness import Web, request
+
+from core_server import RunContext
 
 
 def test_session_stream_numbers_events_trims_and_ends_readers():

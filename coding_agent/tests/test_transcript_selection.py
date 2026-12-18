@@ -1,17 +1,16 @@
 
 import asyncio
 
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.blocks import Block, SelectableStatic
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
+from coding_agent.tui.theme import SYMPHONY_COLORS
+from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.transcript.surface import TranscriptSurface
 from rich.console import Group
 from rich.text import Text
 from textual.app import App
 from textual.containers import VerticalScroll
-
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
-from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.blocks import Block, SelectableStatic
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.process import TranscriptSurface
 
 
 def test_unchanged_stream_does_not_render_again(monkeypatch):

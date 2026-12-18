@@ -5,16 +5,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from core_ai.types import Message
 from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.history import _history_widgets as _history_rows
+from coding_agent.tui.history import load_session_history
 from coding_agent.tui.subagents import SubagentWidget
-from coding_agent.tui.history import _history_widgets as _history_rows, load_session_history
-from coding_agent.tui.transcript import LazyRow, TranscriptScroll
-
-from coding_agent.tui.tool_views import BashToolWidget
-from coding_agent.tui.tool_views import CompletedRunSummary
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
+from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScroll, UserMessage
+from coding_agent.tui.widgets.bash import BashToolWidget
+from coding_agent.tui.widgets.call import CompletedRunSummary
+from core_ai.types import Message
 
 
 def _history_widgets(messages, events):  # type: ignore[no-untyped-def]

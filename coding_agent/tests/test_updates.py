@@ -4,14 +4,11 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from importlib.metadata import Distribution
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
-from importlib.metadata import Distribution
-
-from coding_agent import updates
 from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.updates import (
     UpdateDecision,
@@ -21,6 +18,8 @@ from coding_agent.updates import (
     pypi_tool_install,
     startup_update_check,
 )
+
+from coding_agent import updates
 
 # The real apply_update; the root conftest swaps the module's for one that
 # fails the test, so only a test that also stubs subprocess.run calls this.

@@ -1,6 +1,7 @@
 """Userspace WAN emulator: delays each direction by RTT/2. usage: rttproxy.py <rtt_ms> <listen_port> <upstream_tls_port>"""
 import asyncio
 import sys
+
 DELAY = float(sys.argv[1]) / 2000 if len(sys.argv) > 1 else 0.02  # arg 1 = RTT ms
 LISTEN = int(sys.argv[2]) if len(sys.argv) > 2 else 8803
 UPSTREAM = int(sys.argv[3]) if len(sys.argv) > 3 else 8802

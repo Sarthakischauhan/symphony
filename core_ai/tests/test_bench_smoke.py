@@ -7,7 +7,6 @@ from types import ModuleType
 from typing import Tuple
 
 import pytest
-
 from sse_server import SSEServer
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"

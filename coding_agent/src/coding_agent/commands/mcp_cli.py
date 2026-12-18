@@ -13,7 +13,8 @@ from typing import Sequence
 
 from pydantic import ValidationError
 
-from coding_agent.commands.cli_support import Context, Outcome, Parser, main as run_main, run_command
+from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
+from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import saved_config
 from coding_agent.config.config import McpConfig, McpServerConfig, ensure_spawn_settings
 from coding_agent.mcp_client.manager import McpManager

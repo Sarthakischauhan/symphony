@@ -1,11 +1,4 @@
-"""Sarvam realtime speech-to-text over ``wss://api.sarvam.ai/speech-to-text-realtime/ws``.
-
-Per Sarvam's AsyncAPI spec (https://docs.sarvam.ai/asyncapi.json), the channel takes its
-configuration as query parameters, authenticates with the ``api-subscription-key`` header,
-accepts base64 ``audio_input`` messages and answers with VAD events and transcripts. It is
-transcription only: Sarvam documents no realtime model that responds, so there is no
-response, history or tool call to send, and those calls raise ``SarvamResponsesUnsupported``.
-"""
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -36,15 +29,13 @@ log = logging.getLogger(__name__)
 
 SARVAM_BASE_URL = "https://api.sarvam.ai"
 REALTIME_PATH = "/speech-to-text-realtime/ws"
-# ``language_code`` is required; ``auto`` is its documented adaptive language detection.
 AUTO_LANGUAGE = "auto"
-# The channel's ``encoding`` values for the encodings core_ai's sessions carry.
 ENCODINGS: dict[AudioEncoding, str] = {"pcm16": "linear16", "pcmu": "mulaw", "pcma": "alaw"}
 ENDPOINTING = {"server_vad": "vad", "manual": "manual"}
 
 
 class SarvamResponsesUnsupported(ValueError):
-    """Sarvam's realtime channel transcribes; it has no model response, history or tools."""
+    pass
 
 
 def realtime_url(base_url: str, model_id: str, config: VoiceConfig) -> str:
@@ -66,7 +57,6 @@ async def open_sarvam_realtime(
     observer: Optional[FrameObserver] = None,
     base_url: str = SARVAM_BASE_URL,
 ) -> "SarvamVoiceSession":
-    """Connect realtime STT model ``model_name`` with ``config``'s audio format and language."""
     from websockets.asyncio.client import connect
 
     connection = await connect(
@@ -80,12 +70,6 @@ async def open_sarvam_realtime(
 
 
 class SarvamVoiceSession(VoiceSession):
-    """One realtime STT connection: audio in, speech events and final transcripts out.
-
-    With ``turn_detection="manual"`` the first audio of a turn sends ``speech_start`` and
-    ``respond()`` sends ``speech_end``, which makes the server finalize that turn's transcript.
-    """
-
     def __init__(
         self,
         connection: "ClientConnection",
@@ -120,7 +104,6 @@ class SarvamVoiceSession(VoiceSession):
         raise SarvamResponsesUnsupported("Sarvam realtime speech-to-text has no tool calls")
 
     async def respond(self) -> None:
-        """Ends a manual turn (``speech_end``); server VAD ends turns itself."""
         if self.config.turn_detection != "manual":
             raise SarvamResponsesUnsupported("Sarvam realtime speech-to-text has no model response")
         self._in_turn = False
@@ -130,7 +113,6 @@ class SarvamVoiceSession(VoiceSession):
         raise SarvamResponsesUnsupported("Sarvam realtime speech-to-text has no model response")
 
     async def update(self, config: VoiceConfig) -> None:
-        """Re-arms ``language_code`` with ``config.update``; the rest is fixed at connect."""
         if (config.audio, config.turn_detection) != (self.config.audio, self.config.turn_detection):
             raise SarvamResponsesUnsupported("Sarvam sets audio format and endpointing only when connecting")
         self.config = config

@@ -2,16 +2,13 @@
 import asyncio
 from pathlib import Path
 
-from gated_child import GatedChildRegistry, gated_agent, spawn_child
-
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay
-from coding_agent.tui.commands import QUEUED_AFTER_FORK_NOTICE, fork_session
-from coding_agent.tui.commands import BUSY_SWITCH_NOTICE
+from coding_agent.tui.commands import BUSY_SWITCH_NOTICE, QUEUED_AFTER_FORK_NOTICE, fork_session
 from coding_agent.tui.composer import Composer, PromptInput
 from coding_agent.tui.subagents import SubagentScreen
-from coding_agent.tui.transcript import AssistantMessage, UserMessage
-from coding_agent.tui.transcript import Notice
+from coding_agent.tui.transcript import AssistantMessage, Notice, UserMessage
+from gated_child import GatedChildRegistry, gated_agent, spawn_child
 
 
 async def _open_gated_child(app: CodingAgentApp, pilot, tmp_path: Path, registry: GatedChildRegistry):

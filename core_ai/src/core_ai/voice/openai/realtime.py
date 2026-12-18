@@ -1,9 +1,4 @@
-"""OpenAI speech-to-speech sessions over ``wss://api.openai.com/v1/realtime``.
-
-The protocol is the one xAI shares (``core_ai.voice.realtime_api``); OpenAI's differences are
-the ``session`` shape (``payload``) and input audio, which goes base64 in
-``input_audio_buffer.append`` (there is no binary transport).
-"""
+from __future__ import annotations
 
 import base64
 from typing import Any, Optional
@@ -22,13 +17,10 @@ async def open_openai_realtime(
     observer: Optional[FrameObserver] = None,
     base_url: str = OPENAI_BASE_URL,
 ) -> "OpenAIVoiceSession":
-    """Connect to OpenAI realtime model ``model_name`` with an OpenAI key and apply ``config``."""
     return await OpenAIVoiceSession.open(realtime_url(base_url), api_key, model_name, config, observer)
 
 
 class OpenAIVoiceSession(RealtimeApiSession):
-    """One OpenAI realtime connection."""
-
     def session_payload(self, config: VoiceConfig) -> dict[str, Any]:
         return session_payload(config)
 

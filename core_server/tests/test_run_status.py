@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from core_harness import EventSink
-
-from core_server import RunContext, RunManager
 from core_server.runs import ManagedEventSink, RunRecord
+
+from core_harness import EventSink
+from core_server import RunContext, RunManager
 
 
 def _sink() -> ManagedEventSink:

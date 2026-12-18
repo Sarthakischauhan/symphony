@@ -1,9 +1,4 @@
-"""Gemini Live client messages: ``setup`` and the WebSocket URL (https://ai.google.dev/api/live).
-
-Live audio is raw little-endian PCM16; input carries its rate in the Blob MIME type
-(``audio/pcm;rate=16000``) and output is always 24 kHz
-(https://ai.google.dev/gemini-api/docs/live-api/capabilities).
-"""
+from __future__ import annotations
 
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -24,16 +19,7 @@ def audio_mime_type(audio: AudioFormat) -> str:
     return f"audio/pcm;rate={audio.sample_rate}"
 
 
-def _function_declaration(tool: dict[str, Any]) -> dict[str, Any]:
-    declaration = {"name": tool["name"], "description": tool.get("description", "")}
-    if "parameters" in tool:
-        declaration["parametersJsonSchema"] = tool["parameters"]
-    return declaration
-
-
 def setup_message(model_id: str, config: VoiceConfig, resume_handle: Optional[str]) -> dict[str, Any]:
-    """The first client message. ``sessionResumption`` is always on: ``update`` reconnects
-    with the latest handle, since Live config cannot change on an open connection."""
     generation: dict[str, Any] = {"responseModalities": ["AUDIO"]}
     if config.voice:
         generation["speechConfig"] = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": config.voice}}}
@@ -52,3 +38,10 @@ def setup_message(model_id: str, config: VoiceConfig, resume_handle: Optional[st
     if config.tools:
         setup["tools"] = [{"functionDeclarations": [_function_declaration(tool) for tool in config.tools]}]
     return {"setup": setup}
+
+
+def _function_declaration(tool: dict[str, Any]) -> dict[str, Any]:
+    declaration = {"name": tool["name"], "description": tool.get("description", "")}
+    if "parameters" in tool:
+        declaration["parametersJsonSchema"] = tool["parameters"]
+    return declaration

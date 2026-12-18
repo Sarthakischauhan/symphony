@@ -24,7 +24,6 @@ from pathlib import Path
 
 import pyte
 import pytest
-
 from coding_agent.tui.composer import PROMPT_PLACEHOLDER
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a pty")

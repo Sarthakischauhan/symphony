@@ -1,13 +1,12 @@
 import asyncio
-from pathlib import Path
 from datetime import datetime, timedelta, timezone
-
-from textual.widgets import Static
+from pathlib import Path
 
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.modals import UsageScreen
+from coding_agent.tui.screens.modals import UsageScreen
 from coding_agent.tui.theme import SYMPHONY_COLORS
 from core_ai.quota import QuotaResult, QuotaWindow
+from textual.widgets import Static
 
 
 def test_usage_meters_use_context_glyphs_and_window_colors():
@@ -60,8 +59,8 @@ def test_usage_opens_without_blocking_and_refreshes(monkeypatch, tmp_path: Path)
         await gate.wait()
         return QuotaResult(provider, (QuotaWindow("Weekly", 42),))
 
-    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai",))
-    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
+    monkeypatch.setattr("coding_agent.tui.screens.modals.configured_provider_ids", lambda: ("openai",))
+    monkeypatch.setattr("coding_agent.tui.screens.modals.quota_service.get", fetch)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run():
@@ -96,8 +95,8 @@ def test_usage_failure_replaces_skeleton_and_refresh_retries(monkeypatch, tmp_pa
             raise RuntimeError("failed")
         return QuotaResult(provider, (QuotaWindow("Weekly", 42),))
 
-    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai",))
-    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
+    monkeypatch.setattr("coding_agent.tui.screens.modals.configured_provider_ids", lambda: ("openai",))
+    monkeypatch.setattr("coding_agent.tui.screens.modals.quota_service.get", fetch)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run():
@@ -113,9 +112,9 @@ def test_usage_failure_replaces_skeleton_and_refresh_retries(monkeypatch, tmp_pa
 
 
 def test_subscription_dashboard_navigation_filter_and_theme(monkeypatch, tmp_path):
-    from textual.widgets import Input
     from coding_agent.tui.theme import ThemePalette, base_palette, load_theme, packaged_theme_path, publish_theme
     from core_ai.quota_details import DailyTokens, DailyWeights, SubscriptionDetails, TokenActivity, UsageShare
+    from textual.widgets import Input
 
     today = datetime.now(timezone.utc).date()
     calls = []
@@ -131,8 +130,8 @@ def test_subscription_dashboard_navigation_filter_and_theme(monkeypatch, tmp_pat
             plan="SuperGrok", products=(UsageShare("Grok Build", 18), UsageShare("Grok Chat", 27)),
             prepaid_usd=5, on_demand_used_usd=0))
 
-    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai", "grok"))
-    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
+    monkeypatch.setattr("coding_agent.tui.screens.modals.configured_provider_ids", lambda: ("openai", "grok"))
+    monkeypatch.setattr("coding_agent.tui.screens.modals.quota_service.get", fetch)
     app = CodingAgentApp(workspace=tmp_path)
 
     async def run():

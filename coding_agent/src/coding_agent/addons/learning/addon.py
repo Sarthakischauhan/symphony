@@ -9,11 +9,10 @@ from typing import Any, Callable, Optional
 
 from core_ai.content import text_from_content
 from core_ai.types import Message
-from core_harness import Addon
 
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
-
+from core_harness import Addon
 
 logger = logging.getLogger(__name__)
 

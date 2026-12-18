@@ -4,18 +4,16 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+OAUTH_PROVIDER_IDS = frozenset({"openai", "anthropic", "grok"})
+
 
 class LoginCancelled(RuntimeError):
-    """Raised when the user dismisses an in-progress OAuth login."""
-
     def __init__(self) -> None:
         super().__init__("Login cancelled")
 
 
 @dataclass
 class OAuthToken:
-    """Persisted OAuth (or setup-token) credentials for one provider."""
-
     access_token: str
     refresh_token: str = ""
     id_token: str = ""
@@ -57,8 +55,6 @@ class OAuthToken:
 
 @dataclass
 class LoginPrompt:
-    """Copy the TUI shows while a login is in flight."""
-
     provider_id: str
     kind: Literal["browser", "device", "paste"]
     title: str
@@ -66,9 +62,6 @@ class LoginPrompt:
     url: str = ""
     user_code: str = ""
     paste_hint: str = ""
-
-
-OAUTH_PROVIDER_IDS = frozenset({"openai", "anthropic", "grok"})
 
 
 def supports_oauth(provider_id: str) -> bool:

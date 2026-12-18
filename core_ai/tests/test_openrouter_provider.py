@@ -5,11 +5,11 @@ import json
 
 import httpx
 import pytest
-
 from core_ai.models import get_model, unregister_model
-from core_ai.providers.catalog import configured_provider_ids, find_provider
-from core_ai.providers.defaults import build_default_registry, default_model_id
+from core_ai.providers.credentials import configured_provider_ids, find_provider
+from core_ai.providers.factory import build_default_registry
 from core_ai.providers.listing import ListedModel
+from core_ai.providers.model_ids import default_model_id
 from core_ai.providers.openrouter import (
     OPENROUTER_DEFAULT_BASE_URL,
     OpenRouterProvider,

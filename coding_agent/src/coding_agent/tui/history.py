@@ -13,7 +13,9 @@ from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, 
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content
-from coding_agent.tui.tool_views import (
+from coding_agent.tui.tools import choose_completion_verb
+from coding_agent.tui.transcript import LazyRow, Notice, RunSummary, UserMessage
+from coding_agent.tui.widgets.call import (
     CompletedRunSummary,
     ThoughtSnapshot,
     ToolCallSnapshot,
@@ -21,8 +23,6 @@ from coding_agent.tui.tool_views import (
     ToolCallWidget,
     snapshot_from_call,
 )
-from coding_agent.tui.tools import choose_completion_verb
-from coding_agent.tui.transcript import LazyRow, Notice, RunSummary, UserMessage
 from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens, parse_envelope
 
 if TYPE_CHECKING:
@@ -77,8 +77,8 @@ def _history_widgets(
     messages: list[Any],
     events: list[tuple[str, dict[str, Any]]] | None = None,
 ) -> list[Any]:
-    from coding_agent.tui.tool_views import make_tool_widget
     from coding_agent.tui.transcript import AssistantMessage
+    from coding_agent.tui.widgets.call import make_tool_widget
 
     events = [
         (kind, payload) for kind, payload in events or []
@@ -424,7 +424,9 @@ def _run_completions_from_events(
 
 
 def _folds_on_completion(item: Any) -> bool:
-    from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ToolCallWidget
+    from coding_agent.tui.widgets.bash import BashToolWidget
+    from coding_agent.tui.widgets.call import ToolCallWidget
+    from coding_agent.tui.widgets.patch import PatchDiffWidget
 
     return isinstance(item, ToolCallWidget) and (
         not item.keep_in_transcript

@@ -1,8 +1,3 @@
-"""Normalized account usage details from the ChatGPT and Grok subscription APIs.
-
-Keep relative usage weights separate from token counts and money. Missing
-provider fields stay unknown rather than being reported as zero usage.
-"""
 from __future__ import annotations
 
 import math
@@ -11,45 +6,19 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-
-def obj(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
-def rows(value: Any, limit: int = 4096) -> list:
-    return value[:limit] if isinstance(value, list) else []
-
-
-def short_text(value: Any, limit: int = 96) -> str:
-    if not isinstance(value, str) or len(value) > limit or not value.isprintable():
-        return ""
-    return value.strip()
-
-
-def number(value: Any, *, maximum: float = 1e17) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if value < 0 or value > maximum:
-        return None
-    return float(value) if math.isfinite(value) else None
-
-
-def count(value: Any) -> int | None:
-    n = number(value)
-    return int(value) if n is not None and n.is_integer() else None
-
-
-def flag(value: Any) -> bool | None:
-    return value if isinstance(value, bool) else None
-
-
-def day(value: Any) -> date | None:
-    if not isinstance(value, str) or len(value) != 10:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
+_SURFACES = {
+    "desktop_app": "Desktop app",
+    "work_desktop": "Desktop app",
+    "work_web": "Web",
+    "web": "Web",
+    "work_mobile": "Mobile",
+    "mobile": "Mobile",
+    "vscode": "VS Code",
+    "github_code_review": "Code review",
+    "agent_identity": "Agents",
+    "unknown": "Other",
+    "cli": "CLI",
+}
 
 
 @dataclass(frozen=True)
@@ -118,8 +87,65 @@ class SubscriptionDetails:
         total = sum(totals.values())
         if not total:
             return ()
-        return tuple(UsageShare(name, weight / total * 100)
-                     for name, weight in sorted(totals.items(), key=lambda pair: (-pair[1], pair[0])) if weight > 0)
+        return tuple(
+            UsageShare(name, weight / total * 100)
+            for name, weight in sorted(totals.items(), key=lambda pair: (-pair[1], pair[0]))
+            if weight > 0
+        )
+
+
+def obj(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def rows(value: Any, limit: int = 4096) -> list[Any]:
+    return value[:limit] if isinstance(value, list) else []
+
+
+def short_text(value: Any, limit: int = 96) -> str:
+    if not isinstance(value, str) or len(value) > limit or not value.isprintable():
+        return ""
+    return value.strip()
+
+
+def number(value: Any, *, maximum: float = 1e17) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value < 0 or value > maximum:
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def count(value: Any) -> int | None:
+    parsed = number(value)
+    return int(value) if parsed is not None and parsed.is_integer() else None
+
+
+def flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def day(value: Any) -> date | None:
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def cents(value: Any) -> float | None:
+    if not isinstance(value, dict):
+        return None
+    raw = value.get("val", 0)
+    if isinstance(raw, str):
+        try:
+            raw = int(raw)
+        except ValueError:
+            return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not -1e11 <= raw <= 1e11:
+        return None
+    return abs(raw) / 100
 
 
 def parse_codex_activity(payload: Any) -> TokenActivity | None:
@@ -127,7 +153,7 @@ def parse_codex_activity(payload: Any) -> TokenActivity | None:
     stats = obj(root.get("stats"))
     if not stats:
         return None
-    daily = {}
+    daily: dict[date, DailyTokens] = {}
     for item in rows(stats.get("daily_usage_buckets")):
         item = obj(item)
         when = day(item.get("start_date"))
@@ -151,16 +177,8 @@ def parse_codex_activity(payload: Any) -> TokenActivity | None:
     )
 
 
-_SURFACES = {
-    "desktop_app": "Desktop app", "work_desktop": "Desktop app",
-    "work_web": "Web", "web": "Web", "work_mobile": "Mobile", "mobile": "Mobile",
-    "vscode": "VS Code", "github_code_review": "Code review",
-    "agent_identity": "Agents", "unknown": "Other", "cli": "CLI",
-}
-
-
 def parse_codex_breakdown(payload: Any) -> tuple[DailyWeights, ...]:
-    daily = {}
+    daily: dict[date, DailyWeights] = {}
     for item in rows(obj(payload).get("data")):
         item = obj(item)
         when = day(item.get("date"))
@@ -174,7 +192,7 @@ def parse_codex_breakdown(payload: Any) -> tuple[DailyWeights, ...]:
             weight = number(entry.get("credits"))
             if name and weight:
                 models.append((f"{name} ({speed})" if speed and speed != "standard" else name, weight))
-        surfaces = []
+        surfaces: list[tuple[str, float]] = []
         for key, value in list(obj(item.get("product_surface_usage_values")).items())[:128]:
             weight = number(value)
             if short_text(key) and weight:
@@ -198,31 +216,21 @@ def parse_codex_details(payload: Any, profile: Any, breakdown: Any) -> Subscript
         spend_limit_reached=flag(obj(root.get("spend_control")).get("reached")),
         activity=activity,
         breakdown=parse_codex_breakdown(breakdown),
-        missing=tuple(label for label, present in (
-            ("Token activity", activity is not None),
-            ("Model and surface breakdown", isinstance(obj(breakdown).get("data"), list)),
-        ) if not present),
+        missing=tuple(
+            label
+            for label, present in (
+                ("Token activity", activity is not None),
+                ("Model and surface breakdown", isinstance(obj(breakdown).get("data"), list)),
+            )
+            if not present
+        ),
     )
-
-
-def cents(value: Any) -> float | None:
-    if not isinstance(value, dict):
-        return None
-    raw = value.get("val", 0)
-    if isinstance(raw, str):
-        try:
-            raw = int(raw)
-        except ValueError:
-            return None
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not -1e11 <= raw <= 1e11:
-        return None
-    return abs(raw) / 100
 
 
 def parse_grok_details(billing: Any, settings: Any) -> SubscriptionDetails:
     config = obj(obj(billing).get("config"))
     settings = obj(settings)
-    products = []
+    products: list[UsageShare] = []
     for entry in rows(config.get("productUsage"), 128):
         entry = obj(entry)
         name = short_text(entry.get("product")).removeprefix("PRODUCT_")
@@ -238,8 +246,12 @@ def parse_grok_details(billing: Any, settings: Any) -> SubscriptionDetails:
         on_demand_cap_usd=cents(config.get("onDemandCap")),
         on_demand_enabled=flag(settings.get("on_demand_enabled")),
         dashboard_url=url if url.startswith("https://") else "",
-        missing=tuple(label for label, present in (
-            ("Billing", isinstance(obj(billing).get("config"), dict)),
-            ("Plan settings", bool(settings)),
-        ) if not present),
+        missing=tuple(
+            label
+            for label, present in (
+                ("Billing", isinstance(obj(billing).get("config"), dict)),
+                ("Plan settings", bool(settings)),
+            )
+            if not present
+        ),
     )

@@ -6,10 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import pytest
-
-
-from coding_agent.tui.events import EventPresenter
-from coding_agent.tui.events import UiRunState
+from coding_agent.tui.events import EventPresenter, UiRunState
 
 
 class RecordingView:

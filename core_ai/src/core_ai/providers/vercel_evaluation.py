@@ -1,11 +1,3 @@
-"""Vercel AI Gateway evaluation-model endpoint.
-
-Language models stay on OpenAI-compatible Chat Completions in ``vercel.py``.
-Evaluation models such as ``typesafe-ai/jev`` use:
-
-``POST https://ai-gateway.vercel.sh/v4/ai/evaluation-model``
-"""
-
 from __future__ import annotations
 
 import json
@@ -17,13 +9,23 @@ from core_ai.content import text_from_content
 from core_ai.providers.openai import _raise_if_http_error
 from core_ai.types import Message, StreamEvent
 
+__all__ = [
+    "EVALUATION_MODEL_PATH",
+    "EVALUATION_SPEC_VERSION",
+    "evaluation_model_url",
+    "evaluation_request_body",
+    "evaluation_request_headers",
+    "format_evaluation_answers",
+    "is_evaluation_model",
+    "stream_evaluation_model",
+]
+
 EVALUATION_SPEC_VERSION = "4"
 EVALUATION_MODEL_PATH = "evaluation-model"
 _EVALUATION_MODEL_MARKERS = ("typesafe-ai/jev", "/jev", "-jev")
 
 
 def evaluation_model_url(base_url: str = "") -> str:
-    """Return the Gateway evaluation-model URL for a chat or protocol base."""
     from core_ai.providers.vercel import vercel_gateway_base_url
 
     return f"{vercel_gateway_base_url(base_url)}/{EVALUATION_MODEL_PATH}"
@@ -47,7 +49,6 @@ def evaluation_request_headers(
 
 
 def is_evaluation_model(model_name: str) -> bool:
-    """True for Gateway evaluation models such as ``typesafe-ai/jev``."""
     raw = (model_name or "").strip().lower()
     if not raw:
         return False
@@ -62,7 +63,6 @@ def evaluation_request_body(
     tools: Optional[List[Dict[str, Any]]] = None,
     reasoning_effort: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Map Symphony messages onto the experimental evaluation-model request."""
     explicit = _explicit_evaluation_payload(messages)
     state = explicit.get("state") if explicit else None
     questions = explicit.get("questions") if explicit else None
@@ -98,7 +98,6 @@ async def stream_evaluation_model(
     reasoning_effort: Optional[str] = None,
     extra_headers: Optional[dict[str, str]] = None,
 ) -> AsyncGenerator[StreamEvent, None]:
-    """POST ``/v4/ai/evaluation-model`` on ``client`` and yield harness-compatible events."""
     payload = evaluation_request_body(
         messages,
         tools=tools,
@@ -233,9 +232,7 @@ async def _evaluation_events(
         for tool in tools
         if isinstance(tool, dict) and tool.get("name")
     }
-    next_action = None
-    if isinstance(answers, dict):
-        next_action = answers.get("next_action")
+    next_action = answers.get("next_action") if isinstance(answers, dict) else None
     choice = ""
     if isinstance(next_action, dict) and next_action.get("type") == "choice":
         choice = str(next_action.get("choice") or "").strip()
@@ -273,15 +270,3 @@ async def _evaluation_events(
             total_tokens=total_tokens if isinstance(total_tokens, int) else None,
         )
     yield StreamEvent(type="done", content_index=0)
-
-
-__all__ = [
-    "EVALUATION_MODEL_PATH",
-    "EVALUATION_SPEC_VERSION",
-    "evaluation_model_url",
-    "evaluation_request_body",
-    "evaluation_request_headers",
-    "format_evaluation_answers",
-    "is_evaluation_model",
-    "stream_evaluation_model",
-]

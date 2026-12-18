@@ -4,12 +4,11 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from coding_agent.tui.blocks import BLOCK_CHARS, Block, BlockStream, settled_end
 from rich.console import RenderableType
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
-
-from coding_agent.tui.blocks import BLOCK_CHARS, Block, BlockStream, settled_end
 
 
 @pytest.mark.parametrize(

@@ -1,36 +1,28 @@
 """Subagents in the TUI: each child's record, its live card in the parent transcript, its own screen and composer, and the subagent list."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-from typing import Callable, Mapping, Optional
-import json
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.widgets import OptionList
-from textual.widgets import Static
+from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.config.credentials import OFFLINE_HINT
-from coding_agent.tui.chrome import ComposerOverlay, TopBar, render_footer, display_workspace_path
+from coding_agent.tui.base import ModalBase, dismiss_overlay
+from coding_agent.tui.chrome import ComposerOverlay, TopBar, display_workspace_path, render_footer
 from coding_agent.tui.composer import Composer, PromptInput
-from coding_agent.tui.events import EventPresenter
-from coding_agent.tui.events import UiRunState
-from coding_agent.tui.base import ModalBase
-from coding_agent.tui.base import dismiss_overlay
-from coding_agent.tui.theme import APP_CSS
-from coding_agent.tui.tool_views import BashToolHeader, ToolCallWidget
+from coding_agent.tui.events import EventPresenter, UiRunState
 from coding_agent.tui.images import build_user_content
-from coding_agent.tui.transcript import UserMessage, TranscriptScroll
-from coding_agent.tui.process import TranscriptSurface
-from coding_agent.tui.transcript import clip_text
-from coding_agent.tui.transcript import compact_json, preview_text
+from coding_agent.tui.theme import APP_CSS
+from coding_agent.tui.transcript import TranscriptScroll, UserMessage, clip_text, compact_json, preview_text
+from coding_agent.tui.transcript.surface import TranscriptSurface
+from coding_agent.tui.widgets.call import BashToolHeader, ToolCallWidget
 
 if TYPE_CHECKING:
     from coding_agent.child_threads import ChildThread

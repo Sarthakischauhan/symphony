@@ -1,4 +1,4 @@
-"""OpenAI voice models: the realtime speech-to-speech WebSocket, plus TTS and STT."""
+from __future__ import annotations
 
 from core_ai.voice.openai.realtime import OPENAI_BASE_URL, OpenAIVoiceSession, open_openai_realtime
 from core_ai.voice.openai.speech import synthesize, transcribe

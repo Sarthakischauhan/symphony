@@ -3,16 +3,16 @@ import asyncio
 import os
 from pathlib import Path
 
-from coding_agent import CodingAgent
 from coding_agent.tui.app import CodingAgentApp
 from core_ai.models import unregister_model
 from core_ai.models.discovery import parse_models
 from scripted_registry import ScriptedRegistry
 
+from coding_agent import CodingAgent
+
 
 def test_discovery_to_tui_model_selection(tmp_path, monkeypatch):
-    from core_ai.models import register_model
-    from core_ai.models import discovery
+    from core_ai.models import discovery, register_model
 
     model_id = "gpt-99-astra-test"
     async def refresh(providers):

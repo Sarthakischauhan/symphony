@@ -10,14 +10,14 @@ import json
 import logging
 from pathlib import Path
 
+from coding_agent.addons.learning.loop import LearningLoop
+from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
+from coding_agent.addons.learning.store import LearningStore
 from core_ai.content import text_from_content
 from core_ai.types import StreamEvent
-from core_harness import EventSink
 
 from coding_agent import CodingAgent
-from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
+from core_harness import EventSink
 
 FACT = "The deploy script is scripts/ship.sh and needs --staging first"
 OBSERVATIONS = json.dumps({"observations": [{"text": FACT, "topic": "deploy", "confidence": 0.9}]})

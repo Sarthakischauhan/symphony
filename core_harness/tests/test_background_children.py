@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+
 from core_ai.types import StreamEvent
-from core_harness import CoreHarness, HarnessConfig, EventSink, SubagentAddon
+
+from core_harness import ChildConfig, CoreHarness, EventSink, HarnessConfig, SubagentAddon
 
 
 class GatedRegistry:
@@ -99,7 +101,7 @@ def test_message_running_and_continue_completed_child() -> None:
 
 def test_stalled_child_reports_progress_without_waking(monkeypatch) -> None:
     async def run():
-        import core_harness.subagents as background
+        import core_harness.children as background
         monkeypatch.setattr(background, "STALL_SECONDS", 0.02)
         monkeypatch.setattr(background, "STALL_POLL_SECONDS", 0.01)
         registry = GatedRegistry()
@@ -120,6 +122,35 @@ def test_stalled_child_reports_progress_without_waking(monkeypatch) -> None:
         assert item.wake is False
         assert item.payload["event"] == "stalled:1"
         assert any(e.event_type == "child_progress" for e in parent.sink.events)
+        await parent.shutdown_children()
+    asyncio.run(run())
+
+
+def test_stalled_child_respects_is_stallable_tool_predicate(monkeypatch) -> None:
+    async def run():
+        import core_harness.children as background
+        monkeypatch.setattr(background, "STALL_SECONDS", 0.02)
+        monkeypatch.setattr(background, "STALL_POLL_SECONDS", 0.01)
+        registry = GatedRegistry()
+        parent = CoreHarness(
+            registry=registry, model_id="fake:parent", system_prompt="Parent",
+            config=HarnessConfig(),
+            addons=[SubagentAddon(background=True, configure=lambda **_kw: ChildConfig(
+                is_stallable_tool=lambda name: name == "slow_shell"))],
+        )
+        response = json.loads(await parent.tools["spawn_agent"].execute(
+            sink=parent.sink, args={"prompt": "task", "model_id": "fake:child"}))
+        child = parent.child_tasks[response["child_id"]]
+        await registry.started.wait()
+        await child.child.emit("tool_execution_started", {"tool_name": "other_tool", "tool_call_id": "t1"})
+        await asyncio.sleep(0.05)
+        assert child.snapshot()["stalled"] is False
+        received = asyncio.Event()
+        parent.sink.subscribe(lambda kind, _payload: received.set() if kind == "inbox_item_received" else None)
+        await child.child.emit("tool_execution_started", {"tool_name": "slow_shell", "tool_call_id": "t2"})
+        await asyncio.wait_for(received.wait(), 1)
+        assert child.snapshot()["stalled"] is True
+        assert child.snapshot()["current_tool"] == "slow_shell"
         await parent.shutdown_children()
     asyncio.run(run())
 

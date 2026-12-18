@@ -9,12 +9,13 @@ import subprocess
 from pathlib import Path
 from typing import Optional, TypedDict
 
-from core_harness import current_tool_call_id
 from pydantic import Field
 
 from coding_agent.config.config import SearchConfig
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
+from core_harness import current_tool_call_id
+
 
 def _display_path(path: Path, base: Path) -> str:
     try:

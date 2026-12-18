@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import replace
 
 from pydantic import ConfigDict, Field
+
 from coding_agent.addons.artifacts.addon import artifact_frame
 from coding_agent.tools.artifacts import ArtifactTool
 from coding_agent.tools.base import ToolArgsModel

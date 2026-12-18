@@ -2,7 +2,6 @@ import shutil
 import subprocess
 
 import pytest
-
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.toolset import build_tools
 
