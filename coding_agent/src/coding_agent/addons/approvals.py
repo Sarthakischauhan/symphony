@@ -10,6 +10,7 @@ human would have made is emitted as an ``auto_decision`` event instead.
 
 from __future__ import annotations
 
+import json
 import os
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -31,8 +32,20 @@ RULE_SUBJECTS = {
 }
 
 
+def mcp_target(arguments: Dict[str, Any]) -> str:
+    """``<server>/<tool>`` for an ``mcp`` call, else ``""`` (list and describe change nothing)."""
+    if str(arguments.get("action") or "").strip() != "call":
+        return ""
+    server = str(arguments.get("server") or "").strip()
+    tool = str(arguments.get("tool") or "").strip()
+    return f"{server}/{tool}" if server and tool else ""
+
+
 def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) -> set[str]:
-    """The bash command, ``web_search:<query>``, or a path normalized so ``../`` and symlinks cannot dodge a rule."""
+    """The bash command, ``web_search:<query>``, ``mcp:<server>/<tool>``, or a path normalized so ``../`` and symlinks cannot dodge a rule."""
+    if tool_name == "mcp":
+        target = mcp_target(arguments)
+        return {f"mcp:{target}"} if target else set()
     field = RULE_SUBJECTS.get(tool_name)
     raw = str(arguments.get(field) or "").strip() if field else ""
     if not raw or field == "command":
@@ -57,6 +70,8 @@ def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, 
     """What an approval card shows: the subject, the question and the size of the write."""
     field = RULE_SUBJECTS.get(tool_name)
     target = str(arguments.get(field) or "").strip() if field else ""
+    if tool_name == "mcp":
+        target = mcp_target(arguments)
     written = arguments.get("content") if tool_name == "write_file" else (
         arguments.get("new_str") if tool_name == "patch" else None
     )
@@ -93,6 +108,14 @@ class ApprovalPolicy:
         if tool_name == "web_search" and config.require_for_web_search:
             query = str(arguments.get("query") or "").strip()
             return f"Allow web search once?\n`{query}`"
+        if tool_name == "mcp" and config.require_for_mcp:
+            target = mcp_target(arguments)
+            if not target:
+                return ""
+            preview = json.dumps(arguments.get("arguments") or {}, ensure_ascii=False)
+            if len(preview) > 400:
+                preview = preview[:399] + "…"
+            return f"Allow MCP tool call once?\n{target}\n{preview}"
         if tool_name in {"write_file", "generate_image"}:
             path = str(arguments.get("path") or "").strip()
             if config.require_for_overwrite and path and self._exists(path):
@@ -241,4 +264,5 @@ __all__ = [
     "approval_metadata",
     "DENY",
     "matching_rule",
+    "mcp_target",
 ]
