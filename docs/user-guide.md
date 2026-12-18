@@ -2,7 +2,7 @@
 
 ## Install Symphony
 
-Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1**, and `symphony-code` **0.0.3**, are published on PyPI:
+The PyPI packages require Python 3.11 or newer. `symphony-core` and `symphony-harness` **0.0.1**, and `symphony-code` **0.0.3**, are published on PyPI:
 
 | PyPI package | Import | What it is |
 | --- | --- | --- |
@@ -11,6 +11,24 @@ Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1
 | `symphony-code` | `coding_agent` | Coding agent and `symphony` terminal command |
 
 The server distribution is named `symphony-server` (import `core_server`, command `core-server`).
+
+### Standalone CLI
+
+On [releases](https://github.com/Sarthakischauhan/symphony/releases) with standalone assets, download the archive and matching `.sha256` file for Linux x86-64 (Ubuntu 22.04 or newer) or Apple Silicon macOS. These builds include CPython, Symphony Web and the Playwright driver. Chromium is still downloaded on demand. For other platforms use the Python package.
+
+Run these commands in the download directory, substituting `macos-arm64` on Apple Silicon. The destination should be new.
+
+```sh
+asset=symphony-linux-x86_64.tar.gz
+shasum -a 256 -c "$asset.sha256" &&
+  mkdir -p "$HOME/.local/opt" "$HOME/.local/bin" &&
+  mkdir "$HOME/.local/opt/symphony-cli" &&
+  tar -xzf "$asset" -C "$HOME/.local/opt/symphony-cli" &&
+  ln -s "$HOME/.local/opt/symphony-cli/symphony/symphony" "$HOME/.local/bin/symphony"
+"$HOME/.local/bin/symphony" --version
+```
+
+Keep the entire extracted directory together. Add `~/.local/bin` to PATH if needed. To upgrade, verify and extract the new archive to a fresh directory and switch the symlink. The standalone launcher does not manage uv installations. macOS builds are not notarized. If Gatekeeper blocks launch, use the Python installation below. Python addons with extra dependencies may also require that installation.
 
 ### Install a published package
 
