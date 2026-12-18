@@ -27,6 +27,7 @@ from coding_agent.config.config import (
     LearningConfig,
     McpConfig,
     McpServerConfig,
+    ToolsConfig,
     load_coding_agent_config,
 )
 from coding_agent.mcp_client.auth import FileTokenStorage
@@ -474,13 +475,25 @@ def test_cli_list_connects_and_reports(tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-def test_agent_lists_describes_and_calls_through_an_approval(tmp_path: Path) -> None:
+@pytest.mark.parametrize("codemode", [False, True], ids=["direct", "codemode"])
+def test_agent_lists_describes_and_calls_through_an_approval(tmp_path: Path, codemode: bool) -> None:
     script = [
         [("mcp", {"action": "list"})],
         [("mcp", {"action": "describe", "server": "local", "tool": "add"})],
         [("mcp", {"action": "call", "server": "local", "tool": "add", "arguments": {"a": 20, "b": 22}})],
         [("mcp", {"action": "call", "server": "local", "tool": "echo", "arguments": {"text": "denied"}})],
     ]
+    if codemode:
+        code = """assert "add" in await mcp.list()
+assert "input schema" in await mcp.describe("local", "add")
+total = await mcp.call("local", "add", {"a": 20, "b": 22})
+try:
+    await mcp.call("local", "echo", {"text": "denied"})
+except RuntimeError as exc:
+    assert "denied by user" in str(exc)
+int(total) + 1
+"""
+        script = [[("codemode", {"code": code})]]
     registry = ScriptedRegistry({"use the add tool": script})
     sink = EventSink()
     events: list[tuple[str, dict]] = []
@@ -494,6 +507,7 @@ def test_agent_lists_describes_and_calls_through_an_approval(tmp_path: Path) -> 
     sink.interaction.request_user_input = answer  # type: ignore[method-assign]
     config = CodingAgentConfig(
         learning=LearningConfig(enabled=False),
+        tools=ToolsConfig(codemode=codemode),
         mcp=McpConfig.model_validate({"servers": {"local": stdio_server()}}),
     )
     agent = CodingAgent(registry=registry, model_id="fake:test-model", workspace=tmp_path, sink=sink, config=config)
@@ -519,7 +533,10 @@ def test_agent_lists_describes_and_calls_through_an_approval(tmp_path: Path) -> 
     assert questions[0]["question"] == 'Allow MCP tool call once?\nlocal/add\n{"a": 20, "b": 22}'
     # The model saw the result of the approved call.
     last_messages = registry.calls[-1]
-    assert any(m.role == "tool" and "42" == m.content for m in last_messages)
+    if codemode:
+        assert [m.content for m in last_messages if m.role == "tool"] == ["43"]
+    else:
+        assert any(m.role == "tool" and "42" == m.content for m in last_messages)
 
     statuses = [p["servers"] for e, p in events if e == "mcp_status"]
     assert statuses and statuses[0][0]["state"] == "connecting"

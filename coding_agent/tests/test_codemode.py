@@ -75,6 +75,8 @@ def test_tool_limit(tmp_path):
     [
         'open("/etc/passwd").read()',
         "import socket",
+        "await mcp.list()",
+        'await tools.mcp(action="list")',
         'await tools.codemode(code="1")',
         'await _call("codemode", {})',
         "import subprocess",
