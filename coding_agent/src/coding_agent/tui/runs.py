@@ -132,6 +132,9 @@ class TurnSurface:
             if message.event_type == "question_asked":
                 self._show_child_question(payload)
             return
+        if message.event_type == "run_summary" and payload.get("kind") == "turn_recap":
+            if self._busy or self._agent is None or payload.get("session_id") != self._agent.session_id:
+                return
         if message.event_type == "question_asked":
             self._show_question(payload)
             return
@@ -183,8 +186,10 @@ class TurnSurface:
         from core_harness import HarnessCancelled, HarnessLimitExceeded
 
         generation = self._run_generation
+        agent = self._agent
+        result = None
         try:
-            await self._run_agent_turn(user_input)
+            result = await self._run_agent_turn(user_input)
         except (HarnessCancelled, HarnessLimitExceeded, asyncio.CancelledError):
             if self._presenter is not None:
                 self._presenter.flush_stream_to_log()
@@ -227,6 +232,14 @@ class TurnSurface:
             prompt.disabled = False
             self._update_composer_hint()
             prompt.focus()
+            if agent is not None and result is not None and result.messages and not child_question_pending:
+                agent.schedule_turn_recap(
+                    result, idle=lambda: (
+                        self._agent is agent and self._run_generation == generation
+                        and not self._busy and not self._queued_turns
+                        and self._pending_question_id is None
+                    ),
+                )
             if self._agent is not None and not child_question_pending:
                 self._agent.harness.inbox.poke()
 

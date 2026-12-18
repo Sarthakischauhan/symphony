@@ -22,7 +22,7 @@ from coding_agent.tui.tool_views import (
     snapshot_from_call,
 )
 from coding_agent.tui.tools import choose_completion_verb
-from coding_agent.tui.transcript import LazyRow, Notice, UserMessage
+from coding_agent.tui.transcript import LazyRow, Notice, RunSummary, UserMessage
 from core_harness import COMPACTED_CONTEXT_MARK, estimate_prompt_tokens, parse_envelope
 
 if TYPE_CHECKING:
@@ -92,6 +92,7 @@ def _history_widgets(
     event_calls = _tool_fields_from_events(events or [])
     collected_runs = _collected_run_ids(events or [])
     run_completions = _run_completions_from_events(events or [])
+    recaps = _turn_recaps_from_events(events)
     current_run: list[Any] = []
     collecting = False
     active_run_id = ""
@@ -197,6 +198,13 @@ def _history_widgets(
             for fields in calls:
                 call_id = str(fields["call_id"])
                 pending[call_id] = _merge_call_fields(fields, event_calls.pop(call_id, {}))
+            if content and not calls and index in recaps:
+                answer, recap = recaps[index]
+                if answer == content:
+                    flush_run()
+                    restored.append(LazyRow(RunSummary, (recap,), {
+                        "label": "Turn recap", "event_type": "turn_recap",
+                    }))
         elif message.role == "tool":
             call_id = str(message.tool_call_id or "")
             fields = pending.pop(call_id, None) or event_calls.pop(call_id, None) or {
@@ -353,6 +361,27 @@ def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> d
             continue
         merged[key] = value
     return merged
+
+
+def _turn_recaps_from_events(
+    events: list[tuple[str, dict[str, Any]]],
+) -> dict[int, tuple[str, str]]:
+    """Restore recaps at their saved transcript index; never guess by answer text."""
+    completed = {
+        str(payload["run_id"]): str(payload["output_text"])
+        for kind, payload in events
+        if kind == "run_completed" and payload.get("run_id") and payload.get("output_text")
+    }
+    recaps: dict[int, tuple[str, str]] = {}
+    for kind, payload in events:
+        if kind != "run_summary" or payload.get("kind") != "turn_recap":
+            continue
+        index = payload.get("message_index")
+        answer = completed.get(str(payload.get("run_id")))
+        summary = str(payload.get("summary") or "").strip()
+        if type(index) is int and index >= 0 and answer and summary:
+            recaps.setdefault(index, (answer, summary))
+    return recaps
 
 
 def _run_completions_from_events(

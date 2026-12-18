@@ -291,6 +291,10 @@ class JsonlPersistence:
             await write
             raise
 
+    def transcript_message_count(self, session_id: str) -> int:
+        """Count saved transcript messages without reading or hydrating the message log."""
+        return int(self._manifest(session_id).get("message_count") or 0)
+
     def session_workspace(self, session_id: str) -> str:
         """Return the recorded workspace, or an empty string for older sessions."""
         value = self._manifest(session_id).get("workspace")

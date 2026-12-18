@@ -149,6 +149,14 @@ Screen {
     color: #c2b5cf;
 }
 
+.turn-recap {
+    margin: $space-block 0 0 $space-gutter;
+    border-left: solid $palette-accent;
+    background: $palette-surface;
+    padding: 0 $space-inset-wide;
+    color: $palette-subtext;
+}
+
 .assistant-message {
     margin: $space-block 0;
     background: $background;

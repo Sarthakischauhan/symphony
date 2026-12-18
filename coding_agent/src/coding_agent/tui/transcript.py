@@ -249,9 +249,25 @@ class RunSummary(Static):
     ) -> None:
         self.summary = summary
         self.label = label
-        heading = Text(f"◆  {label}  ·  {event_type}", style="bold #c5a9e6")
-        body = Text(summary, style="#c2b5cf")
-        super().__init__(Group(heading, body), classes="message run-summary")
+        if event_type == "turn_recap":
+            super().__init__(self._recap_content(), classes="message turn-recap")
+        else:
+            heading = Text(f"◆  {label}  ·  {event_type}", style="bold #c5a9e6")
+            body = Text(summary, style="#c2b5cf")
+            super().__init__(Group(heading, body), classes="message run-summary")
+
+    def _recap_content(self) -> Group:
+        # Plain Text prevents model-authored markup from being interpreted.
+        heading = Text(self.label, style=f"bold {SYMPHONY_COLORS['accent']}")
+        body = Text(self.summary, style=SYMPHONY_COLORS["subtext"])
+        return Group(heading, body)
+
+    def refresh_theme(self) -> None:
+        if self.has_class("turn-recap"):
+            self.update(self._recap_content())
+
+    def on_mount(self) -> None:
+        self.refresh_theme()
 
     def archive_text(self) -> str:
         return f"{self.label}\n{self.summary}"

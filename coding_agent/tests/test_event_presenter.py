@@ -750,3 +750,19 @@ def test_config_changed_shows_a_short_notice_not_the_raw_payload() -> None:
     presenter.handle("config_changed", {"approvals": {"mode": "always_allow"}, "run_id": "r", "seq": 22})
     presenter.handle("config_changed", {"addons": "Reloaded 2 addons"})
     assert view.notices == ["Approvals · always allow", "Reloaded 2 addons"]
+
+
+def test_turn_recap_only_for_latest_completed_run_and_never_twice() -> None:
+    presenter, view, _ = _presenter()
+    first = {"run_id": "one", "kind": "turn_recap", "label": "Turn recap", "summary": "Done."}
+    presenter.handle("run_started", {"run_id": "one"})
+    presenter.handle("run_summary", first)
+    assert not view.run_summaries
+    presenter.handle("run_completed", {"run_id": "one", "output_text": "Answer"})
+    presenter.handle("run_summary", first)
+    presenter.handle("run_summary", first)
+    presenter.handle("run_started", {"run_id": "two"})
+    presenter.handle("run_summary", first)
+    presenter.handle("run_completed", {"run_id": "two", "output_text": "Next answer"})
+    presenter.handle("run_summary", first)
+    assert view.run_summaries == [("Turn recap", "Done.", "turn_recap")]
