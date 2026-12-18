@@ -126,18 +126,6 @@ uv run --package symphony-code symphony bench \
 
 Set options with `--model`, `--max-turns`, `--timeout`, and `--personality`. Defaults may come from `bench/config.toml`. The [bench README](../bench/README.md) describes the Harbor adapter.
 
-#### `symphony-browser`
-
-Run a browser task in Chromium. Without `--url`, it searches DuckDuckGo HTML for the task; otherwise it opens the supplied HTTP(S) URL.
-
-```sh
-uv run --package symphony-browser playwright install chromium
-uv run --package symphony-browser symphony-browser \
-  "Find the first espresso article" --url https://example.com
-```
-
-Use `--model`, `--max-steps`, `--headed`, `--no-sandbox`, or `--trace PATH` as needed. Never put secrets in the task: it may appear in events and traces. The browser agent has no general website trust boundary; treat page content as untrusted input. See the [browser guide](developer-guide.md#symphony-browser).
-
 #### `core-server`
 
 ```sh
@@ -347,27 +335,14 @@ can list them. They are not added to the checked-in models.dev snapshot.
 | --- | --- |
 | `EXA_API_KEY` | Sent to Exa by the `web_search` tool. Unset, the tool uses Exa's free, rate-limited keyless access. Set, searches use (and are billed to) that Exa account. |
 
-### Browser agent (`symphony-browser`)
+### Browser verification
 
-The browser agent uses the same chat provider as `symphony`. Set a
-provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`, and the
-other catalog keys) or `SYMPHONY_MODEL`. `--model provider:model` overrides
-the resolved id. With no configured provider the command exits before
-launching Chromium.
+| Variable | Role |
+| --- | --- |
+| `SYMPHONY_BROWSER_EXECUTABLE` | Optional path to a trusted, installed Chromium executable; otherwise Playwright installs its pinned headless shell on demand. |
+| `PLAYWRIGHT_BROWSERS_PATH` | Optional Playwright browser-cache directory. |
 
-In a source checkout the command first loads `core_ai/.env` (the nearest
-`.env` above the provider modules) over the process environment, as
-`symphony` does. It then loads `~/.symphony/.env` without overriding
-process variables.
-The Chromium sandbox is on by default; `--no-sandbox` turns it off for root or
-container runs only.
-
-The goal is the harness prompt. It is emitted in `run_started` and written to
-`--trace`, so it must not contain credentials. Fields the page marks secret
-(`type=password` or a credential `autocomplete`) never leave the browser: the
-snapshot carries `***` when filled and `""` when empty. Fields caught only by
-their name (password / PIN / OTP / card) are masked to `***` before the model
-sees them.
+The browser runs with Chromium's sandbox enabled. On Linux, required system libraries and browser sandbox support must already be installed. This plugin never installs system libraries with elevated privileges.
 
 ### Catalog generation (maintainers)
 

@@ -57,7 +57,7 @@ def test_user_addon_tools_and_commands_are_merged(addons_dir: Path, tmp_path: Pa
     _write(addons_dir, "alpha", ("alpha_tool",))
     agent = _agent(tmp_path / "ws")
     assert "alpha_tool" in agent.harness.tools
-    assert agent.harness.tool_schemas()[-1]["name"] == "alpha_tool"
+    assert [schema["name"] for schema in agent.harness.tool_schemas()[-2:]] == ["alpha_tool", "browser"]
     assert [c.name for c in agent.user_addons.surface.slash_commands] == ["alpha_cmd"]
     names = {item["name"] for item in stdio_commands.catalog(extra=agent.user_addons.surface.slash_commands)}
     assert {"alpha_cmd", "addons"} <= names
@@ -82,8 +82,8 @@ def test_builtin_name_collisions_are_rejected(addons_dir: Path, tmp_path: Path) 
     _write(addons_dir, "clash", ("bash", "own_tool"), command="reload")
     agent = _agent(tmp_path / "ws")
     surface = agent.user_addons.surface
-    assert [a.name for a in surface.snapshot.loaded] == ["clash"]
-    assert surface.tool_names == {"own_tool"}
+    assert [a.name for a in surface.snapshot.loaded] == ["clash", "build_verify"]
+    assert surface.tool_names == {"own_tool", "browser"}
     assert surface.commands == ()
     assert agent.harness.tools["bash"] is not surface.snapshot.loaded[0].tools[0]
     joined = "\n".join(surface.notices)
@@ -149,7 +149,7 @@ def test_example_addon_from_docs_loads(addons_dir: Path, tmp_path: Path) -> None
     agent = _agent(tmp_path / "ws")
     surface = agent.user_addons.surface
     assert surface.snapshot.failed == ()
-    assert surface.tool_names == {"example_word_count"}
+    assert surface.tool_names == {"example_word_count", "browser"}
     assert asyncio.run(agent.harness.tools["example_word_count"].execute(sink=None, args={"text": "a b c"})) == "3"
     agent.user_addons.on_event("turn_completed", {})
     assert asyncio.run(stdio_commands.execute(agent, "/hello Sarthak")) == (

@@ -32,7 +32,7 @@ def test_plugins_are_found_in_project_user_and_installed_places(tmp_path: Path, 
     plugin_tree(symphony_dir() / "plugins" / "p2", "p2")
     install_plugin(str(plugin_tree(tmp_path / "src", "p3")), cwd=tmp_path)
     found = resolve_plugins(workspace)
-    assert {(item.name, item.scope) for item in found.plugins} == {("p1", "project"), ("p2", "user"), ("p3", "installed")}
+    assert {(item.name, item.scope) for item in found.plugins} == {("p1", "project"), ("p2", "user"), ("p3", "installed"), ("build-verify", "bundled")}
     assert found.diagnostics == ()
 
 
@@ -40,14 +40,14 @@ def test_reserved_and_hidden_directories_are_not_plugins(workspace: Path) -> Non
     plugins = symphony_dir() / "plugins"
     for name in ("cache", "marketplaces", ".staging-x"):
         plugin_tree(plugins / name, "ghost")
-    assert resolve_plugins(workspace).plugins == ()
+    assert [item.name for item in resolve_plugins(workspace).plugins] == ["build-verify"]
 
 
 def test_project_wins_a_name_and_the_shadowed_copy_is_a_notice(tmp_path: Path, workspace: Path) -> None:
     plugin_tree(workspace / ".symphony" / "plugins" / "dup", "dup")
     install_plugin(str(plugin_tree(tmp_path / "src", "dup", version="9.9.9")), cwd=tmp_path)
     found = resolve_plugins(workspace)
-    assert [(item.name, item.scope) for item in found.plugins] == [("dup", "project")]
+    assert [(item.name, item.scope) for item in found.plugins] == [("dup", "project"), ("build-verify", "bundled")]
     assert [(item.level, "shadowed" in item.message) for item in found.diagnostics] == [("notice", True)]
 
 
@@ -56,7 +56,7 @@ def test_a_broken_plugin_is_a_diagnostic_and_the_rest_still_load(workspace: Path
     write_json(workspace / ".symphony" / "plugins" / "bad" / "plugin.json", {"name": "bad name"})
     write_json(workspace / ".symphony" / "plugins" / "escape" / "plugin.json", {"name": "escape", "skills": "./missing/"})
     found = resolve_plugins(workspace)
-    assert {item.name for item in found.plugins} == {"good", "escape"}
+    assert {item.name for item in found.plugins} == {"good", "escape", "build-verify"}
     assert [item.level for item in found.diagnostics] == ["error", "error"]
     assert any("bad" in item.source for item in found.diagnostics)
     assert any("missing" in item.message for item in found.diagnostics)
@@ -66,9 +66,9 @@ def test_project_plugin_addon_loads_with_its_skills(workspace: Path) -> None:
     addon_plugin_tree(workspace / ".symphony" / "plugins" / "coded", "coded")
     found = resolve_plugins(workspace)
     plugin = found.find("coded")
-    assert plugin.runs_addon and found.addon_roots == (plugin.addon_root,) and len(found.skill_sources) == 1
+    assert plugin.runs_addon and found.addon_roots == (plugin.addon_root, found.find("build-verify").addon_root) and len(found.skill_sources) == 2
     set_enabled("coded", False, workspace)
-    assert resolve_plugins(workspace).addon_roots == ()
+    assert resolve_plugins(workspace).addon_roots == (found.find("build-verify").addon_root,)
 
 
 def test_find_reports_unknown_and_ambiguous_names(tmp_path: Path, workspace: Path) -> None:
@@ -122,7 +122,7 @@ def test_broken_plugins_and_skills_never_stop_the_agent_and_show_in_installed(wo
 def test_plugins_disabled_in_config_load_nothing(tmp_path: Path, workspace: Path) -> None:
     install_plugin(str(plugin_tree(tmp_path / "src", "demo")), cwd=tmp_path)
     agent = _agent(workspace)
-    assert [item.name for item in agent.plugins.plugins] == ["demo"]
+    assert [item.name for item in agent.plugins.plugins] == ["demo", "build-verify"]
     agent.config.plugins.enabled = False
     agent.discover_extensions()
     assert agent.plugins.plugins == () and "demo:alpha" not in {s.name for s in agent.skill_registry.skills}

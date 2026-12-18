@@ -6,7 +6,7 @@ Do not open a public issue for a security problem. Email **sarthakchauhann@gmail
 
 ## Supported versions
 
-Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`, `symphony-harness`, and `symphony-code`. Security fixes land on `main` and in a later release when one is published. `core-server` (prepared for 0.0.1, not uploaded yet) and `symphony-browser` have no PyPI release; fixes for them are on `main` only.
+Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`, `symphony-harness`, and `symphony-code`. Security fixes land on `main` and in a later release when one is published. `core-server` (prepared for 0.0.1, not uploaded yet) has no PyPI release; fixes for it are on `main` only.
 
 ## Important deployment boundaries
 
@@ -23,7 +23,7 @@ Symphony runs model-directed actions using the permissions of the process runnin
 - `core-server` has no built-in authentication. Do not expose it to an untrusted network without adding and configuring an authentication boundary.
 - Provider credentials may be read from the process environment and `.env` files. Subscription tokens are stored under `~/.symphony/oauth/` with restrictive file permissions. Keep credentials out of version control and prompts.
 - Session archives include conversation transcripts, tool results, images, and related run data. Treat them as private data; see [Sessions](docs/user-guide.md#sessions).
-- Browser agent prompts may be included in event streams and traces. Never put credentials in a browser task. Password-like page fields are masked, but this does not make arbitrary website content trustworthy.
+- The bundled build-verify plugin exposes `browser` to the parent coding agent only. Opening an explicitly ported HTTP(S) loopback URL asks for approval by default. Rules match `browser:<action>` and `browser:<action>:<url>`; deny rules win. After opening, interactions on that origin are allowed under the active policy. Browser contexts are temporary and never use personal browser profiles. Chromium sandboxing is enabled; request filtering limits ordinary cross-origin traffic but is not a network or OS sandbox, and redirects and local application behavior must not be treated as contained. Screenshots, console output, page contents, and browser tool arguments may be stored in session history. Never use real credentials or sensitive production data in browser verification. The user may disable the plugin or deny all browser calls.
 
 See the [configuration guide](docs/user-guide.md#configure-symphony-code) and [CLI reference](docs/reference.md#symphony-run-headless-coding-run) for product behavior. Reports about ways to bypass trust controls are in scope and welcome.
 

@@ -8,16 +8,14 @@ Symphony separates provider mechanics, the reusable agent loop, and products bui
 
 ```text
 core_ai ──► core_harness ──► coding_agent
-                         ├──► core_server
-                         └──► browser_agent
+                         └──► core_server
 
-All three consumers depend on both core packages.
+Both consumers depend on both core packages.
 ```
 
 - **`core_ai`** maps provider APIs to shared model, message, and stream types.
 - **`core_harness`** owns agent turns, tool dispatch, run limits, cancellation, add-on hooks, and typed events. It does not know about files, terminals, or product session layouts.
 - **`coding_agent`** supplies workspace tools, approvals, sessions, learning, and the terminal interface. It is a consumer of the harness, not the harness itself.
-- **`browser_agent`** supplies browser-specific tools and a browser session.
 - **`core_server`** exposes harness runs and events over HTTP/SSE.
 
 The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md#build-with-the-harness).
@@ -251,45 +249,11 @@ A custom `RunBackend` that does not implement `RunControl` keeps only the routes
 
 For endpoint details, session ownership, add-ons, and request policy, see the [core-server package README](../core_server/README.md).
 
-## symphony-browser
+## Browser build verification
 
-A browser-use agent that combines `core_harness` with a Chromium-backed browser session. The harness coordinates model turns; browser actions are exposed as tools. Import the package as `browser_agent`.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can publish with `create_artifact` before closing.
 
-**Availability:** workspace-only and not currently published on PyPI. Install the workspace and Chromium using the [installation guide](user-guide.md#install-symphony) and commands below.
-
-### Run a task
-
-```sh
-uv run --package symphony-browser playwright install chromium
-uv run --package symphony-browser symphony-browser \
-  "Open the first article about espresso" --url https://example.com
-```
-
-Without `--url`, the agent opens a DuckDuckGo HTML search for the task. Only HTTP and HTTPS URLs are accepted. The Chromium sandbox is enabled by default; `--no-sandbox` should only be used where necessary, such as a root container.
-
-### Use the library
-
-```python
-import asyncio
-from browser_agent import BrowserAgent
-from browser_agent.session import PlaywrightBrowser
-
-async def main() -> None:
-    browser = PlaywrightBrowser()
-    await browser.start()
-    try:
-        session = await browser.open("https://example.com")
-        result = await BrowserAgent(max_steps=8).run(
-            "Open the espresso article.", session
-        )
-        print(result.status, result.output_text)
-    finally:
-        await browser.stop()
-
-asyncio.run(main())
-```
-
-The task is sent through the harness and may be included in events or an optional trace; never put credentials in it. Browser tools only expose a limited observation/action surface, but website content remains untrusted input. Read the [CLI reference](reference.md#symphony-browser) and [environment reference](reference.md#browser-agent-symphony-browser) for options and provider configuration.
+The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
 ## Extend the harness
 
@@ -1213,7 +1177,7 @@ cancelled.
 Three things, three weights:
 
 - A **skill** is a lazy prompt: a directory with a `SKILL.md`. Only one catalog line (name, description, absolute path) is in the system prompt. The model reads the body with the ordinary `read_file` tool when the task matches. Skills never run code and never need trust.
-- An **addon** is code: a folder with `addon.py` and `setup(api)`, loaded by the existing addon runtime (see the [add-on guide](#extend-the-harness)). Addons add no tools; tools live only in `tools/`.
+- An **addon** is code: a folder with `addon.py` and `setup(api)`, loaded by the existing addon runtime (see the [add-on guide](#extend-the-harness)). Addons can register tools; product tools live in `tools/`.
 - A **plugin** is a package that can carry skills and, optionally, one addon folder. Installing a plugin copies files and executes nothing.
 
 The code is split the same way: `coding_agent/addons/skills/` (parse, catalog, install), `coding_agent/addons/plugins/` (manifest, marketplace, state, resolve, install) and `coding_agent/extensions/` (the root order, diagnostics and sources that both share). `symphony skills`, `symphony plugins` and the `/skills`, `/plugins` slash commands are thin layers over those public functions (`coding_agent/commands/`). The plugins package never imports or runs plugin code: it hands the addon roots of enabled plugins to `load_user_addons`.
@@ -1225,7 +1189,7 @@ One resolver (`extensions/roots.py`) orders every root, first match wins:
 1. `.symphony/` and `.agents/` in the workspace, then each parent up to the git root (nearest first)
 2. the Symphony home: `$SYMPHONY_HOME` or `~/.symphony`
 3. `~/.agents` (shared with Codex, Pi, OpenCode and Grok)
-4. skills bundled with Symphony
+4. skills and plugins bundled with Symphony
 
 Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/installed`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
 
@@ -1600,7 +1564,7 @@ counts instead of inventing them.
 
 ## Publishing packages to PyPI
 
-Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `symphony-server`. The workspace-only `symphony-browser` package is not included.
+Symphony's GitHub Actions workflows publish four distributions: `symphony-core`, `symphony-harness`, `symphony-code`, and `symphony-server`.
 
 ### One-time trusted-publisher setup
 
@@ -1625,7 +1589,7 @@ A pending publisher does not reserve the project name. PyPI creates the project 
    ```sh
    uv sync --locked --all-packages --dev
    uv run ruff check .
-   uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests browser_agent/tests
+   uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests
    uv build --package symphony-core -o dist
    uv build --package symphony-harness -o dist
    uv build --package symphony-code -o dist  # needs Node.js and npm for the web frontend

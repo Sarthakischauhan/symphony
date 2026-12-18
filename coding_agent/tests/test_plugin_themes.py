@@ -151,5 +151,5 @@ def test_a_bad_theme_file_is_a_diagnostic_of_resolve_not_a_failed_plugin(workspa
     root = plugin_tree(workspace / ".symphony" / "plugins" / "p", "p")
     (_themes_dir(root) / "broken.json").write_text("{", encoding="utf-8")
     found = resolve_plugins(workspace)
-    assert [item.name for item in found.plugins] == ["p"]
+    assert [item.name for item in found.plugins] == ["p", "build-verify"]
     assert [item.level for item in found.diagnostics] == ["error"]

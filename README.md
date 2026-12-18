@@ -49,6 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/inst
   can read and edit with `/learning`. Turn it off with `--no-learning`.
 - **Subagents.** The agent can hand bounded tasks to child agents. Watch or steer
   them with `Ctrl+G`.
+- **Build and verify.** Launch and test local web applications in a real headless browser. Inspect screenshots, exercise UI flows, and diagnose runtime errors with the bundled build-verify plugin. [Guide](docs/user-guide.md#build-and-verify-web-apps).
 - **MCP servers.** Connect stdio, streamable HTTP, or SSE servers with
   `symphony mcp add`, sign in with OAuth, and watch them in `/mcp`. The agent
   reaches every server through one `mcp` tool. [Guide](docs/user-guide.md#mcp-servers).
@@ -116,7 +117,6 @@ have nothing to do with code. Each layer is published on its own:
 | [`symphony-core`](docs/developer-guide.md#symphony-core) | `core_ai` | Provider adapters and one model-neutral streaming API |
 | [`symphony-harness`](docs/developer-guide.md#symphony-harness) | `core_harness` | The agent runtime: tool calling, subagents, context compaction, session persistence, run limits, add-on hooks, typed events |
 | [`symphony-code`](docs/developer-guide.md#symphony-code) | `coding_agent` | The coding agent, its workspace tools, sessions, and terminal UI |
-| [`symphony-browser`](docs/developer-guide.md#symphony-browser) | `browser_agent` | A browser-use agent *(source only)* |
 | [`core-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE *(source only)* |
 
 A tool-using agent in a few lines:
