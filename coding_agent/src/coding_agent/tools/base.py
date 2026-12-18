@@ -10,6 +10,8 @@ from typing import Annotated, Any, ClassVar, Dict, Type
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, ValidationError
 
+from coding_agent.sandbox.executor import Executor
+from coding_agent.sandbox.local import LocalExecutor
 from core_harness import Tool
 
 
@@ -31,15 +33,16 @@ class WorkspaceTool(Tool, ABC):
     name: str
     description: str
     args_model: ClassVar[Type[BaseModel]]
+    sandbox_ready: ClassVar[bool] = False
 
-    def __init__(self, workspace: str | Path, *, parallel: bool = False) -> None:
+    def __init__(self, workspace: str | Path | Executor, *, parallel: bool = False) -> None:
         """``parallel`` marks a read-only tool the harness may batch with others.
 
         The harness caps a batch at ``max_parallel_tool_calls``; tools that write
         or run commands must leave this ``False`` so they stay serial.
         """
-        self.workspace = Path(workspace).expanduser().resolve()
-        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.executor = workspace if isinstance(workspace, Executor) else LocalExecutor(workspace)
+        self.workspace = self.executor.workspace
         super().__init__(
             name=type(self).name,
             description=type(self).description,
@@ -54,10 +57,7 @@ class WorkspaceTool(Tool, ABC):
         stripped = path.strip()
         if not stripped:
             raise ValueError("path must be a non-empty string")
-        candidate = Path(stripped).expanduser()
-        if not candidate.is_absolute():
-            candidate = self.workspace / candidate
-        return candidate.resolve()
+        return self.executor.resolve(stripped)
 
     def parameters_schema(self) -> Dict[str, Any]:
         """JSON Schema for tool arguments. ``activity.verb`` and ``reason`` are required."""
@@ -128,7 +128,7 @@ class WorkspaceTool(Tool, ABC):
         accepts_sink = "sink" in run_signature.parameters
         validated = self.validate_args(**self.prepare_args(args))
         kwargs = {**validated.model_dump(), **({"sink": sink} if accepts_sink else {})}
-        if self.parallel and not inspect.iscoroutinefunction(self.run):
+        if (self.parallel or self.executor.isolated) and not inspect.iscoroutinefunction(self.run):
             # Parallel tools run off the event loop so a batch actually overlaps.
             result = await asyncio.to_thread(self.run, **kwargs)
         else:

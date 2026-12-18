@@ -64,6 +64,7 @@ def rpc_message(body: str) -> Optional[dict[str, Any]]:
 
 class WebSearchTool(WorkspaceTool):
     name = "web_search"
+    sandbox_ready = True
     description = (
         "Search the web for current documentation, API references, release notes, "
         "error messages, and other facts that are not in the workspace or may have "

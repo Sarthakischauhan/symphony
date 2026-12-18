@@ -12,7 +12,7 @@ from coding_agent.tui.transcript.scroll import ArtifactsScreen, TranscriptScroll
 from coding_agent.tui.welcome import Welcome
 
 if TYPE_CHECKING:
-    from coding_agent.tools.bash import Stream
+    from coding_agent.sandbox.executor import Stream
     from coding_agent.tui.widgets.call import (
         ToolCallSnapshot,
         ToolCallSummary,

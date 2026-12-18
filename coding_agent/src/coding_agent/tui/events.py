@@ -18,7 +18,7 @@ from coding_agent.tui.transcript import decision_text, preview_text
 from coding_agent.tui.widgets.call import ToolOutcome
 
 if TYPE_CHECKING:
-    from coding_agent.tools.bash import Stream
+    from coding_agent.sandbox.executor import Stream
 
 
 Phase = Literal["idle", "thinking", "streaming", "tool", "paused"]

@@ -5,14 +5,13 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
-import os
-import signal
 from types import TracebackType
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
 from coding_agent.config.config import BashConfig
+from coding_agent.sandbox.executor import Executor, Stream, decode_capped
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from core_harness import EventSink, current_tool_call_id
 
@@ -27,7 +26,6 @@ OUTPUT_FLUSH_SECONDS = 0.1
 # Most characters sent per event. A UI shows a tail, so when a burst exceeds
 # this only its newest lines are sent; the tool result is not affected.
 OUTPUT_EVENT_CHARS = 4096
-Stream: TypeAlias = Literal["stdout", "stderr"]
 
 
 class CommandFailed(RuntimeError):
@@ -91,6 +89,7 @@ class BashArgs(ToolArgsModel):
 
 class BashTool(WorkspaceTool):
     name = "bash"
+    sandbox_ready = True
     description = (
         "Run one shell command in a new process with cwd set to the working directory. "
         "Use it for tests, builds, linters, git, package managers, and other programs. "
@@ -110,7 +109,7 @@ class BashTool(WorkspaceTool):
     args_model = BashArgs
 
     def __init__(
-        self, workspace: str, *, config: BashConfig = DEFAULT_BASH_CONFIG, jobs: BashJobs | None = None
+        self, workspace: str | Executor, *, config: BashConfig = DEFAULT_BASH_CONFIG, jobs: BashJobs | None = None
     ) -> None:
         self.config = config
         self.jobs = jobs
@@ -143,41 +142,30 @@ class BashTool(WorkspaceTool):
             return "error: command must be a non-empty string"
         timeout = min(max(int(timeout), 1), self.config.max_timeout_seconds)
 
-        try:
-            proc = await asyncio.create_subprocess_shell(
-                command,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=self.workspace,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            return f"error: failed to run command: {exc}"
-
         tool_call_id = current_tool_call_id.get()
         live = OutputStream(sink, tool_call_id) if sink is not None and tool_call_id else None
         try:
             async with contextlib.AsyncExitStack() as stack:
                 if live is not None:
                     await stack.enter_async_context(live)
-                output, truncated, timed_out = await stream_output(
-                    proc,
+                result = await self.executor.run(
+                    command,
+                    self.workspace,
                     timeout,
+                    live.feed if live is not None else None,
                     max_output_bytes=self.config.max_output_bytes,
-                    live=live,
                 )
-        except asyncio.CancelledError:
-            await stop_process_group(proc)
-            raise
+        except OSError as exc:
+            return f"error: failed to run command: {exc}"
 
-        text = decode_capped(output, truncated, self.config.max_output_bytes)
-        if timed_out:
+        text = decode_capped(result.output, result.truncated, self.config.max_output_bytes)
+        if result.timed_out:
             prefix = f"timed out after {timeout}s"
             return f"{prefix}\n{text}".rstrip() if text else prefix
-        if proc.returncode is not None and tool_call_id:
-            self.exit_codes[tool_call_id] = proc.returncode
-        if proc.returncode not in (0, None):
-            raise CommandFailed(proc.returncode, text)
+        if result.exit_code is not None and tool_call_id:
+            self.exit_codes[tool_call_id] = result.exit_code
+        if result.exit_code not in (0, None):
+            raise CommandFailed(result.exit_code, text)
         return text or "(no output)"
 
     async def run_job(self, command: str, action: str, job_id: str, on_close: str = "notify") -> str:
@@ -190,21 +178,8 @@ class BashTool(WorkspaceTool):
         if not job_id:
             return f"error: job_id is required for action={action}"
         if action == "output":
-            return self.jobs.output(job_id, self.config.max_output_bytes)
+            return await self.jobs.output(job_id, self.config.max_output_bytes)
         return await self.jobs.stop(job_id)
-
-
-def decode_capped(output: bytes, truncated: bool, cap: int) -> str:
-    if truncated:
-        index = 0
-        while index < len(output) and output[index] & 0xC0 == 0x80:
-            index += 1
-        output = output[index:]
-    text = output.decode("utf-8", errors="replace").rstrip()
-    if not truncated:
-        return text
-    notice = f"...[earlier output truncated, showing last {cap} bytes]..."
-    return f"{notice}\n{text}" if text else notice
 
 
 class OutputStream:
@@ -283,78 +258,3 @@ class OutputStream:
                 if tail:
                     self.pending.append((stream, tail))
             await self.flush()
-
-
-async def stream_output(
-    proc: asyncio.subprocess.Process,
-    timeout: float,
-    *,
-    max_output_bytes: int,
-    live: OutputStream | None = None,
-) -> tuple[bytes, bool, bool]:
-    """Read stdout and stderr as they arrive into one buffer, in arrival order."""
-    pipes: tuple[tuple[Stream, asyncio.StreamReader | None], ...] = (("stdout", proc.stdout), ("stderr", proc.stderr))
-    readers = [(name, reader) for name, reader in pipes if reader is not None]
-    if not readers:
-        return b"", False, False
-
-    buf = bytearray()
-    truncated = False
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    reads: dict[asyncio.Task[bytes], Stream] = {}
-    sources = dict(readers)
-
-    def read(stream: Stream) -> None:
-        reads[asyncio.ensure_future(sources[stream].read(4096))] = stream
-
-    for name, _reader in readers:
-        read(name)
-    try:
-        while reads:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                await stop_process_group(proc)
-                return bytes(buf), truncated, True
-            done, _pending = await asyncio.wait(reads, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
-            if not done:
-                await stop_process_group(proc)
-                return bytes(buf), truncated, True
-            for task in done:
-                stream = reads.pop(task)
-                chunk = task.result()
-                if not chunk:
-                    continue
-                if live is not None:
-                    live.feed(chunk, stream)
-                buf.extend(chunk)
-                if len(buf) > max_output_bytes:
-                    truncated = True
-                    del buf[:-max_output_bytes]
-                read(stream)
-    finally:
-        for task in reads:
-            task.cancel()
-
-    remaining = deadline - loop.time()
-    try:
-        await asyncio.wait_for(proc.wait(), timeout=max(remaining, 0.01))
-    except TimeoutError:
-        await stop_process_group(proc)
-        return bytes(buf), truncated, True
-    return bytes(buf), truncated, False
-
-
-async def stop_process_group(proc: asyncio.subprocess.Process) -> None:
-    if proc.returncode is not None:
-        return
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
-            break
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=1.0)
-            return
-        except asyncio.TimeoutError:
-            continue
