@@ -1,6 +1,8 @@
 import asyncio
+import importlib.util
 import os
 import time
+from pathlib import Path
 
 import pytest
 from coding_agent.addons.approvals import ApprovalPolicy, SandboxApprovalPolicy
@@ -295,6 +297,20 @@ def test_sandbox_approvals_ask_only_for_effects_outside(tmp_path):
     assert policy.prompt_for(open_mode, "mcp", call)
     assert ApprovalPolicy(tmp_path).prompt_for(open_mode, "mcp", call) == ""
     assert policy.choices == ("Allow once", "Deny")
+
+
+def test_benchmark_script_reports_every_step(workspaces, service):
+    script = Path(__file__).resolve().parents[2] / "bench" / "sandbox.py"
+    spec = importlib.util.spec_from_file_location("sandbox_benchmark", script)
+    benchmark = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(benchmark)
+
+    found = asyncio.run(benchmark.measure(workspaces, "octo/demo", "bench"))
+
+    assert set(found) == set(benchmark.STEPS) and all(seconds > 0 for seconds in found.values())
+    assert service.paused == service.killed == ["sbx1"] and service.connected == ["sbx1"]
+    table = benchmark.report([found], repo="octo/demo", template="base")
+    assert all(step in table for step in benchmark.STEPS)
 
 
 @pytest.mark.skipif(os.environ.get("SYMPHONY_E2B_LIVE") != "1", reason="set SYMPHONY_E2B_LIVE=1 to use a real sandbox")
