@@ -22,7 +22,7 @@ def execute(path, code, maximum=None):
         model_id="test",
         system_prompt="",
         sink=sink,
-        tools=build_tools(path, config=ToolsConfig(codemode=True)),
+        tools=build_tools(path),
         config=HarnessConfig(max_tool_calls=maximum),
         addons=[approval],
     )
@@ -41,8 +41,9 @@ def execute(path, code, maximum=None):
     return call.result_status, run.messages[0].content, run.tools_started
 
 
-def test_opt_in(tmp_path):
-    assert "codemode" not in {tool.name for tool in build_tools(tmp_path)}
+def test_opt_out(tmp_path):
+    tools = build_tools(tmp_path, config=ToolsConfig(codemode=False))
+    assert "codemode" not in {tool.name for tool in tools}
 
 
 def test_parallel_reads_and_followup(tmp_path):

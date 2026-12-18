@@ -19,7 +19,6 @@ dev = [
     # Tests cover the TUI's Mermaid drawing, which ships in symphony-code[diagrams].
     "termaid>=0.9.0",
     "ruff>=0.15.0",
-    "pydantic-monty>=1.7.0,<2",
 ]
 
 [tool.pytest.ini_options]

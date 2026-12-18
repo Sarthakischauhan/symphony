@@ -388,7 +388,7 @@ The exact tool schemas and options are defined in the coding-agent source and ma
 
 ### Code Mode
 
-Code Mode is off by default. Install the `symphony-code[codemode]` extra with a matching harness release, or run `uv run --package symphony-code --extra codemode symphony` from this checkout. Merge `{"tools":{"codemode":true}}` into `~/.symphony/config.json` and restart.
+Code Mode is enabled by default and Monty is included with Symphony Code. To disable it, merge `{"tools":{"codemode":false}}` into `~/.symphony/config.json` and restart.
 
 The model can still call tools directly. For a multi-file task it can send one Python script in the `code` field of `codemode`. Monty supports a subset of Python with top-level `await` and selected standard library modules. The workspace's installed packages are unavailable.
 

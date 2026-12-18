@@ -33,7 +33,11 @@ mcp = MCP()
 
 class CodeModeArgs(ToolArgsModel):
     model_config = ConfigDict(str_strip_whitespace=False)
-    code: str = Field(min_length=1, max_length=64000)
+    code: str = Field(
+        min_length=1,
+        max_length=64000,
+        description="Python source with top-level await. Print or end with an expression.",
+    )
 
 
 class CodeModeTool(WorkspaceTool):
@@ -70,10 +74,7 @@ class CodeModeTool(WorkspaceTool):
         return await self.run(code=validated.code, activity=args["activity"])
 
     async def run(self, *, code: str, activity: dict[str, Any]) -> str:
-        try:
-            import pydantic_monty as monty
-        except ImportError as exc:
-            raise RuntimeError("Install symphony-code[codemode] to run Python Code Mode") from exc
+        import pydantic_monty as monty
 
         output = []
         size = 0

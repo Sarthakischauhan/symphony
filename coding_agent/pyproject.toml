@@ -15,6 +15,7 @@ dependencies = [
     # Symphony Web serves core_server's run routes.
     "symphony-server>=0.0.3",
     "pydantic>=2.12.0",
+    "pydantic-monty>=1.7.0,<2",
     "pillow>=10.0.0",
     # coding_agent.tls: stdlib HTTPS on uv-managed Pythons without a CA store.
     "certifi>=2024.2.2",
@@ -28,9 +29,6 @@ dependencies = [
 [project.optional-dependencies]
 # `symphony-code[diagrams]` draws ```mermaid fences in the TUI; without it they stay code blocks.
 diagrams = ["termaid>=0.9.0"]
-codemode = [
-    "pydantic-monty>=1.7.0,<2",
-]
 
 [project.urls]
 Homepage = "https://github.com/Sarthakischauhan/symphony"
