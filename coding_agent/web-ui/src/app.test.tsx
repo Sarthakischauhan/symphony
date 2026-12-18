@@ -193,8 +193,12 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   await act(async () =>
     source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
   );
+  // The SDK settles the composer immediately; the session reducer applies the
+  // same done frame on its next paint. Wait for both independently.
   await screen.findByRole("button", { name: "Send message" });
-  expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull(),
+  );
   expect(source.readyState).toBe(1);
   // A background subagent's output after the run still reaches the page.
   await act(async () =>

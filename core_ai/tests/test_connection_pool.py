@@ -1,6 +1,7 @@
 """Concurrent streams on one shared client each get their own connection."""
 
 import asyncio
+import os
 
 import httpcore
 import httpx
@@ -157,7 +158,7 @@ def test_requests_go_through_the_env_proxy(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_no_proxy_settings_use_the_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.lower(), raising=False)
+    for name in tuple(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
     assert isinstance(provider_client()._transport, PooledTransport)

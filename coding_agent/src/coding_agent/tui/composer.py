@@ -739,9 +739,11 @@ class ComposerSurface:
         self.call_after_refresh(self.run_agent, turn.content)
 
     def _begin_turn(self, row: Widget) -> None:
-        recap = getattr(self._agent, "turn_recap", None)
-        if recap is not None:
-            recap.cancel()
+        # Keep agent dependencies off the cold first-paint path.
+        from coding_agent.agent import CodingAgent
+
+        if isinstance(self._agent, CodingAgent):
+            self._agent.turn_recap.cancel()
         self._run_generation += 1
         self._escape_confirm_until = 0.0
         self.sink.reset_cancel()

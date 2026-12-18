@@ -425,7 +425,8 @@ class CommandManager:
         elif command == "usage":
             from coding_agent.tui.modals import UsageScreen
 
-            app.push_screen(UsageScreen())
+            model_id = app._ui_state.model_id or app.model_id or ""
+            app.push_screen(UsageScreen(model_id.split(":", 1)[0]))
         elif command == "context":
             await show_context(app)
         elif command == "session":

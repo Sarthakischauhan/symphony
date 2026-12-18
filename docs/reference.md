@@ -167,7 +167,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/model [id]` | List configured models or switch the active model |
 | `/login [name]` | Add or switch provider credentials (`/provider` remains an alias) |
 | `/perf` | View the latest observed run’s latency and prompt-cache usage |
-| `/usage` | View provider-reported subscription usage; press R to refresh |
+| `/usage` | View provider-reported account usage; Ctrl+R refreshes |
 | `/effort [level]` | Set model reasoning effort when supported |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
@@ -246,12 +246,30 @@ OpenAI, Anthropic, and Grok:
 Gemini, OpenRouter, Vercel AI Gateway, Ollama, and local servers stay API-key /
 endpoint based.
 
-`/usage` shows provider-reported usage. OpenAI and Anthropic use their subscription
-login. OpenRouter and Vercel use their API key and return spend or credit values,
-not quota percentages. Gemini, Grok, Ollama, and local providers do not expose an
-account usage endpoint to the configured credential. It fetches asynchronously,
-caches results for 60 seconds, and accepts R to refresh. Usage is not estimated
-from local tokens.
+`/usage` shows account-level usage reported by configured providers, not an
+estimate from local session tokens. Choose a provider with the left/right arrows;
+the current model's provider is selected first. Press Ctrl+R (or R outside the
+search field) to refresh, Esc to close, and use the up/down arrows to scroll.
+
+- **ChatGPT subscription:** plan, limit windows (including extra model pools),
+  reset times, credits, spend-limit status, token activity, weighted shares by
+  model/speed and surface, and lifetime activity. Press 1, 2, or 3 for today,
+  the past seven days, or calendar month (UTC). Model shares are relative
+  provider-reported usage weights, not token counts.
+- **Grok subscription:** current allowance and reset, usage by product,
+  purchased credit balance, pay-as-you-go spending and cap, and the plan name.
+  Team-managed accounts show the provider's usage page instead.
+- **Anthropic:** subscription allowance windows. **OpenRouter and Vercel:** API
+  key spend/credits, shown in dollars rather than quota percentages. Gemini,
+  Ollama, local servers, and OpenAI/Grok API keys do not have a subscription
+  usage report through their configured credential.
+
+Press / to filter ChatGPT models or Grok products by name; Enter returns focus
+to the scrollable report. Requests use the existing subscription login and
+are asynchronous, cached in memory per credential for 60 seconds, and never
+call an inference model. Some reports update daily. Missing or inaccessible
+fields remain unavailable; the subscription endpoints are unofficial and may
+change.
 
 ### Local providers
 

@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new PR revision supersedes its old test matrix. Main builds still finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Keep in sync with the publish workflows. uv itself is pinned here; the build backend
   # (uv_build) is pinned separately in each package's [build-system].
@@ -58,8 +63,40 @@ jobs:
         # Regenerate with `uv run python core_server/scripts/generate_openapi.py`.
         run: uv run --no-sync python core_server/scripts/generate_openapi.py --check
 
-  test:
+  test-shards:
+    name: test / ${{ matrix.suite }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Let every shard report failures independently.
+      fail-fast: false
+      matrix:
+        include:
+          - suite: core-ai
+            paths: core_ai/tests
+          - suite: core-harness
+            paths: core_harness/tests
+          - suite: core-server
+            paths: core_server/tests
+          - suite: coding-agent-1
+            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            shard: 1/4
+          - suite: coding-agent-2
+            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            shard: 2/4
+          - suite: coding-agent-3
+            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            shard: 3/4
+          - suite: coding-agent-4
+            paths: coding_agent/tests --ignore=coding_agent/tests/web
+            shard: 4/4
+          - suite: web-integration
+            paths: coding_agent/tests/web
+            frontend: true
+            chromium: true
+          - suite: browser-agent
+            paths: browser_agent/tests
+            chromium: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -70,42 +107,59 @@ jobs:
           enable-cache: true
 
       - name: Install workspace
-        # Installs every workspace package (the ones we publish included), so
-        # tests run against the built packages rather than only src/ on sys.path.
         run: uv sync --locked --all-packages --dev
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: matrix.frontend
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: coding_agent/web-ui/package-lock.json
 
       - name: Build the web frontend
-        # The web tests serve coding_agent/web-ui/dist, the source-checkout fallback.
+        if: matrix.frontend
+        # Build once before xdist workers start; no concurrent npm builds.
         working-directory: coding_agent/web-ui
         run: |
           npm ci
           npm run build
 
-      - name: Install Chromium for the browser agent
-        # The browser_agent end-to-end and snapshot tests drive a real page
-        # with the Chromium sandbox on. Ubuntu 24.04 blocks the unprivileged
-        # user namespaces that sandbox needs, so allow them on the runner
-        # rather than testing with --no-sandbox.
+      - name: Install Chromium for browser tests
+        if: matrix.chromium
+        # The browser tests exercise Chromium with the sandbox enabled.
         run: |
           uv run --no-sync playwright install --with-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run tests
-        # Most of the suite waits on Textual pilots, subprocesses and sockets rather
-        # than the CPU, so one xdist worker per vCPU cuts the wall time about 3x.
-        # worksteal keeps workers busy when a few long tests land on one of them;
-        # --durations keeps the slowest tests visible in the log.
-        run: uv run --no-sync pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests browser_agent/tests -n auto --dist worksteal --durations=15 --junitxml=/tmp/symphony-tests.xml
+        env:
+          TEST_PATHS: ${{ matrix.paths }}
+          TEST_SHARD: ${{ matrix.shard || '1/1' }}
+          PYTHONPATH: ${{ github.workspace }}/.github/scripts
+        # Interleave the coding-agent's collected test IDs across runners;
+        # worksteal balances the remaining tests on each runner's own CPUs.
+        # Dump thread stacks for slow/hung tests instead of waiting silently.
+        run: |
+          read -r -a paths <<< "$TEST_PATHS"
+          uv run --no-sync pytest "${paths[@]}" -p ci_shard --ci-shard "$TEST_SHARD" \
+            -n auto --dist worksteal --durations=15 -o faulthandler_timeout=90 \
+            --junitxml=/tmp/symphony-tests.xml
 
       - name: Annotate test failures
         if: failure()
         run: python .github/scripts/annotate-tests.py /tmp/symphony-tests.xml
+
+  # Keep the existing required CI / test check stable while the shards run
+  # independently. A failure, skip or cancellation cannot produce a green check.
+  test:
+    needs: test-shards
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every test shard to pass
+        env:
+          SHARD_RESULT: ${{ needs.test-shards.result }}
+        run: test "$SHARD_RESULT" = success
 
   web:
     runs-on: ubuntu-latest

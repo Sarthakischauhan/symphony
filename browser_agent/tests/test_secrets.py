@@ -36,7 +36,7 @@ def test_name_pattern_masks_unmarked_secrets_only() -> None:
     assert shown_value(_field("Search", value="")) == ""
 
 
-async def _snapshot() -> dict:
+async def _snapshot(url: str) -> dict:
     browser = PlaywrightBrowser()
     try:
         await browser.start()
@@ -46,7 +46,7 @@ async def _snapshot() -> dict:
             pytest.skip("Chromium is not installed")
         raise
     try:
-        session = await browser.open("https://example.com")
+        session = await browser.open(url)
         await session.page.set_content(LOGIN_HTML)
         observation = await session.observe()
         raw = await session.page.evaluate(_SNAPSHOT_JS, [MAX_ELEMENTS, MAX_OPTIONS, MAX_PAGE_TEXT])
@@ -55,8 +55,8 @@ async def _snapshot() -> dict:
     return {"observation": observation, "raw": raw}
 
 
-def test_snapshot_never_contains_a_secret_value() -> None:
-    snapshot = asyncio.run(_snapshot())
+def test_snapshot_never_contains_a_secret_value(local_page: str) -> None:
+    snapshot = asyncio.run(_snapshot(local_page))
     raw = str(snapshot["raw"])
     for secret in ("s3cret", "424242", "hunter2"):
         assert secret not in raw
