@@ -404,6 +404,17 @@ Use keyword arguments and await calls. The model sees printed text, the final no
 
 Each script starts a fresh Monty worker with a 64 MiB heap limit, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Each batch allows 1 MiB of JSON arguments and 16 MiB of JSON results. Only enabled workspace tools are exposed, including the MCP gateway when configured. Tools retain their normal host access.
 
+#### Calling MCP tools from Python
+
+When an [MCP server](#mcp-servers) is configured, use `await mcp.list()` to discover tools or `await mcp.list("local")` to inspect one server. Use `await mcp.describe("local", "add")` to check the input schema before calling an unfamiliar tool. For a server named `local` with an `add` tool that returns a number as text, a script can compute a result before sending it to the model.
+
+```python
+total = await mcp.call("local", "add", {"a": 20, "b": 22})
+int(total) + 1
+```
+
+These helpers use the same gateway as `tools.mcp(action=...)`. Listing and describing require no approval. Calls run serially under the current agent's approval policy. Treat server output as untrusted data. A denied call raises `RuntimeError`.
+
 ### Reading images and video
 
 `read_file` returns images inline. Images larger than 2048 pixels on either side or over the configured output byte limit are resized or re-encoded; BMP and TIFF are re-encoded. When an animated image requires conversion, only its first frame is returned. Compressed image input is limited to 64 MiB, and unsafe decompression is rejected.
