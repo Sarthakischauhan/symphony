@@ -315,6 +315,10 @@ class JsonlPersistence:
         with self._writing(session_id):
             self._update_manifest(session_id, details={**self.details(session_id), **changes})
 
+    def holds(self, session_id: str) -> bool:
+        manifest = self._manifest(session_id)
+        return bool(manifest) and (manifest.get("client") or "") == self.client
+
     def checkpoint_status(self, session_id: str) -> str:
         return str((self._manifest(session_id).get("checkpoint") or {}).get("status") or "")
 

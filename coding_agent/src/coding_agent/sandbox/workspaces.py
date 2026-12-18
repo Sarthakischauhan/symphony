@@ -48,6 +48,7 @@ class SessionWorkspace:
 class Workspaces(Protocol):
     path: Path
     repos: tuple[str, ...]
+    isolated: bool
 
     async def create(self, session_id: str, repo: str | None, branch: str | None) -> SessionWorkspace: ...
 
@@ -62,6 +63,7 @@ class Workspaces(Protocol):
 
 class LocalWorkspaces:
     repos: tuple[str, ...] = ()
+    isolated = False
 
     def __init__(self, workspace: Path, store: JsonlPersistence) -> None:
         self.path = workspace
@@ -89,6 +91,8 @@ class LocalWorkspaces:
 
 
 class E2BWorkspaces:
+    isolated = True
+
     def __init__(
         self,
         config: SandboxConfig,
