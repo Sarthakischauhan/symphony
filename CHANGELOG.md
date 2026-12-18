@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## 0.0.16
+
+Release: `symphony-code` and `symphony-harness` 0.0.16, `symphony-core` 0.0.13, and `symphony-server` 0.0.3.
+
 - MCP support through the official MCP Python SDK: stdio, streamable HTTP and legacy SSE servers from `mcp.servers` in `config.json` (the Claude Code `.mcp.json` shape), with `${VAR}` expansion and OAuth sign-in. One `mcp` tool lists, describes and calls server tools, behind an approval prompt matched as `mcp:<server>/<tool>`. `symphony mcp add|list|remove|enable|disable|login|logout`, the `/mcp` panel, `MCP server › tool` cards in the transcript, and the `mcp_status` event.
+- Session inbox and completion wakeups. A background `bash` job started with `on_close: "wake"`, and a finished background subagent, continue an idle session. Stopped and cancelled jobs do not.
+- Turn recaps: a short idle summary under the answer, saved with the session and kept out of the model history.
+- Account usage for ChatGPT and Grok subscriptions, shown in the TUI.
+- A bundled `background-jobs` skill for long shell commands.
+- Symphony Web: design tokens, workspace changes and files, a diff review modal, artifacts viewer, settings, context breakdown, and grouped work summaries.
+- Packages were restructured. Import from the module that defines a symbol; internal package `__init__` files no longer re-export.
 
 ## 0.0.15
 
