@@ -226,7 +226,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
 
     def _load_user_addons(self, reserved_names: Collection[str]) -> ExtensionSnapshot:
         publishers = {p.addon_root: (p.name, self.sink.emit) for p in self.plugins.plugins
-                      if p.scope == "bundled" and p.enabled and p.addon_root}
+                      if p.enabled and p.addon_root}
         return load_user_addons(reserved_names, plugin_roots=self.plugins.addon_roots, publishers=publishers)
 
     def reload_extensions(self) -> str:

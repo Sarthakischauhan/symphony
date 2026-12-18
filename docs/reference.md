@@ -600,10 +600,10 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
 - A cancelled or malformed permission outcome denies an approval.
 - Config options and slash commands are not exposed.
 
-### Bundled plugin events
+### Plugin events
 
-Bundled addons can call `await api.emit("browser.click", {"action": "click", "status": "started"})`. The loader binds the plugin name to its addon directory. The sink receives `plugin_event` with `plugin`, `topic` and `data`. Optional `run_id` and `tool_call_id` fields also appear at the envelope level. A topic cannot dispatch a harness lifecycle event. Other addon roots retain subscription access and receive a permission error if they try to publish.
+Any enabled plugin with a Python addon can call `await api.emit("browser.click", {"action": "click", "status": "started"})`. The loader binds the plugin name to its addon directory. The sink receives `plugin_event` with `plugin`, `topic` and `data`. Optional `run_id` and `tool_call_id` fields also appear at the envelope level. A topic cannot dispatch a harness lifecycle event. Standalone addons outside plugins retain subscription access and receive a permission error if they try to publish.
 
 The build-verify plugin sends `browser.<action>` with started, completed, failed or cancelled status. Web displays the latest action, passed assertions, diagnostic count and the latest explicit screenshot when its base64 JPEG fits 350,000 characters. Screenshots can contain sensitive page content. Use disposable test data. Live status resets on a new run. Publish screenshots as artifacts for durable evidence.
 
-A bundled plugin can include a `widget` in any event. For example, `await api.emit("tests.progress", {"widget": {"title": "Tests", "message": "Running", "busy": True, "detail": "12 of 20"}})`. Web keeps one widget per plugin until the next run. Each update replaces its text. Optional top-level `jpeg` holds a base64 preview and `widget.clear_image` removes a stale preview. The terminal uses `busy` for working text, `warning` for warnings and `notify` for transcript notices. Events without a widget do not change either UI.
+Any enabled plugin addon can include a `widget` in any event. For example, `await api.emit("tests.progress", {"widget": {"title": "Tests", "message": "Running", "busy": True, "detail": "12 of 20"}})`. Web keeps one widget per plugin until the next run. Each update replaces its text. Optional top-level `jpeg` holds a base64 preview and `widget.clear_image` removes a stale preview. The terminal uses `busy` for working text, `warning` for warnings and `notify` for transcript notices. Events without a widget do not change either UI.

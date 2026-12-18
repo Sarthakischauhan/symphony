@@ -126,3 +126,24 @@ def test_plugins_disabled_in_config_load_nothing(tmp_path: Path, workspace: Path
     agent.config.plugins.enabled = False
     agent.discover_extensions()
     assert agent.plugins.plugins == () and "demo:alpha" not in {s.name for s in agent.skill_registry.skills}
+
+
+def test_plugin_widgets_have_independent_namespaces(workspace: Path) -> None:
+    for root, name in [(workspace / ".symphony", "checks"), (symphony_dir(), "reports")]:
+        folder = addon_plugin_tree(root / "plugins" / name, name) / "addons"
+        (folder / "hello").rename(folder / name)
+        (folder / name / "addon.py").write_text(
+            "from core_harness import CommandSpec\n"
+            "def setup(api):\n"
+            "    async def show(text):\n"
+            "        await api.emit('progress', {'widget': {'title': 'Progress', 'message': text}})\n"
+            f"    api.register_command(CommandSpec('{name}', 'show', show))\n"
+        )
+    agent = _agent(workspace)
+    for name in ("checks", "reports"):
+        asyncio.run(agent.user_addons.run_command(name, name))
+    events = [e.payload for e in agent.sink.events if e.event_type == "plugin_event"]
+    assert [(e["plugin"], e["data"]["widget"]["message"]) for e in events] == [
+        ("checks", "checks"), ("reports", "reports"),
+    ]
+    asyncio.run(agent.shutdown())
