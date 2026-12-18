@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { api } from "./api";
 import type { ContextGauge, UsageBreakdown } from "./events";
 
@@ -36,15 +37,15 @@ type SessionContextReport = {
 };
 
 const ROLE_COLORS: Record<string, string> = {
-  system: "#8a8a93",
-  user: "#7aa2f7",
-  assistant: "#e0af68",
-  tool: "#73b888",
-  skills: "#bb9af7",
+  system: "var(--sym-ink-muted)",
+  user: "var(--sym-accent)",
+  assistant: "var(--sym-warning)",
+  tool: "var(--sym-success)",
+  skills: "var(--sym-purple)",
   schemas: "#e08b68",
-  input: "#7aa2f7",
-  output: "#e0af68",
-  reasoning: "#bb9af7",
+  input: "var(--sym-accent)",
+  output: "var(--sym-warning)",
+  reasoning: "var(--sym-purple)",
 };
 
 function buildCells(categories: ContextCategory[], limit: number): (string | null)[] {
@@ -134,7 +135,11 @@ export function ContextMeter({
     report?.available && typeof report.limit === "number" && report.limit > 0
       ? report.limit
       : context.limit;
-  const categories = liveCategories ?? (fallbackCategories.length ? fallbackCategories : [{ role: "user", label: "Conversation", tokens: modalUsed }]);
+  const categories =
+    liveCategories ??
+    (fallbackCategories.length
+      ? fallbackCategories
+      : [{ role: "user", label: "Conversation", tokens: modalUsed }]);
   const remaining = Math.max(modalLimit - modalUsed, 0);
   const pct = modalLimit > 0 ? (modalUsed / modalLimit) * 100 : 0;
   const cells = buildCells(categories, modalLimit);
@@ -201,74 +206,88 @@ export function ContextMeter({
               aria-label="Context"
             >
               <header className="context-modal-head">
-                <strong>Context</strong>
+                <div className="context-modal-title-group">
+                  <strong>Context</strong>
+                  <span className="context-modal-sub">
+                    {tokens(modalUsed)} of {tokens(modalLimit)} tokens used
+                  </span>
+                </div>
                 <button
                   type="button"
-                  className="context-modal-esc"
+                  className="context-modal-close"
+                  aria-label="Close context"
                   onClick={() => setOpen(false)}
                 >
-                  Esc
+                  <X size={15} />
                 </button>
               </header>
+
               <div className="context-modal-body">
-                <div className="context-modal-summary">
-                  <strong>~{modalUsed.toLocaleString()}</strong>
-                  <span className="context-modal-limit">
-                    {" "}
-                    / {modalLimit.toLocaleString()} tokens
-                  </span>
-                  <span className="context-modal-dot">·</span>
-                  <span className="context-modal-pct">{pct.toFixed(1)}%</span>
-                </div>
+                <div className="context-card">
+                  <div className="context-card-head">
+                    <span className="context-card-pct">{pct.toFixed(1)}% used</span>
+                    <span className="context-card-total">
+                      {modalUsed.toLocaleString()} / {modalLimit.toLocaleString()} tokens
+                    </span>
+                  </div>
 
-                <div
-                  className="context-grid"
-                  role="img"
-                  aria-label={`Context usage grid: ${pct.toFixed(1)}% used`}
-                >
-                  {cells.map((role, idx) => (
-                    <span
-                      key={idx}
-                      className="context-cell"
-                      data-filled={role ? "true" : "false"}
-                      style={
-                        role
-                          ? { background: ROLE_COLORS[role] ?? "var(--sym-accent)" }
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
-
-                <ul className="context-breakdown">
-                  {categories.map((cat) => (
-                    <li key={cat.role} className="context-breakdown-row">
+                  <div
+                    className="context-grid"
+                    role="img"
+                    aria-label={`Context usage grid: ${pct.toFixed(1)}% used`}
+                  >
+                    {cells.map((role, idx) => (
                       <span
-                        className="context-swatch"
-                        style={{
-                          background: ROLE_COLORS[cat.role] ?? "var(--sym-ink-muted)",
-                        }}
+                        key={idx}
+                        className="context-cell"
+                        data-filled={role ? "true" : "false"}
+                        style={
+                          role
+                            ? { background: ROLE_COLORS[role] ?? "var(--sym-accent)" }
+                            : undefined
+                        }
                       />
-                      <span className="context-breakdown-label">{cat.label}</span>
-                      <span className="context-breakdown-val">
-                        ~{cat.tokens.toLocaleString()}
+                    ))}
+                  </div>
+
+                  <ul className="context-breakdown">
+                    {categories.map((cat) => (
+                      <li key={cat.role} className="context-breakdown-row">
+                        <span className="context-breakdown-left">
+                          <span
+                            className="context-swatch"
+                            style={{
+                              background: ROLE_COLORS[cat.role] ?? "var(--sym-ink-muted)",
+                            }}
+                          />
+                          <span className="context-breakdown-label">{cat.label}</span>
+                        </span>
+                        <span className="context-breakdown-right">
+                          <span className="context-breakdown-val">
+                            {cat.tokens.toLocaleString()}
+                          </span>
+                          <span className="context-breakdown-pct">
+                            {modalLimit > 0 ? ((cat.tokens / modalLimit) * 100).toFixed(1) : "0.0"}%
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                    <li className="context-breakdown-row context-breakdown-remaining">
+                      <span className="context-breakdown-left">
+                        <span className="context-swatch context-swatch-empty" />
+                        <span className="context-breakdown-label">Remaining</span>
                       </span>
-                      <span className="context-breakdown-pct">
-                        · {modalLimit > 0 ? ((cat.tokens / modalLimit) * 100).toFixed(1) : "0.0"}%
+                      <span className="context-breakdown-right">
+                        <span className="context-breakdown-val">
+                          {remaining.toLocaleString()}
+                        </span>
+                        <span className="context-breakdown-pct">
+                          {modalLimit > 0 ? ((remaining / modalLimit) * 100).toFixed(1) : "0.0"}%
+                        </span>
                       </span>
                     </li>
-                  ))}
-                  <li className="context-breakdown-row context-breakdown-remaining">
-                    <span className="context-swatch context-swatch-empty" />
-                    <span className="context-breakdown-label">Remaining</span>
-                    <span className="context-breakdown-val">
-                      ~{remaining.toLocaleString()}
-                    </span>
-                    <span className="context-breakdown-pct">
-                      · {modalLimit > 0 ? ((remaining / modalLimit) * 100).toFixed(1) : "0.0"}%
-                    </span>
-                  </li>
-                </ul>
+                  </ul>
+                </div>
 
                 {loading && (
                   <p className="context-modal-note">Loading live breakdown…</p>
@@ -279,20 +298,18 @@ export function ContextMeter({
                     <div className="context-modal-section">
                       <div className="context-modal-section-head">
                         <span>Skills</span>
-                        <span>· {report.skills?.length ?? 0} listed</span>
+                        <span className="context-modal-count">
+                          {report.skills?.length ?? 0}
+                        </span>
                       </div>
                       {report.skills?.length ? (
-                        <ul className="context-modal-list">
+                        <div className="context-pill-list">
                           {report.skills.map((skill) => (
-                            <li key={skill}>
-                              <span
-                                className="context-swatch"
-                                style={{ background: ROLE_COLORS.skills }}
-                              />
-                              <span>{skill}</span>
-                            </li>
+                            <span key={skill} className="context-pill">
+                              {skill}
+                            </span>
                           ))}
-                        </ul>
+                        </div>
                       ) : (
                         <p className="context-modal-note">None listed</p>
                       )}
@@ -302,16 +319,17 @@ export function ContextMeter({
                       <div className="context-modal-section">
                         <div className="context-modal-section-head">
                           <span>Plugins</span>
-                          <span>· {report.plugins.length} enabled</span>
+                          <span className="context-modal-count">
+                            {report.plugins.length}
+                          </span>
                         </div>
-                        <ul className="context-modal-list">
+                        <div className="context-pill-list">
                           {report.plugins.map((plugin) => (
-                            <li key={plugin}>
-                              <span className="context-swatch context-swatch-empty" />
-                              <span>{plugin}</span>
-                            </li>
+                            <span key={plugin} className="context-pill">
+                              {plugin}
+                            </span>
                           ))}
-                        </ul>
+                        </div>
                       </div>
                     )}
 
