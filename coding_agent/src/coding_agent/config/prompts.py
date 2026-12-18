@@ -48,3 +48,10 @@ Final reply:
 - Do not ask the user questions or offer follow-ups like "want me to…".
 - Stop when the task is done or context is tight. Prefer a compact final note over another tool loop.
 """
+
+CODEMODE_GUIDANCE = (
+    "Prefer codemode when Python can choose the next tool call from earlier results, repeat an operation "
+    "across inputs, or filter and aggregate large results before you read them. For example, count matches "
+    "across files or filter paginated MCP results. Return only the evidence needed for the next decision. "
+    "Use direct tools for simple calls or when you need to reason between steps."
+)

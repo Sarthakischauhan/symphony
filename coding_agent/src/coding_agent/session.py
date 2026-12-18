@@ -21,6 +21,7 @@ from coding_agent.addons.skills.discovery import SkillSet
 from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
+from coding_agent.config.prompts import CODEMODE_GUIDANCE
 from coding_agent.mcp_client.manager import McpManager
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
@@ -113,10 +114,16 @@ class SessionRuntime:
             unavailable = set(child_profile.tools) - (set(self.harness.tools) - {"spawn_agent", "message_agent"})
             if unavailable:
                 raise ValueError(f"child profile requests unavailable tools: {', '.join(sorted(unavailable))}")
+        allowed = child_profile.tools if child_profile else None
+        prompt = self.config.harness.subagent_system_prompt
+        if "codemode" in self.harness.tools and (allowed is None or "codemode" in allowed):
+            prompt += "\n\n" + CODEMODE_GUIDANCE
+        if child_profile and child_profile.instructions:
+            prompt += "\n\n" + child_profile.instructions
         return ChildConfig(
             model_id=mid or None,
-            system_prompt=(self.config.harness.subagent_system_prompt + "\n\n" + child_profile.instructions) if child_profile and child_profile.instructions else None,
-            tool_names=child_profile.tools if child_profile else None,
+            system_prompt=prompt,
+            tool_names=allowed,
             max_turns=turns,
             sink=self.sink,
             addon_factory=self._child_addons,
@@ -263,8 +270,11 @@ class SessionRuntime:
 
     def apply_system_prompt(self) -> None:
         skills = self.skills.catalog.text if self.config.skills.enabled else ""
+        base = self.base_system_prompt
+        if "codemode" in self.harness.tools:
+            base += "\n\n" + CODEMODE_GUIDANCE
         self.harness.system_prompt = compose_system_prompt(
-            self.base_system_prompt,
+            base,
             self.config.personality,
             project=_project_instructions(self.workspace),
             skills=skills,

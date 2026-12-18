@@ -43,7 +43,9 @@ class CodeModeArgs(ToolArgsModel):
 class CodeModeTool(WorkspaceTool):
     name = "codemode"
     description = (
-        "Run restricted Python in Monty. Use await tools.read_file(path='README.md') etc. "
+        "Combine tool calls in one Python script to keep intermediate results out of model context. "
+        "Use for loops, dependent calls, filtering and aggregation. Run restricted Python in Monty. "
+        "Use await tools.read_file(path='README.md') etc. "
         "Use keyword arguments, activity is inherited. Import asyncio and use await asyncio.gather(...) "
         "for independent reads. Tool failures raise RuntimeError. Filter locally, use print() or a final "
         "expression for output. No direct file, network or package access. Earlier writes survive errors. "
