@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Awaitable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, List, Optional
 
@@ -18,14 +20,33 @@ if TYPE_CHECKING:
     from core_harness.loop import _Run
 
 
+NestedRunner = Callable[[list[ToolCall]], Awaitable[list[ToolResult]]]
+current_nested_runner: ContextVar[NestedRunner] = ContextVar("nested_runner")
+
+
 @dataclass
 class _ToolBatchState:
     limit_error: Optional[HarnessLimitExceeded] = None
 
 
 async def run_tools(run: _Run, calls: List[ToolCall]) -> None:
-    h = run.h
     state = _ToolBatchState()
+
+    async def nested(children: list[ToolCall]) -> list[ToolResult]:
+        return await _dispatch(run, children, state, record=False)
+
+    token = current_nested_runner.set(nested)
+    try:
+        await _dispatch(run, calls, state, record=True)
+    finally:
+        current_nested_runner.reset(token)
+    if state.limit_error is not None:
+        raise state.limit_error
+
+
+async def _dispatch(run: _Run, calls: list[ToolCall], state: _ToolBatchState, *, record: bool) -> list[ToolResult]:
+    h = run.h
+    outcomes = []
     slots = asyncio.Semaphore(h.config.max_parallel_tool_calls)
     for batch in _batches(calls, lambda call: getattr(h.tools.get(call.name), "parallel", False)):
         if len(batch) == 1:
@@ -40,10 +61,11 @@ async def run_tools(run: _Run, calls: List[ToolCall]) -> None:
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
         for call, result in zip(batch, results):
-            h.state.add_tool_message(run.messages, call, _bounded(run, result.for_model()))
+            outcomes.append(result)
+            if record:
+                h.state.add_tool_message(run.messages, call, _bounded(run, result.for_model()))
             await h.notify_addons("on_tool", tool_call=call, result=result)
-    if state.limit_error is not None:
-        raise state.limit_error
+    return outcomes
 
 
 async def _run_one_tool(run: _Run, call: ToolCall, state: _ToolBatchState) -> ToolResult:
