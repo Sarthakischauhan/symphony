@@ -9,7 +9,72 @@
   justify-content: flex-end;
 }
 .welcome {
-  padding-bottom: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: var(--space-4);
+}
+.welcome-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 11px 14px;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-md);
+  background: var(--bg-1);
+  color: var(--gray-1000);
+  font-size: var(--text-label-13);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.welcome-banner:hover {
+  border-color: var(--gray-600);
+}
+.welcome-banner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-md);
+  background: var(--bg-1);
+}
+.welcome-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.welcome-card-copy strong {
+  font-size: var(--text-label-13);
+  font-weight: var(--w-medium);
+  color: var(--gray-1000);
+}
+.welcome-card-copy span {
+  font-size: var(--text-label-12);
+  color: var(--gray-900);
+}
+.welcome-card-action {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--sym-radius-md);
+  background: transparent;
+  color: var(--gray-1000);
+  font-size: var(--text-label-13);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+}
+.welcome-card-action:hover {
+  background: var(--gray-100);
 }
 .welcome-title {
   margin: 0;
@@ -20,16 +85,69 @@
   color: var(--gray-1000);
 }
 
-/* Messages */
+/* Conversation rhythm: remove SDK's floating-composer dead space and tighten tool stacks. */
+.workspace .chat-messages {
+  padding: var(--space-5) var(--space-4) var(--space-4);
+}
+.workspace .chat-messages-inner {
+  gap: var(--sym-turn-gap);
+}
+.workspace .chat-message-content {
+  gap: 10px;
+}
+.workspace .chat-message-assistant[data-tool-only="true"] + .chat-message-assistant {
+  margin-top: calc(var(--sym-turn-gap) * -1 + 4px);
+}
+
+/* Messages — unified UI font, crisp balance on headings, quiet tool rows. */
 .workspace .chat-message-bubble {
   border: 0;
-  border-radius: var(--radius-surface);
+  border-radius: var(--sym-user-bubble-radius);
+  background: var(--sym-surface-elevated);
+  box-shadow: 0 0 0 1px var(--sym-border);
+  color: var(--sym-ink-primary);
+  transition: border-radius 150ms ease;
+}
+.workspace .chat-message-bubble[data-multiline="true"] {
+  border-radius: var(--sym-user-bubble-radius-multiline);
 }
 .workspace :is(.md-content-assistant, .md-content-user) {
   max-width: 68ch;
+  color: var(--sym-ink-primary);
+  font-family: var(--sym-font-ui);
 }
-.workspace .md-content-assistant :is(h1, h2, h3, strong) {
-  color: var(--gray-1000);
+.workspace .md-content-assistant :is(h1, h2, h3) {
+  color: var(--sym-ink-primary);
+  letter-spacing: -0.025em;
+  font-weight: var(--sym-weight-semibold);
+  text-wrap: balance;
+}
+.workspace .md-content-assistant strong {
+  color: var(--sym-ink-primary);
+  font-weight: var(--sym-weight-semibold);
+}
+.workspace .chat-tool-widget > summary {
+  color: var(--sym-ink-secondary);
+  font-family: var(--sym-font-ui);
+  font-size: var(--sym-fs-13);
+}
+.workspace .chat-tool-widget-title,
+.workspace .agent-tool-name,
+.workspace .chat-tool-widget-label,
+.workspace .chat-tool-widget-meta,
+.workspace .chat-tool-widget-status,
+.workspace .run-status-target {
+  font-family: var(--sym-font-ui);
+}
+.workspace .chat-tool-widget-title {
+  margin-right: auto;
+  color: var(--sym-ink-primary);
+  font-weight: var(--sym-weight-medium);
+}
+.workspace .chat-tool-widget-meta,
+.workspace .chat-tool-widget-status {
+  color: var(--sym-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 .workspace .md-inline-code {
   border-radius: var(--radius-control);
@@ -106,9 +224,9 @@
 }
 .chat-root
   .chat-message-content
-  > :is(.chat-widget, .agent-tool)
-  + :is(.chat-widget, .agent-tool) {
-  margin-top: -12px;
+  > :is(.chat-widget, .agent-tool, .chat-tool-widget)
+  + :is(.chat-widget, .agent-tool, .chat-tool-widget) {
+  margin-top: -6px;
 }
 .chat-root .agent-tool-state,
 .chat-root .chat-subagent-state,
@@ -158,9 +276,41 @@
 }
 .chat-root .chat-message-usage {
   margin: var(--space-2) 0 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-label-12);
-  color: var(--gray-900);
+  font-family: var(--font-sans);
+  font-size: var(--text-label-11);
+  color: var(--ink-3);
+}
+.turn-usage {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-sans);
+  font-size: var(--text-label-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.turn-usage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.turn-usage-ring {
+  width: 13px;
+  height: 13px;
+  transform: rotate(-90deg);
+  flex: 0 0 auto;
+}
+.turn-usage-ring circle {
+  fill: none;
+  stroke-width: 1.75;
+}
+.turn-usage-ring-track {
+  stroke: var(--border-strong);
+}
+.turn-usage-ring-fill {
+  stroke: var(--ink-2);
+  stroke-linecap: round;
 }
 
 /* Run status: "Working" plus the target and timer carry the state; no
@@ -173,6 +323,16 @@
 }
 /* The SDK's opacity pulses (thinking sparkle, running tool label, code
    loading). Motion that only decorates state is off; rotating spinners stay. */
+.chat-root .md-thinking-sparkle {
+  display: none;
+}
+.chat-root .md-thinking-body {
+  padding-left: 0;
+  color: var(--sym-ink-muted);
+}
+.chat-root .md-thinking > summary {
+  color: var(--sym-ink-muted);
+}
 .chat-root .md-thinking-pending .md-thinking-sparkle,
 .chat-root .chat-tool-widget[data-state="running"] .chat-tool-widget-label,
 .chat-root .chat-tool-row.is-pending .chat-tool-icon,
