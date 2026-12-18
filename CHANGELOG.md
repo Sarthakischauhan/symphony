@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.0.17
+
+Release: `symphony-code` and `symphony-harness` 0.0.17. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.
+
+- Code Mode is on by default. The model can send one Python script to `codemode` and Monty runs it, with top-level `await`, against the enabled workspace tools, including the MCP gateway. Each script gets a fresh worker, a 64 MiB heap, 60 seconds, 64 calls, and the usual tool approvals.
+- The harness routes nested tool calls through the existing tool runner, so Code Mode calls keep the same limits, approvals, and events as direct calls.
+
 ## 0.0.16
 
 Release: `symphony-code` and `symphony-harness` 0.0.16, `symphony-core` 0.0.13, and `symphony-server` 0.0.3.

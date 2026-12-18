@@ -1,6 +1,6 @@
 [project]
 name = "symphony-harness"
-version = "0.0.16"
+version = "0.0.17"
 description = "Symphony agent harness: provider-agnostic tool loop, control-plane events, run limits, and compaction (import as core_harness)"
 readme = "README.md"
 license = "MIT"
