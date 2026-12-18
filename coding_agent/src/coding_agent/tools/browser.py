@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Mapping
 
 from core_ai.content import image_part_from_bytes
+from core_harness.events import Emit
 from pydantic import ConfigDict, Field
 
 from coding_agent.browser_runtime import TIMEOUT_MS, BrowserRuntime, local_origin, safe_url
@@ -47,7 +48,8 @@ class BrowserTool(WorkspaceTool):
     )
     args_model = BrowserArgs
 
-    def __init__(self) -> None:
+    def __init__(self, emit: Emit | None = None) -> None:
+        self.emit = emit
         super().__init__(Path.cwd())
         self.runtime = BrowserRuntime()
         self.worker: ThreadPoolExecutor | None = None
@@ -89,13 +91,35 @@ class BrowserTool(WorkspaceTool):
         run_id = self.calls.get(current_tool_call_id.get(), "direct")
         if self.worker is None:
             self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="symphony-browser")
+        async def report(status: str, **extra: Any) -> None:
+            if self.emit:
+                await self.emit("browser." + action, {
+                    "run_id": run_id, "tool_call_id": current_tool_call_id.get(),
+                    "status": status, "action": action, **extra,
+                })
+
+        await report("started")
         try:
-            return await asyncio.get_running_loop().run_in_executor(
+            result = await asyncio.get_running_loop().run_in_executor(
                 self.worker, self.perform, run_id, action, url, role, name, selector, text, key, width, height,
             )
         except asyncio.CancelledError:
             self.runtime.install_abort.set()
+            await report("cancelled")
             raise
+        except Exception:
+            await report("failed")
+            raise
+        details: dict[str, Any] = {}
+        session = self.runtime.sessions.get(run_id)
+        if session:
+            details["diagnostics"] = len(session.log)
+        if action == "screenshot" and isinstance(result, list):
+            jpeg = result[1].get("data")
+            if jpeg and len(jpeg) <= 350000:
+                details["jpeg"] = jpeg
+        await report("completed", **details)
+        return result
 
     def perform(self, run_id: str, action: BrowserAction, url: str, role: str, name: str, selector: str,
                 text: str, key: str, width: int, height: int) -> Any:

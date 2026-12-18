@@ -9,7 +9,7 @@ _tool: BrowserTool | None = None
 
 def setup(api: ExtensionAPI) -> None:
     global _tool
-    _tool = BrowserTool()
+    _tool = BrowserTool(api.emit)
     api.register_tool(_tool)
     api.on("tool_execution_started", _tool.on_call_started)
     api.on("tool_execution_completed", _tool.on_call_completed)
