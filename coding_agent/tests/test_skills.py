@@ -55,7 +55,7 @@ def test_bundled_skills_all_load_with_a_valid_arg_contract():
     assert "addon-authoring" in {skill.name for skill in registry.skills}
     assert "pick-model" not in {skill.name for skill in registry.skills}
     assert diagnostics == ()
-    assert len(registry.skills) == 8
+    assert len(registry.skills) == 9
     for skill in registry.skills:
         for arg in skill.args:
             assert arg.description
