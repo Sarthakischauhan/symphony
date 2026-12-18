@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import httpx
 from core_ai.oauth.store import load_token
 from core_ai.providers.credentials import (
     configured_provider_ids,
@@ -14,7 +16,7 @@ from core_ai.providers.credentials import (
     provider_auth_preference,
 )
 from core_ai.quota import QuotaResult, quota_service
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from coding_agent.protocols.requests import git_branch
 from coding_agent.web.backend import CodingAgentBackend
@@ -38,6 +40,41 @@ IGNORED_DIRS = frozenset({
 MAX_TREE_ENTRIES = 600
 MAX_FILE_BYTES = 256 * 1024
 MAX_DIFF_BYTES = 512 * 1024
+LOGO_SLUG_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
+_LOGO_CACHE: dict[str, bytes] = {}
+
+
+def _logo_cache_dir() -> Path:
+    return Path.home() / ".symphony" / "cache" / "logos"
+
+
+async def _fetch_cached_logo(slug: str) -> bytes | None:
+    if slug in _LOGO_CACHE:
+        return _LOGO_CACHE[slug]
+    cache_path = _logo_cache_dir() / f"{slug}.svg"
+    try:
+        if cache_path.is_file():
+            data = cache_path.read_bytes()
+            if data:
+                _LOGO_CACHE[slug] = data
+                return data
+    except OSError:
+        pass
+    try:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+            resp = await client.get(f"https://models.dev/logos/{slug}.svg")
+        if resp.status_code != 200 or not resp.content:
+            return None
+        data = resp.content
+        _LOGO_CACHE[slug] = data
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_bytes(data)
+        except OSError:
+            pass
+        return data
+    except Exception:
+        return None
 
 
 def _run_git(workspace: Path, args: list[str]) -> str | None:
@@ -345,5 +382,19 @@ def create_workspace_router(backend: CodingAgentBackend) -> APIRouter:
             "plugins": plugins,
             "tool_count": len(schemas),
         }
+
+    @router.get("/api/logos/{provider}.svg")
+    async def provider_logo(provider: str) -> Response:
+        slug = provider.lower()
+        if not LOGO_SLUG_RE.match(slug):
+            raise HTTPException(status_code=400, detail="Invalid logo name")
+        data = await _fetch_cached_logo(slug)
+        if not data:
+            raise HTTPException(status_code=404, detail="Logo not found")
+        return Response(
+            content=data,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400, immutable"},
+        )
 
     return router

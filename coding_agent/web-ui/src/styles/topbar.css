@@ -108,7 +108,10 @@
 }
 /* The SDK's dark-mode filter misses catalog images with this class. */
 .chat-root[data-theme="dark"]
-  img.chat-provider-logo[src^="https://models.dev/logos/"] {
+  img.chat-provider-logo:is(
+    [src^="https://models.dev/logos/"],
+    [src*="/api/logos/"]
+  ) {
   filter: invert(1) contrast(1.05);
 }
 .model .chat-provider-logo {

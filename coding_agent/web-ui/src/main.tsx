@@ -27,7 +27,7 @@ import { ThreadPalette } from "./Palette";
 import { CircleAlert, Folder, GitBranch } from "lucide-react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ModelSync, defaultOf } from "./catalog";
+import { ModelSync, defaultOf, preloadCatalogLogos } from "./catalog";
 import { ChatRoot, MessageList } from "./MessageList";
 import { RightRail, type RailSection } from "./RightRail";
 import { Topbar } from "./Topbar";
@@ -198,6 +198,9 @@ export function App() {
     const el = scroller.current?.querySelector(`[data-turn-id="${rowId}"]`);
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [scroller]);
+  useEffect(() => {
+    preloadCatalogLogos(catalog);
+  }, [catalog]);
   useEffect(() => {
     const wrap = composerWrapRef.current;
     if (!wrap) return;
