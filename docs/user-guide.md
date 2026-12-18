@@ -372,6 +372,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 
 | Tool | Use |
 | --- | --- |
+| `codemode` | Combine workspace calls in JavaScript when [Code Mode](#code-mode) is enabled |
 | `read_file` | Read text or images, or sample video frames |
 | `write_file` | Create or replace a file |
 | `patch` | Apply a targeted text change |
@@ -384,6 +385,22 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
+
+### Code Mode
+
+Code Mode is off by default. Install the `symphony-code[codemode]` extra with a matching harness release, or run `uv run --package symphony-code --extra codemode symphony` from this checkout. Merge `{"tools":{"codemode":true}}` into `~/.symphony/config.json` and restart.
+
+The model can still call tools directly. For a multi-file task it can send one async JavaScript body like this in the `code` field of `codemode`.
+
+```js
+const paths = ["README.md", "coding_agent/README.md"];
+const files = await Promise.all(paths.map(path => tools.read_file({path})));
+return paths.filter((_, i) => files[i].includes("MCP"));
+```
+
+Only text emitted by `text(value)`, `console.log(value)`, the return value and errors go into the outer tool result. Individual calls still generate events and can appear in logs. Each call inherits the outer activity, counts against the run limit and goes through normal approvals. Use `Promise.allSettled` to handle partial failures. Await all calls. Writes completed before a failure persist.
+
+Each script starts a fresh QuickJS worker with a 64 MiB JS heap, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Requests to the host must fit a 1 MiB line and each batch of replies must fit 16 MiB. Only enabled workspace tools are exposed, including the MCP gateway when configured. The worker provides no direct filesystem, Node or network APIs. Tools retain their normal host access.
 
 ### Reading images and video
 
