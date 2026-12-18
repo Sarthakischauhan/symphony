@@ -10,6 +10,7 @@ from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.base import WorkspaceTool
 from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.codemode import CodeModeTool
 from coding_agent.tools.create_artifact import CreateArtifactTool
 from coding_agent.tools.delete_artifact import DeleteArtifactTool
 from coding_agent.tools.mcp_tool import McpTool
@@ -71,7 +72,10 @@ def build_tools(
     if mcp_manager is None or not getattr(mcp_manager, "enabled", False):
         skipped.add(McpTool)
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)
-    return [
+    tools = [
         tool_class(workspace, **configured.get(tool_class, {})).as_harness_tool()
         for tool_class in classes
     ]
+    if tools_config.codemode:
+        tools.append(CodeModeTool(workspace, tools))
+    return tools
