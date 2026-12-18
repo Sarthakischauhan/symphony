@@ -256,9 +256,9 @@ Older Symphony releases can reject settings written by a newer release, includin
 
 ### Tool approvals
 
-By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, and web searches. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
+By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, web searches, and MCP tool calls. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
 
-Patterns match the bash command or the file path. A web search is matched as `web_search:<query>`, so a bash rule such as `git *` never applies to a search. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt.
+Patterns match the bash command or the file path. A web search is matched as `web_search:<query>` and an MCP call as `mcp:<server>/<tool>`, so a bash rule such as `git *` never applies to either. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt.
 
 **Approvals are not a sandbox.** Bash and workspace tools execute with the current user's permissions; absolute paths are available. A bare `CoreHarness` has no approval policy. Review [Security](../SECURITY.md) before changing defaults or running unattended.
 
@@ -364,6 +364,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `patch` | Apply a targeted text change |
 | `search` | Find files and matching text |
 | `web_search` | Look up documentation and other pages on the web |
+| `mcp` | List, describe and call tools on your [MCP servers](#mcp-servers) (only when one is configured) |
 | `bash` | Run a shell command |
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
@@ -412,6 +413,39 @@ The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `
 - **Turn it off** with `"tools": {"web_search": {"enabled": false}}` in `~/.symphony/config.json`. The tool is then not offered to the model at all.
 
 The tool searches only. It does not fetch arbitrary URLs.
+
+### MCP servers
+
+Symphony connects to [Model Context Protocol](https://modelcontextprotocol.io) servers with the official MCP Python SDK, over **stdio**, **streamable HTTP**, and legacy **SSE**. The model reaches every server through one `mcp` tool: `list` shows the servers and their tools, `describe` returns one tool's input schema, and `call` runs it. Server schemas stay out of the system prompt, so adding servers does not grow every request.
+
+Add servers from the command line or under `mcp.servers` in `~/.symphony/config.json`. Entries use the same shape as Claude Code's `.mcp.json`:
+
+```sh
+symphony mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes
+symphony mcp add linear --url https://mcp.linear.app/mcp
+symphony mcp add search --url https://example.com/sse --transport sse --header "Authorization: Bearer ${SEARCH_TOKEN}"
+symphony mcp list            # connect to each server and show its state and tools
+```
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."], "env": {"LOG": "warn"}},
+      "linear": {"type": "http", "url": "https://mcp.linear.app/mcp"},
+      "search": {"type": "sse", "url": "https://example.com/sse", "headers": {"Authorization": "Bearer ${SEARCH_TOKEN}"}}
+    }
+  }
+}
+```
+
+- A `command` means stdio; a `url` means streamable HTTP unless `type` is `sse`. `${VAR}` and `${VAR:-default}` in `url`, `env` and `headers` expand from the environment when the server connects, so tokens can stay out of the file. A stdio server starts in the workspace unless `cwd` is set, and its stderr goes to `~/.symphony/mcp/logs/<name>.log`.
+- Per server: `enabled`, `tools` (offer only these tool names), `connect_timeout_seconds` (default 30), `timeout_seconds` per call (default 120), `oauth` and `oauth_scope`. `mcp.enabled: false` removes the tool and starts no server; `mcp.max_output_chars` caps a result (default 20,000).
+- **Signing in.** A remote server that answers 401 and offers OAuth shows as *needs sign-in*. Symphony never opens a browser on its own: press `l` on it in `/mcp`, run `/mcp login <name>`, or `symphony mcp login <name>`. The SDK runs discovery, dynamic client registration and PKCE; the redirect lands on `http://127.0.0.1:33418` (`mcp.oauth_callback_port`). Tokens are saved to `~/.symphony/mcp/auth/<name>.json` (mode 0600), refreshed by the SDK, and tied to the server URL. `symphony mcp logout <name>` forgets them. A server with its own `Authorization` header skips OAuth.
+- Servers connect in the background when the session starts. A server that fails or needs sign-in posts one notice in the transcript.
+- `/mcp` opens a panel with every server: its state, transport, tools (with read-only and destructive hints), and the error when it failed. `↑↓` select, `r` reconnects, `l` signs in, `x` signs out. `/mcp reconnect|login|logout <name>` do the same from the composer.
+- Each call shows as an `MCP server › tool` card with its arguments and result; open it for the full result, the arguments, the tool's input schema, and the raw call.
+- A call can change things in another system, so it asks first, like `bash` (listing and describing never ask). Rules match `mcp:<server>/<tool>`: `"allow": ["mcp:linear/list_*"]` skips the prompt for those tools and `"deny": ["mcp:github/*"]` blocks a server. `approvals.require_for_mcp: false` stops the prompt. Results are data from that server and can carry prompt injection.
 
 ### Add a tool to your agent
 
@@ -575,7 +609,7 @@ A `themes/` directory holds color themes: `*.json` in the Claude theme format, o
 
 ### What else is ignored
 
-Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. `symphony plugins list` and `/installed` show each skipped part and why. The plugin's skills and Symphony addon still load.
+Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. To use a plugin's MCP server, add it with `symphony mcp add` (see [MCP servers](#mcp-servers)). `symphony plugins list` and `/installed` show each skipped part and why. The plugin's skills and Symphony addon still load.
 
 ### Make one locally
 

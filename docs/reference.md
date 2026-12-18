@@ -61,6 +61,27 @@ symphony plugins marketplace add SOURCE | list | update [NAME] | remove NAME
 
 Details and what loads: [skills and plugins](developer-guide.md#skills-and-plugins).
 
+### `symphony mcp`
+
+Manage the [MCP servers](user-guide.md#mcp-servers) under `mcp.servers` in `config.json`. Nothing here loads the TUI.
+
+```sh
+symphony mcp list [--timeout SECONDS]
+symphony mcp add NAME [--env KEY=VALUE]... -- COMMAND [ARGS...]
+symphony mcp add NAME --url URL [--transport http|sse] [--header "KEY: VALUE"]... [--no-oauth]
+symphony mcp remove|enable|disable NAME
+symphony mcp login NAME [--timeout SECONDS]
+symphony mcp logout NAME
+```
+
+| Command | Action |
+| --- | --- |
+| `list` | Connect to every enabled server and print its state, error and tool names |
+| `add` | Add or replace a server: a stdio command after `--`, or a remote `--url` |
+| `remove`, `enable`, `disable` | Delete a server, or switch it on or off without deleting it |
+| `login` | Run the OAuth sign-in in your browser and save the tokens |
+| `logout` | Delete the saved OAuth tokens for a server |
+
 ### `symphony themes`
 
 List the themes your plugins provide and choose one. Choosing saves `theme` in `config.json`; Symphony applies it at the next start, or at once with `/theme`. See [themes](user-guide.md#themes).
@@ -171,6 +192,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/effort [level]` | Set model reasoning effort when supported |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
+| `/mcp [login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); with an action, run it on one server |
 | `/installed` | View installed skills (state and token cost) and plugins (enabled state, skipped parts, notices) |
 | `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
@@ -577,7 +599,7 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
   session instead.
 - Prompts are flattened to text. `text`, `resource_link`, and text
   `resource` blocks are read; images and audio are not.
-- `mcpServers` in `session/new` is ignored.
+- `mcpServers` in `session/new` is ignored. Servers from `mcp.servers` in `config.json` are available through the `mcp` tool.
 - Only the root agent is narrated. A subagent appears as the parent's
   `spawn_agent` tool call.
 - A question without choices (a free-text `ask_user`) cannot be expressed as

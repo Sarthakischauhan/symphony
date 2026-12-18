@@ -36,7 +36,7 @@ UNSUPPORTED: dict[str, str] = {
     "commands": "plugin slash commands are not supported",
     "hooks": "hooks are not supported; Symphony runs plugin code only as an addon",
     "automations": "automations are not supported",
-    "mcpServers": "MCP servers are not supported yet",
+    "mcpServers": "plugin MCP servers are not loaded; add them with symphony mcp add",
     "apps": "apps are not supported",
     "lspServers": "language servers are not supported",
     "outputStyles": "output styles are not supported",
