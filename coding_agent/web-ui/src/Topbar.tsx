@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { ProviderLogo } from "@sarchauhan/chat";
-import { Folder, GitBranch, Layers } from "lucide-react";
+import { Download, GitFork, Layers, PanelRight, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ContextMeter } from "./ContextMeter";
@@ -21,11 +21,14 @@ export const Topbar = memo(function Topbar({
   busy,
   forking,
   artifactsOpen,
+  railOpen,
   context,
   usage,
   onFork,
   onStop,
   onToggleArtifacts,
+  onToggleRail,
+  onExport,
   onResume,
 }: {
   workspace: Workspace | null;
@@ -40,11 +43,14 @@ export const Topbar = memo(function Topbar({
   busy: boolean;
   forking: boolean;
   artifactsOpen: boolean;
+  railOpen?: boolean;
   context: ContextGauge | null;
   usage: UsageBreakdown | null;
   onFork: () => void;
   onStop: () => void;
   onToggleArtifacts: () => void;
+  onToggleRail?: () => void;
+  onExport?: () => void;
   onResume: () => void;
 }) {
   const shown = modelParts(catalog, model);
@@ -52,30 +58,10 @@ export const Topbar = memo(function Topbar({
     <header className="topbar">
       <SidebarTrigger aria-label="Open session navigation" />
       <div className="topbar-title">
-        <span className="topbar-place" title={workspace?.path}>
-          {workspace ? (
-            <>
-              <span>
-                <Folder aria-hidden="true" />
-                {workspace.name}
-              </span>
-              {workspace.branch && (
-                <span>
-                  <GitBranch aria-hidden="true" />
-                  {workspace.branch}
-                </span>
-              )}
-            </>
-          ) : (
-            "symphony"
-          )}
-        </span>
-        <span className="title" title={selected || undefined}>
+        <span className="title" title={selected || workspace?.path || undefined}>
           {title}
         </span>
       </div>
-      {/* A live, connected session shows its context gauge; other
-          states keep a short plain-text status. */}
       {selected && !(owned && connected) && (
         <span
           className="status-badge"
@@ -85,38 +71,89 @@ export const Topbar = memo(function Topbar({
         </span>
       )}
       <ContextMeter context={context} usage={usage} />
-      {canFork && (
-        <Button variant="outline" size="sm" disabled={forking} onClick={onFork}>
-          Fork session
-        </Button>
-      )}
       {model && (
         <span className="model" title={model}>
           {shown.provider && <ProviderLogo provider={shown.provider} />}
           {shown.name}
         </span>
       )}
-      {selected && (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-pressed={artifactsOpen}
-          onClick={onToggleArtifacts}
-        >
-          <Layers aria-hidden="true" />
-          Artifacts
-        </Button>
-      )}
-      {owned && busy && (
-        <Button variant="outline" size="sm" onClick={onStop}>
-          Stop run
-        </Button>
-      )}
-      {selected && !owned && !locked && (
-        <Button size="sm" onClick={onResume}>
-          Resume session
-        </Button>
-      )}
+      <div className="topbar-actions">
+        {canFork && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn"
+            disabled={forking}
+            aria-label="Fork session"
+            title="Fork session"
+            onClick={onFork}
+          >
+            <GitFork size={14} />
+          </Button>
+        )}
+        {selected && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn"
+            aria-label="Artifacts"
+            title="Artifacts"
+            aria-pressed={artifactsOpen}
+            onClick={onToggleArtifacts}
+          >
+            <Layers size={14} aria-hidden="true" />
+          </Button>
+        )}
+        {onExport && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn"
+            aria-label="Export session as Markdown"
+            title="Export Markdown"
+            onClick={onExport}
+          >
+            <Download size={14} />
+          </Button>
+        )}
+        {owned && busy && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn topbar-stop-btn"
+            aria-label="Stop run"
+            title="Stop run"
+            onClick={onStop}
+          >
+            <Square size={13} />
+          </Button>
+        )}
+        {selected && !owned && !locked && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn"
+            aria-label="Resume session"
+            title="Resume session"
+            onClick={onResume}
+          >
+            <Play size={14} />
+          </Button>
+        )}
+        {onToggleRail && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 topbar-icon-btn"
+            aria-label={railOpen ? "Hide workspace inspector" : "Show workspace inspector"}
+            title="Toggle workspace inspector"
+            aria-pressed={railOpen}
+            onClick={onToggleRail}
+          >
+            <PanelRight size={15} />
+          </Button>
+        )}
+      </div>
     </header>
   );
 });

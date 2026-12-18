@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from "react";
-import { Plus, RefreshCw, Search, Star } from "lucide-react";
+import { Lock, MessageSquare, Plus, Radio, RefreshCw, Search, Star } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { SettingsDialog, type Preferences } from "./Settings";
+import type { ContextGauge, UsageBreakdown } from "./events";
 import type { Workspace } from "./frames";
 
 export type Session = {
@@ -30,6 +31,10 @@ export type Session = {
 type Props = {
   workspace?: Workspace | null;
   defaultModel?: string;
+  activeModel?: string;
+  context?: ContextGauge | null;
+  usage?: UsageBreakdown | null;
+  messageCount?: number;
   preferences: Preferences;
   onPreferencesChange: (preferences: Preferences) => void;
   sessions: Session[];
@@ -100,6 +105,10 @@ function meta(session: Session) {
 export const SessionSidebar = memo(function SessionSidebar({
   workspace,
   defaultModel,
+  activeModel,
+  context,
+  usage,
+  messageCount,
   preferences,
   onPreferencesChange,
   sessions,
@@ -210,16 +219,26 @@ export const SessionSidebar = memo(function SessionSidebar({
                       }}
                     >
                       <span
-                        className="session-status"
+                        className="session-icon"
                         data-status={
                           session.active
                             ? session.owned
                               ? "web"
                               : "locked"
-                            : undefined
+                            : "idle"
                         }
                         aria-hidden="true"
-                      />
+                      >
+                        {session.active ? (
+                          session.owned ? (
+                            <Radio size={13} />
+                          ) : (
+                            <Lock size={13} />
+                          )
+                        ) : (
+                          <MessageSquare size={13} />
+                        )}
+                      </span>
                       <span className="session-copy">
                         <span className="session-title">{title}</span>
                         <span className="session-meta">{meta(session)}</span>
@@ -248,6 +267,11 @@ export const SessionSidebar = memo(function SessionSidebar({
             <SettingsDialog
               workspace={workspace}
               defaultModel={defaultModel}
+              activeModel={activeModel}
+              context={context}
+              usage={usage}
+              sessionCount={sessions.length}
+              messageCount={messageCount}
               preferences={preferences}
               onPreferencesChange={onPreferencesChange}
               pinned={pins.length}
