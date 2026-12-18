@@ -24,13 +24,20 @@ def test_browser_refresh_streaming_and_approval(web):
     from playwright.sync_api import expect, sync_playwright
 
     with sync_playwright() as playwright:
-        chromium = shutil.which("chromium") or shutil.which("chromium-browser")
-        if chromium is None:
-            chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-            chromium = str(chrome) if chrome.is_file() else None
-        if chromium is None:
-            pytest.skip("chromium or Google Chrome is required for the browser test")
-        browser = playwright.chromium.launch(executable_path=chromium, chromium_sandbox=True)
+        # CI installs Playwright's own Chromium cache, not necessarily a
+        # chromium binary on PATH. Prefer it so the integration test actually runs.
+        if Path(playwright.chromium.executable_path).is_file():
+            browser = playwright.chromium.launch(chromium_sandbox=True)
+        else:
+            chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+            if chromium is None:
+                chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+                chromium = str(chrome) if chrome.is_file() else None
+            if chromium is None:
+                if os.environ.get("CI"):
+                    pytest.fail("CI must install Playwright Chromium")
+                pytest.skip("chromium or Google Chrome is required for the browser test")
+            browser = playwright.chromium.launch(executable_path=chromium, chromium_sandbox=True)
         # Catalog logos follow the theme: inverted in dark, untouched in light.
         logo = '.chat-model-row img.chat-provider-logo'
 

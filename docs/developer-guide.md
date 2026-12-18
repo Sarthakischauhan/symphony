@@ -834,7 +834,12 @@ Emitted by the harness after every terminal run (`run_completed`,
 `run_cancelled`, `run_limit_exceeded`, `run_failed`) so consumers can always
 read `duration_ms` without reconstructing clocks. The coding-agent learning
 add-on may emit a later `run_summary` with a non-empty `summary` (shown as
-**summary so far** in the TUI).
+**summary so far** in the TUI). The interactive coding agent may also emit
+a display-only recap with `kind: "turn_recap"`, `label: "Turn recap"`, a
+non-empty `summary` of at most 400 characters, and `message_index` (the
+zero-based saved transcript position). It shares the completed run's identity;
+it is not a new turn or a message sent back to the model. The recap worker
+lives in the coding agent and is cancelled when a new foreground run starts.
 
 ```json
 {

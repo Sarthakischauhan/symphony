@@ -57,7 +57,7 @@ class ScriptedChat(BaseProvider):
         yield StreamEvent(type="done")
 
 
-async def _run_page():
+async def _run_page(url: str):
     browser = PlaywrightBrowser()
     try:
         await browser.start()
@@ -69,7 +69,7 @@ async def _run_page():
     registry = ModelRegistry()
     registry.register("fake", ScriptedChat())
     try:
-        session = await browser.open("https://example.com")
+        session = await browser.open(url)
         await session.page.set_content(PAGE_HTML)
         agent = BrowserAgent(registry=registry, model_id="fake:chat", max_steps=6)
         return await agent.run("Search for travel and report the price.", session)
@@ -77,8 +77,8 @@ async def _run_page():
         await browser.stop()
 
 
-def test_chromium_page_from_harness_tool_calls() -> None:
-    result = asyncio.run(_run_page())
+def test_chromium_page_from_harness_tool_calls(local_page: str) -> None:
+    result = asyncio.run(_run_page(local_page))
     assert result.status == "done", result.message
     assert result.output_text == "The Alps Guide costs $18."
 

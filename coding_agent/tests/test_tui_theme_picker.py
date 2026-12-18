@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 from pathlib import Path
 from typing import Awaitable, Callable, Iterator
 
 import pytest
+from textual.color import Color
 from textual.pilot import Pilot
 from textual.widgets import OptionList
 
@@ -18,9 +20,16 @@ from coding_agent.config.paths import user_theme_path
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.modals import ThemePickerScreen
-from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.theme import publish_theme
-from coding_agent.tui.theme import load_theme, packaged_theme_path
+from coding_agent.tui.theme import (
+    SYMPHONY_COLORS,
+    ThemePalette,
+    base_palette,
+    load_theme,
+    packaged_theme_path,
+    publish_theme,
+    textual_color,
+)
+from coding_agent.tui.transcript import RunSummary
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"
 DEFAULT_BACKGROUND = "#0A0A0A"
@@ -178,5 +187,85 @@ def test_the_users_theme_toml_wins_over_the_picked_theme_and_the_picker_says_so(
         await pilot.press("down")
         await pilot.pause()
         assert SYMPHONY_COLORS["background"] == DEFAULT_BACKGROUND
+
+    drive(workspace, scenario)
+
+
+def assert_recap_palette(recap: RunSummary) -> None:
+    heading, body = recap.content.renderables
+    assert heading.plain == "Turn recap"
+    assert heading.style == f"bold {SYMPHONY_COLORS['accent']}"
+    assert body.plain == "Changed [bold] paths and ran tests."
+    assert body.style == SYMPHONY_COLORS["subtext"]
+    assert recap.styles.background == Color.parse(textual_color(SYMPHONY_COLORS["surface"]))
+    assert recap.styles.border_left == ("solid", Color.parse(textual_color(SYMPHONY_COLORS["accent"])))
+    assert recap.size.height >= 2
+
+
+def test_recap_recolors_during_theme_preview_and_cancel(workspace: Path) -> None:
+    async def scenario(app: CodingAgentApp, pilot: Pilot[None]) -> None:
+        app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        recap = app.query_one(RunSummary)
+        assert_recap_palette(recap)
+        await app._command_manager.run("/theme")
+        await pilot.pause()
+        await pilot.press("down")
+        await pilot.pause()
+        assert SYMPHONY_COLORS["accent"] == "#ffb86c"
+        assert_recap_palette(recap)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert SYMPHONY_COLORS["background"] == DEFAULT_BACKGROUND
+        assert_recap_palette(recap)
+
+    drive(workspace, scenario)
+
+
+@pytest.mark.parametrize("base", ["light", "dark-ansi", "light-ansi"])
+def test_recap_uses_light_and_terminal_palettes(workspace: Path, base: str) -> None:
+    async def scenario(app: CodingAgentApp, pilot: Pilot[None]) -> None:
+        app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        recap = app.query_one(RunSummary)
+        app.show_theme(ThemePalette(base, base_palette(base), base.endswith("-ansi")))
+        await pilot.pause()
+        assert app.ansi_color == base.endswith("-ansi")
+        assert_recap_palette(recap)
+        # New cards also use the active palette.
+        app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        assert len(app.query(RunSummary)) == 2
+        for card in app.query(RunSummary):
+            assert_recap_palette(card)
+
+    drive(workspace, scenario)
+
+
+def test_recap_keeps_theme_overrides_and_supports_older_theme_files(workspace: Path) -> None:
+    theme_file = user_theme_path()
+    theme_file.parent.mkdir(parents=True, exist_ok=True)
+    custom = packaged_theme_path().read_text(encoding="utf-8").replace(
+        'accent = "#A371F7"', 'accent = "#ff00ff"'
+    ).replace("gutter = 3", "gutter = 5").replace("inset-wide = 2", "inset-wide = 4")
+    theme_file.write_text(custom, encoding="utf-8")
+
+    async def scenario(app: CodingAgentApp, pilot: Pilot[None]) -> None:
+        app.show_theme(None)
+        app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        recap = app.query_one(RunSummary)
+        assert_recap_palette(recap)
+        assert recap.styles.margin.left == 5
+        assert recap.styles.padding.left == 4
+        # Simulate a pre-recap user theme reloaded during the same session.
+        older = re.sub(r"\.turn-recap \{[^}]*\}", "", custom).replace("#ff00ff", "#ffa500")
+        theme_file.write_text(older, encoding="utf-8")
+        app._reload_theme_if_changed()
+        await pilot.pause()
+        assert SYMPHONY_COLORS["accent"] == "#ffa500"
+        assert_recap_palette(recap)
+        assert recap.styles.margin.left == 5
+        assert recap.styles.padding.left == 4
 
     drive(workspace, scenario)

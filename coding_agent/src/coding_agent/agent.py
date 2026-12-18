@@ -25,6 +25,7 @@ from core_harness import SubagentAddon
 from core_harness import ContextReport, build_context_report, estimate_prompt_tokens
 
 from coding_agent.addons.approvals import ApprovalAddon
+from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.learning.addon import LearningAddon, SessionMemoryAddon
 from coding_agent.addons.compaction.addon import ai_compaction_from_config
 from coding_agent.config.config import (
@@ -227,6 +228,7 @@ class CodingAgent(ChildThreads):
             self.tools[:] = [tool for tool in self.tools if tool.name in allowed]
         self._unsubscribe_addons = self.sink.subscribe(self.user_addons.on_event)
         self._active_runs = 0
+        self.turn_recap = TurnRecap(registry)
         self.apply_system_prompt()
 
     async def _mcp_changed(self, servers: list[dict[str, Any]]) -> None:
@@ -284,6 +286,7 @@ class CodingAgent(ChildThreads):
         return notice
 
     def dispose_user_addons(self) -> None:
+        self.turn_recap.cancel()
         self._unsubscribe_addons()
         self.user_addons.dispose()
 
@@ -332,6 +335,7 @@ class CodingAgent(ChildThreads):
         return store.session_costs(session_id) if store is not None else {}
 
     def bind_session(self, session_id: str) -> None:
+        self.turn_recap.cancel()
         self.session_id = session_id
         self.harness.session_id = session_id
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
@@ -362,6 +366,7 @@ class CodingAgent(ChildThreads):
         self._active_runs += 1
         self.start_mcp()
         try:
+            await self.turn_recap.stop()
             return await self._run_turns(user_input, conversation=conversation, session_id=session_id)
         finally:
             self._active_runs -= 1
@@ -369,6 +374,30 @@ class CodingAgent(ChildThreads):
                 self.user_addons.reload_pending = False
                 notice = self.reload_user_addons()
                 await self.sink.emit(ControlPlaneEventType.CONFIG_CHANGED, {"addons": notice})
+
+    def schedule_turn_recap(self, result: HarnessResult, *, idle: Callable[[], bool]) -> None:
+        """Interactive clients request a recap only after the foreground run returns."""
+        if not self.config.recap_enabled:
+            return
+        session_id = self.session_id
+
+        def can_recap() -> bool:
+            return (self.session_id == session_id and not self._active_runs
+                    and not self.harness.running and idle())
+
+        async def emit(event_type: str, payload: dict) -> None:
+            # Anchor history replay to an exact transcript position, not answer text
+            # (which can repeat or survive a compaction).
+            if self.session_store is not None:
+                count = await asyncio.to_thread(self.session_store.transcript_message_count, session_id)
+                if count:
+                    payload = {**payload, "message_index": count - 1}
+            if can_recap():
+                await self.harness.emit(event_type, payload)
+
+        self.turn_recap.schedule(
+            result, model_id=self.harness.model_id, idle=can_recap, emit=emit,
+        )
 
     async def _run_turns(
         self,
@@ -438,6 +467,7 @@ class CodingAgent(ChildThreads):
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
+        await self.turn_recap.stop()
         await self.mcp.aclose()
         await self.harness.inbox.close()
         await self.shutdown_learning()
@@ -446,6 +476,7 @@ class CodingAgent(ChildThreads):
             self.inbox_store.close()
 
     async def compact_conversation(self) -> tuple[int, int]:
+        await self.turn_recap.stop()
         state = self.harness.state
         if state.compactor is None:
             raise RuntimeError("No compactor is mounted on the harness.")

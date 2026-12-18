@@ -282,6 +282,8 @@ class CodingAgentConfig(BaseModel):
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     compaction: CompactionConfig = Field(default_factory=CompactionConfig)
+    # Interactive, display-only turn recap; independent of memory capture.
+    recap_enabled: bool = True
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
