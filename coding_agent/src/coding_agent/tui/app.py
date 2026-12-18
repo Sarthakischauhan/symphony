@@ -47,7 +47,7 @@ from coding_agent.tui.theme import (
     selected_palette,
     theme_signature,
 )
-from coding_agent.tui.transcript import AssistantMessage, TranscriptScroll, TranscriptSkeleton
+from coding_agent.tui.transcript import AssistantMessage, RunSummary, TranscriptScroll, TranscriptSkeleton
 from coding_agent.tui.welcome import Welcome, WelcomeSummary
 from core_ai import has_configured_provider
 
@@ -126,6 +126,8 @@ class ThemeSurface:
         self.stylesheet.reparse()
         for screen in self.screen_stack:
             self.stylesheet.update(screen)
+            for summary in screen.query(RunSummary):
+                summary.refresh_theme()
             from coding_agent.tui.tool_views import ToolCallModal
 
             if isinstance(screen, ToolCallModal):
