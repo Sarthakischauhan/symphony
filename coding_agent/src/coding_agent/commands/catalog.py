@@ -141,6 +141,7 @@ SLASH_COMMANDS = (
     SlashCommand("theme", "Preview and switch the color theme", "[name]"),
     SlashCommand("effort", "Set model reasoning effort", "[level]"),
     SlashCommand("login", "Sign in or add a model provider", "[name]"),
+    SlashCommand("codemode", "See when to use Python Code Mode and which tools are available"),
     SlashCommand("perf", "View latest run latency and prompt-cache usage"),
     SlashCommand("usage", "View provider subscription usage"),
     SlashCommand("new", "Start a fresh conversation"),
