@@ -110,3 +110,83 @@ def test_usage_failure_replaces_skeleton_and_refresh_retries(monkeypatch, tmp_pa
             assert "42% used" in str(app.screen.query_one("#usage-results", Static).render())
 
     asyncio.run(run())
+
+
+def test_subscription_dashboard_navigation_filter_and_theme(monkeypatch, tmp_path):
+    from textual.widgets import Input
+    from coding_agent.tui.theme import ThemePalette, base_palette, load_theme, packaged_theme_path, publish_theme
+    from core_ai.quota_details import DailyTokens, DailyWeights, SubscriptionDetails, TokenActivity, UsageShare
+
+    today = datetime.now(timezone.utc).date()
+    calls = []
+
+    async def fetch(provider, *, refresh=False):
+        calls.append((provider, refresh))
+        if provider == "openai":
+            return QuotaResult(provider, (QuotaWindow("Codex · 5 hour", 30),), details=SubscriptionDetails(
+                plan="Pro", credit_balance="15", activity=TokenActivity(
+                    account="Example", as_of=today, lifetime_tokens=999_000, daily=(DailyTokens(today, 20_000),)),
+                breakdown=(DailyWeights(today, (("model-a", 3), ("model-b", 1)), (("CLI", 4),)),)))
+        return QuotaResult(provider, (QuotaWindow("Weekly allowance", 45),), details=SubscriptionDetails(
+            plan="SuperGrok", products=(UsageShare("Grok Build", 18), UsageShare("Grok Chat", 27)),
+            prepaid_usd=5, on_demand_used_usd=0))
+
+    monkeypatch.setattr("coding_agent.tui.modals.configured_provider_ids", lambda: ("openai", "grok"))
+    monkeypatch.setattr("coding_agent.tui.modals.quota_service.get", fetch)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def run():
+        async with app.run_test(size=(84, 30)) as pilot:
+            app.push_screen(UsageScreen("openai"))
+            await pilot.pause()
+
+            def content():
+                return app.screen.query_one("#usage-results", Static).content
+
+            assert "ChatGPT" in content().plain and "model-a" in content().plain
+            await pilot.press("1")
+            await pilot.pause()
+            assert "Today (UTC)" in content().plain
+            assert "20,000" in content().plain
+            await pilot.press("slash")
+            await pilot.pause()
+            field = app.screen.query_one("#usage-search", Input)
+            assert field.has_focus
+            field.value = "model-b"
+            await pilot.pause()
+            assert "model-b" in content().plain and "model-a" not in content().plain
+            await pilot.press("enter", "right")
+            await pilot.pause()
+            assert "SuperGrok" in content().plain
+            assert "Grok Build" in content().plain and "$5.00" in content().plain
+            assert field.value == ""
+            assert not app.screen.query_one("#usage-period").display
+            app.show_theme(ThemePalette("light", base_palette("light"), False))
+            await pilot.pause()
+            assert any(span.style == SYMPHONY_COLORS["accent"] for span in content().spans)
+            app.show_theme(ThemePalette("terminal", base_palette("dark-ansi"), True))
+            await pilot.pause()
+            assert any(span.style == SYMPHONY_COLORS["accent"] for span in content().spans)
+            await pilot.press("ctrl+r")
+            await pilot.pause()
+            assert calls.count(("grok", True)) == 1
+            assert "Grok Build" in content().plain
+            await pilot.press("escape")
+            await pilot.pause()
+            assert not isinstance(app.screen, UsageScreen)
+
+    try:
+        asyncio.run(run())
+    finally:
+        publish_theme(load_theme(packaged_theme_path()))
+
+
+def test_usage_reports_unknown_and_over_limit_without_fake_money():
+    from core_ai.quota_details import SubscriptionDetails
+
+    result = QuotaResult("grok", (QuotaWindow("Plan allowance", 125),),
+                         details=SubscriptionDetails(plan="SuperGrok"))
+    text = UsageScreen._format([result]).plain
+    assert "125% used · 0% left" in text
+    assert "Bought credits left: Not reported" in text
+    assert "$125" not in text

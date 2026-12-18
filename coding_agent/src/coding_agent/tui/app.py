@@ -128,9 +128,10 @@ class ThemeSurface:
             self.stylesheet.update(screen)
             for summary in screen.query(RunSummary):
                 summary.refresh_theme()
+            from coding_agent.tui.modals import UsageScreen
             from coding_agent.tui.tool_views import ToolCallModal
 
-            if isinstance(screen, ToolCallModal):
+            if isinstance(screen, (ToolCallModal, UsageScreen)):
                 screen.restyle()
         self.refresh(repaint=True, layout=True)
         for topbar in self.query(TopBar):
