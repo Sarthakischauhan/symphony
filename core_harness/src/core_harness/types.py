@@ -211,6 +211,7 @@ class ControlPlaneEventType(str, Enum):
     INBOX_ITEM_RECEIVED = "inbox_item_received"
     INBOX_WAKE_SUPPRESSED = "inbox_wake_suppressed"
     INBOX_FAILED = "inbox_failed"
+    MCP_STATUS = "mcp_status"
 
 
 class ControlPlaneEvent(BaseModel):

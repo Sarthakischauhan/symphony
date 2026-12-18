@@ -54,6 +54,7 @@ from core_harness import EMPTY_SNAPSHOT, ExtensionSnapshot
 from coding_agent.widget_fields import EventFields
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.toolset import build_tools
+from coding_agent.mcp_client.manager import McpManager
 
 
 _PROJECT_INSTRUCTION_BYTES = 8_000
@@ -156,6 +157,9 @@ class CodingAgent(ChildThreads):
             sessions_dir() / "jobs",
             max_seconds=self.config.tools.bash.max_background_seconds,
         )
+        self.mcp = McpManager(
+            self.config.mcp, workspace=self.workspace, on_change=self._mcp_changed,
+        )
         self.tools = tools if tools is not None else build_tools(
             self.workspace,
             config=self.config.tools,
@@ -163,6 +167,7 @@ class CodingAgent(ChildThreads):
             unattended=self.unattended,
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
+            mcp_manager=self.mcp,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -223,6 +228,13 @@ class CodingAgent(ChildThreads):
         self._unsubscribe_addons = self.sink.subscribe(self.user_addons.on_event)
         self._active_runs = 0
         self.apply_system_prompt()
+
+    async def _mcp_changed(self, servers: list[dict[str, Any]]) -> None:
+        await self.sink.emit(ControlPlaneEventType.MCP_STATUS, {"servers": servers})
+
+    def start_mcp(self) -> None:
+        """Connect to the configured MCP servers in the background (idempotent)."""
+        self.mcp.start()
 
     def discover_extensions(self) -> None:
         self.plugins = (
@@ -348,6 +360,7 @@ class CodingAgent(ChildThreads):
         session_id: Optional[str] = None,
     ) -> HarnessResult:
         self._active_runs += 1
+        self.start_mcp()
         try:
             return await self._run_turns(user_input, conversation=conversation, session_id=session_id)
         finally:
@@ -425,6 +438,7 @@ class CodingAgent(ChildThreads):
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
+        await self.mcp.aclose()
         await self.harness.inbox.close()
         await self.shutdown_learning()
         await self.registry.aclose()

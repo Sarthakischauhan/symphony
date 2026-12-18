@@ -33,8 +33,11 @@ class ApprovalConfig(BaseModel):
     require_for_overwrite: bool = True
     require_for_broad_patch: bool = True
     require_for_web_search: bool = True
+    # Ask before each ``mcp`` call (listing and describing tools never asks).
+    require_for_mcp: bool = True
     # fnmatch patterns on the bash command, on the path for write_file /
-    # patch / generate_image, or on ``web_search:<query>`` for a web search.
+    # patch / generate_image, on ``web_search:<query>`` for a web search, or
+    # on ``mcp:<server>/<tool>`` for an MCP tool call.
     # deny wins over every mode, including unattended.
     allow: list[str] = Field(default_factory=list)
     deny: list[str] = Field(default_factory=list)
@@ -81,6 +84,85 @@ class ToolsConfig(BaseModel):
     read_file: ReadFileConfig = Field(default_factory=ReadFileConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
+
+
+MCP_SERVER_NAME = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+McpTransport = Literal["stdio", "sse", "http"]
+_TRANSPORT_ALIASES = {"streamable-http": "http", "streamable_http": "http", "streamableHttp": "http"}
+
+
+class McpServerConfig(BaseModel):
+    """One MCP server, in the shape Claude Code's ``.mcp.json`` uses.
+
+    ``command`` (with ``args``, ``env``, ``cwd``) starts a stdio server; ``url``
+    reaches a remote one over ``http`` (streamable HTTP, the default for a URL)
+    or legacy ``sse``. ``${VAR}`` in ``env``, ``headers`` and ``url`` expands
+    from the environment when the server connects.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: McpTransport | None = None
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    cwd: str | None = None
+    url: str | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    # Remote servers only: answer a 401 with the MCP OAuth flow (discovery,
+    # dynamic registration, PKCE). Tokens are stored under ~/.symphony/mcp/auth.
+    oauth: bool = True
+    oauth_scope: str | None = None
+    enabled: bool = True
+    # Only these tool names are offered; None offers every tool the server lists.
+    tools: list[str] | None = None
+    connect_timeout_seconds: int = Field(default=30, ge=1)
+    timeout_seconds: int = Field(default=120, ge=1)
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def _transport_alias(cls, value: Any) -> Any:
+        return _TRANSPORT_ALIASES.get(value, value) if isinstance(value, str) else value
+
+    @property
+    def transport(self) -> McpTransport:
+        if self.type is not None:
+            return self.type
+        return "stdio" if self.command else "http"
+
+    def check(self) -> None:
+        if self.transport == "stdio" and not (self.command or "").strip():
+            raise ValueError("a stdio MCP server needs a command")
+        if self.transport in {"sse", "http"} and not (self.url or "").strip():
+            raise ValueError(f"an {self.transport} MCP server needs a url")
+
+
+class McpConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # False removes the mcp tool and starts no server.
+    enabled: bool = True
+    servers: dict[str, McpServerConfig] = Field(default_factory=dict)
+    max_output_chars: int = Field(default=20000, ge=1)
+    # Local port the OAuth redirect lands on; registered with each server's
+    # authorization server, so changing it means signing in again.
+    oauth_callback_port: int = Field(default=33418, ge=1, le=65535)
+
+    @field_validator("servers")
+    @classmethod
+    def _valid_servers(cls, servers: dict[str, McpServerConfig]) -> dict[str, McpServerConfig]:
+        import re
+
+        for name, server in servers.items():
+            if not re.match(MCP_SERVER_NAME, name):
+                raise ValueError(
+                    f"MCP server name {name!r} must be letters, digits, '-' or '_' (max 64)"
+                )
+            try:
+                server.check()
+            except ValueError as exc:
+                raise ValueError(f"mcp.servers.{name}: {exc}") from None
+        return servers
 
 
 # Reasoning models spend hidden reasoning tokens from the same output budget
@@ -203,6 +285,7 @@ class CodingAgentConfig(BaseModel):
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
+    mcp: McpConfig = Field(default_factory=McpConfig)
     last_model: str | None = None
     # Default "direct" inserts that catalog segment. null = stock prompt only.
     personality: str | None = "direct"
@@ -351,6 +434,8 @@ __all__ = [
     "CompactionConfig",
     "LEARNING_MIN_OUTPUT_TOKENS",
     "LearningConfig",
+    "McpConfig",
+    "McpServerConfig",
     "PluginsConfig",
     "ReadFileConfig",
     "SPAWN_SETTINGS_NAME",
