@@ -9,6 +9,7 @@ from core_ai.content import text_from_content
 from core_ai.types import Message, StreamEvent
 
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
+from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
 
 Turn = list[tuple[str, dict]]
 
@@ -40,6 +41,10 @@ class ScriptedRegistry:
         del model_id, tools, kwargs
         if messages and messages[0].content == COMPACTION_SYSTEM_PROMPT:
             yield StreamEvent(type="text_delta", delta="- summary of dropped turns")
+            yield StreamEvent(type="done")
+            return
+        if messages and messages[0].content == RECAP_SYSTEM_PROMPT:
+            yield StreamEvent(type="text_delta", delta="Scripted turn recap.")
             yield StreamEvent(type="done")
             return
         self.calls.append(list(messages))
