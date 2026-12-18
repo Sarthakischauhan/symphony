@@ -51,6 +51,12 @@ it("hides the gauge without a limit and shows reasoning only when reported", () 
   expect(meter.getAttribute("data-level")).toBe("critical");
   expect(meter.textContent).toContain("Reasoning8.4k");
   expect(meter.textContent).not.toContain("Output");
+
+  fireEvent.click(meter);
+  expect(screen.getByRole("dialog", { name: "Context" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /Context usage grid/i })).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull();
 });
 
 const session = (id: string, first: string): Session => ({

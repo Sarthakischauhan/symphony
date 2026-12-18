@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from coding_agent.protocols.requests import git_branch
 from coding_agent.web.backend import CodingAgentBackend
+from core_harness import estimate_text_tokens
 
 IGNORED_DIRS = frozenset({
     ".git",
@@ -305,6 +307,43 @@ def create_workspace_router(backend: CodingAgentBackend) -> APIRouter:
             "path": candidate.relative_to(root).as_posix(),
             "size": size,
             "content": raw.decode("utf-8", errors="replace"),
+        }
+
+    @router.get("/api/sessions/{session_id}/context")
+    async def session_context(session_id: str) -> dict[str, Any]:
+        live = backend.sessions.get(session_id)
+        if live is None:
+            return {"available": False}
+        agent = live.agent
+        report = await agent.context_report()
+        catalog = agent.skills.catalog
+        skills_enabled = agent.config.skills.enabled
+        skills = [entry.skill.name for entry in catalog.entries if entry.line] if skills_enabled else []
+        skill_tokens = catalog.tokens if skills_enabled else 0
+        plugins = [plugin.name for plugin in agent.plugins.plugins if plugin.enabled]
+        schemas = agent.harness.tool_schemas()
+        tool_tokens = estimate_text_tokens(json.dumps(schemas, ensure_ascii=False)) if schemas else 0
+        system_tokens = next((bucket.tokens for bucket in report.buckets if bucket.role == "system"), 0)
+        clamped_skills = min(skill_tokens, system_tokens)
+        categories = [
+            {
+                "role": bucket.role,
+                "label": bucket.label,
+                "tokens": bucket.tokens - clamped_skills if bucket.role == "system" else bucket.tokens,
+            }
+            for bucket in report.buckets
+        ]
+        categories.append({"role": "skills", "label": "Skills", "tokens": clamped_skills})
+        categories.append({"role": "schemas", "label": "Tool schemas", "tokens": tool_tokens})
+        used = report.stored_tokens + tool_tokens
+        return {
+            "available": True,
+            "used": used,
+            "limit": report.context_limit,
+            "categories": categories,
+            "skills": skills,
+            "plugins": plugins,
+            "tool_count": len(schemas),
         }
 
     return router

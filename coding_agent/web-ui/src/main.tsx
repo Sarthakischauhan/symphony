@@ -17,6 +17,7 @@ import "@sarchauhan/chat/styles.css";
 import "./style.css";
 import { api, withToken } from "./api";
 import { ApprovalCard } from "./Approval";
+import { ContextMeter } from "./ContextMeter";
 import { DiffModal } from "./DiffModal";
 import { type State } from "./events";
 import { isToolPart } from "@sarchauhan/protocol";
@@ -271,8 +272,6 @@ export function App() {
                 forking={forking}
                 artifactsOpen={artifactsOpen}
                 railOpen={railOpen}
-                context={state.context}
-                usage={state.usage}
                 onFork={onFork}
                 onStop={onStop}
                 onToggleArtifacts={onToggleArtifacts}
@@ -408,19 +407,28 @@ export function App() {
                         }
                       />
                     </ChatContextProvider>
-                    {workspace && (
+                    {(workspace || state.context?.limit) && (
                       <div className="composer-status-line">
                         <span className="composer-status-left">
-                          {workspace.branch && (
+                          {workspace?.branch && (
                             <span className="composer-status-item">
                               <GitBranch size={12} aria-hidden="true" />
                               {workspace.branch}
                             </span>
                           )}
-                          <span className="composer-status-item">
-                            <Folder size={12} aria-hidden="true" />
-                            {workspace.name}
-                          </span>
+                          {workspace?.name && (
+                            <span className="composer-status-item">
+                              <Folder size={12} aria-hidden="true" />
+                              {workspace.name}
+                            </span>
+                          )}
+                        </span>
+                        <span className="composer-status-right">
+                          <ContextMeter
+                            context={state.context}
+                            usage={state.usage}
+                            sessionId={selected}
+                          />
                         </span>
                       </div>
                     )}

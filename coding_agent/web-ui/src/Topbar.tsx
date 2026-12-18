@@ -3,9 +3,7 @@ import { ProviderLogo } from "@sarchauhan/chat";
 import { Download, GitFork, Layers, PanelRight, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { ContextMeter } from "./ContextMeter";
 import { modelParts, type Catalog } from "./catalog";
-import type { ContextGauge, UsageBreakdown } from "./events";
 import type { Workspace } from "./frames";
 
 export const Topbar = memo(function Topbar({
@@ -22,8 +20,6 @@ export const Topbar = memo(function Topbar({
   forking,
   artifactsOpen,
   railOpen,
-  context,
-  usage,
   onFork,
   onStop,
   onToggleArtifacts,
@@ -44,8 +40,6 @@ export const Topbar = memo(function Topbar({
   forking: boolean;
   artifactsOpen: boolean;
   railOpen?: boolean;
-  context: ContextGauge | null;
-  usage: UsageBreakdown | null;
   onFork: () => void;
   onStop: () => void;
   onToggleArtifacts: () => void;
@@ -70,7 +64,6 @@ export const Topbar = memo(function Topbar({
           {owned ? "reconnecting…" : locked ? "read only" : "history"}
         </span>
       )}
-      <ContextMeter context={context} usage={usage} />
       {model && (
         <span className="model" title={model}>
           {shown.provider && <ProviderLogo provider={shown.provider} />}
