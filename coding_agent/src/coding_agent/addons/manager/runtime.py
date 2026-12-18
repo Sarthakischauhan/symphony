@@ -11,11 +11,10 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable, Collection, Mapping
 
-from core_harness import AddonFailure, dispatch_event, dispose_addons
-
 from coding_agent.addons.manager.bridge import AddonSurface, build_surface
 from coding_agent.addons.manager.discovery import load_user_addons
 from coding_agent.addons.manager.tool_changes import tool_change_notice
+from core_harness import AddonFailure, dispatch_event, dispose_addons
 
 Loader = Callable[[Collection[str]], Any]
 

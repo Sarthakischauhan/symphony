@@ -9,9 +9,7 @@ import uuid
 from pathlib import Path
 
 import uvicorn
-
 from coding_agent.web.server import SHUTDOWN_GRACE_SECONDS, Server, create_app
-
 
 # A 1x1 PNG.
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

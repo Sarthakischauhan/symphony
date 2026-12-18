@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from core_ai import ModelInfo, get_model, list_models
 from coding_agent.config.personalities import load_personalities
+from core_ai import ModelInfo, get_model, list_models
 
 
 @dataclass(frozen=True)

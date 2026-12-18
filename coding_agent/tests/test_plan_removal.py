@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import pytest
-
-from coding_agent import CodingAgent
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from scripted_registry import ScriptedRegistry
+
+from coding_agent import CodingAgent
 
 
 def test_agent_has_one_workflow_and_keeps_approval_gate(tmp_path: Path) -> None:

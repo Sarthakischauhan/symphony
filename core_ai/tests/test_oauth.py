@@ -8,7 +8,6 @@ import time
 
 import httpx
 import pytest
-
 from core_ai.oauth.anthropic import (
     exchange_anthropic_code,
     looks_like_setup_token,
@@ -34,8 +33,12 @@ from core_ai.oauth.xai import (
     request_device_code,
 )
 from core_ai.providers.anthropic import AnthropicProvider
-from core_ai.providers.catalog import configured_provider_ids, provider_is_configured, get_provider
-from core_ai.providers.defaults import build_default_registry
+from core_ai.providers.credentials import (
+    configured_provider_ids,
+    get_provider,
+    provider_is_configured,
+)
+from core_ai.providers.factory import build_default_registry
 from core_ai.providers.grok import GrokProvider
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message

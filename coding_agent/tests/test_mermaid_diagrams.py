@@ -6,11 +6,10 @@ from functools import cache
 from importlib.metadata import requires
 
 import pytest
-from rich.console import Console
-
 from coding_agent.tui import mermaid
 from coding_agent.tui.mermaid import render_mermaid
 from coding_agent.tui.transcript import render_markdown
+from rich.console import Console
 
 REPLY = "Flow:\n\n```mermaid\ngraph LR\n  A --> B\n```\n\nDone."
 TWO_FENCES = REPLY + "\n\n```mermaid\ngraph TB\n  C --> D\n```\n"

@@ -7,14 +7,15 @@ from typing import Any
 
 import pytest
 from core_ai.types import Message, StreamEvent
+
 from core_harness import (
     Addon,
     ChildConfig,
     CompactionAddon,
     CoreHarness,
+    EventSink,
     HarnessConfig,
     KeepSystemRecentCompactor,
-    EventSink,
     NullPersistence,
     PersistenceAddon,
     SubagentAddon,

@@ -1,5 +1,4 @@
 import pytest
-
 from core_ai.models.discovery import parse_models
 
 

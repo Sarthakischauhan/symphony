@@ -1,4 +1,4 @@
-"""Sarvam AI voice models: realtime speech-to-text, plus TTS and STT."""
+from __future__ import annotations
 
 from core_ai.voice.sarvam.realtime import (
     SARVAM_BASE_URL,

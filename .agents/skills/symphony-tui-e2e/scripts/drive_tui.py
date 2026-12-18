@@ -119,11 +119,12 @@ def publish_html_player(
 def child_subagent(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI and inject only a deterministic provider."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
-    from coding_agent import CodingAgent
-    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
     from scripted_registry import ScriptedRegistry, first_user_text
+
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
 
     class Registry(ScriptedRegistry):
         def __init__(self):
@@ -168,12 +169,14 @@ RECAPS = (
 
 def child_recap(workspace: Path, log: Path) -> None:
     import asyncio
-    from coding_agent.agent import CodingAgent
-    from coding_agent import agent as agent_module
+
     from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+    from coding_agent.agent import CodingAgent
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
     from core_ai.types import StreamEvent
+
+    from coding_agent import agent as agent_module
 
     (workspace / "parser.py").write_text("def parse(text):\n    return text.strip()\n")
 
@@ -243,11 +246,11 @@ def child_usage(workspace: Path, log: Path) -> None:
     from datetime import datetime, timedelta, timezone
 
     import httpx
-
     from coding_agent.tui import modals
     from coding_agent.tui.app import CodingAgentApp
-    from core_ai import quota
     from core_ai.oauth.types import OAuthToken
+
+    from core_ai import quota
 
     now = datetime.now(timezone.utc)
     today = now.date().isoformat()
@@ -300,14 +303,15 @@ def child_usage(workspace: Path, log: Path) -> None:
 
 def child_wake(workspace: Path, log: Path) -> None:
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
-    from coding_agent import CodingAgent
-    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.content import text_from_content
     from core_ai.models import list_models
     from core_ai.types import StreamEvent
-    from core_harness import parse_envelope
     from scripted_registry import ScriptedRegistry, first_user_text
+
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
+    from core_harness import parse_envelope
 
     class Registry(ScriptedRegistry):
         def __init__(self):
@@ -350,11 +354,12 @@ def child_wake(workspace: Path, log: Path) -> None:
 def child_mcp(workspace: Path, log: Path) -> None:
     """The unmodified TUI with real MCP servers from config.json and a scripted model."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
-    from coding_agent import CodingAgent
-    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
     from scripted_registry import ScriptedRegistry, first_user_text
+
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
 
     class Registry(ScriptedRegistry):
         def __init__(self):
@@ -391,11 +396,12 @@ def child_mcp(workspace: Path, log: Path) -> None:
 def child_dynamic_models(workspace: Path, log: Path) -> None:
     """Launch the unmodified TUI with real live models.dev background discovery."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
-    from coding_agent import CodingAgent
-    from coding_agent import agent as agent_module
     from coding_agent.tui import app as tui_app
     from core_ai.models import get_model, list_models, unregister_model
     from scripted_registry import ScriptedRegistry, first_user_text
+
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
 
     # Remove target latest models before launch so the run proves live
     # https://models.dev/api.json discovery registers them at runtime.

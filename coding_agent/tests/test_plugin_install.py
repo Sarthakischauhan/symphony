@@ -6,14 +6,13 @@ import json
 from pathlib import Path
 
 import pytest
-
+from coding_agent.addons.plugins.install import install_plugin, remove_plugin, set_enabled, update_plugins
 from coding_agent.addons.plugins.marketplaces import (
     add_marketplace,
     list_marketplaces,
     remove_marketplace,
     update_marketplaces,
 )
-from coding_agent.addons.plugins.install import install_plugin, remove_plugin, set_enabled, update_plugins
 from coding_agent.addons.plugins.resolve import resolve_plugins
 from coding_agent.addons.plugins.state import load_state, plugins_dir
 from extension_fixtures import addon_plugin_tree, claude_marketplace, commit_all, plugin_tree, write_json

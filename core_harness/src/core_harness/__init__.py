@@ -1,34 +1,94 @@
-"""core_harness: a product-agnostic agent loop over ``core_ai`` models.
+from __future__ import annotations
 
-Modules: ``types`` (config, calls, events, ops, errors, ``Tool``), ``events``
-(sink and human questions), ``context`` (tokens and compaction), ``addons``
-(hooks, persistence), ``inbox`` (session inbox and wakeups), ``harness`` (the
-run loop), ``subagents`` and ``extensions`` (user addons). Everything public is
-importable from here.
-"""
-
-from core_harness.addons import (Addon, Checkpoint, CheckpointStatus, CompactionAddon, NullPersistence, Persistence,
-                                 PersistenceAddon, compaction_from_config)
-from core_harness.context import (CLEARED_TOOL_RESULT_MARK, COMPACTED_CONTEXT_MARK, COMPACTION_CONTINUATION,
-                                  Compactor, ContextReport, HarnessState, KeepDropPlan, KeepSystemRecentCompactor,
-                                  bound_tool_result, build_context_report, compaction_header, compaction_target,
-                                  dropped_turn_facts, estimate_message_tokens, estimate_prompt_tokens,
-                                  estimate_text_tokens, normalize_tool_protocol, plan_keep_drop,
-                                  summarize_dropped_turns, with_turn_context)
-from core_harness.events import (TERMINAL_RUN_EVENTS, EventLog, EventSink, HumanInteraction, InteractionPort,
-                                 duration_human, duration_ms, with_ended, with_started)
-from core_harness.extensions import (EMPTY_SNAPSHOT, AddonFailure, CommandSpec, ExtensionAPI, ExtensionSnapshot,
-                                     dispatch_event, dispose_addons, load_addons)
-from core_harness.harness import CoreHarness
-from core_harness.inbox import (InboxAddon, InboxConflict, InboxError, InboxItem, InboxOwnershipError, InboxStats,
-                                InboxStore, MemoryInboxStore, PutResult, SessionInbox, SessionRunHost,
-                                delivered_ids, parse_envelope, render_envelope)
-from core_harness.subagents import ChildConfig, ChildIdentity, ChildTask, SubagentAddon
-from core_harness.types import (DEFAULT_SUBAGENT_SYSTEM_PROMPT, EVENT_SCHEMA_VERSION, Answer, ControlPlaneEvent,
-                                ControlPlaneEventType, HarnessCancelled, HarnessConfig, HarnessLimitExceeded,
-                                HarnessResult, Interrupt, Op, PendingToolCall, RunLimits, SettingsSource, Tool,
-                                ToolCall, ToolResult, UsageTotals, UserInput, current_tool_call_id,
-                                load_harness_config, resolve_harness_config)
+from core_harness.addons import Addon, CompactionAddon, compaction_from_config
+from core_harness.children import ChildConfig, ChildIdentity, ChildTask
+from core_harness.compaction import (
+                                     Compactor,
+                                     KeepDropPlan,
+                                     KeepSystemRecentCompactor,
+                                     compaction_header,
+                                     compaction_target,
+                                     dropped_turn_facts,
+                                     plan_keep_drop,
+                                     summarize_dropped_turns,
+)
+from core_harness.context import (
+                                     CLEARED_TOOL_RESULT_MARK,
+                                     COMPACTED_CONTEXT_MARK,
+                                     COMPACTION_CONTINUATION,
+                                     ContextReport,
+                                     bound_tool_result,
+                                     build_context_report,
+                                     estimate_message_tokens,
+                                     estimate_prompt_tokens,
+                                     estimate_text_tokens,
+                                     normalize_tool_protocol,
+                                     with_turn_context,
+)
+from core_harness.events import (
+                                     TERMINAL_RUN_EVENTS,
+                                     ControlPlaneEvent,
+                                     ControlPlaneEventType,
+                                     EventLog,
+                                     EventSink,
+                                     HumanInteraction,
+                                     InteractionPort,
+                                     duration_human,
+                                     duration_ms,
+                                     with_ended,
+                                     with_started,
+)
+from core_harness.extensions import (
+                                     EMPTY_SNAPSHOT,
+                                     AddonFailure,
+                                     CommandSpec,
+                                     ExtensionAPI,
+                                     ExtensionSnapshot,
+                                     dispatch_event,
+                                     dispose_addons,
+                                     load_addons,
+)
+from core_harness.inbox import (
+                                     InboxAddon,
+                                     InboxConflict,
+                                     InboxError,
+                                     InboxItem,
+                                     InboxOwnershipError,
+                                     InboxStats,
+                                     InboxStore,
+                                     MemoryInboxStore,
+                                     PutResult,
+                                     SessionInbox,
+                                     SessionRunHost,
+                                     delivered_ids,
+                                     parse_envelope,
+                                     render_envelope,
+)
+from core_harness.loop import CoreHarness
+from core_harness.persistence import Checkpoint, CheckpointStatus, NullPersistence, Persistence, PersistenceAddon
+from core_harness.state import HarnessState
+from core_harness.subagents import SubagentAddon
+from core_harness.tools import Tool, current_tool_call_id
+from core_harness.types import (
+                                     DEFAULT_SUBAGENT_SYSTEM_PROMPT,
+                                     EVENT_SCHEMA_VERSION,
+                                     Answer,
+                                     HarnessCancelled,
+                                     HarnessConfig,
+                                     HarnessLimitExceeded,
+                                     HarnessResult,
+                                     Interrupt,
+                                     Op,
+                                     PendingToolCall,
+                                     RunLimits,
+                                     SettingsSource,
+                                     ToolCall,
+                                     ToolResult,
+                                     UsageTotals,
+                                     UserInput,
+                                     load_harness_config,
+                                     resolve_harness_config,
+)
 
 __all__ = [
     "Addon", "AddonFailure", "Answer", "CLEARED_TOOL_RESULT_MARK", "COMPACTED_CONTEXT_MARK", "COMPACTION_CONTINUATION",

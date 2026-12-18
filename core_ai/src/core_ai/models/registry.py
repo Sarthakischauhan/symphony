@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Iterable
 
 from core_ai.models.generated import ALL_MODELS
@@ -34,9 +36,6 @@ class ModelCatalog:
         return tuple(sorted(models, key=lambda model: (model.provider, model.id)))
 
 
-model_catalog = ModelCatalog(ALL_MODELS)
-
-
 def register_model(model: ModelInfo) -> None:
     model_catalog.register(model)
 
@@ -51,3 +50,6 @@ def get_model(provider: str, model_id: str) -> ModelInfo | None:
 
 def list_models(provider: str | None = None) -> tuple[ModelInfo, ...]:
     return model_catalog.list(provider)
+
+
+model_catalog = ModelCatalog(ALL_MODELS)

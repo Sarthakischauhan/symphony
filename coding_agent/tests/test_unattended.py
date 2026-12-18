@@ -5,15 +5,14 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from core_harness import EventSink, InteractionPort
+from coding_agent.addons.approvals import ApprovalAddon
+from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig, ensure_spawn_settings
+from coding_agent.config.paths import spawn_settings_path
 from core_ai.content import text_from_content
+from scripted_registry import ScriptedRegistry, first_user_text
 
 from coding_agent import CodingAgent
-from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig
-from coding_agent.config.config import ensure_spawn_settings
-from coding_agent.config.paths import spawn_settings_path
-from scripted_registry import ScriptedRegistry, first_user_text
+from core_harness import EventSink, InteractionPort
 
 
 class NoHumanInteraction(InteractionPort):

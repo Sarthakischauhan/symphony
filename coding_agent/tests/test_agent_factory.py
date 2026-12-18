@@ -4,7 +4,6 @@ import asyncio
 from pathlib import Path
 
 import pytest
-
 from coding_agent.agent import build_agent
 from coding_agent.tui.sink import TextualEventSink
 from core_ai.providers.anthropic import AnthropicProvider

@@ -6,12 +6,11 @@ import json
 from pathlib import Path
 
 import pytest
-
-from coding_agent.config.personalities import project_root
 from coding_agent.config.personalities import (
     PACKAGED_CATALOG,
     discover_personalities_path,
     load_personalities,
+    project_root,
 )
 
 CATALOG_IDS = ["direct", "bad_boy", "caveman", "precise", "warm"]

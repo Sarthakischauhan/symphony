@@ -8,13 +8,12 @@ import os
 from pathlib import Path
 
 import pytest
-
 from coding_agent.addons.persistence.active import (
     active_session_ids,
     claim_session,
     list_active,
 )
-from coding_agent.tui.startup import load_session_options
+from coding_agent.tui.screens.resume import load_session_options
 
 
 def test_claim_and_release_round_trip(monkeypatch, tmp_path: Path) -> None:
@@ -93,7 +92,7 @@ def test_resume_hides_active_sessions(monkeypatch) -> None:
             ]
 
     monkeypatch.setattr(
-        "coding_agent.tui.startup.active_session_ids",
+        "coding_agent.tui.screens.resume.active_session_ids",
         lambda: {"open-1"},
     )
     options = asyncio.run(load_session_options(Persistence()))

@@ -1,219 +1,37 @@
-"""Subagents: the ``spawn_agent``/``message_agent`` tools and child harness lifecycles.
-
-A child is a ``CoreHarness`` with its own identity that shares the parent's
-registry. Foreground children run inside the tool call; background children
-run as tasks whose results are injected into the parent's next turn.
-"""
-
 from __future__ import annotations
 
-import asyncio
 import json
-import time
 import uuid
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable, List, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, List, Optional, Sequence
 
 from core_ai.content import text_from_content
-from core_ai.types import Content, Message
+from core_ai.types import Content
 
 from core_harness.addons import Addon
-from core_harness.events import EventSink
-from core_harness.inbox import InboxItem
-from core_harness.types import HarnessCancelled, HarnessLimitExceeded, HarnessResult, Tool, UserInput, \
-    current_tool_call_id
+from core_harness.children import (
+    STALL_POLL_SECONDS,
+    STALL_SECONDS,
+    ChildConfig,
+    ChildIdentity,
+    ChildTask,
+    announce_child,
+    continue_child,
+    report_child,
+    run_child,
+    start_child,
+)
+from core_harness.tools import Tool, current_tool_call_id
+from core_harness.types import HarnessResult, UserInput
 
 if TYPE_CHECKING:
-    from core_harness.harness import CoreHarness
+    from core_harness.loop import CoreHarness
 
-STALL_SECONDS = 120.0
-STALL_POLL_SECONDS = 5.0
+__all__ = [
+    "ChildConfig", "ChildIdentity", "ChildTask", "STALL_POLL_SECONDS", "STALL_SECONDS", "SubagentAddon",
+    "announce_child", "continue_child", "report_child", "run_child", "start_child",
+]
+
 _NON_CHAT_MODELS = ("image", "realtime", "embed", "tts", "transcri")
-
-
-@dataclass
-class ChildConfig:
-    """Per-child overrides. Empty fields inherit from the parent."""
-
-    model_id: Optional[str] = None
-    max_turns: Optional[int] = None
-    sink: Optional[EventSink] = None
-    addons: Optional[Sequence[Addon]] = None
-    addon_factory: Optional[Callable[["CoreHarness"], Sequence[Addon]]] = None
-    system_prompt: Optional[str] = None
-    tool_names: Optional[Sequence[str]] = None
-
-    def merge(self, override: "ChildConfig") -> "ChildConfig":
-        """Take each field from ``override`` when it is set."""
-        return replace(self, **{name: getattr(override, name) for name in self.__dataclass_fields__
-                                if getattr(override, name) not in (None, "")})
-
-
-@dataclass
-class ChildIdentity:
-    agent_id: str
-    parent_id: Optional[str]
-    spawn_depth: int
-    label: str
-    prompt_text: str
-    sink: EventSink
-    parent_session_id: str
-    tool_call_id: str = ""
-
-
-@dataclass
-class ChildTask:
-    """A background child: its harness, task, status, and watchdog state."""
-
-    child_id: str
-    parent_id: str
-    session_id: str
-    label: str
-    status: str = "running"
-    output_text: str = ""
-    task: asyncio.Task[None] | None = None
-    child: Any = None
-    identity: Any = None
-    messages: list[Message] = field(default_factory=list)
-    started_at: float = 0.0
-    finished_at: float = 0.0
-    current_tool: str = ""
-    last_output_at: float = 0.0
-    stalled: bool = False
-    runs: int = 0
-
-    def snapshot(self) -> dict[str, Any]:
-        elapsed = round((self.finished_at or time.monotonic()) - self.started_at, 1) if self.started_at else 0
-        return {
-            "child_id": self.child_id, "parent_id": self.parent_id, "session_id": self.session_id,
-            "label": self.label, "status": self.status, "output_text": self.output_text,
-            "model_id": getattr(self.child, "model_id", ""), "elapsed_seconds": elapsed,
-            "current_tool": self.current_tool, "stalled": self.stalled,
-        }
-
-
-# --- lifecycle ----------------------------------------------------------------------
-
-
-async def announce_child(parent: "CoreHarness", child: "CoreHarness", identity: ChildIdentity) -> None:
-    await parent.emit("agent_spawned", {
-        "child_id": child.agent_id, "label": identity.label, "prompt": identity.prompt_text,
-        "model_id": child.model_id, "depth": child.spawn_depth, "child_session_id": child.session_id,
-        "parent_session_id": identity.parent_session_id, "tool_call_id": identity.tool_call_id,
-        "max_turns": child.max_turns, "reasoning_effort": child.reasoning_effort,
-    })
-
-
-async def run_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content, *, identity: ChildIdentity,
-                    announce: bool = True, conversation: Optional[List[Message]] = None) -> HarnessResult:
-    """Run ``child`` to completion; failures come back as ``error:`` output, not exceptions."""
-    if announce:
-        await announce_child(parent, child, identity)
-
-    async def failed(status: str, message: str, error_type: str) -> None:
-        child._last_run_status = status
-        await parent.emit("agent_failed", {"child_id": child.agent_id, "label": identity.label,
-                                           "message": message, "error_type": error_type})
-
-    child._last_run_status = "running"
-    try:
-        result = await child.run(prompt, conversation=conversation)
-    except asyncio.CancelledError:
-        await failed("cancelled", "Child cancelled", "HarnessCancelled")
-        raise
-    except (HarnessCancelled, HarnessLimitExceeded) as exc:
-        kind = type(exc).__name__
-        await failed("cancelled" if isinstance(exc, HarnessCancelled) else "failed", str(exc), kind)
-        return HarnessResult(output_text=f"error: subagent {kind}: {exc}", messages=[])
-    except Exception as exc:
-        await failed("failed", str(exc), type(exc).__name__)
-        return HarnessResult(output_text=f"error: subagent failed: {exc}", messages=[])
-    child._last_run_status = "completed"
-    await parent.emit("agent_completed", {"child_id": child.agent_id, "label": identity.label,
-                                          "output_text": result.output_text, "usage": result.usage.model_dump()})
-    return result
-
-
-async def report_child(parent: "CoreHarness", record: ChildTask, text: str, *, event: str, wake: bool) -> None:
-    await parent.inbox.post(InboxItem(
-        session_id=record.identity.parent_session_id or parent.current_session_id, kind="subagent",
-        source_id=record.child_id, content=text, wake=wake,
-        key=f"subagent:{record.child_id}:{record.runs}:{event}",
-        payload={"event": event, "status": record.status, "label": record.label, "run": record.runs}))
-
-
-async def start_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content,
-                      identity: ChildIdentity) -> ChildTask:
-    record = ChildTask(child.agent_id, parent.agent_id, child.session_id, identity.label,
-                       child=child, identity=identity)
-    parent.child_tasks[record.child_id] = record
-    await announce_child(parent, child, identity)
-    await continue_child(parent, record, prompt)
-    return record
-
-
-async def continue_child(parent: "CoreHarness", record: ChildTask, prompt: Content) -> None:
-    """Start a run on a background child, keeping its conversation from earlier runs."""
-    if record.task is not None and not record.task.done():
-        raise ValueError("child is still running")
-    now = time.monotonic()
-    record.status, record.output_text, record.current_tool, record.stalled = "running", "", "", False
-    record.runs += 1
-    stalls = 0
-    record.started_at = record.last_output_at = now
-    record.finished_at = 0.0
-
-    def observe(event_type: str, payload: dict[str, Any]) -> None:
-        if payload.get("agent_id") != record.child_id:
-            return
-        if event_type in {"tool_execution_started", "tool_execution_output"}:
-            record.last_output_at, record.stalled = time.monotonic(), False
-            if event_type == "tool_execution_started":
-                record.current_tool = str(payload.get("tool_name") or "")
-        elif event_type in {"tool_execution_completed", "tool_execution_failed"}:
-            record.current_tool, record.stalled = "", False
-
-    async def watch_for_stalls() -> None:
-        nonlocal stalls
-        while True:
-            await asyncio.sleep(STALL_POLL_SECONDS)
-            silent = time.monotonic() - record.last_output_at
-            if record.current_tool == "bash" and not record.stalled and silent >= STALL_SECONDS:
-                record.stalled = True
-                stalls += 1
-                notice = (f"Subagent {record.label} ({record.child_id}) bash command has produced "
-                          f"no output for {STALL_SECONDS:g} seconds.")
-                await report_child(parent, record, notice, event=f"stalled:{stalls}", wake=False)
-                await parent.emit("child_progress", {"child_id": record.child_id, "message": notice,
-                                                     **record.snapshot()})
-
-    async def run() -> None:
-        unsubscribe = record.child.sink.subscribe(observe)
-        watcher = asyncio.create_task(watch_for_stalls())
-        try:
-            result = await run_child(parent, record.child, prompt, identity=record.identity, announce=False,
-                                     conversation=record.messages or None)
-            record.messages, record.output_text = result.messages, result.output_text
-            record.status = record.child._last_run_status
-        except asyncio.CancelledError:
-            record.status, record.output_text = "cancelled", "Child cancelled"
-            raise
-        except Exception as exc:
-            record.status, record.output_text = "failed", str(exc)
-        finally:
-            watcher.cancel()
-            await asyncio.gather(watcher, return_exceptions=True)
-            unsubscribe()
-            record.finished_at, record.current_tool = time.monotonic(), ""
-            await report_child(parent, record, f"Subagent {record.label} ({record.child_id}) {record.status}.\n"
-                                               f"{record.output_text}",
-                               event="finished", wake=record.status != "cancelled")
-
-    record.task = asyncio.create_task(run(), name=f"subagent:{record.child_id}")
-    await asyncio.sleep(0)
-
-
-# --- the add-on -----------------------------------------------------------------------
 
 _SPAWN_PARAMETERS = {
     "type": "object",
@@ -249,12 +67,6 @@ _MESSAGE_PARAMETERS = {
 
 
 class SubagentAddon(Addon):
-    """Register ``spawn_agent`` (and ``message_agent`` when ``background``).
-
-    ``configure`` is the host's hook: it receives the model's spawn arguments
-    and may return a ``ChildConfig``. Children never get these tools.
-    """
-
     name = "subagent"
 
     def __init__(self, *, exclude_tools: Sequence[str] = ("spawn_agent", "message_agent"),
@@ -271,7 +83,6 @@ class SubagentAddon(Addon):
             harness.register_tool(self.make_message_tool(harness))
 
     def child_addons(self, parent: "CoreHarness", config: ChildConfig) -> List[Addon]:
-        """``addons`` or ``addon_factory`` replace inheritance; otherwise each parent add-on forks."""
         if config.addons is not None:
             return list(config.addons)
         if config.addon_factory is not None:
@@ -279,8 +90,7 @@ class SubagentAddon(Addon):
         return [child for addon in parent.addons if (child := addon.fork_for_child(parent)) is not None]
 
     def build_child(self, parent: "CoreHarness", identity: ChildIdentity, *, config: ChildConfig) -> "CoreHarness":
-        """A child has no turn, tool, runtime or token budget unless ``max_turns`` is given."""
-        from core_harness.harness import CoreHarness
+        from core_harness.loop import CoreHarness
 
         allowed = config.tool_names
         tools = [tool for name, tool in parent.tools.items()
@@ -314,7 +124,7 @@ class SubagentAddon(Addon):
         )
         child = self.build_child(parent, identity, config=config)
         if background:
-            record = await start_child(parent, child, prompt, identity)
+            record = await start_child(parent, child, prompt, identity, is_stallable_tool=config.is_stallable_tool)
             return HarnessResult(output_text=json.dumps(record.snapshot()), messages=[])
         return await run_child(parent, child, prompt, identity=identity)
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Mapping, Sequence
@@ -22,6 +21,15 @@ from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
 from coding_agent.protocols import commands
+from coding_agent.protocols.framing import (
+    Frame,
+    InvalidJsonError,
+    NonObjectFrameError,
+    parse_json_line,
+    read_stdin_line,
+    redirect_stdout_to_stderr,
+    write_json_line,
+)
 from coding_agent.protocols.requests import (
     PROTOCOL_VERSION,
     artifact_get,
@@ -39,12 +47,10 @@ from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInp
 CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
 APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested
 _QUESTION_FIELDS = ("request_id", "question", "choices", "default", "kind")
-Frame = Dict[str, Any]
 
 
 def write_frame(frame: Mapping[str, Any]) -> None:
-    sys.__stdout__.write(json.dumps(frame, default=str, ensure_ascii=False) + "\n")
-    sys.__stdout__.flush()
+    write_json_line(frame, stream=sys.__stdout__)
 
 
 def user_content(prompt: str, attachments: Sequence[str]) -> Content:
@@ -206,18 +212,18 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
     running = lambda: run is not None and not run.done()  # noqa: E731
     handlers = _request_handlers(agent, workspace, running)
     while True:
-        line = await asyncio.to_thread(sys.stdin.readline)
+        line = await read_stdin_line(sys.stdin)
         if not line:
             if running():
                 run.cancel()
                 await asyncio.gather(run, return_exceptions=True)
             return 0
         try:
-            command = json.loads(line)
-        except json.JSONDecodeError:
+            command = parse_json_line(line)
+        except InvalidJsonError:
             write_frame({"type": "error", "message": "invalid JSON command"})
             continue
-        if not isinstance(command, dict):
+        except NonObjectFrameError:
             write_frame({"type": "error", "message": "invalid command: not an object"})
             continue
         kind = command.get("type")
@@ -260,6 +266,6 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--unattended", action="store_true", help="Auto-approve tools subject to Symphony deny rules")
     parser.add_argument("--client", choices=CLIENTS, default="zeron", help="Host product that owns the sessions")
     args = parser.parse_args(argv)
-    sys.stdout = sys.stderr  # Libraries may print diagnostics; stdout belongs to frames.
+    redirect_stdout_to_stderr()
     return asyncio.run(serve(Path(args.workspace).expanduser().resolve(), args.model, args.session_id,
                              unattended=args.unattended, client=args.client))

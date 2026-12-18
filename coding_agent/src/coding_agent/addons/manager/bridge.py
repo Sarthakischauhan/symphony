@@ -9,10 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Collection
 
-from core_harness import Tool
-from core_harness import CommandSpec, ExtensionSnapshot
-
 from coding_agent.commands.catalog import SLASH_COMMANDS, SlashCommand
+from core_harness import CommandSpec, ExtensionSnapshot, Tool
 
 
 @dataclass(frozen=True)

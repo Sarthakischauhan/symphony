@@ -1,8 +1,8 @@
-"""Symphony browser-use agent. The core harness loop drives the page."""
-
 from browser_agent.agent import BrowserAgent
-from browser_agent.models import BrowserRunResult, Decision, Observation
-from browser_agent.session import PlaywrightBrowser
+from browser_agent.page.decision import Decision
+from browser_agent.page.models import Observation
+from browser_agent.playwright.browser import PlaywrightBrowser
+from browser_agent.result import BrowserRunResult
 
 __all__ = [
     "BrowserAgent",

@@ -4,10 +4,9 @@ import json
 from functools import wraps
 
 import pytest
-from pydantic import ValidationError
-
-from core_ai.types import Message, StreamEvent
 from coding_agent.addons.learning.loop import LearningLoop, Observation
+from core_ai.types import Message, StreamEvent
+from pydantic import ValidationError
 
 
 def run_async(function):
@@ -156,8 +155,7 @@ def test_observation_validation_and_sanitization():
 
 @run_async
 async def test_schedule_compatibility_has_no_debounce_and_emits_recap(tmp_path):
-    from core_harness import HarnessResult
-    from core_harness import UsageTotals
+    from core_harness import HarnessResult, UsageTotals
 
     store = DiskQueue(tmp_path / "jobs.json")
     registry = Registry(payload={"observations": [], "transcript_summary": "Done.\nVerified."})

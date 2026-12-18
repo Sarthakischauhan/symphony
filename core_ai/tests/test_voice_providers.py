@@ -4,39 +4,41 @@ payload and event mapping and their TTS / STT requests."""
 import asyncio
 import base64
 import json
-from dataclasses import replace
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 import httpx
 import pytest
-from websockets.asyncio.server import ServerConnection, serve
-
 from core_ai.voice import (
+    SPEECH_MODELS,
+    VOICE_MODELS,
     AudioDelta,
     AudioFormat,
     ResponseDone,
-    SPEECH_MODELS,
     SarvamResponsesUnsupported,
     SpeechStarted,
     SpeechStopped,
     TextDelta,
     ToolCall,
     UserTranscript,
-    VOICE_MODELS,
     VoiceConfig,
     VoiceError,
     VoiceEvent,
     VoiceModelSpec,
     VoiceSession,
+    gemini,
     open_voice_session,
+    openai,
+    sarvam,
+    vercel,
     voice_model,
 )
-from core_ai.voice import gemini, openai, sarvam, vercel
 from core_ai.voice.gemini.payload import audio_mime_type, setup_message
 from core_ai.voice.gemini.speech import output_audio, speech_request
 from core_ai.voice.openai.payload import INPUT_TRANSCRIPTION_MODEL, session_payload
 from core_ai.voice.vercel.payload import client_secret_url, realtime_url, session_config
+from websockets.asyncio.server import ServerConnection, serve
 
 TOOL = {"name": "get_weather", "description": "Weather", "parameters": {"type": "object", "properties": {}}}
 Handler = Callable[[ServerConnection], Awaitable[None]]

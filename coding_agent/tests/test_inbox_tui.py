@@ -3,15 +3,15 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from core_ai.content import text_from_content
-from core_harness import parse_envelope
-
-from coding_agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.composer import PromptInput
 from coding_agent.tui.transcript import Notice, UserMessage
+from core_ai.content import text_from_content
 from scripted_registry import ScriptedRegistry
+
+from coding_agent import CodingAgent
+from core_harness import parse_envelope
 
 PROMPT = "build it"
 

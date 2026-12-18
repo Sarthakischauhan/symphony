@@ -6,9 +6,8 @@ import os
 import httpcore
 import httpx
 import pytest
-from httpcore._async.connection_pool import AsyncPoolRequest
-
 from core_ai.providers.connection_pool import ConnectionPool, PooledTransport, provider_client
+from httpcore._async.connection_pool import AsyncPoolRequest
 from sse_server import SSEServer
 
 FRAMES = {"/stream": [b'data: {"n": 1}\n\n', b'data: {"n": 2}\n\n', b"data: [DONE]\n\n"]}

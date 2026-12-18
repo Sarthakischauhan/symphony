@@ -12,9 +12,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Sequence
 
-from core_ai import has_configured_provider
-from core_ai.providers.catalog import MissingProviderCredentials
-from core_harness import EventSink, HarnessCancelled, HarnessLimitExceeded
+from core_ai.providers.spec import MissingProviderCredentials
 
 from coding_agent.agent import CodingAgent
 from coding_agent.bench.patch import git_head, write_workspace_patch
@@ -26,6 +24,8 @@ from coding_agent.config.config import (
     default_coding_agent_harness,
 )
 from coding_agent.config.credentials import load_provider_env
+from core_ai import has_configured_provider
+from core_harness import EventSink, HarnessCancelled, HarnessLimitExceeded
 
 PERSONALITIES = ("direct", "precise")
 

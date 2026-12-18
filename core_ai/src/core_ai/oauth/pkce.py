@@ -9,7 +9,6 @@ from urllib.parse import parse_qs, urlparse
 
 
 def generate_pkce() -> tuple[str, str]:
-    """Return `(verifier, S256 challenge)` suitable for OAuth PKCE."""
     verifier = secrets.token_urlsafe(64)
     if len(verifier) > 128:
         verifier = verifier[:128]
@@ -23,7 +22,6 @@ def generate_state() -> str:
 
 
 def reject_state_mismatch(*, state: str, expected_state: str) -> None:
-    """Reject a missing or mismatched CSRF `state` when one was issued."""
     if expected_state and state != expected_state:
         raise ValueError("OAuth state mismatch")
 
@@ -42,10 +40,6 @@ def decode_jwt_payload(token: str) -> dict[str, Any]:
 
 
 def extract_callback(value: str) -> tuple[str, str]:
-    """Parse a pasted OAuth callback into `(code, state)`.
-
-    Accepts a full redirect URL, `code#state`, or a bare authorization code.
-    """
     raw = value.strip().strip('"').strip("'")
     if not raw:
         raise ValueError("Paste the authorization code from the browser")

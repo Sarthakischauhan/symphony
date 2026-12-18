@@ -5,15 +5,14 @@ import asyncio
 import json
 
 import pytest
-
-from core_ai.types import Message, StreamEvent
-from core_harness import HarnessResult
-
-from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT, RECAP_MAX_CHARS, TurnRecap
+from coding_agent.addons.recap import RECAP_MAX_CHARS, RECAP_SYSTEM_PROMPT, TurnRecap
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.history import _history_widgets
 from coding_agent.tui.transcript import RunSummary
+from core_ai.types import Message, StreamEvent
+
+from core_harness import HarnessResult
 
 
 def result(answer="Fixed the parser. Tests passed."):

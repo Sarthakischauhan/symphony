@@ -166,7 +166,7 @@ A host sends JSONL `run` frames and receives `ready`, event, input-request, and 
 symphony acp [--model PROVIDER:MODEL] [--unattended]
 ```
 
-Starts the [Agent Client Protocol](https://agentclientprotocol.com) host (protocol version 1). It accepts new sessions and prompts, streams session updates, requests permission, and supports cancellation. It does not restore earlier sessions or accept image prompts. See the [ACP implementation guide](../coding_agent/src/coding_agent/protocols/acp/README.md) for mappings and limits.
+Starts the [Agent Client Protocol](https://agentclientprotocol.com) host (protocol version 1). It accepts new sessions and prompts, streams session updates, requests permission, and supports cancellation. It does not restore earlier sessions or accept image prompts. See [acp.py](../coding_agent/src/coding_agent/protocols/acp.py) for mappings and limits.
 
 ### Repository checks
 

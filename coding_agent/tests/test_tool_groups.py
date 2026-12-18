@@ -5,20 +5,20 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.app import App
-
-from coding_agent.tui.tools import COMPLETION_VERBS
-from coding_agent.tui.tools import CountedCall, counted_label
-from coding_agent.tui.tool_views import LIVE_OUTPUT_TAIL_LINES, BashToolWidget, ToolCallWidget, make_tool_widget
-from coding_agent.tui.tool_views import (
+from coding_agent.tui.tools import COMPLETION_VERBS, CountedCall, counted_label
+from coding_agent.tui.transcript import AssistantMessage
+from coding_agent.tui.widgets.bash import LIVE_OUTPUT_TAIL_LINES, BashToolWidget
+from coding_agent.tui.widgets.call import (
     CompletedRunSummary,
     ThoughtSnapshot,
     ToolCallSnapshot,
     ToolCallSummary,
+    ToolCallWidget,
+    make_tool_widget,
     snapshot_from_call,
     verb_component,
 )
-from coding_agent.tui.transcript import AssistantMessage
+from textual.app import App
 
 
 def _call(call_id: str, label: str = "Read", status: str = "done", **fields: str) -> ToolCallSnapshot:

@@ -6,12 +6,12 @@ import asyncio
 from typing import Any
 
 import pytest
-from core_harness import ControlPlaneEvent
-from fastapi.testclient import TestClient
-
-from core_server import RunContext, RunManager, ServerConfig, create_app
 from core_server.runs import RunNotFoundError, RunRecord
+from fastapi.testclient import TestClient
 from test_server import FakeRegistry
+
+from core_harness import ControlPlaneEvent
+from core_server import RunContext, RunManager, ServerConfig, create_app
 
 
 def test_run_manager_forgets_the_oldest_finished_runs_past_its_bound() -> None:

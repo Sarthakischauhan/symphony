@@ -6,10 +6,10 @@ import inspect
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from pydantic import Field
 
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
-from core_ai.content import image_part_from_bytes, sniff_image_media_type
 
 GenerateFn = Callable[[str, str], Any]
 OUTPUT_FORMATS = {

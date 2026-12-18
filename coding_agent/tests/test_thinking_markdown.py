@@ -6,18 +6,15 @@ import io
 from pathlib import Path
 
 import pytest
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.blocks import Block, BlockStream, close_dangling_markers
+from coding_agent.tui.process import ReasoningBody, ReasoningWidget
+from coding_agent.tui.thinking import render_thinking, thinking_plain_text
+from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.widgets.call import ThoughtSnapshot, ToolCallSnapshot, ToolCallSummary
 from rich.console import Console, Group, RenderableType
 from rich.segment import Segment
 from rich.style import Style
-
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.tool_views import ToolCallSummary
-from coding_agent.tui.tool_views import ThoughtSnapshot, ToolCallSnapshot
-from coding_agent.tui.process import ReasoningWidget
-from coding_agent.tui.transcript import UserMessage
-from coding_agent.tui.blocks import Block, BlockStream, close_dangling_markers
-from coding_agent.tui.process import ReasoningBody
-from coding_agent.tui.thinking import render_thinking, thinking_plain_text
 
 SIZE = (100, 30)
 THOUGHT = (
@@ -107,11 +104,10 @@ def test_thought_preview_rows_in_a_group_strip_markers() -> None:
 
 
 def test_markdown_links_keep_their_target() -> None:
+    from coding_agent.tui.thinking import PARSER, append_inline
     from markdown_it.tree import SyntaxTreeNode
     from rich.style import Style
     from rich.text import Text
-
-    from coding_agent.tui.thinking import PARSER, append_inline
 
     text = Text()
     root = SyntaxTreeNode(PARSER.parse("[docs](https://example.com/docs) and plain"))

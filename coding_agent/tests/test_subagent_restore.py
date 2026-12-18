@@ -2,13 +2,13 @@
 
 import asyncio
 from pathlib import Path
-from fake_inbox import FakeInbox
 from types import SimpleNamespace
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.child_threads import ChildThreads
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.transcript import AssistantMessage
+from fake_inbox import FakeInbox
 
 
 async def _no_children() -> None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from coding_agent.addons.plugins.marketplace import plugin_origin, read_marketplace
 from coding_agent.extensions.source import GITHUB_BASE, Source
 from extension_fixtures import PSTACK, write_json

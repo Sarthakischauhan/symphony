@@ -31,11 +31,11 @@ from coding_agent.tui.composer import (
 )
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
-from coding_agent.tui.panels import WorkspaceFileIndex
-from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus, TranscriptSurface
+from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.runs import TurnSurface
+from coding_agent.tui.screens.files import WorkspaceFileIndex
 from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
-from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.theme import (
     APP_CSS,
     SYMPHONY_RICH_THEME,
@@ -48,6 +48,7 @@ from coding_agent.tui.theme import (
     theme_signature,
 )
 from coding_agent.tui.transcript import AssistantMessage, RunSummary, TranscriptScroll, TranscriptSkeleton
+from coding_agent.tui.transcript.surface import TranscriptSurface
 from coding_agent.tui.welcome import Welcome, WelcomeSummary
 from core_ai import has_configured_provider
 
@@ -56,10 +57,10 @@ if TYPE_CHECKING:
     from coding_agent.config.config import CodingAgentConfig
     from coding_agent.tui.commands import CommandManager
     from coding_agent.tui.events import EventPresenter
-    from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.sink import TextualEventSink
+    from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.theme import ThemeDocument, ThemePalette
-    from coding_agent.tui.tool_views import ToolCallSummary, ToolCallWidget
+    from coding_agent.tui.widgets.call import ToolCallSummary, ToolCallWidget
     from core_harness import Op
 
 
@@ -128,8 +129,8 @@ class ThemeSurface:
             self.stylesheet.update(screen)
             for summary in screen.query(RunSummary):
                 summary.refresh_theme()
-            from coding_agent.tui.modals import UsageScreen
-            from coding_agent.tui.tool_views import ToolCallModal
+            from coding_agent.tui.screens.modals import UsageScreen
+            from coding_agent.tui.widgets.modal import ToolCallModal
 
             if isinstance(screen, (ToolCallModal, UsageScreen)):
                 screen.restyle()
@@ -424,7 +425,7 @@ class CodingAgentApp(
         self.show_cost_breakdown()
 
     def show_cost_breakdown(self) -> None:
-        from coding_agent.tui.modals import CostBreakdownScreen
+        from coding_agent.tui.screens.modals import CostBreakdownScreen
 
         costs = self._ui_state.metrics.model_costs
         if not costs:
@@ -517,7 +518,7 @@ class CodingAgentApp(
         self.action_cancel_run()
 
     def action_dashboard(self) -> None:
-        from coding_agent.tui.panels import AgentDashboard
+        from coding_agent.tui.screens.dashboard import AgentDashboard
 
         self.push_screen(AgentDashboard(
             self._agent.harness if self._agent is not None else None,
@@ -563,7 +564,7 @@ def run_tui(
     workspace = Path(workspace).resolve()
     load_provider_env(workspace)
     if not has_configured_provider():
-        from coding_agent.tui.startup import OnboardApp
+        from coding_agent.tui.screens.onboard import OnboardApp
 
         run_guarded(OnboardApp(workspace))
         load_provider_env(workspace)

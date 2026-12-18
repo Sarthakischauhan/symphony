@@ -23,18 +23,18 @@ from pathlib import Path
 from types import FrameType
 
 import uvicorn
-from core_ai import build_default_registry, default_model_id
-from coding_agent.browser import open_url
 from core_ai.registry import ModelRegistry
-from core_server import RunContext, ServerConfig, create_router, install_middlewares
 from fastapi import FastAPI, HTTPException, Request
 
+from coding_agent.browser import open_url
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
 from coding_agent.web.assets import AssetsError, resolve_static
 from coding_agent.web.backend import CodingAgentBackend, run_context
 from coding_agent.web.guard import WebGuard
 from coding_agent.web.routes import create_web_router
+from core_ai import build_default_registry, default_model_id
+from core_server import RunContext, ServerConfig, create_router, install_middlewares
 
 # uvicorn waits this long for open event streams before it stops the server.
 # The same wait the old per-session worker processes got to exit.

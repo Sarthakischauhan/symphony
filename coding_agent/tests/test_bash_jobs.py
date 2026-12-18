@@ -7,15 +7,14 @@ import time
 from pathlib import Path
 
 import pytest
-
+from coding_agent.config.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
+from coding_agent.tools.bash import BashTool
+from coding_agent.tools.bash_jobs import BashJobs
 from core_ai.content import text_from_content
-from core_harness import CoreHarness, EventSink, HarnessConfig, parse_envelope
+from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
-from coding_agent.config.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
-from coding_agent.tools.bash_jobs import BashJobs
-from coding_agent.tools.bash import BashTool
-from scripted_registry import ScriptedRegistry
+from core_harness import CoreHarness, EventSink, HarnessConfig, parse_envelope
 
 
 def _fake_harness() -> CoreHarness:

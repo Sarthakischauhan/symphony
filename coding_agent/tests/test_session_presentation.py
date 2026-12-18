@@ -4,15 +4,15 @@ import asyncio
 import base64
 from types import SimpleNamespace
 
-from core_ai.types import Message
-from core_harness import COMPACTED_CONTEXT_MARK
-from textual.app import App
-
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.presentation import session_images, session_report
+from coding_agent.addons.sessions import session_images, session_report
 from coding_agent.tui.commands import SessionModal
 from coding_agent.tui.theme import PaletteVariables
+from core_ai.types import Message
+from textual.app import App
+
+from core_harness import COMPACTED_CONTEXT_MARK
 
 
 def test_archive_report_and_image_gallery_survive_compaction(tmp_path):

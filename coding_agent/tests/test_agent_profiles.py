@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from coding_agent.agent import CodingAgent
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from core_ai.registry import ModelRegistry

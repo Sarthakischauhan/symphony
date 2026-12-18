@@ -2,6 +2,7 @@
 import asyncio
 
 from pydantic import Field
+
 from coding_agent.tools.artifacts import ArtifactTool
 from coding_agent.tools.base import ToolArgsModel
 

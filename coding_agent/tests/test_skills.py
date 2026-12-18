@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from coding_agent.addons.skills.args import ExtensionArg, render_args
 from coding_agent.addons.skills.frontmatter import read_front_matter
 from coding_agent.addons.skills.models import SkillSource

@@ -84,7 +84,6 @@ def load_valid_token(
     *,
     client: httpx.Client | None = None,
 ) -> Optional[OAuthToken]:
-    """Load a stored token, refreshing it when it is close to expiry."""
     token = load_token(provider_id)
     if token is None:
         return None

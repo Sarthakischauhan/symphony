@@ -6,8 +6,8 @@ import asyncio
 from typing import Any, List
 
 import pytest
-
 from core_ai.types import Message, StreamEvent
+
 from core_harness import (
     Answer,
     CoreHarness,

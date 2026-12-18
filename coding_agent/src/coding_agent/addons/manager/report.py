@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from core_harness import AddonFailure
-
 from coding_agent.addons.manager.bridge import AddonSurface
+from core_harness import AddonFailure
 
 
 def addons_report(surface: AddonSurface, hook_failures: tuple[AddonFailure, ...] = ()) -> str:

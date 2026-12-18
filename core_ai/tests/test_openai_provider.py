@@ -2,8 +2,8 @@ import asyncio
 import json
 import os
 
-import pytest
 import httpx
+import pytest
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
 from dotenv import load_dotenv

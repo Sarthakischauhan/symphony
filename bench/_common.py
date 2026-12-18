@@ -1,6 +1,7 @@
 """Shared helpers: percentiles and client-side new-connection counting."""
 import json
 
+
 def pct(xs, p):
     xs = sorted(x for x in xs if x is not None)
     if not xs:

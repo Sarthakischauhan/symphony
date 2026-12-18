@@ -23,22 +23,12 @@ FORM_HEADERS = {
 }
 
 
-def grok_cli_request_headers() -> dict[str, str]:
-    """Headers the Grok CLI chat proxy expects for SuperGrok session tokens."""
-    return {
-        "X-XAI-Token-Auth": TOKEN_AUTH_VALUE,
-        "x-grok-client-identifier": CLIENT_IDENTIFIER,
-        "x-grok-client-version": CLIENT_VERSION,
-        "User-Agent": f"{CLIENT_IDENTIFIER}/{CLIENT_VERSION}",
-    }
-
-
 class AuthorizationPending(RuntimeError):
-    """RFC 8628: user has not finished authorizing yet."""
+    pass
 
 
 class SlowDown(RuntimeError):
-    """RFC 8628: caller should increase the poll interval."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -49,6 +39,15 @@ class DeviceCode:
     verification_uri_complete: str
     expires_in: int
     interval: int
+
+
+def grok_cli_request_headers() -> dict[str, str]:
+    return {
+        "X-XAI-Token-Auth": TOKEN_AUTH_VALUE,
+        "x-grok-client-identifier": CLIENT_IDENTIFIER,
+        "x-grok-client-version": CLIENT_VERSION,
+        "User-Agent": f"{CLIENT_IDENTIFIER}/{CLIENT_VERSION}",
+    }
 
 
 def request_device_code(*, client: httpx.Client | None = None) -> DeviceCode:

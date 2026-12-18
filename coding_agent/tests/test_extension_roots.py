@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from coding_agent.config.paths import symphony_dir
 from coding_agent.extensions.roots import BUNDLED_SKILLS, extension_roots
 

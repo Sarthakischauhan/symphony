@@ -7,8 +7,7 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
-
-from core_ai.providers.catalog import PROVIDERS
+from core_ai.providers.spec import PROVIDERS
 
 KEYS = (
     "AI_GATEWAY_API_KEY",

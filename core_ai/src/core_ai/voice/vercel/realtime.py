@@ -1,12 +1,4 @@
-"""AI Gateway speech-to-speech sessions over ``wss://ai-gateway.vercel.sh/v4/ai/realtime-model``.
-
-The gateway speaks the AI SDK's normalized realtime protocol (``events``, ``payload``) for every
-upstream model. A long-lived gateway API key mints a short-lived client secret
-(``POST /v1/realtime/client-secrets``), which authenticates the WebSocket as the
-``ai-gateway-auth.<token>`` subprotocol. Normalized conversation items are user text, user
-audio and tool outputs only (``RealtimeModelV4ConversationItem``), so assistant messages and
-earlier tool calls cannot be replayed into a gateway session.
-"""
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -64,11 +56,10 @@ log = logging.getLogger(__name__)
 
 
 class GatewayHistoryUnsupported(ValueError):
-    """The normalized protocol has no conversation item for this kind of history."""
+    pass
 
 
 def gateway_headers(api_key: str) -> dict[str, str]:
-    """REST auth for a gateway API key (``createAuthHeaders`` in packages/gateway)."""
     return {
         "Authorization": f"Bearer {api_key}",
         "ai-gateway-protocol-version": AI_GATEWAY_PROTOCOL_VERSION,
@@ -93,7 +84,6 @@ async def open_vercel_realtime(
     observer: Optional[FrameObserver] = None,
     base_url: str = AI_GATEWAY_BASE_URL,
 ) -> "VercelVoiceSession":
-    """Connect to gateway realtime model ``model_name`` (``owner/model``) and apply ``config``."""
     from websockets.asyncio.client import connect
     from websockets.typing import Subprotocol
 
@@ -110,8 +100,6 @@ async def open_vercel_realtime(
 
 
 class VercelVoiceSession(VoiceSession):
-    """One AI Gateway realtime connection. ``response()`` yields only requested responses."""
-
     def __init__(
         self,
         connection: "ClientConnection",

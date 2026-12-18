@@ -6,7 +6,7 @@ import binascii
 from typing import Any
 
 from coding_agent.addons.artifacts.capture import MAX_FILE_BYTES, ArtifactError, Snapshot, _check_text, image_mime
-from coding_agent.addons.artifacts.kinds import ArtifactKind, TEXT_MIME_TYPES
+from coding_agent.addons.artifacts.kinds import TEXT_MIME_TYPES, ArtifactKind
 from coding_agent.tools.base import WorkspaceTool
 
 

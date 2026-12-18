@@ -7,18 +7,15 @@ import json
 from pathlib import Path
 
 import pytest
-
-from core_ai.types import Message, StreamEvent
-from core_harness import HarnessResult, EventSink
-from core_harness import UsageTotals
-
-from coding_agent import CodingAgent
+from coding_agent.addons.learning.addon import LEARNING_IDLE_DELAY_SECONDS, LearningAddon, strip_memory_context
+from coding_agent.addons.learning.loop import LearningLoop, two_line_summary
+from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
 from coding_agent.agent import default_addons
 from coding_agent.config.config import LEARNING_MIN_OUTPUT_TOKENS, LearningConfig
-from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
-from coding_agent.addons.learning.addon import LearningAddon, strip_memory_context
-from coding_agent.addons.learning.loop import LearningLoop, two_line_summary
-from coding_agent.addons.learning.addon import LEARNING_IDLE_DELAY_SECONDS
+from core_ai.types import Message, StreamEvent
+
+from coding_agent import CodingAgent
+from core_harness import EventSink, HarnessResult, UsageTotals
 
 
 def _result() -> HarnessResult:
@@ -377,8 +374,9 @@ def test_learning_does_not_import_loop_internals() -> None:
 
 
 def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> None:
-    from core_harness import HarnessConfig
     from coding_agent.addons.persistence.jsonl import JsonlPersistence
+
+    from core_harness import HarnessConfig
 
     store = LearningStore(tmp_path)
     loop = LearningLoop(store, registry=ReviewRegistry(), model_id="test:model")
@@ -395,8 +393,9 @@ def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> 
 
 
 def test_default_addons_omit_learning_unless_loop_passed(tmp_path: Path) -> None:
-    from core_harness import HarnessConfig
     from coding_agent.addons.persistence.jsonl import JsonlPersistence
+
+    from core_harness import HarnessConfig
 
     addons = default_addons(
         persistence=JsonlPersistence(tmp_path / "sessions"),

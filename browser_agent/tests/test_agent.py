@@ -6,13 +6,12 @@ import asyncio
 import json
 from typing import Any
 
+from browser_agent.agent import BrowserAgent
+from browser_agent.page.models import Element, Observation
 from core_ai.providers.base import BaseProvider
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
 from fakes import MemorySession
-
-from browser_agent.agent import BrowserAgent
-from browser_agent.models import Element, Observation
 
 GOAL = "Search for travel and report the price of The Alps Guide."
 

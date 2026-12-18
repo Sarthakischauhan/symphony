@@ -3,9 +3,8 @@ import asyncio
 import json
 
 import pytest
-from core_ai.types import Message
-
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from core_ai.types import Message
 
 
 def test_session_client_is_preserved_across_products(tmp_path):

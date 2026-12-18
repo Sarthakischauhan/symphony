@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.run.cli import build_parser, main
 

@@ -7,18 +7,17 @@ import logging
 import re
 from typing import Awaitable, Callable, Literal
 
-from pydantic import BaseModel, Field, field_validator
-
+from core_ai.content import text_from_content
 from core_ai.models import get_model
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message
-from core_harness import HarnessResult
+from pydantic import BaseModel, Field, field_validator
 
-from coding_agent.config.config import LearningConfig
 from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
 from coding_agent.addons.learning.sanitize import sanitize_task, sanitize_text
-from core_ai.content import text_from_content
 from coding_agent.addons.learning.store import MAX_CAPTURE_ATTEMPTS, LearningStore
+from coding_agent.config.config import LearningConfig
+from core_harness import HarnessResult
 
 logger = logging.getLogger(__name__)
 Emit = Callable[[str, dict[str, object]], Awaitable[None]]

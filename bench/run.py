@@ -50,8 +50,8 @@ def _make_tls(tmp):
 
 
 def run_mock(a):
-    from clients import MOCK_CLIENTS
     import coldstart
+    from clients import MOCK_CLIENTS
     tmp = tempfile.mkdtemp(prefix="symphony-bench-")
     procs = []
     results = {"rows": [], "rtt_rows": [], "node_rows": []}

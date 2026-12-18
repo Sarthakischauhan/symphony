@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from core_harness import Addon
-from core_harness import HarnessConfig
-
 from coding_agent.addons.compaction.compactor import (
     DEFAULT_SUMMARY_MAX_OUTPUT_TOKENS,
     InferenceCompactor,
 )
 from coding_agent.addons.compaction.transcript import DEFAULT_TRANSCRIPT_MAX_CHARS
 from coding_agent.config.config import CompactionConfig
+from core_harness import Addon, HarnessConfig
 
 
 class AiCompactionAddon(Addon):

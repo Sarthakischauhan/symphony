@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from core_ai.models.registry import (
     ModelCatalog,
     get_model,

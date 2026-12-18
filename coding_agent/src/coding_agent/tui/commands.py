@@ -3,17 +3,19 @@ from __future__ import annotations
 import json
 import uuid
 from pathlib import Path
-from typing import Awaitable, Callable, TYPE_CHECKING
+from typing import TYPE_CHECKING, Awaitable, Callable
 
-from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
+from core_ai.providers.credentials import configured_provider_ids
+from core_ai.providers.spec import PROVIDERS
 from textual.containers import Container
 from textual.widgets import Static
 
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.presentation import session_images
+from coding_agent.addons.sessions import session_images
 from coding_agent.agent import build_agent
+from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.commands.catalog import (
     SLASH_COMMANDS,
     effort_options_for_model,
@@ -28,15 +30,14 @@ from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
-from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.images import ImageAttachment, image_summary
-from coding_agent.tui.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
-from coding_agent.tui.panels import DiffModal
-from coding_agent.tui.startup import ProviderOnboardScreen
+from coding_agent.tui.screens.diff import DiffModal
+from coding_agent.tui.screens.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
+from coding_agent.tui.screens.onboard import ProviderOnboardScreen
 from coding_agent.tui.theme import CONTENT_MODAL_CSS, ThemePalette, palette_for, selected_palette
 from coding_agent.tui.transcript import TranscriptSkeleton
 from core_ai import find_provider, get_provider
@@ -425,7 +426,7 @@ class CommandManager:
         elif command == "dashboard":
             app.action_dashboard()
         elif command == "usage":
-            from coding_agent.tui.modals import UsageScreen
+            from coding_agent.tui.screens.modals import UsageScreen
 
             model_id = app._ui_state.model_id or app.model_id or ""
             app.push_screen(UsageScreen(model_id.split(":", 1)[0]))
@@ -435,7 +436,7 @@ class CommandManager:
             if app._agent is None:
                 app.add_notice(OFFLINE_HINT, "error")
             else:
-                from coding_agent.addons.persistence.presentation import session_report
+                from coding_agent.addons.sessions import session_report
 
                 store = app._agent.persistence
                 root = store.session_dir(app._agent.session_id) if isinstance(store, JsonlPersistence) else None

@@ -10,6 +10,7 @@ from coding_agent.addons.approvals import (
     ApprovalPolicy,
 )
 from coding_agent.config.config import ApprovalConfig
+
 from core_harness import EventSink
 
 

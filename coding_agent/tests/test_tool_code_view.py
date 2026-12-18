@@ -1,7 +1,6 @@
+from coding_agent.tui.tools import code_view
 from rich.syntax import Syntax
 from rich.text import Text
-
-from coding_agent.tui.tool_views import code_view
 
 
 def test_empty_code_view_is_a_muted_notice() -> None:

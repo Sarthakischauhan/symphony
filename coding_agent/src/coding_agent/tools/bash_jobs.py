@@ -6,9 +6,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from core_harness import ChildTask, InboxItem
-
 from coding_agent.tools.bash import decode_capped, stop_process_group
+from core_harness import ChildTask, InboxItem
 
 WAKE_TAIL_BYTES = 2048
 # A distinct status keeps jobs out of the running-subagent concurrency count.

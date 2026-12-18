@@ -11,13 +11,11 @@ import json
 from typing import Any
 
 import pytest
+from browser_agent.agent import BrowserAgent
+from browser_agent.playwright.browser import PlaywrightBrowser
 from core_ai.providers.base import BaseProvider
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
-
-from browser_agent.agent import BrowserAgent
-from browser_agent.session import PlaywrightBrowser
-
 
 PAGE_HTML = """<!doctype html><title>Example</title>
 <form><input aria-label="Search" placeholder="Search"><button type="submit">Search</button></form>

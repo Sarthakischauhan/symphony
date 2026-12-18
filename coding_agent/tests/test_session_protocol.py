@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.protocols import commands
 
@@ -41,10 +40,10 @@ def test_state_is_saved_and_loaded_within_session_bundle(tmp_path, monkeypatch, 
 
 
 def test_session_command_delegates_to_report(tmp_path, monkeypatch):
-    from coding_agent.addons.persistence import presentation
+    from coding_agent.addons import sessions
 
     report = AsyncMock(return_value="Session archive report")
-    monkeypatch.setattr(presentation, "session_report", report)
+    monkeypatch.setattr(sessions, "session_report", report)
     agent = make_agent(tmp_path)
 
     assert asyncio.run(commands.execute(agent, "/session")) == "Session archive report"

@@ -5,7 +5,7 @@ description: Write or improve pull request descriptions that explain what, why, 
 
 # Write an effective pull request description
 
-Use this skill when creating a pull request or writing or revising its description. Give reviewers the context and proof they need to understand the change without reconstructing it from the diff. Match the repository's PR template and the user's instructions; retain required sections.
+Use this skill when creating a pull request or writing or revising its description. Give reviewers the context and proof they need to understand the change without reconstructing it from the diff. Match the repository's PR template and the user's instructions; retain required sections. Do not add code comments or docstrings while preparing the change.
 
 ## Plan and gather evidence
 

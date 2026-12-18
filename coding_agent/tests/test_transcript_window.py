@@ -3,13 +3,9 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from fake_inbox import FakeInbox
 from types import SimpleNamespace
 
 import pytest
-from textual.pilot import Pilot
-from textual.widget import Widget
-
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.transcript import (
     PAGE_ROWS,
@@ -23,6 +19,9 @@ from coding_agent.tui.transcript import (
     UserMessage,
 )
 from coding_agent.tui.welcome import Welcome
+from fake_inbox import FakeInbox
+from textual.pilot import Pilot
+from textual.widget import Widget
 
 SIZE = (110, 40)
 ROWS = 300
@@ -184,7 +183,7 @@ def test_the_welcome_leaves_with_the_first_row_and_returns_on_clear(
 
 
 def test_a_late_update_shows_a_waiting_restored_card_in_its_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from coding_agent.tui.tool_views import make_tool_widget
+    from coding_agent.tui.widgets.call import make_tool_widget
 
     app = _app(monkeypatch, tmp_path)
 

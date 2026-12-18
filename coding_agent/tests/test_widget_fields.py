@@ -9,12 +9,9 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Mapping
 
 import pytest
-from textual.app import App
-
 from coding_agent.addons.approvals import approval_metadata
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.protocols import stdio
-from coding_agent.widget_fields import SUBAGENT_STEP, EventFields
 from coding_agent.protocols.requests import CAPABILITIES, PROTOCOL_VERSION
 from coding_agent.protocols.stdio import StdioSink
 from coding_agent.tools.ask_user import AskUserTool
@@ -23,9 +20,14 @@ from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.summary import diff_counts, summarize
-from coding_agent.tui.tool_views import BashToolWidget, PatchDiffWidget, ReadFileWidget, ToolOutcome
-from core_harness import EventSink
-from core_harness import current_tool_call_id
+from coding_agent.tui.widgets.bash import BashToolWidget
+from coding_agent.tui.widgets.call import ToolOutcome
+from coding_agent.tui.widgets.patch import PatchDiffWidget
+from coding_agent.tui.widgets.read import ReadFileWidget
+from coding_agent.widget_fields import SUBAGENT_STEP, EventFields
+from textual.app import App
+
+from core_harness import EventSink, current_tool_call_id
 
 
 class Collect(EventSink):
@@ -224,6 +226,7 @@ def test_stdio_ask_user_result_is_the_answer_frame_value(
     from core_ai.providers.base import BaseProvider
     from core_ai.registry import ModelRegistry
     from core_ai.types import Message, StreamEvent
+
     from core_harness import Answer, CoreHarness, HarnessConfig
 
     turns = [
@@ -316,12 +319,12 @@ def test_read_file_records_start_line_from_offset(tmp_path: Path) -> None:
 def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from coding_agent.config.config import CodingAgentConfig, LearningConfig
     from core_ai.providers.base import BaseProvider
     from core_ai.registry import ModelRegistry
     from core_ai.types import Message, StreamEvent
 
     from coding_agent import CodingAgent
-    from coding_agent.config.config import CodingAgentConfig, LearningConfig
 
     (tmp_path / "a.py").write_text("".join(f"line {n}\n" for n in range(1, 61)), encoding="utf-8")
     activity = '"activity": {"verb": "Reading", "reason": "Check the numbered lines."}'

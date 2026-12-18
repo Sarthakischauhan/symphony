@@ -1,8 +1,4 @@
-"""xAI speech-to-speech sessions over ``wss://api.x.ai/v1/realtime``.
-
-Event names follow https://docs.x.ai/developers/rest-api-reference/inference/voice. Audio goes
-both ways as binary frames (binary transport); everything else is JSON.
-"""
+from __future__ import annotations
 
 from typing import Any, Optional
 
@@ -20,13 +16,10 @@ async def open_grok_realtime(
     observer: Optional[FrameObserver] = None,
     base_url: str = XAI_BASE_URL,
 ) -> "GrokVoiceSession":
-    """Connect to xAI realtime model ``model_name`` on an xAI account's key and apply ``config``."""
     return await GrokVoiceSession.open(realtime_url(base_url), api_key, model_name, config, observer)
 
 
 class GrokVoiceSession(RealtimeApiSession):
-    """One xAI realtime connection; input audio goes as raw binary frames."""
-
     def session_payload(self, config: VoiceConfig) -> dict[str, Any]:
         return session_payload(config)
 

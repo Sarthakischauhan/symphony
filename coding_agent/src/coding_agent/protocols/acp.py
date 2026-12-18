@@ -18,6 +18,14 @@ from typing import Any, Dict, List, Mapping, Sequence
 from coding_agent.agent import build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
+from coding_agent.protocols.framing import (
+    InvalidJsonError,
+    NonObjectFrameError,
+    parse_json_line,
+    read_stdin_line,
+    redirect_stdout_to_stderr,
+    write_json_line,
+)
 from core_harness import (
     Answer,
     EventSink,
@@ -139,8 +147,7 @@ def stop_reason_for_limit(error: HarnessLimitExceeded) -> str:
 
 
 def write_message(message: Mapping[str, Any]) -> None:
-    sys.__stdout__.write(json.dumps(message, default=str, ensure_ascii=False) + "\n")
-    sys.__stdout__.flush()
+    write_json_line(message, stream=sys.__stdout__)
 
 
 class Connection:
@@ -331,18 +338,18 @@ class Server:
 async def serve(*, model: str | None = None, unattended: bool = False) -> int:
     server = Server(model=model, unattended=unattended)
     while True:
-        line = await asyncio.to_thread(sys.stdin.readline)
+        line = await read_stdin_line(sys.stdin)
         if not line:
             await server.shutdown()
             return 0
         if not line.strip():
             continue
         try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
+            message = parse_json_line(line)
+        except InvalidJsonError:
             server.connection.fail(None, PARSE_ERROR, "invalid JSON")
             continue
-        if not isinstance(message, dict):
+        except NonObjectFrameError:
             server.connection.fail(None, INVALID_REQUEST, "message must be an object")
             continue
         await server.handle(message)
@@ -353,5 +360,5 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--model")
     parser.add_argument("--unattended", action="store_true", help="Auto-approve tools subject to Symphony deny rules")
     args = parser.parse_args(argv)
-    sys.stdout = sys.stderr  # Libraries may print diagnostics; stdout belongs to JSON-RPC.
+    redirect_stdout_to_stderr()
     return asyncio.run(serve(model=args.model, unattended=args.unattended))

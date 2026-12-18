@@ -1,10 +1,4 @@
-"""The Gemini Live server messages this client reads, as typed models.
-
-``BidiGenerateContentServerMessage`` in https://ai.google.dev/api/live: one of
-``setupComplete``, ``serverContent``, ``toolCall``, ``goAway``, ``sessionResumptionUpdate``
-(and more) at the top level, optionally with ``usageMetadata`` and ``voiceActivity``. Model
-turns carry no response id; a turn runs until ``serverContent.turnComplete``.
-"""
+from __future__ import annotations
 
 from typing import Any, Literal, Optional
 

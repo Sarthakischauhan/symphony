@@ -99,7 +99,7 @@ def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
         "import core_ai, coding_agent\n"
         "print(','.join(sorted(name for name in sys.modules\n"
         "    if name in {'httpx', 'dotenv', 'coding_agent.agent'} or name.startswith('core_ai.providers.')\n"
-        "    and name not in {'core_ai.providers.base', 'core_ai.providers.catalog'})))\n"
+        "    and name not in {'core_ai.providers.base', 'core_ai.providers.spec', 'core_ai.providers.credentials'})))\n"
     )
     done = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True

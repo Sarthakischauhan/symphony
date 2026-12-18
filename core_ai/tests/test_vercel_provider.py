@@ -5,11 +5,16 @@ import json
 
 import httpx
 import pytest
-
 from core_ai.models import get_model, unregister_model
-from core_ai.providers.catalog import configured_provider_ids, find_provider, provider_api_key
-from core_ai.providers.defaults import build_default_registry, default_model_id
+from core_ai.providers.credentials import (
+    configured_provider_ids,
+    find_provider,
+    get_provider,
+    provider_api_key,
+)
+from core_ai.providers.factory import build_default_registry
 from core_ai.providers.listing import ListedModel
+from core_ai.providers.model_ids import default_model_id
 from core_ai.providers.vercel import (
     VERCEL_DEFAULT_BASE_URL,
     VERCEL_DEFAULT_GATEWAY_BASE_URL,
@@ -273,8 +278,6 @@ def test_vercel_registers_from_alias_key(monkeypatch: pytest.MonkeyPatch) -> Non
         lambda *args, **kwargs: [],
     )
     try:
-        from core_ai.providers.catalog import get_provider
-
         spec = get_provider("vercel")
         assert provider_api_key(spec) == "alias-key"
         registry = build_default_registry()

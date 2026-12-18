@@ -9,7 +9,6 @@ import ssl
 import sys
 
 from aiohttp import web
-
 from fixtures import STREAMS
 
 COUNTER = None

@@ -1,16 +1,13 @@
-"""An image's pixel size, read from its PNG, JPEG, GIF or WebP header with ``struct``."""
-
 from __future__ import annotations
 
 import struct
 from typing import Optional
 
+_JPEG_FRAME_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+_JPEG_BARE_MARKERS = frozenset({0x01, *range(0xD0, 0xDA)})
+
 
 def image_dimensions(data: bytes) -> Optional[tuple[int, int]]:
-    """Return ``(width, height)`` from a PNG, JPEG, GIF or WebP header, else None.
-
-    Reads only the header bytes with ``struct``; nothing is decoded.
-    """
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
         return struct.unpack(">II", data[16:24])
     if data[:6] in {b"GIF87a", b"GIF89a"} and len(data) >= 10:
@@ -33,12 +30,6 @@ def _webp_dimensions(data: bytes) -> Optional[tuple[int, int]]:
     if chunk == b"VP8X" and len(data) >= 30:
         return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
     return None
-
-
-# Start-of-frame markers carry the frame size; DHT (C4), JPG (C8) and DAC (CC) do not.
-_JPEG_FRAME_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
-# Markers with no length field: TEM, RST0-7, SOI and EOI.
-_JPEG_BARE_MARKERS = frozenset({0x01, *range(0xD0, 0xDA)})
 
 
 def _jpeg_dimensions(data: bytes) -> Optional[tuple[int, int]]:

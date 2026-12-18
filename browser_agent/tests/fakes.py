@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from browser_agent.models import Decision, Element, Observation
+from browser_agent.page.decision import Decision
+from browser_agent.page.models import Element, Observation
 
 
 class MemorySession:

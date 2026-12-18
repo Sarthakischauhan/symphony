@@ -13,8 +13,10 @@ from coding_agent.addons.skills.install import (
     set_skill_mode,
     update_skills,
 )
-from coding_agent.commands.cli_support import Context, Outcome, Parser, main as run_main, run_command
+from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
+from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import discover, saved_config, skills_report
+
 
 def build_parser(prog: str = "symphony skills") -> Parser:
     parser = Parser(prog=prog, description="Install and manage skills (prompt files the model reads when they match the task).")

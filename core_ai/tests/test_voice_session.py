@@ -5,8 +5,6 @@ from dataclasses import replace
 from typing import Any, Union
 
 import pytest
-from websockets.asyncio.server import ServerConnection, serve
-
 from core_ai.voice import (
     VOICE_MODELS,
     AudioDelta,
@@ -22,6 +20,7 @@ from core_ai.voice import (
     open_voice_session,
     voice_model,
 )
+from websockets.asyncio.server import ServerConnection, serve
 
 
 def test_voice_models_list_grok_realtime_models_with_voices() -> None:

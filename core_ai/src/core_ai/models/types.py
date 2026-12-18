@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Literal
 
@@ -8,8 +10,6 @@ ThinkingLevelMap = tuple[tuple[ThinkingLevel, str | None], ...]
 
 @dataclass(frozen=True, slots=True)
 class ModelPrice:
-    """USD per million tokens. Missing cache rates fall back to the input rate."""
-
     input: float
     output: float
     cache_read: float | None = None

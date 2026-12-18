@@ -13,26 +13,25 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
-from fastapi import FastAPI
 from core_ai.models import list_models
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
-from core_harness import Addon, NullPersistence, Tool
-from core_harness import ControlPlaneEvent
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from core_harness import Addon, ControlPlaneEvent, NullPersistence, Tool
 from core_server import (
     PACKAGE_VERSION,
-    RunContext,
+    InProcessRunBackend,
     RunCapacityError,
-    RunManager,
+    RunContext,
     RunExecutor,
+    RunManager,
     ServerConfig,
     SupportedModel,
     build_config,
     create_app,
     create_router,
-    InProcessRunBackend,
     encode_sse,
     install_middlewares,
 )

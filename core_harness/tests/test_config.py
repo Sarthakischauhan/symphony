@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from core_harness import CoreHarness, HarnessConfig, load_harness_config
-from core_harness import DEFAULT_SUBAGENT_SYSTEM_PROMPT
+from core_harness import DEFAULT_SUBAGENT_SYSTEM_PROMPT, CoreHarness, HarnessConfig, load_harness_config
 
 
 def test_load_harness_config_requires_a_file(tmp_path: Path) -> None:

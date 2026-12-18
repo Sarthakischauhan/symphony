@@ -190,8 +190,8 @@ def check_home(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_config(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.config.paths import DEFAULT_THEME, spawn_settings_path
     from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings, load_coding_agent_config
+    from coding_agent.config.paths import DEFAULT_THEME, spawn_settings_path
 
     path = spawn_settings_path(ctx.workspace)
     if not path.exists():
@@ -245,9 +245,10 @@ def check_user_theme(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_providers(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.config.credentials import load_provider_env
     from core_ai.oauth.store import load_token, oauth_dir
-    from core_ai.providers.catalog import configured_provider_ids, get_provider
+    from core_ai.providers.credentials import configured_provider_ids, get_provider
+
+    from coding_agent.config.credentials import load_provider_env
 
     load_provider_env(ctx.workspace)
     configured = list(configured_provider_ids())
@@ -284,8 +285,9 @@ def check_providers(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_secret_permissions(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.config.credentials import global_env_path
     from core_ai.oauth.store import oauth_dir
+
+    from coding_agent.config.credentials import global_env_path
 
     files = [global_env_path()]
     if oauth_dir().is_dir():

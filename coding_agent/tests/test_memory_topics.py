@@ -3,8 +3,7 @@ import json
 from concurrent.futures import ProcessPoolExecutor
 
 import pytest
-
-from coding_agent.addons.learning.store import LearningStore, Lesson, MEMORY_CONTEXT_PREFIX
+from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore, Lesson
 
 
 def make_store(tmp_path):

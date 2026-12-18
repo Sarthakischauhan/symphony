@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-
 from core_ai.providers.gemini import GeminiProvider
 from core_ai.types import Message, StreamEvent
 

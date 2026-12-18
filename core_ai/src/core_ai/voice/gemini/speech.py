@@ -1,7 +1,4 @@
-"""Gemini text-to-speech through the Interactions API (``POST /v1beta/interactions``), as
-https://ai.google.dev/gemini-api/docs/speech-generation documents it: ``response_format``
-``audio/l16`` is raw PCM16 at the requested ``sample_rate``; the audio is the last ``audio``
-content of the ``model_output`` steps."""
+from __future__ import annotations
 
 import base64
 from typing import Any
@@ -41,7 +38,6 @@ async def synthesize(
     sample_rate: int = 24000,
     base_url: str = GEMINI_API_BASE_URL,
 ) -> bytes:
-    """Speak ``text`` with Gemini TTS ``model`` in prebuilt ``voice``; raw PCM16 audio."""
     async with httpx.AsyncClient(timeout=120.0) as client:
         response = await client.post(
             f"{base_url}/interactions",

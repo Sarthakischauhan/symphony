@@ -9,13 +9,25 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Awaitable, Collection, Dict, Iterable, List, Literal, Optional, Protocol, Sequence, \
-    Set, Tuple, TypeVar
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import (
+    Any,
+    Awaitable,
+    Collection,
+    Dict,
+    Iterable,
+    List,
+    Literal,
+    Optional,
+    Protocol,
+    Sequence,
+    Set,
+    Tuple,
+    TypeVar,
+)
 
 from core_ai.content import text_from_content
 from core_ai.types import Content, Message
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core_harness.addons import Addon
 from core_harness.context import bound_tool_result
@@ -44,16 +56,6 @@ class InboxOwnershipError(InboxError):
     pass
 
 
-def validate_session_id(session_id: Any) -> str:
-    if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
-        raise ValueError(f"invalid inbox session id: {session_id!r}")
-    return session_id
-
-
-def _new_id() -> str:
-    return uuid.uuid4().hex
-
-
 class InboxItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -62,10 +64,10 @@ class InboxItem(BaseModel):
     content: Content
     origin: Origin = "automated"
     wake: bool = False
-    key: str = Field(default_factory=_new_id, min_length=1, max_length=256)
+    key: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=256)
     source_id: str = ""
     payload: Dict[str, Any] = Field(default_factory=dict)
-    id: str = Field(default_factory=_new_id, min_length=1, max_length=128)
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     created_at: float = Field(default_factory=time.time)
     sequence: int = 0
     state: ItemState = "pending"
@@ -119,65 +121,6 @@ class InboxStore(Protocol):
 
 class SessionRunHost(Protocol):
     async def run_automatically(self, session_id: str) -> bool: ...
-
-
-def claim_order(item: InboxItem) -> Tuple[bool, int, float]:
-    return item.origin != "user", item.sequence, item.created_at
-
-
-def select_batch(items: Iterable[InboxItem], *, limit: int, max_chars: int) -> List[InboxItem]:
-    batch: List[InboxItem] = []
-    used = 0
-    for item in sorted(items, key=claim_order):
-        size = len(item.text)
-        if batch and (len(batch) >= limit or used + size > max_chars):
-            break
-        batch.append(item)
-        used += size
-    return batch
-
-
-def _duplicate_of(existing: InboxItem, item: InboxItem) -> PutResult:
-    if existing.digest() != item.digest():
-        raise InboxConflict(f"inbox key {item.key!r} was already used for different content")
-    return PutResult(existing, accepted=False)
-
-
-def _escape_body(text: str) -> str:
-    return text.replace(f"</{ENVELOPE_TAG}", f"&lt;/{ENVELOPE_TAG}").replace(f"<{ENVELOPE_TAG}", f"&lt;{ENVELOPE_TAG}")
-
-
-def _unescape_body(text: str) -> str:
-    return text.replace(f"&lt;/{ENVELOPE_TAG}", f"</{ENVELOPE_TAG}").replace(f"&lt;{ENVELOPE_TAG}", f"<{ENVELOPE_TAG}")
-
-
-def render_envelope(item: InboxItem) -> str:
-    fields = (("id", item.id), ("kind", item.kind), ("source", item.source_id))
-    attributes = "".join(f' {name}="{html.escape(value, quote=True)}"' for name, value in fields if value)
-    return f"<{ENVELOPE_TAG}{attributes}>\n{_escape_body(item.text)}\n</{ENVELOPE_TAG}>"
-
-
-def parse_envelope(text: str) -> Optional[Tuple[Dict[str, str], str]]:
-    match = _ENVELOPE.fullmatch(text)
-    if match is None:
-        return None
-    attributes = {name: html.unescape(value) for name, value in _ATTRIBUTE.findall(match.group(1))}
-    return attributes, _unescape_body(match.group(2))
-
-
-def inbox_message(item: InboxItem) -> Message:
-    return Message(role="user", content=item.content if item.origin == "user" else render_envelope(item))
-
-
-def delivered_ids(messages: Iterable[Message]) -> Set[str]:
-    found: Set[str] = set()
-    for message in messages:
-        if message.role != "user":
-            continue
-        parsed = parse_envelope(text_from_content(message.content))
-        if parsed is not None and parsed[0].get("id"):
-            found.add(parsed[0]["id"])
-    return found
 
 
 class MemoryInboxStore:
@@ -459,3 +402,72 @@ class InboxAddon(Addon):
 
     def attach(self, harness: Any) -> None:
         harness.inbox.mount(self.store)
+
+
+def validate_session_id(session_id: Any) -> str:
+    if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
+        raise ValueError(f"invalid inbox session id: {session_id!r}")
+    return session_id
+
+
+def claim_order(item: InboxItem) -> Tuple[bool, int, float]:
+    return item.origin != "user", item.sequence, item.created_at
+
+
+def select_batch(items: Iterable[InboxItem], *, limit: int, max_chars: int) -> List[InboxItem]:
+    batch: List[InboxItem] = []
+    used = 0
+    for item in sorted(items, key=claim_order):
+        size = len(item.text)
+        if batch and (len(batch) >= limit or used + size > max_chars):
+            break
+        batch.append(item)
+        used += size
+    return batch
+
+
+def render_envelope(item: InboxItem) -> str:
+    fields = (("id", item.id), ("kind", item.kind), ("source", item.source_id))
+    attributes = "".join(f' {name}="{html.escape(value, quote=True)}"' for name, value in fields if value)
+    return f"<{ENVELOPE_TAG}{attributes}>\n{_escape_body(item.text)}\n</{ENVELOPE_TAG}>"
+
+
+def parse_envelope(text: str) -> Optional[Tuple[Dict[str, str], str]]:
+    match = _ENVELOPE.fullmatch(text)
+    if match is None:
+        return None
+    attributes = {name: html.unescape(value) for name, value in _ATTRIBUTE.findall(match.group(1))}
+    return attributes, _unescape_body(match.group(2))
+
+
+def inbox_message(item: InboxItem) -> Message:
+    return Message(role="user", content=item.content if item.origin == "user" else render_envelope(item))
+
+
+def delivered_ids(messages: Iterable[Message]) -> Set[str]:
+    found: Set[str] = set()
+    for message in messages:
+        if message.role != "user":
+            continue
+        parsed = parse_envelope(text_from_content(message.content))
+        if parsed is not None and parsed[0].get("id"):
+            found.add(parsed[0]["id"])
+    return found
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def _duplicate_of(existing: InboxItem, item: InboxItem) -> PutResult:
+    if existing.digest() != item.digest():
+        raise InboxConflict(f"inbox key {item.key!r} was already used for different content")
+    return PutResult(existing, accepted=False)
+
+
+def _escape_body(text: str) -> str:
+    return text.replace(f"</{ENVELOPE_TAG}", f"&lt;/{ENVELOPE_TAG}").replace(f"<{ENVELOPE_TAG}", f"&lt;{ENVELOPE_TAG}")
+
+
+def _unescape_body(text: str) -> str:
+    return text.replace(f"&lt;/{ENVELOPE_TAG}", f"</{ENVELOPE_TAG}").replace(f"&lt;{ENVELOPE_TAG}", f"<{ENVELOPE_TAG}")

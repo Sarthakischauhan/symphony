@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from core_ai.providers.catalog import MissingProviderCredentials
-from core_ai.providers.defaults import build_default_registry, default_model_id
+from core_ai.providers.factory import build_default_registry
+from core_ai.providers.model_ids import default_model_id
+from core_ai.providers.spec import MissingProviderCredentials
 from core_ai.registry import ModelRegistry
-from core_harness import CoreHarness, EventSink, HarnessConfig
-from core_harness import HarnessLimitExceeded
 
-from browser_agent.models import BrowserRunResult, RunStatus
+from browser_agent.page.protocol import PageSession
 from browser_agent.prompts import SYSTEM_PROMPT
-from browser_agent.session import PageSession
+from browser_agent.result import BrowserRunResult, RunStatus
 from browser_agent.tools import browser_tools
+from core_harness import CoreHarness, EventSink, HarnessConfig, HarnessLimitExceeded
 
 
 class BrowserAgent:

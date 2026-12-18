@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-
-from browser_agent.models import Element, Observation
-from browser_agent.session import MAX_ELEMENTS, MAX_OPTIONS, MAX_PAGE_TEXT, PlaywrightBrowser, _SNAPSHOT_JS
-from browser_agent.tools.base import render_page, shown_value
+from browser_agent.page.models import Element, Observation
+from browser_agent.page.render import render_page, shown_value
+from browser_agent.page.snapshot import _SNAPSHOT_JS, MAX_ELEMENTS, MAX_OPTIONS, MAX_PAGE_TEXT
+from browser_agent.playwright.browser import PlaywrightBrowser
 
 LOGIN_HTML = """<!doctype html><title>Login</title>
 <input type="text" aria-label="Email" value="me@example.test">

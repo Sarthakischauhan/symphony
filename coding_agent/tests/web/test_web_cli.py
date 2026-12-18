@@ -10,7 +10,6 @@ import threading
 from pathlib import Path
 
 import pytest
-
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.web.assets import resolve_static

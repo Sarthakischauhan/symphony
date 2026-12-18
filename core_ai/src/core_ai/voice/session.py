@@ -1,10 +1,4 @@
-"""A provider-neutral realtime voice session.
-
-The contract is PCM audio in and out plus typed events. ``events()`` yields speech boundaries,
-what the user said, and the assistant's audio; ``response()`` yields the text and tool calls of
-one assistant response. The caller owns turns and history: it decides when to respond, runs
-tools, and replays prior history into the session.
-"""
+from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
@@ -26,8 +20,6 @@ class VoiceConfig:
     reasoning_effort: Optional[str] = None
     audio: AudioFormat = AudioFormat("pcm16", 24000)
     turn_detection: TurnDetection = "server_vad"
-    # Input language code, for models that take one (Sarvam's realtime STT); None lets the
-    # model choose.
     language: Optional[str] = None
 
 
@@ -93,54 +85,35 @@ ResponseEvent = Union[TextDelta, ToolCall, ResponseDone]
 
 
 class VoiceSession(ABC):
-    """One live realtime connection: PCM audio in and out, plus typed model events.
-
-    Close it with ``aclose``. Conversation history and turn ownership belong to the caller.
-    """
-
     model_id: str
     config: VoiceConfig
 
     @abstractmethod
-    async def send_audio(self, audio: bytes) -> None:
-        """Append caller audio (in ``config.audio`` format) to the input buffer."""
+    async def send_audio(self, audio: bytes) -> None: ...
 
     @abstractmethod
-    async def add_message(self, role: Literal["user", "assistant"], text: str) -> None:
-        """Add a text message to the conversation without asking for a response."""
+    async def add_message(self, role: Literal["user", "assistant"], text: str) -> None: ...
 
     @abstractmethod
-    async def add_tool_call(self, call_id: str, name: str, arguments: str) -> None:
-        """Seed a tool call the assistant made earlier (history replay), without a response."""
+    async def add_tool_call(self, call_id: str, name: str, arguments: str) -> None: ...
 
     @abstractmethod
-    async def add_tool_result(self, call_id: str, output: str) -> None:
-        """Answer a tool call without asking for a response."""
+    async def add_tool_result(self, call_id: str, output: str) -> None: ...
 
     @abstractmethod
-    async def respond(self) -> None:
-        """Ask the model for a response to the conversation so far.
-
-        Only requested responses reach ``response()``: one asked for here, or, with server VAD,
-        one the server starts for committed speech. Any other response is dropped.
-        """
+    async def respond(self) -> None: ...
 
     @abstractmethod
-    async def cancel(self) -> None:
-        """Stop the response in flight; its remaining events are dropped."""
+    async def cancel(self) -> None: ...
 
     @abstractmethod
-    async def update(self, config: VoiceConfig) -> None:
-        """Replace the session configuration (voice, instructions, tools, effort)."""
+    async def update(self, config: VoiceConfig) -> None: ...
 
     @abstractmethod
-    def events(self) -> AsyncIterator[VoiceEvent]:
-        """Audio-side events until the session closes (ending with ``VoiceClosed``)."""
+    def events(self) -> AsyncIterator[VoiceEvent]: ...
 
     @abstractmethod
-    def response(self) -> AsyncIterator[ResponseEvent]:
-        """The next requested response's events, ending with its ``ResponseDone``."""
+    def response(self) -> AsyncIterator[ResponseEvent]: ...
 
     @abstractmethod
-    async def aclose(self) -> None:
-        """Close the connection."""
+    async def aclose(self) -> None: ...

@@ -10,8 +10,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, List, Optional, Sequence, TypeVar
 
-from core_harness.inbox import (InboxConflict, InboxError, InboxItem, InboxOwnershipError, InboxStats, ItemState,
-                                PutResult, select_batch, validate_session_id)
+from core_harness.inbox import (
+    InboxConflict,
+    InboxError,
+    InboxItem,
+    InboxOwnershipError,
+    InboxStats,
+    ItemState,
+    PutResult,
+    select_batch,
+    validate_session_id,
+)
 
 from coding_agent.config.paths import symphony_dir
 

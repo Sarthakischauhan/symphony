@@ -123,7 +123,7 @@ async def execute(agent: Any, value: str) -> str:
                 performance.observe(event, payload)
         return performance.report(agent.session_id)
     if command == "session":
-        from coding_agent.addons.persistence.presentation import session_report
+        from coding_agent.addons.sessions import session_report
 
         return await session_report(agent)
     if command == "context":

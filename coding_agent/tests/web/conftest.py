@@ -6,7 +6,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-
 from coding_agent.web.assets import resolve_static
 from web_harness import Web
 

@@ -8,18 +8,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from textual.widgets import Input, OptionList, Static
-
+from addon_fakes import no_user_addons
 from coding_agent.config.credentials import global_env_path, workspace_env_path
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.startup import OnboardApp, ProviderOnboardScreen
+from coding_agent.tui.screens.onboard import OnboardApp, ProviderOnboardScreen
 from coding_agent.tui.transcript import Notice
 from core_ai.oauth import LoginCancelled
 from core_ai.oauth.types import LoginPrompt, OAuthToken
-from core_ai.providers.catalog import PROVIDERS, configured_provider_ids
-from addon_fakes import no_user_addons
+from core_ai.providers.credentials import configured_provider_ids
+from core_ai.providers.spec import PROVIDERS
 from fake_inbox import FakeInbox
 from fake_mcp import mcp_fields
+from textual.widgets import Input, OptionList, Static
 
 
 def _highlight_provider(app: OnboardApp, provider_id: str) -> None:
@@ -166,7 +166,7 @@ def test_onboard_adds_two_providers(tmp_path: Path) -> None:
 def test_onboard_oauth_saves_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _FakeFlow("openai")
     monkeypatch.setenv("SYMPHONY_OPENAI_AUTH", "key")
-    monkeypatch.setattr("coding_agent.tui.startup.start_login", lambda provider_id, **kwargs: fake)
+    monkeypatch.setattr("coding_agent.tui.screens.onboard.start_login", lambda provider_id, **kwargs: fake)
     app = OnboardApp(tmp_path)
 
     async def _run() -> None:

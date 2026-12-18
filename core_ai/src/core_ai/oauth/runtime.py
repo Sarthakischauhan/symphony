@@ -14,8 +14,6 @@ from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, grok_cli_request_headers
 
 @dataclass
 class OAuthRuntime:
-    """Resolved subscription credentials used to construct a provider."""
-
     token: OAuthToken
     api_key: str
     base_url: str = ""
@@ -24,13 +22,6 @@ class OAuthRuntime:
 
 
 def refresh_oauth_credentials(provider_id: str) -> dict[str, Any] | None:
-    """Force-refresh a stored OAuth token after the provider rejected it.
-
-    ``load_valid_token`` only refreshes near expiry. The Grok CLI proxy can
-    reject a bearer that still looks unexpired (``PermissionDenied`` / ``no
-    auth context``), so the live request path calls this once and retries
-    with the replacement access token.
-    """
     token = load_token(provider_id)
     if token is None or not token.refresh_token:
         return None

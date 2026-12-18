@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-
 from core_ai.providers.http import RequestTooLargeError
 from core_ai.types import Message, StreamEvent
 from core_harness.harness import _Run

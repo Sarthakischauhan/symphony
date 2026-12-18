@@ -7,17 +7,17 @@ import re
 from pathlib import Path
 
 import pytest
-
-from coding_agent.tui.theme import APP_CSS, SYMPHONY_COLORS
-from coding_agent.tui.theme import themed_markdown
 from coding_agent.tui.theme import (
+    APP_CSS,
     OPTIONAL_COLOR_KEYS,
     SYMPHONY_COLOR_KEYS,
+    SYMPHONY_COLORS,
     ThemeConfigError,
     load_theme,
     packaged_theme_path,
     spacing_tokens,
     spacing_variable_block,
+    themed_markdown,
     user_theme_path,
 )
 

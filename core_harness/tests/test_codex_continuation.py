@@ -3,12 +3,12 @@ import asyncio
 import json
 
 import httpx
-
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message, StreamEvent
-from core_harness import CoreHarness, HarnessConfig, Tool, UsageTotals
 from core_harness.harness import StreamedTurn, dispatch_stream_event
+
+from core_harness import CoreHarness, HarnessConfig, Tool, UsageTotals
 
 
 def test_codex_replays_exact_output_and_rejects_stale_prefix():

@@ -1,5 +1,3 @@
-"""OpenRouter via the OpenAI-compatible Chat Completions API."""
-
 from __future__ import annotations
 
 import os
@@ -8,30 +6,20 @@ from typing import Any, Optional
 import httpx
 
 from core_ai.models import get_model
-from core_ai.providers.listing import ListedModel, with_context_limits
-from core_ai.providers.ollama import openai_compatible_model_ids
-from core_ai.providers.openai import OpenAIProvider, openai_compat_base_url
+from core_ai.providers.listing import (
+    ListedModel,
+    openai_compatible_model_ids,
+    with_context_limits,
+)
+from core_ai.providers.openai import OpenAIProvider
+from core_ai.providers.openai_compat import openai_compat_base_url
 
 OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_DOCS_URL = "https://github.com/Sarthakischauhan/symphony"
 DISCOVER_TIMEOUT = 8.0
 
 
-def _attribution_headers() -> dict[str, str]:
-    title = (os.getenv("OPENROUTER_TITLE") or "Symphony").strip() or "Symphony"
-    referer = (
-        os.getenv("OPENROUTER_HTTP_REFERER") or OPENROUTER_DOCS_URL
-    ).strip() or OPENROUTER_DOCS_URL
-    return {
-        "HTTP-Referer": referer,
-        "X-Title": title,
-        "X-OpenRouter-Title": title,
-    }
-
-
 class OpenRouterProvider(OpenAIProvider):
-    """OpenRouter chat completions, including optional app attribution headers."""
-
     include_stream_options = True
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
@@ -90,7 +78,6 @@ def discover_openrouter_models(
     timeout: float = DISCOVER_TIMEOUT,
     transport: Optional[httpx.BaseTransport] = None,
 ) -> list[ListedModel]:
-    """List OpenRouter model slugs with their ``context_length``. Never raises; returns [] on failure."""
     chat_url = openrouter_chat_base_url(base_url)
     if not chat_url or not api_key:
         return []
@@ -106,3 +93,15 @@ def discover_openrouter_models(
             return with_context_limits(openai_compatible_model_ids(payload), payload)
     except (httpx.HTTPError, ValueError, OSError):
         return []
+
+
+def _attribution_headers() -> dict[str, str]:
+    title = (os.getenv("OPENROUTER_TITLE") or "Symphony").strip() or "Symphony"
+    referer = (
+        os.getenv("OPENROUTER_HTTP_REFERER") or OPENROUTER_DOCS_URL
+    ).strip() or OPENROUTER_DOCS_URL
+    return {
+        "HTTP-Referer": referer,
+        "X-Title": title,
+        "X-OpenRouter-Title": title,
+    }

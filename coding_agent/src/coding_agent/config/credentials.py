@@ -7,9 +7,9 @@ import re
 from pathlib import Path
 from typing import Mapping
 
+from core_ai.providers.credentials import get_provider
+from core_ai.providers.spec import ProviderSpec
 from dotenv import dotenv_values
-
-from core_ai.providers.catalog import ProviderSpec, get_provider
 
 OFFLINE_HINT = "Agent is offline. Run /login to sign in or add an API key."
 
