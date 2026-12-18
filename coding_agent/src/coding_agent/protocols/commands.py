@@ -11,7 +11,6 @@ from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.commands.catalog import EFFORT_CATALOG, EFFORTS, SLASH_COMMANDS, SlashCommand
-from coding_agent.commands.codemode import codemode_report
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import installed_report
 from coding_agent.commands.performance import RunPerformance
@@ -116,8 +115,6 @@ async def execute(agent: Any, value: str) -> str:
             f"Personality: {agent.config.personality}\n"
             f"Effort: {agent.harness.reasoning_effort or 'default'}"
         )
-    if command == "codemode":
-        return codemode_report(agent)
     if command == "perf":
         performance = RunPerformance()
         store = agent.persistence

@@ -26,7 +26,6 @@ from coding_agent.commands.catalog import (
     model_supports_effort,
     personality_options,
 )
-from coding_agent.commands.codemode import codemode_report
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
 from coding_agent.commands.themes_cli import available_themes, choose_theme
@@ -419,8 +418,6 @@ class CommandManager:
             app.add_notice("Slash commands\n" + "\n".join(lines))
         elif command == "status":
             show_status(app)
-        elif command == "codemode":
-            app.add_notice(codemode_report(app._agent))
         elif command == "perf":
             if app._agent is None or app._presenter is None:
                 app.add_notice("No latency samples for this session yet.")

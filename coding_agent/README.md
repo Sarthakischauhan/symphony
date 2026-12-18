@@ -34,7 +34,6 @@ print(result.output_text)
 
 - [Terminal UI and controls](../docs/user-guide.md#use-the-terminal-interface)
 - [Configuration and approvals](../docs/user-guide.md#configure-symphony-code)
-- [Code Mode](../docs/user-guide.md#code-mode) · Type `/codemode` to see how to combine tools in Python.
 - [Tools and workspace access](../docs/user-guide.md#workspace-tools)
 - [Sessions and resume](../docs/user-guide.md#sessions)
 - [Package API guide](../docs/developer-guide.md#symphony-code)

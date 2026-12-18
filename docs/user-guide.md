@@ -388,8 +388,6 @@ The exact tool schemas and options are defined in the coding-agent source and ma
 
 ### Code Mode
 
-Type `/codemode` to see the tools available in this session. The command shows help without calling a model. To request Code Mode directly, ask in chat, for example “Use Code Mode to compare README.md and docs/README.md and list shared headings.” Symphony also suggests Code Mode to the model for repeated calls, filtering large results and chaining steps that Python can decide.
-
 Code Mode is enabled by default and Monty is included with Symphony Code. To disable it, merge `{"tools":{"codemode":false}}` into `~/.symphony/config.json` and restart.
 
 The model can still call tools directly. For a multi-file task it can send one Python script in the `code` field of `codemode`. Monty supports a subset of Python with top-level `await` and selected standard library modules. The workspace's installed packages are unavailable.
