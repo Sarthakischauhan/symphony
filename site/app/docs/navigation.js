@@ -15,4 +15,13 @@ export const groups = [
     if (!guide) throw new Error(`Documentation guide not found: ${href}`);
     return { title, href, items: [{ label: overview, href }, ...guide.items] };
   }),
+  {
+    title: 'Package guides',
+    items: [
+      { label: 'Model providers', href: '/docs/core-ai' },
+      { label: 'Agent harness', href: '/docs/core-harness' },
+      { label: 'HTTP server', href: '/docs/core-server' },
+      { label: 'Extend Symphony', href: '/docs/extending' },
+    ],
+  },
 ];

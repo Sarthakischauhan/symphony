@@ -22,6 +22,10 @@ function Navigation({ groups, currentPath }) {
 }
 
 export default function DocsShell({ children, groups = [], currentPath, toc = [] }) {
+  const pages = groups.flatMap((group) => group.items);
+  const index = pages.findIndex((page) => page.href === currentPath);
+  const previous = pages[index - 1];
+  const next = index >= 0 ? pages[index + 1] : undefined;
   const currentGroup = groups.find((group) => group.items.some((item) => item.href === currentPath));
   const currentItem = currentGroup?.items.find((item) => item.href === currentPath);
 
@@ -50,7 +54,7 @@ export default function DocsShell({ children, groups = [], currentPath, toc = []
           {currentItem && currentPath !== '/docs' && (
             <nav className="docs-breadcrumb" aria-label="Breadcrumb">
               <Link href="/docs">Docs</Link><span aria-hidden="true">/</span>
-              {currentPath === currentGroup.items[0].href ? <span aria-current="page">{currentGroup.title}</span> : <><Link href={currentGroup.items[0].href}>{currentGroup.title}</Link><span aria-hidden="true">/</span><span aria-current="page">{currentItem.label}</span></>}
+              {!currentGroup.href ? <span aria-current="page">{currentItem.label}</span> : currentPath === currentGroup.href ? <span aria-current="page">{currentGroup.title}</span> : <><Link href={currentGroup.href}>{currentGroup.title}</Link><span aria-hidden="true">/</span><span aria-current="page">{currentItem.label}</span></>}
             </nav>
           )}
           {toc.length > 0 && (
@@ -60,6 +64,18 @@ export default function DocsShell({ children, groups = [], currentPath, toc = []
             </details>
           )}
           {children}
+          <nav className="docs-pager" aria-label="Documentation pages">
+            {previous && (
+              <Link rel="prev" href={previous.href}>
+                <span>← Previous</span>{previous.label}
+              </Link>
+            )}
+            {next && (
+              <Link rel="next" href={next.href}>
+                <span>Next →</span>{next.label}
+              </Link>
+            )}
+          </nav>
         </main>
         {toc.length > 0 && (
           <aside className="docs-toc" aria-label="On this page">
