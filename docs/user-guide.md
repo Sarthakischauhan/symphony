@@ -2,7 +2,7 @@
 
 ## Install Symphony
 
-Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1**, and `symphony-code` **0.0.3**, are published on PyPI:
+Python 3.11 or newer is required. The Python packages are published on PyPI:
 
 | PyPI package | Import | What it is |
 | --- | --- | --- |
@@ -76,17 +76,19 @@ This walkthrough takes you to a change you can inspect on disk. If Symphony is n
 
 ### 1. Start in the project you want to edit
 
-From the Symphony repository, launch it with your target workspace:
+Launch the installed command with your target workspace:
 
 ```sh
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
+
+If running from a source checkout instead, replace `symphony` with `uv run --package symphony-code symphony` in the commands below, from the Symphony repository root.
 
 On first launch, add a provider when prompted, or set an API key before starting. For example:
 
 ```sh
 export OPENAI_API_KEY=sk-...
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
 
 Keys entered during onboarding are stored under `~/.symphony`; see [provider configuration](#configure-symphony-code) before changing how credentials are stored.
@@ -115,14 +117,14 @@ The [TUI guide](#use-the-terminal-interface) explains the transcript and keyboar
 Start the session picker with:
 
 ```sh
-uv run --package symphony-code symphony --resume
+symphony --resume
 ```
 
 Session storage and recovery options are explained in [Sessions](#sessions).
 
 ## Use the terminal interface
 
-Symphony Code presents your task, model response, tool activity, and approval requests in one terminal conversation. Launch it from the repository workspace with `uv run --package symphony-code symphony`; use `--workspace PATH` to choose the project. See [Quickstart](#your-first-coding-task) for the first run.
+Symphony Code presents your task, model response, tool activity, and approval requests in one terminal conversation. Launch the installed `symphony` command from your project, or use `--workspace PATH` to choose it. See [Quickstart](#your-first-coding-task) for the first run and the [source instructions](#work-from-source) if running from a checkout.
 
 ### The start screen
 
@@ -320,10 +322,10 @@ Symphony Code saves conversations so you can inspect or continue work later. Ses
 
 ### Resume a session
 
-From the repository workspace, open the session picker:
+Open the interactive session picker:
 
 ```sh
-uv run --package symphony-code symphony --resume
+symphony --resume
 ```
 
 You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
