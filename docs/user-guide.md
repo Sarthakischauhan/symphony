@@ -14,16 +14,16 @@ The server distribution is named `symphony-server` (import `core_server`, comman
 
 ### Standalone CLI
 
-On [releases](https://github.com/Sarthakischauhan/symphony/releases) with standalone assets, download the archive and matching `.sha256` file for Linux x86-64 (Ubuntu 22.04 or newer) or Apple Silicon macOS. These builds include CPython, Symphony Web and the Playwright driver. Chromium is still downloaded on demand. For other platforms use the Python package.
+On [releases](https://github.com/Sarthakischauhan/symphony/releases) with standalone assets, download the archive and matching `.sha256` file for Linux x86-64 (Ubuntu 22.04 or newer) or Apple Silicon macOS. These builds include CPython and Symphony Web. [Browser verification](#build-and-verify-web-apps) is optional and requires a separate driver download. For other platforms use the Python package.
 
 Run these commands in the download directory, substituting `macos-arm64` on Apple Silicon. The destination should be new.
 
 ```sh
-asset=symphony-linux-x86_64.tar.gz
+asset=symphony-linux-x86_64.tar.xz
 shasum -a 256 -c "$asset.sha256" &&
   mkdir -p "$HOME/.local/opt" "$HOME/.local/bin" &&
   mkdir "$HOME/.local/opt/symphony-cli" &&
-  tar -xzf "$asset" -C "$HOME/.local/opt/symphony-cli" &&
+  tar -xf "$asset" -C "$HOME/.local/opt/symphony-cli" &&
   ln -s "$HOME/.local/opt/symphony-cli/symphony/symphony" "$HOME/.local/bin/symphony"
 "$HOME/.local/bin/symphony" --version
 ```
@@ -409,7 +409,7 @@ The exact tool schemas and options are defined in the coding-agent source and ma
 
 The bundled `build-verify` plugin gives the coding agent a real Chromium browser and a skill for testing its own frontend work. Ask Symphony to build or change a web interface and check the resulting user flow. The coding agent starts the app with its existing shell tool, opens the reported local URL, inspects the rendered accessibility tree, interacts with the page, checks expected behavior and runtime diagnostics, and fixes and verifies defects. Screenshots are returned as images and can be published as session artifacts.
 
-Playwright is installed with Symphony Code. Its Chromium headless shell is downloaded on the first approved browser open if missing, not at CLI startup. The browser uses a temporary context, not your Chrome profile. The tool supports only an explicitly opened loopback HTTP(S) origin, with cross-origin requests filtered on a best-effort basis. Some apps using external APIs or CDNs may not work in this mode. Use disposable local test data.
+Playwright is optional. With uv available, run `symphony browser install` to install the driver under Symphony home, then `symphony browser check` to verify it. The build-verify skill can request permission for this setup. Alternatively install `symphony-code[browser]` in a Python environment. Its Chromium headless shell is downloaded on the first approved browser open if missing, not at CLI startup. The browser uses a temporary context, not your Chrome profile. The tool supports only an explicitly opened loopback HTTP(S) origin, with cross-origin requests filtered on a best-effort basis. Some apps using external APIs or CDNs may not work in this mode. Use disposable local test data.
 
 Disable both the browser tool and its skill with `symphony plugins disable build-verify` (or re-enable with `symphony plugins enable build-verify`). Reload or restart the agent to apply the change. See [security](../SECURITY.md) for limitations.
 

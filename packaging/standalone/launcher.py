@@ -15,14 +15,9 @@ if sys.argv[1:3] == ["-m", "core_ai.models.discovery"]:
     runpy.run_module("core_ai.models.discovery", run_name="__main__")
     sys.exit(0)
 
-if sys.argv[1:3] == ["-m", "playwright"]:
-    from playwright.__main__ import main
-
+if sys.argv[1:3] == ["-m", "coding_agent.cli"]:
     del sys.argv[1:3]
-else:
-    from coding_agent.cli import main
 
-    if sys.argv[1:3] == ["-m", "coding_agent.cli"]:
-        del sys.argv[1:3]
+from coding_agent.cli import main  # noqa: E402
 
 main()

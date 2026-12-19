@@ -24,7 +24,7 @@ jobs:
             target: macos-arm64
     runs-on: ${{ matrix.runner }}
     env:
-      ASSET: symphony-${{ matrix.target }}.tar.gz
+      ASSET: symphony-${{ matrix.target }}.tar.xz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,13 +42,13 @@ jobs:
           npm run build --prefix coding_agent/web-ui
           source .venv/bin/activate
           bash packaging/standalone/build.sh
-          tar -C dist -czf "$ASSET" symphony
+          tar -C dist -cJf "$ASSET" symphony
           shasum -a 256 "$ASSET" > "$ASSET.sha256"
           bash packaging/standalone/smoke.sh "$ASSET"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: symphony-${{ matrix.target }}
-          path: symphony-*.tar.gz*
+          path: symphony-*.tar.xz*
           compression-level: 0
           if-no-files-found: error
 
@@ -66,4 +66,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" symphony-*.tar.gz* --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" symphony-*.tar.xz* --repo "$GITHUB_REPOSITORY"

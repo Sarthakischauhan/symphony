@@ -6,7 +6,7 @@ if [[ "${GITHUB_EVENT_NAME:-}" == release ]]; then
 fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-tar -xzf "$1" -C "$scratch"
+tar -xf "$1" -C "$scratch"
 cd "$scratch"
 export HOME="$scratch" SYMPHONY_HOME="$scratch/config"
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
@@ -14,7 +14,9 @@ cli="$scratch/symphony/symphony"
 test "$("$cli" --version)" = "symphony $version"
 "$cli" --help >/dev/null
 "$cli" -m coding_agent.cli run --help >/dev/null
-"$cli" -m playwright --version
+test ! -e symphony/_internal/playwright
+if "$cli" browser check >setup.txt 2>&1; then exit 1; fi
+grep "symphony browser install" setup.txt
 "$cli" plugins list > plugins.txt
 grep build-verify plugins.txt
 "$cli" themes list
