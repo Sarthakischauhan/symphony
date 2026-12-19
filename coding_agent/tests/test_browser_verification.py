@@ -242,3 +242,17 @@ def test_browser_event_terminal_status(monkeypatch, error, status):
         assert "private value" not in str(sink.events)
     finally:
         tool.dispose()
+
+
+def test_standalone_browser_install_uses_external_driver(monkeypatch):
+    import coding_agent.browser_runtime as runtime
+    from playwright._impl._driver import compute_driver_executable
+
+    monkeypatch.setattr(runtime.sys, "frozen", True, raising=False)
+    command = Mock()
+    command.return_value = Mock()
+    command.return_value.__enter__ = Mock(return_value=Mock(communicate=lambda **kwargs: ("", None), returncode=0))
+    command.return_value.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(runtime.subprocess, "Popen", command)
+    runtime.install_headless_shell(threading.Event())
+    assert command.call_args.args[0] == [*compute_driver_executable(), "install", "chromium", "--only-shell"]
