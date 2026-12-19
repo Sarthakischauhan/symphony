@@ -9,8 +9,8 @@ TERMINAL_EVENT_TYPES = frozenset({"run_completed", "run_failed", "run_cancelled"
 COLLECTABLE_EVENT_TYPES = frozenset({
     "turn_started", "turn_completed", "model_retry_scheduled", "tool_call_started", "tool_execution_started",
     "tool_execution_completed", "usage", "context", "context_warning", "compaction_started",
-    "compaction_completed", "message_injected", "waiting_for_children", "agent_spawned", "agent_completed",
-    "agent_failed",
+    "compaction_completed", "context_offloaded", "message_injected", "waiting_for_children", "agent_spawned",
+    "agent_completed", "agent_failed",
 })
 EventKey = tuple[str, int]
 

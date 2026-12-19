@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from core_harness.compaction import Compactor, KeepSystemRecentCompactor
+from core_harness.heap import ContextHeap
 from core_harness.types import HarnessConfig
 
 HOOKS = ("before_run", "before_turn", "before_tool", "after_turn", "after_run", "on_tool", "on_compact")
@@ -46,6 +47,20 @@ class CompactionAddon(Addon):
 
     def fork_for_child(self, parent_harness: Any) -> "CompactionAddon":
         return CompactionAddon(keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens)
+
+
+class ContextHeapAddon(Addon):
+    name = "context_heap"
+
+    def __init__(self, heap: Optional[ContextHeap] = None) -> None:
+        self.heap = heap if heap is not None else ContextHeap()
+
+    def attach(self, harness: Any) -> None:
+        harness.state.heap = self.heap
+        harness.state.heap_scope = str(harness.agent_id)
+
+    def fork_for_child(self, parent_harness: Any) -> "ContextHeapAddon":
+        return ContextHeapAddon(self.heap)
 
 
 def compaction_from_config(config: HarnessConfig) -> CompactionAddon:

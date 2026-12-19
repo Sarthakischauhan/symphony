@@ -10,6 +10,7 @@ from core_ai.types import Content, Message
 
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.artifacts.addon import ArtifactsAddon
+from coding_agent.addons.heap.store import JsonlContextHeap
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore
 from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
@@ -73,6 +74,7 @@ class SessionRuntime:
     base_system_prompt: str
     learning_store: LearningStore
     learning_loop: Optional[LearningLoop]
+    heap: Optional[JsonlContextHeap]
     skills: SkillSet
     bash_jobs: BashJobs
     tools: List[Tool]
@@ -146,6 +148,8 @@ class SessionRuntime:
         self.session_id = session_id
         self.harness.session_id = session_id
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
+        if self.heap is not None:
+            self.heap.bind(self._session_dir(session_id))
 
     def _child_addons(self, parent: CoreHarness) -> list:
         from coding_agent.agent import default_addons
@@ -155,6 +159,7 @@ class SessionRuntime:
             harness_config=parent.config,
             compaction=self.config.compaction,
             include_subagent=False,
+            heap=self.heap,
         )
         addons.append(
             SessionMemoryAddon(
