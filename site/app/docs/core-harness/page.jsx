@@ -1,3 +1,4 @@
+import Snippet from '../snippet';
 import DocsShell from '../docs-shell';
 import { groups } from '../navigation';
 
@@ -16,9 +17,9 @@ export default function CoreHarnessPage() {
         <h1>Agent loop: core_harness</h1>
         <p><code>symphony-harness</code> is a product-agnostic async agent loop. It sends model turns, executes registered tools, and emits typed events. The Python import is <code>core_harness</code>.</p>
         <h2 id="run-an-agent">Run an agent</h2>
-        <pre><code>{`pip install symphony-harness`}</code></pre>
+        <Snippet language="sh">{`pip install symphony-harness`}</Snippet>
         <p>Configure a provider first, then wrap a callable as a tool:</p>
-        <pre><code>{`import asyncio
+        <Snippet language="python">{`import asyncio
 from core_ai import build_default_registry, default_model_id
 from core_harness import CoreHarness, HarnessConfig, Tool
 
@@ -39,7 +40,7 @@ async def main() -> None:
     result = await harness.run("Summarize README.md")
     print(result.output_text)
 
-asyncio.run(main())`}</code></pre>
+asyncio.run(main())`}</Snippet>
         <p><strong>Trust boundary:</strong> this tool can read files accessible to the process. The harness does not sandbox tools or supply a default approval policy. Register only capabilities your application intends to expose.</p>
         <h2 id="concepts">Concepts</h2>
         <ul>

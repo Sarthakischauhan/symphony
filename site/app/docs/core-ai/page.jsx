@@ -1,3 +1,4 @@
+import Snippet from '../snippet';
 import DocsShell from '../docs-shell';
 import { groups } from '../navigation';
 
@@ -16,12 +17,12 @@ export default function CoreAiPage() {
         <h1>Provider integrations: core_ai</h1>
         <p><code>symphony-core</code> supplies provider adapters and model-neutral message and streaming types. Its Python import is <code>core_ai</code>; it does not run an agent loop.</p>
         <h2 id="install-and-select">Install and select a model</h2>
-        <pre><code>{`pip install symphony-core`}</code></pre>
-        <pre><code>{`from core_ai import build_default_registry, default_model_id
+        <Snippet language="sh">{`pip install symphony-core`}</Snippet>
+        <Snippet language="python">{`from core_ai import build_default_registry, default_model_id
 
 registry = build_default_registry()
 model_id = default_model_id(registry)
-print(model_id)  # provider:model`}</code></pre>
+print(model_id)  # provider:model`}</Snippet>
         <p>Configure a provider before running the example. The default registry discovers configured cloud providers; Ollama and generic local OpenAI-compatible endpoints are opt-in. If no provider is registered and no model is selected, default selection raises <code>RuntimeError</code>.</p>
         <h2 id="building-blocks">Building blocks</h2>
         <ul>

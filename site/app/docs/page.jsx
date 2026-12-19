@@ -1,3 +1,4 @@
+import Snippet from './snippet';
 import Link from 'next/link';
 import DocsShell from './docs-shell';
 import { groups } from './navigation';
@@ -21,10 +22,12 @@ export default function DocsPage() {
 
         <h2 id="start-with-symphony-code">Use the coding agent</h2>
         <p>Symphony Code needs Python 3.11 or later and access to a model provider. Install it with pip:</p>
-        <pre><code>{`python -m pip install symphony-code`}</code></pre>
-        <p>Start Symphony in the project you want to work on:</p>
-        <pre><code>{`symphony --workspace /path/to/project`}</code></pre>
-        <p>Connect a provider when prompted, then describe a task. Review approval requests, the resulting changes, and test output before accepting the result.</p>
+        <Snippet language="sh">{`python -m pip install symphony-code`}</Snippet>
+        <p>Open a terminal in a project you trust. Start Symphony in that directory:</p>
+        <Snippet language="sh">{`symphony --workspace .`}</Snippet>
+        <p>Connect a model provider when prompted. Try this first request in the Symphony terminal:</p>
+        <blockquote>Find the test command for this project. Show me the file that defines it. Don’t run tests or edit files.</blockquote>
+        <p>Check the command against the file Symphony cites. Review any tool requests before approving them. Tools run with your user permissions.</p>
         <ul>
           <li><Link href="/docs/user-guide/install-symphony">Install Symphony</Link> with pip, uv, or from source.</li>
           <li><Link href="/docs/user-guide/your-first-coding-task">Complete your first task</Link> and resume a session.</li>
@@ -33,7 +36,7 @@ export default function DocsPage() {
 
         <h2 id="build-with-symphony">Build an agent</h2>
         <p>Symphony separates model providers, the agent loop, and product-specific tools into Python packages. Use the harness when you want to bring your own tools and application interface.</p>
-        <pre><code>{`python -m pip install symphony-harness`}</code></pre>
+        <Snippet language="sh">{`python -m pip install symphony-harness`}</Snippet>
         <ul>
           <li><Link href="/docs/sdk-guide">Python SDK guide</Link> — build and run an agent, register tools, and handle events.</li>
           <li><Link href="/docs/developer-guide/architecture">Architecture</Link> — understand the package boundaries.</li>

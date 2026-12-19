@@ -1,3 +1,4 @@
+import Snippet from '../snippet';
 import DocsShell from '../docs-shell';
 import { groups } from '../navigation';
 
@@ -32,9 +33,9 @@ export default function ExtendingPage() {
           <li>Keep dependency direction from core to products; update the event catalog if the public event contract changes.</li>
           <li>Run relevant tests without live provider calls and check repository lint.</li>
         </ol>
-        <pre><code>{`uv sync --all-packages
+        <Snippet language="sh">{`uv sync --all-packages
 uv run pytest -n auto
-uv run ruff check .`}</code></pre>
+uv run ruff check .`}</Snippet>
         <h2 id="references">References</h2>
         <ul>
           <li><a href={`${repo}/blob/main/docs/developer-guide.md#extend-the-harness`}>Harness extension guide</a></li>

@@ -1,3 +1,4 @@
+import { common, createLowlight } from 'lowlight';
 import fs from 'node:fs';
 import path from 'node:path';
 import { unified } from 'unified';
@@ -19,6 +20,14 @@ const definitions = [
   { slug: 'developer-guide', label: 'Developer guide' },
   { slug: 'sdk-guide', label: 'SDK guide' },
 ];
+const highlighter = createLowlight({
+  ...common,
+  bash(hljs) {
+    const grammar = common.bash(hljs);
+    grammar.keywords.built_in.push('python', 'python3', 'pip', 'uv', 'symphony', 'core-server', 'curl', 'git');
+    return grammar;
+  },
+});
 const parser = unified().use(remarkParse).use(remarkGfm);
 
 function readGuides() {
@@ -118,12 +127,33 @@ export async function getDocument(guideSlug, sectionSlug) {
     }
   });
   const hast = await unified().use(remarkRehype).run(tree);
+  const html = renderHtml(hast);
+  return { html, guide, section, toc: section ? section.toc.map((item) => ({ ...item, level: item.level - 1 })) : [] };
+}
+
+export function renderSnippet(language, value) {
+  const code = {
+    type: 'element', tagName: 'code',
+    properties: { className: [`language-${language}`], dataCodeLabel: language },
+    children: [{ type: 'text', value }],
+  };
+  return renderHtml({ type: 'root', children: [
+    { type: 'element', tagName: 'pre', properties: {}, children: [code] },
+  ] });
+}
+
+function renderHtml(hast) {
   visit(hast, 'element', (node, index, parent) => {
     if (node.tagName !== 'pre' || !parent || index == null) return;
     const code = node.children.find((child) => child.type === 'element' && child.tagName === 'code');
     if (!code) return;
     const label = code.properties.dataCodeLabel || 'Plain text';
     delete code.properties.dataCodeLabel;
+    const language = code.properties.className?.find((name) => name.startsWith('language-'))?.slice(9);
+    if (language && highlighter.registered(language)) {
+      code.children = highlighter.highlight(language, code.children[0]?.value ?? '').children;
+    }
+    node.properties.tabIndex = 0;
     parent.children[index] = {
       type: 'element', tagName: 'div', properties: { className: ['docs-code-block'] }, children: [
         { type: 'element', tagName: 'div', properties: { className: ['docs-code-header'] }, children: [
@@ -135,6 +165,5 @@ export async function getDocument(guideSlug, sectionSlug) {
       ],
     };
   });
-  const html = String(unified().use(rehypeStringify).stringify(hast));
-  return { html, guide, section, toc: section ? section.toc.map((item) => ({ ...item, level: item.level - 1 })) : [] };
+  return String(unified().use(rehypeStringify).stringify(hast));
 }
