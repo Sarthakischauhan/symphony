@@ -54,7 +54,7 @@ def allowed_url(url: str, origin: str) -> bool:
 
 def install_headless_shell(abort: threading.Event) -> None:
     command = [sys.executable, "-m", "playwright", "install", "chromium", "--only-shell"]
-    if getattr(sys, "frozen", False) or str(runtime_dir()) in sys.path:
+    if sys.__dict__.get("frozen", False) or str(runtime_dir()) in sys.path:
         from playwright._impl._driver import compute_driver_executable
 
         command = [*compute_driver_executable(), "install", "chromium", "--only-shell"]
