@@ -2,7 +2,7 @@
 
 ## Command-line reference
 
-Use the [source installation guide](user-guide.md#install-symphony) before running these workspace commands. For the common interactive workflow, start with the [quickstart](user-guide.md#your-first-coding-task).
+Install Symphony using the [installation guide](user-guide.md#install-symphony). Examples using `uv run --package symphony-code symphony` run from a source checkout; replace that prefix with `symphony` when using an installed command. For the common interactive workflow, start with the [quickstart](user-guide.md#your-first-coding-task).
 
 ### `symphony` terminal UI
 
@@ -18,7 +18,7 @@ uv run --package symphony-code symphony [options]
 | `--model ID` | Select a `provider:model` id; overrides the profile model |
 | `--profile NAME` | Load a named agent profile (also supported by `symphony run`) |
 | `--resume` | Choose a saved session |
-| `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
+| `--resume --continue` | Continue the most recent headless session if its checkpoint is running or failed, unattended; see [recovery](#recover-an-interrupted-headless-run) |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
 
@@ -33,7 +33,17 @@ uv run --package symphony-code symphony run --unattended "Fix the failing test" 
   --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
 ```
 
-`--detach` starts a background process and prints its pid, log path, and session id. Stop it with `kill <pid>`; it is not managed by a daemon service. Sessions are persisted like TUI sessions.
+The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials or a raised run error; success does not establish that the task or tests passed. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+
+`--detach` starts a background process and prints its pid, log path, and session id. It returns after spawning, **not** after the task succeeds. Inspect the printed log for progress and errors; the session directory also contains `run.json` with the pid, workspace, command and start time. Stop the process with `kill <pid>`; it is not managed by a daemon service. Treat logs and metadata as private: they can contain prompts, code and command arguments. Headless sessions are stored under `~/.symphony/sessions/v2/`, separate from the TUI session picker.
+
+#### Recover an interrupted headless run
+
+```sh
+symphony --resume --continue --workspace /path/to/project
+```
+
+This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
 
 ### `symphony skills` and `symphony plugins`
 

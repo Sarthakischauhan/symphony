@@ -56,7 +56,7 @@ Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the
 
 Provider integrations and shared model-stream types for Symphony agents. The package imports as `core_ai`. It does not run an agent by itself.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
+Install from PyPI with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
 
 ### Use a configured provider
 
@@ -89,7 +89,7 @@ To add tools and a model-driven run loop, continue to [symphony-harness](#sympho
 
 A product-agnostic async agent loop for Python. The harness sends conversation turns to a model, runs registered tools, and emits typed events. It does not provide workspace-specific tools, a terminal UI, or a default approval policy.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a tool-enabled agent
 
@@ -139,31 +139,37 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 
 The ready-to-run coding product built on `symphony-harness`. It combines workspace tools, approval prompts, persistent sessions, and a Textual terminal UI. The Python import is `coding_agent`; the TUI command is `symphony`.
 
-**Availability:** published on PyPI as version 0.0.3; version 0.0.4 is in preparation. Install with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a task
 
 ```sh
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
 
-If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
+From a source checkout, use `uv run --package symphony-code symphony --workspace /path/to/project` instead. If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
 
 ### Use as a library
 
 From the repository workspace:
 
 ```python
+import asyncio
+
 from core_ai import build_default_registry, default_model_id
 from coding_agent import CodingAgent
 
-registry = build_default_registry()
-agent = CodingAgent(
-    registry=registry,
-    model_id=default_model_id(registry),
-    workspace=".")
-result = await agent.run("Fix the failing test")
-print(result.output_text)
+async def main() -> None:
+    registry = build_default_registry()
+    agent = CodingAgent(
+        registry=registry,
+        model_id=default_model_id(registry),
+        workspace=".",
+    )
+    result = await agent.run("Fix the failing test")
+    print(result.output_text)
+
+asyncio.run(main())
 ```
 
 The application manages provider setup, workspace tools, approval behavior, sessions, and UI. The reusable agent accepts a registry, model, and workspace; build other products directly on [symphony-harness](#symphony-harness).
@@ -216,7 +222,10 @@ A FastAPI service for creating agent runs and delivering harness events over Ser
 
 ### Start locally
 
+From a Symphony source checkout, run:
+
 ```sh
+uv sync
 uv run --package symphony-server core-server
 ```
 
@@ -242,7 +251,7 @@ Configure server model and request policy through the documented environment and
 
 The built-in in-process backend is also a `RunControl`, which adds two routes for a live run:
 
-- `POST /runs/{id}/answer` with `{"request_id", "value"}` answers the `question_asked` event with that `request_id`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
+- `POST /runs/{id}/answer` answers a `question_asked` event. Use the event's `request_id` in a JSON body such as `{"request_id": "REQUEST_ID", "value": "approved"}`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
 - `POST /runs/{id}/interrupt` stops the active turn through the harness `Interrupt` op, which ends the run with `run_cancelled`. A run still queued behind its session is cancelled instead. It returns `{"interrupted": false}` once the run has finished.
 
 A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).

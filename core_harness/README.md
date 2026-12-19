@@ -2,14 +2,14 @@
 
 A product-agnostic async agent loop for Python: model turns, callable tools, operational limits, and a typed event stream. Import it as `core_harness`.
 
-**Availability:** version 0.0.1 is on PyPI: `pip install symphony-harness`. Import name: `core_harness`. Development still uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-harness`. Import name: `core_harness`. Development still uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
 
 ## Minimal example
 
 ```python
 import asyncio
 from core_ai import build_default_registry, default_model_id
-from core_harness import CoreHarness, Tool
+from core_harness import CoreHarness, HarnessConfig, Tool
 
 def read_file(path: str) -> str:
     """Read a UTF-8 file."""
@@ -17,11 +17,12 @@ def read_file(path: str) -> str:
         return file.read()
 
 async def main() -> None:
+    registry = build_default_registry()
     harness = CoreHarness(
-        registry=build_default_registry(),
-        registry=build_default_registry(),
+        registry=registry,
         model_id=default_model_id(registry),
         system_prompt="Answer concisely and use tools when useful.",
+        config=HarnessConfig(),
         tools=[Tool(read_file)],
     )
     result = await harness.run("Summarize README.md", session_id="example")
