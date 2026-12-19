@@ -38,7 +38,7 @@ class BrowserTool(WorkspaceTool):
     description = (
         "Build and verify local web apps in a real, headless Chromium page. Start/reuse the app server with bash, "
         "then open its actual http://localhost:PORT URL. Open may require approval and lazily installs the "
-        "Chromium headless shell. The page persists within this run; use snapshot for accessible roles/names, "
+        "Chromium headless shell. If Playwright is missing, ask permission to run symphony browser install via bash, then retry. The page persists within this run; use snapshot for accessible roles/names, "
         "click/fill/press/select with role+name or selector, wait_for/assert_text for expected behavior, "
         "screenshot to SEE the rendered UI and get an evidence path, resize for responsive checks, diagnostics "
         "for console/page errors and failed requests since the latest navigation, reload after code changes. Publish screenshot paths with "
