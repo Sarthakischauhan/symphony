@@ -10,6 +10,9 @@ from core_ai.models.registry import context_limits
 from core_ai.types import Content, Message
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core_harness.budget import DEFAULT_COMPACT_RATIO, ContextBudget
+from core_harness.offload import DEFAULT_OFFLOAD_RATIO, DEFAULT_OFFLOAD_TARGET_RATIO, OffloadPolicy
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -42,7 +45,15 @@ class HarnessConfig(BaseModel):
     max_tokens: Optional[int] = Field(default=None, ge=1)
     tool_result_max_chars: Optional[int] = Field(default=32_000, ge=1)
     context_warn_threshold: Optional[int] = Field(default=None, ge=0)
-    context_compact_ratio: Optional[float] = Field(default=0.8, gt=0, le=1)
+    context_compact_ratio: Optional[float] = Field(default=DEFAULT_COMPACT_RATIO, gt=0, le=1)
+    context_compact_ceiling_tokens: Optional[int] = Field(default=None, ge=1)
+    context_reserve_tokens: int = Field(default=0, ge=0)
+    context_growth_turns: int = Field(default=0, ge=0)
+    context_offload_ratio: Optional[float] = Field(default=DEFAULT_OFFLOAD_RATIO, gt=0, le=1)
+    context_offload_target_ratio: float = Field(default=DEFAULT_OFFLOAD_TARGET_RATIO, gt=0, le=1)
+    context_offload_keep_recent: int = Field(default=8, ge=0)
+    context_offload_min_chars: int = Field(default=2_000, ge=1)
+    context_offload_ceiling_tokens: Optional[int] = Field(default=None, ge=1)
     context_target_tokens: Optional[int] = Field(default=None, ge=1)
     compaction_keep_recent_tools: int = Field(default=32, ge=1)
     max_spawn_depth: int = Field(default=1, ge=0)
@@ -64,6 +75,21 @@ class HarnessConfig(BaseModel):
             )
             data = {key: value for key, value in data.items() if key not in _REMOVED_KEYS}
         return data
+
+    @model_validator(mode="after")
+    def _check_offload(self) -> "HarnessConfig":
+        self.offload_policy()
+        return self
+
+    def offload_policy(self) -> OffloadPolicy:
+        return OffloadPolicy(ratio=self.context_offload_ratio, target_ratio=self.context_offload_target_ratio,
+                             keep_recent=self.context_offload_keep_recent,
+                             min_chars=self.context_offload_min_chars,
+                             ceiling_tokens=self.context_offload_ceiling_tokens)
+
+    def context_budget(self) -> ContextBudget:
+        return ContextBudget(ratio=self.context_compact_ratio, ceiling_tokens=self.context_compact_ceiling_tokens,
+                             reserve_tokens=self.context_reserve_tokens, growth_turns=self.context_growth_turns)
 
 
 SettingsSource = Union[HarnessConfig, str, Path]

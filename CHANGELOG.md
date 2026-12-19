@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Two-tier context management. A new offload tier moves old, large tool results to the session's context heap and leaves one-line stubs, with no model call: it fires at 40% of the window and brings context back to 15%, in batches large enough to keep most of the prompt cache, capped at 128k tokens on very large windows. The model-written summary stays at 80% as the backstop, now lowered by a reply reserve and recent per-turn growth so a large tool result cannot overshoot the window; it fires at the offload ratio when there is nothing to offload. New harness settings: `context_offload_ratio`, `context_offload_target_ratio`, `context_offload_keep_recent`, `context_offload_min_chars`, `context_offload_ceiling_tokens`, `context_compact_ceiling_tokens`, `context_reserve_tokens`, `context_growth_turns`. New event: `context_offloaded`. The `context` event reports `compact_threshold`.
+- Context heap and `recall` tool. Offloaded results, the full text of summarized turns and every summary are kept in `heap.jsonl` in the session. `recall` searches the heap, reads an entry by id, or saves a scratch note; recent notes are repeated in every summary. Subagents share the parent's heap. Turn it off with `compaction.heap: false`.
+- `bench/context_strategies.py` replays long tool-heavy sessions through the harness and reports input, uncached and cache-weighted tokens, summary calls and context size per strategy.
+
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
 
 ## 0.0.17

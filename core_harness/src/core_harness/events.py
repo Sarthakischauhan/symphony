@@ -40,6 +40,7 @@ class ControlPlaneEventType(str, Enum):
     CONTEXT_IMAGE_PROJECTION = "context_image_projection"
     COMPACTION_STARTED = "compaction_started"
     COMPACTION_COMPLETED = "compaction_completed"
+    CONTEXT_OFFLOADED = "context_offloaded"
     MESSAGE_INJECTED = "message_injected"
     RUN_SUMMARY = "run_summary"
     RUN_PHASE = "run_phase"

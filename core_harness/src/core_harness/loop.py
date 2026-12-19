@@ -77,8 +77,9 @@ class CoreHarness:
         self.max_spawn_depth = config.max_spawn_depth
         self.state = HarnessState(context_limits=config.context_limits,
                                   context_warn_threshold=config.context_warn_threshold,
-                                  context_compact_ratio=config.context_compact_ratio,
-                                  context_target_tokens=config.context_target_tokens)
+                                  context_target_tokens=config.context_target_tokens,
+                                  context_budget=config.context_budget(),
+                                  offload_policy=config.offload_policy())
         self._active_run_id: Optional[str] = None
         self._active_session_id: Optional[str] = None
         self._active_run_started_ts: Optional[float] = None
@@ -501,6 +502,7 @@ class _Run:
         await h.emit("context", {"turn": self.turn, "context_limit": self.context_limit, "tokens_used": budget,
                                  "estimated_message_tokens": estimate, "context_left": self.context_left,
                                  "utilization": budget / self.context_limit if self.context_limit else None,
+                                 "compact_threshold": h.state.compact_threshold(self.context_limit),
                                  "message_sizes": sizes})
         if h.state.should_warn(self.context_left):
             await h.emit("context_warning", {"turn": self.turn, "context_limit": self.context_limit,
@@ -517,6 +519,11 @@ class _Run:
         estimate = estimate_prompt_tokens(self.messages)
         limit, left = self.context_limit, self.context_left
         used = max(estimate, limit - left if limit is not None and left is not None else 0)
+        offloaded = await self.h.state.maybe_offload(self.messages, turn=self.turn, context_limit=limit,
+                                                     tokens_used=used, emit=self.h.emit)
+        if offloaded is not None:
+            self.messages[:] = offloaded.messages
+            estimate, used = estimate_prompt_tokens(self.messages), offloaded.tokens_after
         left_now = max(limit - used, 0) if limit is not None else None
         compacted = await self.h.state.maybe_compact(self.messages, turn=self.turn, context_limit=limit,
                                                      tokens_used=used, context_left=left_now, emit=self.h.emit)

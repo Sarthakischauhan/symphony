@@ -316,6 +316,13 @@ The `skills` and `plugins` sections of `config.json`:
 
 The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
 
+Context is managed in two tiers, both measured against the model's window:
+
+1. **Offload** (no model call). When context reaches `harness.context_offload_ratio` (default `0.4`), the oldest large tool results are moved to the session's context heap and replaced by one-line stubs (`[tool result cleared: h12 · read_file path=… · 14,203 chars …]`), oldest first, until context is back under `harness.context_offload_target_ratio` (default `0.15`). The last `harness.context_offload_keep_recent` results (default `8`) and results under `harness.context_offload_min_chars` (default `2000`) stay. A batch runs only if it frees at least half the gap between the two ratios, so offloads come in rare, large batches and the prompt cache before the first stub survives. `harness.context_offload_ceiling_tokens` (default `128000`) caps both ratios on very large windows.
+2. **Summary** (one model call). The model-written summary is the backstop at `harness.context_compact_ratio` (default `0.8`), lowered by `harness.context_reserve_tokens` (default `16000`) and by the largest token jump over the last `harness.context_growth_turns` turns (default `3`), so one big tool result cannot overshoot the window. When context is past the offload trigger and nothing is large enough to offload (chat-heavy sessions), the summary fires at the offload ratio instead. After a summary the trigger rises to at least the compacted size plus half the base trigger, so a large kept window does not summarize every turn. `null` turns either tier off.
+
+Nothing is lost. With `compaction.heap` on (the default), offloaded results and the full text of summarized turns go to the heap, and the agent's `recall` tool searches it, reads an entry by id, or saves a scratch note; the most recent notes are repeated in every summary. Subagents share their parent's heap. With `compaction.heap` off, only the summary tier runs.
+
 ## Sessions
 
 Symphony Code saves conversations so you can inspect or continue work later. Sessions can include messages, tool activity, images, checkpoints, and compaction data; treat the archive as private project data.
@@ -352,6 +359,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | --- | --- |
 | `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
+| `heap.jsonl` | The context heap, append-only: offloaded tool results, full text of summarized turns, summaries and `recall` scratch notes |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
 
