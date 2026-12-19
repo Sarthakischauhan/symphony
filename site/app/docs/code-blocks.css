@@ -77,3 +77,8 @@
 .docs-code-block :is(.hljs-built_in, .hljs-title, .hljs-type, .hljs-section) { color: var(--syntax-name); }
 .docs-code-block :is(.hljs-string, .hljs-regexp, .hljs-link) { color: var(--syntax-string); }
 .docs-code-block :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-variable) { color: var(--syntax-value); }
+
+@media (max-width: 720px) {
+  .docs-content .docs-code-header { padding-inline: 10px; }
+  .docs-content .docs-code-block pre { padding: 14px 10px; }
+}
