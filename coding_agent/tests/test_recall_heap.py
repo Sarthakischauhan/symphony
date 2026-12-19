@@ -126,3 +126,21 @@ def test_child_addons_share_the_parent_heap(tmp_path: Path) -> None:
     child_addons = agent._spawn_child_config().addon_factory(agent.harness)
     heap_addons = [addon for addon in child_addons if addon.name == "context_heap"]
     assert len(heap_addons) == 1 and heap_addons[0].heap is agent.heap
+
+
+def test_recall_reads_offloaded_tool_results(tmp_path: Path) -> None:
+    heap = ContextHeap()
+    entry = heap.offload("full pytest log\nFAILED test_auth", scope="a", turn=1, tool_name="bash",
+                         ref="bash command=pytest")
+    tool = RecallTool(tmp_path, heap=heap)
+    assert tool.run(action="get", id=entry.id) == f"[{entry.id}] offloaded · tool[bash] bash command=pytest\n" \
+                                                   "full pytest log\nFAILED test_auth"
+    assert tool.run(action="search", query="FAILED test_auth", kind="offload").startswith(f"[{entry.id}] offloaded")
+
+
+def test_product_defaults_offload_at_forty_percent_and_summarize_at_eighty() -> None:
+    harness = CodingAgentConfig().harness
+    assert (harness.context_offload_ratio, harness.context_offload_target_ratio) == (0.4, 0.15)
+    assert harness.context_offload_ceiling_tokens == 128_000
+    assert harness.context_compact_ratio == 0.8
+    assert (harness.context_reserve_tokens, harness.context_growth_turns) == (16_000, 3)

@@ -78,7 +78,8 @@ class CoreHarness:
         self.state = HarnessState(context_limits=config.context_limits,
                                   context_warn_threshold=config.context_warn_threshold,
                                   context_target_tokens=config.context_target_tokens,
-                                  context_budget=config.context_budget())
+                                  context_budget=config.context_budget(),
+                                  offload_policy=config.offload_policy())
         self._active_run_id: Optional[str] = None
         self._active_session_id: Optional[str] = None
         self._active_run_started_ts: Optional[float] = None
@@ -518,6 +519,11 @@ class _Run:
         estimate = estimate_prompt_tokens(self.messages)
         limit, left = self.context_limit, self.context_left
         used = max(estimate, limit - left if limit is not None and left is not None else 0)
+        offloaded = await self.h.state.maybe_offload(self.messages, turn=self.turn, context_limit=limit,
+                                                     tokens_used=used, emit=self.h.emit)
+        if offloaded is not None:
+            self.messages[:] = offloaded.messages
+            estimate, used = estimate_prompt_tokens(self.messages), offloaded.tokens_after
         left_now = max(limit - used, 0) if limit is not None else None
         compacted = await self.h.state.maybe_compact(self.messages, turn=self.turn, context_limit=limit,
                                                      tokens_used=used, context_left=left_now, emit=self.h.emit)

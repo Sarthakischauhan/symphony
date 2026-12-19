@@ -24,7 +24,7 @@ class RecallArgs(ToolArgsModel):
     text: str = Field("", description=(
         "Note text for note: a decision, a finding, or a plan step to keep after compaction. Never secrets."
     ))
-    kind: Optional[Literal["message", "summary", "note"]] = Field(None, description=(
+    kind: Optional[Literal["message", "offload", "summary", "note"]] = Field(None, description=(
         "Restrict search to one kind of entry. Omit to search everything."
     ))
     limit: int = Field(5, ge=1, le=20, description="Maximum search hits (1-20).")
@@ -33,9 +33,10 @@ class RecallArgs(ToolArgsModel):
 class RecallTool(WorkspaceTool):
     name = "recall"
     description = (
-        "Search and read the context heap: the full text of turns that compaction removed from your context, "
-        "every compaction summary, and your scratch notes. After compaction, search here before re-reading "
-        "files or re-running commands you already ran; read a hit in full with action=get. Use action=note "
+        "Search and read the context heap: full tool results that were offloaded from your context (their "
+        "stubs say 'tool result cleared: h<id>'), turns that compaction removed, every compaction summary, and "
+        "your scratch notes. Read an offloaded result with action=get and its id instead of re-running the "
+        "call; search before re-reading files or re-running commands you already ran. Use action=note "
         "to save a short finding, decision, or plan step that must survive the next compaction; recent notes "
         "are repeated in every compaction summary."
     )
@@ -67,8 +68,9 @@ class RecallTool(WorkspaceTool):
 
 
 def render_entry(entry: HeapEntry, *, full: bool = False) -> str:
-    label = entry.kind if entry.kind != "message" else (f"tool[{entry.tool_name}]" if entry.tool_name else entry.role)
-    origin = "note" if entry.kind == "note" else f"compaction #{entry.epoch}"
+    label = entry.kind if entry.kind not in ("message", "offload") else (
+        f"tool[{entry.tool_name}]" if entry.tool_name else entry.role)
+    origin = {"note": "note", "offload": "offloaded"}.get(entry.kind, f"compaction #{entry.epoch}")
     ref = f" {entry.ref}" if entry.ref else ""
     body = entry.text if full else _snippet(entry.text)
     return f"[{entry.id}] {origin} · {label}{ref}\n{body}"

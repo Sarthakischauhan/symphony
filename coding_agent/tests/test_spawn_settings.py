@@ -27,7 +27,7 @@ def test_ensure_spawn_settings_writes_complete_file(tmp_path: Path) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["harness"]["max_turns"] is None
     assert payload["harness"]["tool_result_max_chars"] == 32_000
-    assert payload["harness"]["context_compact_ratio"] == 0.4
+    assert payload["harness"]["context_compact_ratio"] == 0.8
     assert payload["harness"]["compaction_keep_recent_tools"] == 32
     assert payload["learning"]["enabled"] is True
     assert payload["personality"] == "direct"

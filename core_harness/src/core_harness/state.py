@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
 from core_ai.models.registry import get_model
@@ -17,6 +18,7 @@ from core_harness.context import (
 )
 from core_harness.events import with_ended
 from core_harness.heap import ContextHeap, HeapEntry, heap_notice
+from core_harness.offload import OffloadPolicy, OffloadResult, offload_tool_results
 from core_harness.types import ToolCall
 
 
@@ -24,7 +26,8 @@ class HarnessState:
     def __init__(self, *, context_limits: Optional[Dict[str, int]] = None, context_warn_threshold: Optional[int] = None,
                  context_compact_ratio: Optional[float] = None, compactor: Optional[Compactor] = None,
                  context_target_tokens: Optional[int] = None, context_budget: Optional[ContextBudget] = None,
-                 heap: Optional[ContextHeap] = None, heap_scope: str = "") -> None:
+                 heap: Optional[ContextHeap] = None, heap_scope: str = "",
+                 offload_policy: Optional[OffloadPolicy] = None) -> None:
         if context_target_tokens is not None and context_target_tokens < 1:
             raise ValueError("context_target_tokens must be positive or None")
         self.context_limits = {**DEFAULT_CONTEXT_LIMITS, **(context_limits or {})}
@@ -36,14 +39,19 @@ class HarnessState:
         self.context_target_tokens = context_target_tokens
         self.heap = heap
         self.heap_scope = heap_scope
+        self.offload_policy = offload_policy or OffloadPolicy(ratio=None)
+        self.offload_exhausted = False
 
     @property
     def context_compact_ratio(self) -> Optional[float]:
         return self.context_budget.ratio
 
     def compact_threshold(self, context_limit: Optional[int]) -> Optional[int]:
-        return self.context_budget.threshold(context_limit, growth=self.context_growth.peak,
-                                             settled=self.settled_tokens)
+        budget = self.context_budget
+        if self.offload_exhausted and None not in (self.offload_policy.ratio, budget.ratio):
+            budget = replace(budget, ratio=min(self.offload_policy.ratio, budget.ratio),
+                             ceiling_tokens=self.offload_policy.ceiling_tokens or budget.ceiling_tokens)
+        return budget.threshold(context_limit, growth=self.context_growth.peak, settled=self.settled_tokens)
 
     def add_user_message(self, messages: List[Message], content: Content) -> None:
         messages.append(Message(role="user", content=content))
@@ -85,6 +93,24 @@ class HarnessState:
         threshold = self.compact_threshold(context_limit)
         return (self.compactor is not None and None not in (threshold, estimated_tokens)
                 and estimated_tokens >= threshold)
+
+    async def maybe_offload(self, messages: List[Message], *, turn: int, context_limit: Optional[int],
+                            tokens_used: int, emit: EmitEvent) -> Optional[OffloadResult]:
+        if self.heap is None:
+            return None
+        started = time.monotonic()
+        result = offload_tool_results(messages, self.heap, self.offload_policy, context_limit=context_limit,
+                                      tokens_used=tokens_used, scope=self.heap_scope, turn=turn)
+        trigger = self.offload_policy.trigger(context_limit)
+        self.offload_exhausted = result is None and trigger is not None and tokens_used >= trigger
+        if result is None:
+            return None
+        await emit("context_offloaded", with_ended({
+            "turn": turn, "offloaded": len(result.entries), "heap_ids": [entry.id for entry in result.entries],
+            "tokens_before": result.tokens_before, "tokens_after": result.tokens_after,
+            "threshold": self.offload_policy.trigger(context_limit), "context_limit": context_limit,
+        }, started))
+        return result
 
     async def maybe_compact(self, messages: List[Message], *, turn: int, context_limit: Optional[int],
                             tokens_used: int, context_left: Optional[int], emit: EmitEvent) -> List[Message]:

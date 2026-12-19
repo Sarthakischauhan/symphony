@@ -668,6 +668,27 @@ This event can occur more than once if the request is retried.
 }
 ```
 
+### `context_offloaded` (conditional)
+
+Emitted before a model turn when a `ContextHeapAddon` is mounted and old tool
+results were moved to the heap and stubbed in place (no model call).
+
+```json
+{
+  "event_type": "context_offloaded",
+  "payload": {
+    "turn": 14,
+    "offloaded": 9,
+    "heap_ids": ["h31", "h32", "h33", "h34", "h35", "h36", "h37", "h38", "h39"],
+    "tokens_before": 81240,
+    "tokens_after": 29870,
+    "threshold": 80000,
+    "context_limit": 200000,
+    "duration_ms": 1
+  }
+}
+```
+
 ### `compaction_started` (conditional)
 
 ```json

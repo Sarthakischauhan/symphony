@@ -16,9 +16,9 @@ from core_harness import (
 )
 
 
-def test_default_ratio_is_forty_percent() -> None:
-    assert DEFAULT_COMPACT_RATIO == 0.4
-    assert HarnessConfig().context_budget().threshold(200_000) == 80_000
+def test_default_summary_ratio_stays_at_eighty_percent() -> None:
+    assert DEFAULT_COMPACT_RATIO == 0.8
+    assert HarnessConfig().context_budget().threshold(200_000) == 160_000
 
 
 def test_ratio_none_never_compacts() -> None:

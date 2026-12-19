@@ -5,7 +5,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Deque, Optional
 
-DEFAULT_COMPACT_RATIO = 0.4
+DEFAULT_COMPACT_RATIO = 0.8
 
 
 @dataclass(frozen=True)

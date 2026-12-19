@@ -23,7 +23,7 @@ def test_load_harness_config_fills_omitted_keys_from_model_defaults(tmp_path: Pa
     config = load_harness_config(path)
     assert config.max_turns == 3
     assert config.tool_result_max_chars == 32_000
-    assert config.context_compact_ratio == 0.4
+    assert config.context_compact_ratio == 0.8
     assert config.compaction_keep_recent_tools == 32
     assert config.subagent_system_prompt == DEFAULT_SUBAGENT_SYSTEM_PROMPT
     assert "gpt-5.6-luna" in config.context_limits

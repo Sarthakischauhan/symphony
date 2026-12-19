@@ -10,12 +10,13 @@ from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence
 from core_ai.content import text_from_content
 from core_ai.types import Message
 
-from core_harness.context import COMPACTED_CONTEXT_MARK, _short, _tool_names, _tool_refs
+from core_harness.context import CLEARED_TOOL_RESULT_MARK, COMPACTED_CONTEXT_MARK, _short, _tool_names, _tool_refs
 
-HeapKind = Literal["message", "summary", "note"]
+HeapKind = Literal["message", "offload", "summary", "note"]
 HEAP_NOTICE_MARK = "[context heap]"
 _WORD = re.compile(r"[a-z0-9_][a-z0-9_./:-]*")
 _NOTICE_NOTES = 5
+_SOURCE_KINDS = ("message", "offload")
 
 
 @dataclass(frozen=True)
@@ -48,11 +49,26 @@ class ContextHeap:
     def __init__(self, entries: Sequence[HeapEntry] = ()) -> None:
         self._entries: List[HeapEntry] = []
         self._by_id: Dict[str, HeapEntry] = {}
+        self._by_text: Dict[str, HeapEntry] = {}
+        self._epoch = 0
         self.load(entries)
 
     def load(self, entries: Sequence[HeapEntry]) -> None:
-        self._entries, self._by_id = [], {}
+        self._entries, self._by_id, self._by_text, self._epoch = [], {}, {}, 0
         self._remember(entries)
+
+    def find_text(self, text: str) -> Optional[HeapEntry]:
+        return self._by_text.get(text)
+
+    def offload(self, text: str, *, scope: str, turn: int, tool_name: Optional[str] = None,
+                ref: Optional[str] = None) -> HeapEntry:
+        existing = self.find_text(text)
+        if existing is not None:
+            return existing
+        entry = HeapEntry(id=self._next_id(), kind="offload", scope=scope, epoch=self.epoch, turn=turn,
+                          role="tool", text=text, tool_name=tool_name, ref=ref)
+        self.put([entry])
+        return entry
 
     @property
     def entries(self) -> tuple[HeapEntry, ...]:
@@ -60,7 +76,7 @@ class ContextHeap:
 
     @property
     def epoch(self) -> int:
-        return max((entry.epoch for entry in self._entries), default=0)
+        return self._epoch
 
     def put(self, entries: Sequence[HeapEntry]) -> None:
         self._remember(entries)
@@ -87,7 +103,8 @@ class ContextHeap:
         entries: List[HeapEntry] = []
         for message in dropped:
             text = message_text(message)
-            if not text or text.startswith(COMPACTED_CONTEXT_MARK):
+            if (not text or text.startswith((COMPACTED_CONTEXT_MARK, CLEARED_TOOL_RESULT_MARK))
+                    or self.find_text(text) is not None):
                 continue
             call_id = str(message.tool_call_id or "")
             entries.append(HeapEntry(
@@ -133,6 +150,9 @@ class ContextHeap:
                 raise ValueError(f"duplicate heap entry id {entry.id}")
             self._entries.append(entry)
             self._by_id[entry.id] = entry
+            self._epoch = max(self._epoch, entry.epoch)
+            if entry.kind in _SOURCE_KINDS:
+                self._by_text.setdefault(entry.text, entry)
 
     def _next_id(self, offset: int = 0) -> str:
         return f"h{len(self._entries) + offset + 1}"

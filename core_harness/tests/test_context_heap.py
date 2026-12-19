@@ -46,7 +46,8 @@ def test_archive_keeps_full_text_tool_names_and_refs() -> None:
     assert entries[2].text == long_output
     assert entries[2].tool_name == "read_file"
     assert entries[2].ref == "read_file path=src/auth/session.py"
-    assert heap.archive(dropped[:1], scope="agent-1", turn=9)[0].epoch == 2
+    assert heap.archive(dropped[:1], scope="agent-1", turn=9) == []
+    assert heap.archive([Message(role="user", content="next task")], scope="agent-1", turn=9)[0].epoch == 2
 
 
 def test_search_ranks_matching_entries_and_splits_paths() -> None:
@@ -140,7 +141,7 @@ def test_harness_archives_dropped_turns_and_annotates_summary() -> None:
     sent = "\n".join(str(message.content) for message in registry.calls[-1])
     assert HEAP_NOTICE_MARK in sent and "auth tokens live in redis" in sent
     completed = [event for event in harness.sink.events if event.event_type == "compaction_completed"]
-    assert completed and completed[0].payload["heap_entries"] == len(heap.entries) - 1
+    assert completed and sum(event.payload["heap_entries"] for event in completed) == len(heap.entries) - 1
 
 
 def test_heap_addon_shares_heap_with_children() -> None:
