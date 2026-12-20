@@ -398,7 +398,7 @@ class EventPresenter:
         self._stream_generation = 0
         self._last_chrome: Optional[ChromeSnapshot] = None
         self._started_at: Optional[float] = None
-        self._completed_run_id = ""
+        self._completed_run_ids: set[str] = set()
         self._recapped_run_id = ""
         self._started_ts: Optional[float] = None
         self._elapsed_seconds: Optional[float] = None
@@ -648,7 +648,7 @@ class EventPresenter:
 
     # Run lifecycle
     def _on_run_started(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = ""
+        self._completed_run_ids.clear()
         self.state.reset_for_run(model_id=str(payload.get("model_id") or self.state.model_id))
         self._started_at = time.monotonic()
         self._started_ts = payload.get("ts")
@@ -673,7 +673,7 @@ class EventPresenter:
         self.view.set_thinking("Thinking…")
 
     def _on_run_completed(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = str(payload.get("run_id") or "")
+        self._completed_run_ids.add(str(payload.get("run_id") or ""))
         self._finish_reasoning()
         stored = payload.get("elapsed_seconds")
         if isinstance(stored, (int, float)):
@@ -723,7 +723,7 @@ class EventPresenter:
         kind = "turn_recap" if payload.get("kind") == "turn_recap" else "run_summary"
         if kind == "turn_recap":
             run_id = str(payload.get("run_id") or "")
-            if (not run_id or run_id != self._completed_run_id
+            if (not run_id or run_id not in self._completed_run_ids
                     or run_id == self._recapped_run_id or self.state.phase != "idle"):
                 return
             self._recapped_run_id = run_id
