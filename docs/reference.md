@@ -413,7 +413,7 @@ same `request_id`, or an `error` frame with it.
 | --- | --- | --- |
 | `{"type":"model/list"}` | `models`: `models` rows and `default` | `models` |
 | `{"type":"command/list"}` | `commands`: the slash-command catalog | `commands` |
-| `{"type":"session/list"}` | `sessions`: this client's parent sessions, newest first, each with `session_id`, `updated_at`, `message_count`, `first_message`, `client`, `active` | `sessions` |
+| `{"type":"session/list"}` | `sessions`: this client's parent sessions, newest first, each with `session_id`, `handle` (what `read_thread` takes after `#`), `updated_at`, `message_count`, `first_message`, `client`, `active` | `sessions` |
 | `{"type":"session/history","session_id":"..."}` | `session_history`: `session_id`, `messages` (the transcript; assistant `tool_calls` are `{id, type: "function", function: {name, arguments}}` with `arguments` a JSON string), `events` (`[event, payload]` journal pairs) and `children` | `sessions` |
 | `{"type":"model","model":"provider:model"}` | `model_selected`: `model`, `context_limit`; an error during an active run | `model_switch` |
 | `{"type":"artifacts_list","session_id":"..."}` | `artifacts`: `session_id`, `artifacts` (manifests in creation order); `session_id` defaults to this worker's session | `artifacts` |

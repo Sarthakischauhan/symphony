@@ -30,6 +30,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ModelSync, defaultOf, preloadCatalogLogos } from "./catalog";
 import { ChatRoot, MessageList } from "./MessageList";
 import { RightRail, type RailSection } from "./RightRail";
+import { ThreadMentions } from "./ThreadMentions";
 import { Topbar } from "./Topbar";
 import { TurnScrubber } from "./TurnScrubber";
 import { useSessions } from "./useSessions";
@@ -432,17 +433,23 @@ export function App() {
                       registryUrl={withToken("/api/models")}
                     >
                       <ModelSync model={state.model} catalog={catalog} />
-                      <ChatComposer
-                        showModelSelector={!!catalog}
-                        collapsedVariant="circle"
-                        attachmentAccept={IMAGE_TYPES}
-                        inputLabel="Coding task"
-                        placeholder={
-                          selected
-                            ? "Send follow-up…"
-                            : "Ask Symphony to build, fix bugs, explore…"
-                        }
-                      />
+                      <ThreadMentions
+                        sessions={sessions}
+                        selected={selected}
+                        onOpen={refresh}
+                      >
+                        <ChatComposer
+                          showModelSelector={!!catalog}
+                          collapsedVariant="circle"
+                          attachmentAccept={IMAGE_TYPES}
+                          inputLabel="Coding task"
+                          placeholder={
+                            selected
+                              ? "Send follow-up…"
+                              : "Ask Symphony to build, fix bugs, explore…"
+                          }
+                        />
+                      </ThreadMentions>
                     </ChatContextProvider>
                     {(workspace || state.context?.limit) && (
                       <div className="composer-status-line">

@@ -50,6 +50,7 @@ TIP_SECONDS = 12.0
 TIPS: tuple[tuple[str, str], ...] = (
     ("/context", "shows exactly what the model sees"),
     ("@", "suggests workspace paths as you type"),
+    ("#", "links another thread for the agent to read"),
     ("/diff", "opens the workspace diff"),
     ("ctrl+g", "lists running subagents"),
     ("ctrl+b", "shows live agents and their CPU, memory and disk"),

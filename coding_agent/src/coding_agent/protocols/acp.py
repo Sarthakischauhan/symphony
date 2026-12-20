@@ -39,7 +39,7 @@ from core_harness import (
 PROTOCOL_VERSION = 1
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
-TOOL_KINDS = {"read_file": "read", "write_file": "edit", "patch": "edit", "bash": "execute", "search": "search",
+TOOL_KINDS = {"read_file": "read", "read_thread": "read", "write_file": "edit", "patch": "edit", "bash": "execute", "search": "search",
               "web_search": "fetch", "spawn_agent": "think"}
 # How an answer choice reads to a client that only knows ACP option kinds.
 OPTION_KINDS = {"allow once": "allow_once", "allow": "allow_once", "always allow": "allow_always",

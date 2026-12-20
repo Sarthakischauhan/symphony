@@ -1470,7 +1470,10 @@ the published `@sarchauhan/chat@0.0.2` package with
 `@sarchauhan/protocol@0.0.3` and `@sarchauhan/adapter@0.0.1`: the composer (`ChatComposer` inside
 `ChatContextProvider`), message rendering (`MessageContent`, `MessageUsage`),
 `LoadingState`, the model picker, and the read, patch, search, terminal,
-artifact, and subagent widgets. The session sidebar is the shadcn/ui `Sidebar`
+artifact, and subagent widgets. `src/ThreadMentions.tsx` wraps the composer with
+the `#` thread menu, which inserts the `handle` that `GET /api/sessions` returns;
+`addons/persistence/threads.py` builds and resolves handles for both interfaces.
+The session sidebar is the shadcn/ui `Sidebar`
 (`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
 browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
 tokens onto one dark theme.

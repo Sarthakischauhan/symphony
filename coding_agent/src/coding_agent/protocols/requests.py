@@ -18,6 +18,7 @@ from core_ai.models import ModelInfo
 from coding_agent.addons.artifacts.store import ArtifactStore
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.threads import thread_handle
 from coding_agent.config.config import ensure_spawn_settings
 
 if TYPE_CHECKING:
@@ -72,7 +73,11 @@ async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
     """Parent sessions of the store's client, newest first, each marked ``active`` while a process holds it."""
     active = active_session_ids()
     return [
-        {**asdict(item), "active": item.session_id in active}
+        {
+            **asdict(item),
+            "handle": thread_handle(item.session_id, item.first_message),
+            "active": item.session_id in active,
+        }
         for item in await store.list_sessions()
         if item.client == store.client
     ]

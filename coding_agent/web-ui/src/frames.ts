@@ -198,6 +198,7 @@ export function parseFrame(value: unknown): Frame | null {
 // Replies to the web host's typed requests.
 export type SessionSummary = {
   session_id: string;
+  handle: string;
   updated_at: string;
   message_count: number;
   first_message: string;
