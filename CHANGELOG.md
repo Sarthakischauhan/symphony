@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.0.18
+
+Release: `symphony-code` and `symphony-harness` 0.0.18. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.
+
+- Checkpoint named agent workflow steps and review waits so workflows can recover after interruption.
+- Enabled plugins can emit scoped events for the terminal and web interfaces.
 
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
 - Link another thread from the composer: type `#` in the TUI or Symphony Web, pick a thread, and the agent reads it with the new `read_thread` tool. `session/list` rows carry each thread's `handle`.

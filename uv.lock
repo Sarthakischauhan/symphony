@@ -1510,7 +1510,7 @@ dev = [
 
 [[package]]
 name = "symphony-code"
-version = "0.0.17"
+version = "0.0.18"
 source = { editable = "coding_agent" }
 dependencies = [
     { name = "certifi" },
@@ -1593,7 +1593,7 @@ dev = [
 
 [[package]]
 name = "symphony-harness"
-version = "0.0.17"
+version = "0.0.18"
 source = { editable = "core_harness" }
 dependencies = [
     { name = "pydantic" },
