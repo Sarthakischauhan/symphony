@@ -211,18 +211,37 @@ export function App() {
         setComposerMultiline(hasAttach);
         return;
       }
-      const hasText = ta.value.length > 0;
-      const multi =
-        hasAttach ||
-        (hasText && (ta.value.includes("\n") || ta.scrollHeight > 52));
-      setComposerMultiline(multi);
+      const text = ta.value;
+      if (hasAttach) {
+        setComposerMultiline(true);
+        return;
+      }
+      if (!text.length) {
+        setComposerMultiline(false);
+        return;
+      }
+      if (text.includes("\n")) {
+        setComposerMultiline(true);
+        return;
+      }
+      setComposerMultiline((prev) => {
+        if (prev) {
+          return text.length >= 40 || ta.scrollHeight > 44;
+        }
+        return ta.scrollHeight > 52;
+      });
     };
+    const scheduleSync = () => window.requestAnimationFrame(sync);
     const observer = new MutationObserver(sync);
-    observer.observe(wrap, { childList: true, subtree: true, attributes: true });
-    wrap.addEventListener("input", sync, true);
+    observer.observe(wrap, { childList: true, subtree: true });
+    wrap.addEventListener("input", scheduleSync, true);
+    wrap.addEventListener("keydown", scheduleSync, true);
+    wrap.addEventListener("click", scheduleSync, true);
     return () => {
       observer.disconnect();
-      wrap.removeEventListener("input", sync, true);
+      wrap.removeEventListener("input", scheduleSync, true);
+      wrap.removeEventListener("keydown", scheduleSync, true);
+      wrap.removeEventListener("click", scheduleSync, true);
     };
   }, [selected]);
   useEffect(() => {

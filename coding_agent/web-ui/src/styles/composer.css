@@ -111,7 +111,30 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--sym-composer-radius-expanded);
-  padding: 6px 8px 8px;
+  padding: 8px 10px 8px;
+}
+
+.workspace
+  .chat-composer[data-multiline="true"]
+  .chat-composer-shell[data-collapsed]
+  .chat-composer-input {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workspace
+  .chat-composer[data-multiline="true"]
+  .chat-composer-shell[data-collapsed]
+  .chat-composer-input
+  textarea {
+  width: 100%;
+  min-height: 2.5rem;
+  max-height: 20rem;
+  padding: 6px 4px;
+  color: inherit;
+  caret-color: auto;
+  cursor: text;
 }
 
 .workspace .chat-composer-collapsed-icon {
