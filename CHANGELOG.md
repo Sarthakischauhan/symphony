@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
+- Link another thread from the composer: type `#` in the TUI or Symphony Web, pick a thread, and the agent reads it with the new `read_thread` tool. `session/list` rows carry each thread's `handle`.
+- Symphony Web no longer drops typed characters when a prompt wraps onto a second line.
 
 ## 0.0.17
 

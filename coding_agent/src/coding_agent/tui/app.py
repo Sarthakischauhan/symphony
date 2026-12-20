@@ -34,6 +34,7 @@ from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
+from coding_agent.tui.screens.threads import ThreadOption
 from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
 from coding_agent.tui.theme import (
@@ -225,6 +226,7 @@ class CodingAgentApp(
         self._subagents: dict[str, SubagentRecord] = {}
         self._session_artifacts: dict[Path, tuple[str, str, Path]] = {}
         self._file_index = WorkspaceFileIndex(self.workspace)
+        self._thread_options: tuple[ThreadOption, ...] | None = None
         self._pending_question_id: str | None = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
@@ -392,6 +394,7 @@ class CodingAgentApp(
         if self.session_id and self._resumed:
             self.load_session_history()
         self.query_one("#prompt", PromptInput).focus()
+        self.show_active_thread_mention()
 
     def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None:
         if self._mcp_tracker is None:

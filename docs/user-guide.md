@@ -107,6 +107,7 @@ Read the proposed actions. Symphony may ask before running shell commands or ove
 
 - Type `/` to discover slash commands; `/model` selects a model.
 - Type `@` at the end of a workspace-path mention to get file suggestions.
+- Type `#` to [link another thread](#link-another-thread).
 - Press `Esc` or `Ctrl+X` to cancel an active run.
 - Press `Ctrl+B` to open the agent dashboard; `Ctrl+G` opens subagent sessions.
 
@@ -150,6 +151,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | --- | --- |
 | Open the slash-command menu | Type `/` |
 | Get workspace-path suggestions | Type `@` at the end of a path mention |
+| Link another thread | Type `#`, then part of its title |
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
@@ -370,6 +372,18 @@ The generic harness exposes conversation state and a session identifier, but per
 
 Symphony Code gives the model a set of tools for working in the selected workspace. Tools are capabilities: if one can read files or execute commands, the agent can use that capability as part of a task. Review actions and results; this is not a sandbox.
 
+### Link another thread
+
+Type `#` in the terminal or web composer to list your other threads, newest first. Keep typing to filter by title, move with `↑↓`, and press Enter or Tab to link one. Symphony inserts a handle such as `#fix-login-redirect-1a2b3c4d`, and you finish the prompt around it:
+
+```text
+Apply the same fix as #fix-login-redirect-1a2b3c4d to the signup page.
+```
+
+The handle stays in your message as plain text. The agent opens the thread with `read_thread`, starting from its latest messages and paging back when it needs more. It reads the saved thread at that moment, so a thread that is still running can be read again later. Linking does not copy the thread into your prompt, change it, or send anything to it.
+
+The list holds the threads of the interface you are in: the terminal and the web app keep separate histories. A `#` that matches no thread, such as `#123`, is ordinary text.
+
 ### Available tools
 
 | Tool | Use |
@@ -385,6 +399,7 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `browser` | Inspect and test a local web app (bundled build-verify plugin) |
 | `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
 | `ask_user` | Request human input when the interface supports it |
+| `read_thread` | Read a thread you [linked](#link-another-thread) with `#` |
 | `spawn_agent` | Delegate a bounded task to a child agent |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.

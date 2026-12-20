@@ -4,12 +4,15 @@ const now = Date.now();
 const iso = (hoursAgo: number) => new Date(now - hoursAgo * 3600e3).toISOString();
 type Session = {
   session_id: string;
+  handle: string;
   first_message: string;
   updated_at: string;
   message_count: number;
   active: boolean;
   owned: boolean;
 };
+const handleOf = (id: string, title: string) =>
+  `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32).replace(/-$/, "") || "thread"}-${id.slice(0, 8)}`;
 const rows: [string, string, number, number, boolean][] = [
   ["hist", "Improve session recovery after a disconnect", 1, 14, false],
   ["tui", "Review the tool approval policy", 0.2, 22, true],
@@ -20,6 +23,7 @@ const rows: [string, string, number, number, boolean][] = [
 ];
 const sessions: Session[] = rows.map(([session_id, first_message, hours, message_count, active]) => ({
   session_id,
+  handle: handleOf(session_id, first_message),
   first_message,
   updated_at: iso(hours),
   message_count,
@@ -239,7 +243,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const id = `live-${Date.now()}`;
     if (body.model) sessionModels[id] = body.model;
     owned.add(id);
-    sessions.unshift({ session_id: id, first_message: "", updated_at: new Date().toISOString(), message_count: 0, active: true, owned: true });
+    sessions.unshift({ session_id: id, handle: handleOf(id, ""), first_message: "", updated_at: new Date().toISOString(), message_count: 0, active: true, owned: true });
     return json({ session_id: id });
   }
   if (url.pathname === "/api/sessions")

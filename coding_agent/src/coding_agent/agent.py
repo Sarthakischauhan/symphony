@@ -141,6 +141,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
             mcp_manager=self.mcp,
+            thread_store=self.session_store,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):

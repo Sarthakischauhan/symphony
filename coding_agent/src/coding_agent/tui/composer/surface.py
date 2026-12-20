@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from textual import events
 from textual.widget import Widget
 from textual.widgets import Button, OptionList, TextArea
@@ -20,7 +22,16 @@ from coding_agent.tui.composer.input import PromptInput, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
 from coding_agent.tui.images import build_user_content
 from coding_agent.tui.screens.files import active_file_mention, complete_file_mention
+from coding_agent.tui.screens.threads import (
+    active_thread_mention,
+    complete_thread_mention,
+    load_thread_options,
+    thread_matches,
+)
 from coding_agent.tui.transcript import UserMessage
+
+if TYPE_CHECKING:
+    from coding_agent.addons.persistence.jsonl import JsonlPersistence
 
 
 class ComposerSurface:
@@ -154,19 +165,53 @@ class ComposerSurface:
             _start, query = mention
             self._show_file_matches(self._composer_menu(), query)
 
+    def _show_thread_matches(self, menu: SlashMenu, query: str) -> None:
+        if self._agent is None or self._agent.session_store is None:
+            return
+        if self._thread_options is not None:
+            menu.set_threads(thread_matches(self._thread_options, query, current=self._agent.session_id))
+        if self._thread_options is None or not query:
+            self.run_worker(
+                self._load_threads(self._agent.session_store),
+                exclusive=True,
+                group="thread-options",
+                exit_on_error=False,
+            )
+
+    def show_active_thread_mention(self) -> None:
+        mention = active_thread_mention(self.query_one("#prompt", PromptInput).text)
+        if mention is not None:
+            _start, query = mention
+            self._show_thread_matches(self._composer_menu(), query)
+
+    async def _load_threads(self, store: JsonlPersistence) -> None:
+        self._thread_options = await load_thread_options(store)
+        if self._pending_question_id is not None or self._agent is None:
+            return
+        mention = active_thread_mention(self.query_one("#prompt", PromptInput).text)
+        if mention is not None:
+            _start, query = mention
+            self._composer_menu().set_threads(
+                thread_matches(self._thread_options, query, current=self._agent.session_id)
+            )
+
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         if not isinstance(event.text_area, PromptInput) or event.text_area.menus is not self:
             return
         if self._pending_question_id is not None:
             return
         text = event.text_area.text
-        if text and not text.startswith("/") and "@" not in text:
-            return
         menu = self._composer_menu()
+        if text and not text.startswith("/") and "@" not in text and "#" not in text and not menu.display:
+            return
+        thread_mention = active_thread_mention(text)
         mention = active_file_mention(event.text_area.text)
         if mention is not None:
             _start, query = mention
             self._show_file_matches(menu, query)
+        elif thread_mention is not None:
+            _start, query = thread_mention
+            self._show_thread_matches(menu, query)
         elif event.text_area.text.startswith("/model "):
             current = self._agent.harness.model_id if self._agent is not None else ""
             menu.set_models(
@@ -271,6 +316,13 @@ class ComposerSurface:
             prompt.value, cursor = complete_file_mention(
                 prompt.value,
                 menu.selected_value.removeprefix("@"),
+            )
+            prompt.cursor_position = cursor
+            menu.set_commands(())
+        elif menu.is_thread_selector:
+            prompt.value, cursor = complete_thread_mention(
+                prompt.value,
+                menu.selected_value.removeprefix("#"),
             )
             prompt.cursor_position = cursor
             menu.set_commands(())

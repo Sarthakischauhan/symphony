@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Type
 
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import ToolsConfig
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.base import WorkspaceTool
@@ -17,6 +18,7 @@ from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
+from coding_agent.tools.read_thread import ReadThreadTool
 from coding_agent.tools.search import SearchTool
 from coding_agent.tools.update_artifact import UpdateArtifactTool
 from coding_agent.tools.web_search import WebSearchTool
@@ -37,6 +39,7 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     SearchTool,
     WebSearchTool,
     AskUserTool,
+    ReadThreadTool,
     McpTool,
 )
 
@@ -50,6 +53,7 @@ def build_tools(
     bash_jobs: BashJobs | None = None,
     learning_store: object | None = None,
     mcp_manager: object | None = None,
+    thread_store: JsonlPersistence | None = None,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
     configured = {
@@ -61,6 +65,7 @@ def build_tools(
         MemoryTool: {"store": learning_store},
         MemorySearchTool: {"store": learning_store},
         MemoryGetTool: {"store": learning_store},
+        ReadThreadTool: {"store": thread_store},
         McpTool: {"manager": mcp_manager},
     }
     skipped: set[Type[WorkspaceTool]] = set()
@@ -68,6 +73,8 @@ def build_tools(
         skipped |= {MemoryTool, MemorySearchTool, MemoryGetTool}
     if not tools_config.web_search.enabled:
         skipped.add(WebSearchTool)
+    if thread_store is None:
+        skipped.add(ReadThreadTool)
     # The gateway exists only when there is a server to reach.
     if mcp_manager is None or not getattr(mcp_manager, "enabled", False):
         skipped.add(McpTool)

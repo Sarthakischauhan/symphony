@@ -14,6 +14,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const sessions: Session[] = [
   {
     session_id: "a",
+    handle: "add-streaming-retries-a",
     first_message: "Add streaming retries",
     updated_at: "2026-10-18T10:00:00Z",
     message_count: 12,
@@ -22,6 +23,7 @@ const sessions: Session[] = [
   },
   {
     session_id: "b",
+    handle: "review-security-controls-b",
     first_message: "Review security controls",
     updated_at: "2026-10-17T09:00:00Z",
     message_count: 8,
@@ -30,6 +32,7 @@ const sessions: Session[] = [
   },
   {
     session_id: "c",
+    handle: "fix-tool-rendering-c",
     first_message: "Fix tool rendering",
     updated_at: "2026-10-01T09:00:00Z",
     message_count: 4,
