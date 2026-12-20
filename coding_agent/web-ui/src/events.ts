@@ -20,6 +20,7 @@ export type Row = {
   id: string;
   role: "user" | "assistant";
   parts: AgentPart[];
+  recap?: { label: string; summary: string };
 };
 export type SubagentData = {
   id: string;
@@ -364,6 +365,17 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
     }
     return s;
   }
+  if (frame.event === "run_summary") {
+    const { kind, label, summary } = frame.payload;
+    if (!s.busy && kind === "turn_recap" && typeof summary === "string" && summary.trim()) {
+      s.rows = s.rows.filter((row) => !row.recap);
+      s.rows.push({ id: `recap-${id}`, role: "assistant", parts: [], recap: {
+        label: typeof label === "string" && label.trim() ? label : "Turn recap",
+        summary: summary.trim(),
+      } });
+    }
+    return s;
+  }
   // The protocol's run_started event carries the prompt for this turn.
   if (frame.event === "run_started") {
     settle(d, s.rows, s.rows.length - 1);
@@ -566,6 +578,22 @@ export function historical(data: SessionHistory): State {
         s,
         reduce(s, { type: "event", event, payload } as EventFrame, -i - 1),
       );
+  }
+  // Recaps are journal-only display data, anchored by transcript index.
+  const completed = new Set(data.events.filter(([event]) => event === "run_completed")
+    .map(([, payload]) => payload.run_id).filter(Boolean));
+  for (const [event, payload] of data.events) {
+    if (event !== "run_summary" || payload.kind !== "turn_recap" ||
+        typeof payload.summary !== "string" || !payload.summary.trim() ||
+        !completed.has(payload.run_id) || !Number.isInteger(payload.message_index)) continue;
+    const index = s.rows.findIndex((row) => row.id === `h-${payload.message_index}` && row.role === "assistant");
+    if (index < 0) continue;
+    s.rows = s.rows.filter((row) => !row.recap);
+    const at = s.rows.findIndex((row) => row.id === `h-${payload.message_index}`);
+    s.rows.splice(at + 1, 0, { id: `recap-history`, role: "assistant", parts: [], recap: {
+      label: typeof payload.label === "string" && payload.label.trim() ? payload.label : "Turn recap",
+      summary: payload.summary.trim(),
+    } });
   }
   return s;
 }

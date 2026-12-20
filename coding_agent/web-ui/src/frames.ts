@@ -141,6 +141,7 @@ export type StdioEvent =
       event: "agent_spawned" | "agent_completed" | "agent_failed";
       payload: AgentPayload;
     }
+  | { event: "run_summary"; payload: Routed & { kind?: string; label?: string; summary?: string } }
   | { event: "question_asked"; payload: Routed & { request_id: string } }
   | {
       event: "artifact_created" | "artifact_updated";
@@ -163,6 +164,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 // Events this client does not render (e.g. run_completed) are dropped.
 const EVENTS = new Set<string>([
   "run_started",
+  "run_summary",
   "text_delta",
   "reasoning_delta",
   "reasoning_completed",

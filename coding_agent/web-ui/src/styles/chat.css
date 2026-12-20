@@ -1,6 +1,21 @@
 /* Conversation: assistant text sits on the canvas, user turns in a quiet
    fill, tool rows flat. Mono only for code, paths, tool targets and timers. */
 
+.workspace .turn-recap {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: var(--hairline);
+  border-radius: var(--sym-radius-md);
+  background: var(--bg-1);
+}
+.workspace .turn-recap-heading {
+  font-weight: var(--w-medium);
+  margin-bottom: 8px;
+}
+.workspace .turn-recap-content {
+  white-space: pre-wrap;
+}
+
 /* Welcome: one line, sitting just above the composer. */
 .chat-messages-inner:has(> .welcome) {
   display: flex;

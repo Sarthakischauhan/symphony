@@ -243,7 +243,7 @@ class RunSummary(Static):
 
     def _recap_content(self) -> Group:
         # Plain Text prevents model-authored markup from being interpreted.
-        heading = Text(self.label, style=f"bold {SYMPHONY_COLORS['accent']}")
+        heading = Text(f"{self.label}\n", style=f"bold {SYMPHONY_COLORS['accent']}")
         body = Text(self.summary, style=SYMPHONY_COLORS["subtext"])
         return Group(heading, body)
 

@@ -31,7 +31,7 @@ from coding_agent.protocols import commands
 from coding_agent.protocols.requests import session_records, switch_model
 from coding_agent.protocols.stdio import user_content
 from coding_agent.web.stream import SessionSink
-from core_harness import Answer, ControlPlaneEvent, EventSink, Interrupt
+from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessResult, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ class LiveSession:
         self.running = ""
         self.history: dict[str, object] = {}
         self.since = 0
+        self.recap_results: dict[str, HarnessResult] = {}
+        self.latest_run = ""
 
     async def view(self) -> dict[str, object]:
         """The history to render and the stream cursor to follow from.
@@ -84,6 +86,8 @@ class LiveSession:
         records = await session_records(self.store, self.lease.session_id)
         self.history = {**records, "events": records["events"][:saved]}
         sink.stream.trim(self.since)
+        agent.turn_recap.cancel()
+        self.latest_run = run_id
         sink.run, self.running = target, run_id
         try:
             if request.model_id and request.model_id != agent.harness.model_id:
@@ -96,7 +100,7 @@ class LiveSession:
                     raise ValueError("Slash commands do not accept image attachments")
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
-            await agent.run(user_content(request.message, attachments))
+            self.recap_results[run_id] = await agent.run(user_content(request.message, attachments))
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:
@@ -176,6 +180,11 @@ class CodingAgentBackend:
         async with record.condition:
             await record.condition.wait_for(lambda: record.status in FINISHED)
         await live.sink.end_run(record.run_id, record.status, record.error)
+        result = live.recap_results.pop(record.run_id, None)
+        if result is not None and record.status == "completed" and live.latest_run == record.run_id and not live.running:
+            live.agent.schedule_turn_recap(
+                result, idle=lambda: live.latest_run == record.run_id and not live.running
+            )
 
     async def get(self, run_id: str) -> RunRecord:
         return await self.manager.get(run_id)

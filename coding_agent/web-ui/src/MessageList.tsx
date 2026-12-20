@@ -237,6 +237,14 @@ const MessageRow = memo(function MessageRow({
 }) {
   const [copied, setCopied] = useState(false);
 
+  if (row.recap)
+    return (
+      <section className="turn-recap" aria-label={row.recap.label}>
+        <div className="turn-recap-heading">{row.recap.label}</div>
+        <div className="turn-recap-content">{row.recap.summary}</div>
+      </section>
+    );
+
   if (row.role === "user")
     return (
       <div className="chat-message chat-message-user" data-turn-id={row.id}>
