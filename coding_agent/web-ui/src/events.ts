@@ -137,23 +137,24 @@ export const initial = (): State => ({
   context: null,
   usage: null,
 });
-const count = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+const count = (value: unknown) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
 export function contextOf(payload: Record<string, unknown>): ContextGauge | null {
   const used = count(payload.tokens_used);
-  if (used === undefined) return null;
-  const limit = count(payload.context_limit);
-  return { used, limit: limit ? limit : null };
+  if (!used) return null;
+  return { used, limit: count(payload.context_limit) || null };
 }
 export function usageOf(payload: Record<string, unknown>): UsageBreakdown {
-  const out: UsageBreakdown = {};
-  const input = count(payload.prompt_tokens),
-    output = count(payload.completion_tokens),
-    reasoning = count(payload.reasoning_tokens);
-  if (input !== undefined) out.input = input;
-  if (output !== undefined) out.output = output;
-  if (reasoning !== undefined) out.reasoning = reasoning;
-  return out;
+  const input = count(payload.prompt_tokens);
+  const output = count(payload.completion_tokens);
+  const reasoning = count(payload.reasoning_tokens);
+  return {
+    ...(input !== undefined && { input }),
+    ...(output !== undefined && { output }),
+    ...(reasoning !== undefined && { reasoning: reasoning || output }),
+  };
 }
 // Copy-on-write editing. A frame shallow-copies only the state, rows and
 // parts it changes, so unchanged rows keep their identity (MessageRow is
@@ -602,22 +603,15 @@ function widgetOutput(
 type ReadFileOutput = { content: string; startLine?: number };
 function readFileOutput(text: string, startLine: number | null): ReadFileOutput {
   if (startLine === null) return { content: text };
-  const lines = text.split("\n");
-  const prefix = (index: number, width: number) =>
-    `${String(startLine + index).padStart(width)}|`;
-  // The width is that of the last number, which is at most the line count
-  // past start_line; exactly one candidate fits the first line.
-  const widest = Math.max(4, String(startLine + lines.length - 1).length);
-  let width = Math.max(4, String(startLine).length);
-  while (width <= widest && !lines[0].startsWith(prefix(0, width))) width += 1;
-  if (width > widest) return { content: text };
+  const width = Math.max(4, String(startLine).length);
   const code: string[] = [];
-  for (const line of lines) {
-    const own = prefix(code.length, width);
-    if (!line.startsWith(own)) break;
-    code.push(line.slice(own.length));
+  for (const line of text.split("\n")) {
+    const [label, content] = line.split("|", 2);
+    const expected = String(startLine + code.length).padStart(width);
+    if (label !== expected || content === undefined) break;
+    code.push(content);
   }
-  return { content: code.join("\n"), startLine };
+  return code.length ? { content: code.join("\n"), startLine } : { content: text };
 }
 // Keep protocol 3 facts beside the rendered result. A string result (bash,
 // read) moves under `output` so it is not mistaken for a diff or a summary.
