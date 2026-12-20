@@ -60,9 +60,12 @@ class TurnRecap:
         self._task: asyncio.Task[None] | None = None
         self._generation = 0
         self._scheduled_generation = -1
+        self._cancel: asyncio.Event | None = None
 
     def cancel(self) -> None:
         self._generation += 1
+        if self._cancel is not None:
+            self._cancel.set()
         if self._task is not None and not self._task.done() and not self._task.cancelling():
             self._task.cancel()
 
@@ -83,21 +86,28 @@ class TurnRecap:
         if self._scheduled_generation == self._generation or (self._task is not None and not self._task.done()):
             return
         generation = self._scheduled_generation = self._generation
+        self._cancel = cancel = asyncio.Event()
 
         def current() -> bool:
             return generation == self._generation and idle()
 
         self._task = asyncio.create_task(
-            self._generate(recap_evidence(result), model_id, current, emit),
+            self._generate(recap_evidence(result), model_id, current, emit, cancel),
             name="coding-agent-turn-recap",
         )
 
     async def _generate(
         self, evidence: str, model_id: str,
         current: Callable[[], bool], emit: Callable[[str, dict], Awaitable[None]],
+        cancel: asyncio.Event,
     ) -> None:
         try:
-            await asyncio.sleep(RECAP_IDLE_SECONDS)
+            if RECAP_IDLE_SECONDS > 0:
+                try:
+                    await asyncio.wait_for(cancel.wait(), RECAP_IDLE_SECONDS)
+                    return
+                except asyncio.TimeoutError:
+                    pass
             if not current():
                 return
             chunks: list[str] = []
