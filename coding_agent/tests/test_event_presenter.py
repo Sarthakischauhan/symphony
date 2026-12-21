@@ -762,4 +762,7 @@ def test_turn_recap_only_for_latest_completed_run_and_never_twice() -> None:
     presenter.handle("run_summary", first)
     presenter.handle("run_completed", {"run_id": "two", "output_text": "Next answer"})
     presenter.handle("run_summary", first)
-    assert view.run_summaries == [("Turn recap", "Done.", "turn_recap")]
+    presenter.handle("run_summary", {**first, "run_id": "two", "summary": "Next done."})
+    assert view.run_summaries == [
+        ("Turn recap", "Done.", "turn_recap"), ("Turn recap", "Next done.", "turn_recap"),
+    ]

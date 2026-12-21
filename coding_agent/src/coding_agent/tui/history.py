@@ -86,6 +86,7 @@ def _history_widgets(
     ]
     notifications, job_results = _completion_notifications(messages, events)
     restored: list[Any] = []
+    previous_recap: LazyRow | None = None
     pending: dict[str, dict[str, Any]] = {}
     batch: list[ToolCallSnapshot | ThoughtSnapshot] = []
     thoughts = _thoughts_from_events(events or [])
@@ -202,9 +203,12 @@ def _history_widgets(
                 answer, recap = recaps[index]
                 if answer == content:
                     flush_run()
-                    restored.append(LazyRow(RunSummary, (recap,), {
+                    if previous_recap is not None:
+                        restored.remove(previous_recap)
+                    previous_recap = LazyRow(RunSummary, (recap,), {
                         "label": "Turn recap", "event_type": "turn_recap",
-                    }))
+                    })
+                    restored.append(previous_recap)
         elif message.role == "tool":
             call_id = str(message.tool_call_id or "")
             fields = pending.pop(call_id, None) or event_calls.pop(call_id, None) or {
