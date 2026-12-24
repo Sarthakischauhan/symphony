@@ -1231,10 +1231,12 @@ Plugin skills are namespaced `plugin:skill`. Descriptions are cut at 160 charact
 
 | Mode | In the prompt | How the model finds it |
 | --- | --- | --- |
-| `on` | name, description, path | the catalog line |
-| `name-only` | name and path | the catalog line |
-| `manual` | nothing | you point the model at the `SKILL.md` path yourself |
+| `on` | name, description, path | the catalog line, or you invoke it |
+| `name-only` | name and path | the catalog line, or you invoke it |
+| `manual` | nothing | you invoke it; the model is not offered it |
 | off (`disable`) | nothing; not loaded | not available |
+
+**Invoking a skill.** In the composer, `/<skill>` or `/<plugin>:<skill>` starts a turn that must read that `SKILL.md` and follow it. Text after the name is the request (`/create-profile a reviewer`). Up to six triggers can lead one message (`/orient-first /create-profile ...`). A trigger is recognized only at the start; later in the message it is ordinary text. Built-in and addon commands win, so `/skills` stays the manager. The same rewrite runs for the TUI, stdio, ACP, and Symphony Web. Typing `/` lists loaded skills next to commands. The skill body is not pasted into the prompt; the turn tells the model to `read_file` it. Disabled skills are absent. `manual` skills are invocable and stay out of the catalog.
 
 A skill without a setting is `manual` if its front matter says `invocation: manual`, else `on`.
 

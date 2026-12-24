@@ -69,7 +69,18 @@ class ComposerSurface:
             return
         self.slash_menu().set_commands(())
         if text.startswith("/"):
-            event.input.take_images()
+            images = event.input.take_images()
+            if self._agent is not None:
+                from coding_agent.addons.skills.invoke import prepare_turn
+
+                invoked = prepare_turn(self._agent, text)
+                if invoked != text:
+                    turn = QueuedTurn(build_user_content(invoked, images), text, pasted_chunks, images)
+                    if self._busy:
+                        self.queue_turn(turn)
+                    else:
+                        self._start_turn(turn)
+                    return
             await self._run_slash_command(text)
             return
         images = event.input.take_images()
@@ -242,12 +253,16 @@ class ComposerSurface:
             )
         else:
             model_id = self._agent.harness.model_id if self._agent is not None else ""
-            addon_commands = self._agent.user_addons.surface.slash_commands if self._agent is not None else ()
+            extra = ()
+            if self._agent is not None:
+                from coding_agent.addons.skills.invoke import skill_slash_commands
+
+                extra = (*self._agent.user_addons.surface.slash_commands, *skill_slash_commands(self._agent))
             menu.set_commands(
                 command_matches(
                     event.text_area.text,
                     include_effort=model_supports_effort(model_id),
-                    extra=addon_commands,
+                    extra=extra,
                 )
             )
 

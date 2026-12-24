@@ -171,14 +171,14 @@ def command_matches(
     include_effort: bool = True,
     extra: Iterable[SlashCommand] = (),
 ) -> tuple[SlashCommand, ...]:
-    """Match built-in commands, then ``extra`` (user-addon commands)."""
+    """Match built-in commands, then ``extra`` (addon commands and skill triggers)."""
     if not value.startswith("/") or " " in value:
         return ()
     prefix = value[1:].lower()
     return tuple(
         command
         for command in (*SLASH_COMMANDS, *extra)
-        if command.name.startswith(prefix)
+        if command.name.lower().startswith(prefix)
         and (include_effort or command.name != "effort")
     )
 

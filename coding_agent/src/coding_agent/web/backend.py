@@ -26,6 +26,7 @@ from core_server.runs import RunRecord
 
 from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.addons.skills.invoke import prepare_turn
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.protocols import commands
 from coding_agent.protocols.requests import session_records, switch_model
@@ -100,7 +101,9 @@ class LiveSession:
                     raise ValueError("Slash commands do not accept image attachments")
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
-            self.recap_results[run_id] = await agent.run(user_content(request.message, attachments))
+            self.recap_results[run_id] = await agent.run(
+                user_content(prepare_turn(agent, request.message), attachments)
+            )
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:

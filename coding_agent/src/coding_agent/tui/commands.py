@@ -14,6 +14,7 @@ from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.sessions import session_images
+from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
 from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.commands.catalog import (
@@ -409,7 +410,11 @@ class CommandManager:
         elif command == "help":
             commands = SLASH_COMMANDS
             if app._agent is not None:
-                commands = (*commands, *app._agent.user_addons.surface.slash_commands)
+                commands = (
+                    *commands,
+                    *app._agent.user_addons.surface.slash_commands,
+                    *skill_slash_commands(app._agent),
+                )
             if app._agent is not None and not model_supports_effort(
                 app._agent.harness.model_id
             ):

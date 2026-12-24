@@ -53,7 +53,7 @@ def slash_command(agent: Any, prompt: str) -> str | None:
     stripped = prompt.lstrip()
     parts = stripped[1:].split(None, 1) if stripped.startswith("/") else []
     name = parts[0].lower() if parts else ""
-    names = {item["name"] for item in catalog(extra=agent.user_addons.surface.slash_commands)}
+    names = {item["name"].lower() for item in catalog(extra=agent.user_addons.surface.slash_commands)}
     return stripped if name in names else None
 
 
