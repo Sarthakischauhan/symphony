@@ -262,6 +262,8 @@ class TopBar(Static):
                 event.stop()
                 self.app.show_artifacts()
                 return
+        if self.screen is not self.app.screen_stack[0]:
+            return
         effort_start = width - cell_len(self._effort_suffix(width))
         if not self._model or event.x < effort_start - cell_len(short_model_name(self._model)):
             return

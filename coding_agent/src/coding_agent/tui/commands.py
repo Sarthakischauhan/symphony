@@ -132,16 +132,19 @@ def select_model(app: CodingAgentApp, argument: str) -> None:
         config=app.config,
         overrides={"last_model": selected.id},
     )
-    previous_effort = agent.harness.reasoning_effort if model_supports_effort(selected.id) else None
+    previous_effort = agent.harness.reasoning_effort
     agent.harness.reasoning_effort = supported_effort(selected.id, previous_effort)
+    dropped = previous_effort is not None and agent.harness.reasoning_effort is None
+    if dropped:
+        save_state(agent, effort=DEFAULT_EFFORT)
     if agent.learning_loop is not None:
         agent.learning_loop.model_id = selected.id
     app.model_id = selected.id
     app._ui_state.model_id = selected.id
     app._ui_state.set_context_limit(agent.harness.state.context_limit(selected.id))
     app._set_status("")
-    dropped = " · effort reset to default" if previous_effort and not agent.harness.reasoning_effort else ""
-    app.add_update(f"Model switched to {selected.label} · {selected.id}{dropped}")
+    reset = " · effort reset to default" if dropped and model_supports_effort(selected.id) else ""
+    app.add_update(f"Model switched to {selected.label} · {selected.id}{reset}")
 
 
 def show_model_picker(app: CodingAgentApp) -> None:

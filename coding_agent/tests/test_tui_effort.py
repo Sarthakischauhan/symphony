@@ -13,6 +13,7 @@ from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay, TopBar
 from coding_agent.tui.commands import reload_project, resume_session
 from coding_agent.tui.screens.effort import EffortPickerScreen, EffortSlider
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 from rich.console import Console
 from scripted_registry import ScriptedRegistry
 from textual.pilot import Pilot
@@ -199,6 +200,47 @@ def test_switching_models_drops_a_level_the_new_model_lacks(run_app) -> None:
         assert effort(app) is None
         assert topbar(app).endswith("gpt-5.5-pro · default")
         assert "effort reset to default" in app.query_one(ComposerOverlay).title
+
+    run_app(body)
+
+
+@pytest.mark.parametrize("model", [NARROW_MODEL, PLAIN_MODEL])
+def test_an_effort_dropped_by_a_model_switch_stays_dropped_on_resume(run_app, model: str) -> None:
+    session = "33333333-3333-4333-8333-333333333333"
+
+    async def drop(app: CodingAgentApp, pilot: Pilot) -> None:
+        await app._run_slash_command("/effort max")
+        await app._run_slash_command(f"/model {model}")
+        await app._run_slash_command(f"/model {MODEL}")
+        assert effort(app) is None
+
+    async def resumed(app: CodingAgentApp, pilot: Pilot) -> None:
+        assert effort(app) is None
+
+    run_app(drop, session_id=session)
+    run_app(resumed, session_id=session)
+
+
+@pytest.mark.parametrize("from_right", [2, 14], ids=["effort", "model"])
+def test_a_subagent_top_bar_does_not_change_the_parent(run_app, from_right: int) -> None:
+    async def body(app: CodingAgentApp, pilot: Pilot) -> None:
+        record = SubagentRecord(
+            agent_id="child", parent_id=app._agent.harness.agent_id, label="Auth", prompt="Check", model_id=MODEL,
+            config={"reasoning_effort": "high"},
+        )
+        app._subagents["child"] = record
+        screen = SubagentScreen(
+            record, app.workspace, background_tasks=app.background_task_count, subagents=app._subagents
+        )
+        await app.push_screen(screen)
+        await pilot.pause()
+        bar = screen.query_one(TopBar)
+        bar.set_context(app.workspace, MODEL, effort="high")
+        await pilot.click(TopBar, offset=(bar.styles.padding.left + bar.content_size.width - from_right, 0))
+        await pilot.pause()
+        assert app.screen is screen
+        assert screen.query_one("#prompt").value == ""
+        assert app.screen_stack[0].query_one("#prompt").value == ""
 
     run_app(body)
 
