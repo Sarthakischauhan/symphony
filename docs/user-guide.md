@@ -291,6 +291,8 @@ The headless `symphony run` command requires `--unattended` to acknowledge autom
 
 Skills are prompt files the model reads when they match the task; plugins package skills and addon code. Install and manage both from the shell or from the TUI with `symphony skills ...` / `/skills ...` and `symphony plugins ...` / `/plugins ...`; see the [plugin guide](#plugins), the [CLI reference](reference.md#command-line-reference), and the [developer guide](developer-guide.md#skills-and-plugins). Plugin state (installed, enabled) is kept in `plugins/state.json` under the Symphony home, not in `config.json`.
 
+Type `/<skill>` to force one skill for the next turn, or `/<plugin>:<skill>` for a plugin skill. `/create-profile a reviewer` reads the bundled profile skill and then the request. Several skills can lead one message, up to six. A skill name after other text is not invoked. `/skills` still manages installation. Disabled skills cannot be invoked; a `manual` skill is hidden from the model until you invoke it.
+
 The `skills` and `plugins` sections of `config.json`:
 
 ```json
@@ -308,7 +310,7 @@ The `skills` and `plugins` sections of `config.json`:
 ```
 
 - `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/installed` shows each skill's token cost and what was trimmed.
-- `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed; point the model at its `SKILL.md` path yourself). `symphony skills mode` edits it.
+- `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed until you invoke it with `/<skill>`). `symphony skills mode` edits it.
 - `disabled` skills are not loaded. `symphony skills disable` edits it.
 - `plugins.enabled: false` turns every plugin off.
 

@@ -32,6 +32,7 @@ from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
+from coding_agent.protocols.commands import skill_slash_commands
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.images import ImageAttachment, image_summary
@@ -409,7 +410,11 @@ class CommandManager:
         elif command == "help":
             commands = SLASH_COMMANDS
             if app._agent is not None:
-                commands = (*commands, *app._agent.user_addons.surface.slash_commands)
+                commands = (
+                    *commands,
+                    *app._agent.user_addons.surface.slash_commands,
+                    *skill_slash_commands(app._agent),
+                )
             if app._agent is not None and not model_supports_effort(
                 app._agent.harness.model_id
             ):

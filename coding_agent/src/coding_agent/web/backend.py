@@ -100,7 +100,8 @@ class LiveSession:
                     raise ValueError("Slash commands do not accept image attachments")
                 await sink.emit("text_delta", {"delta": await commands.execute(agent, command)})
                 return
-            self.recap_results[run_id] = await agent.run(user_content(request.message, attachments))
+            message = commands.prepare_turn(agent, request.message)
+            self.recap_results[run_id] = await agent.run(user_content(message, attachments))
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:

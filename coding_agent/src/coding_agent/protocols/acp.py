@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Mapping, Sequence
 from coding_agent.agent import build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
+from coding_agent.protocols.commands import prepare_turn
 from coding_agent.protocols.framing import (
     InvalidJsonError,
     NonObjectFrameError,
@@ -310,7 +311,7 @@ class Server:
     async def _run(self, session: Session, text: str, request_id: Any) -> None:
         """Run one prompt turn and answer the request with its stop reason."""
         try:
-            await session.agent.run(text)
+            await session.agent.run(prepare_turn(session.agent, text))
             stop = "end_turn"
         except (HarnessCancelled, asyncio.CancelledError):
             stop = "cancelled"

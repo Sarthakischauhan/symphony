@@ -17,6 +17,7 @@ from coding_agent.commands.catalog import (
 )
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.extensions.roots import BUNDLED_SKILLS
+from coding_agent.protocols.commands import prepare_turn, skill_slash_commands
 from coding_agent.tui.chrome import DEFAULT_HINT, ComposerOverlay
 from coding_agent.tui.composer.input import PromptInput, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
@@ -69,7 +70,16 @@ class ComposerSurface:
             return
         self.slash_menu().set_commands(())
         if text.startswith("/"):
-            event.input.take_images()
+            images = event.input.take_images()
+            if self._agent is not None:
+                invoked = prepare_turn(self._agent, text)
+                if invoked != text:
+                    if self._busy:
+                        self.add_notice("A skill invocation waits until the current run finishes.", "warning")
+                        return
+                    user_content = build_user_content(invoked, images)
+                    self._start_turn(QueuedTurn(user_content, text, pasted_chunks, images))
+                    return
             await self._run_slash_command(text)
             return
         images = event.input.take_images()
@@ -242,12 +252,14 @@ class ComposerSurface:
             )
         else:
             model_id = self._agent.harness.model_id if self._agent is not None else ""
-            addon_commands = self._agent.user_addons.surface.slash_commands if self._agent is not None else ()
+            extra = ()
+            if self._agent is not None:
+                extra = (*self._agent.user_addons.surface.slash_commands, *skill_slash_commands(self._agent))
             menu.set_commands(
                 command_matches(
                     event.text_area.text,
                     include_effort=model_supports_effort(model_id),
-                    extra=addon_commands,
+                    extra=extra,
                 )
             )
 

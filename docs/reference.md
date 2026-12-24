@@ -206,7 +206,8 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/reload` | Reload provider environment, registry and user addons ([guide](developer-guide.md#user-addons)) |
 | `/addons` | List loaded and failed user addons |
 | `/clear` | Clear the visible transcript |
-| `/help` | Show available commands |
+| `/help` | Show available commands and invocable skills |
+| `/<skill> [request]` | Force a loaded skill for this turn. Plugin skills are `/<plugin>:<skill>`. Up to six may lead one message. Commands such as `/skills` keep their names |
 | `/quit` | Exit the application (`/exit` also works) |
 
 `/skills` and `/plugins` take the same arguments as `symphony skills` and `symphony plugins` and reload the running session after a change (they are unavailable while a turn is running). The installed command and TUI keyboard controls are documented in the [CLI reference](#command-line-reference) and [TUI guide](user-guide.md#use-the-terminal-interface).

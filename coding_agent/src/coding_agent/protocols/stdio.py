@@ -137,7 +137,9 @@ def _request_handlers(agent: CodingAgent, workspace: Path, run: Callable[[], boo
 
     def commands_frame(request_id: str, command: Mapping[str, Any]) -> Frame:
         return {"type": "commands", "request_id": request_id, "protocol_version": PROTOCOL_VERSION,
-                "commands": commands.catalog(workspace, agent.user_addons.surface.slash_commands)}
+                "commands": commands.catalog(
+                    workspace, (*agent.user_addons.surface.slash_commands, *commands.skill_slash_commands(agent)),
+                )}
 
     current = agent.session_id
     handlers: Dict[str, Callable[[str, Mapping[str, Any]], Frame | Awaitable[Frame]]] = {
@@ -184,7 +186,7 @@ async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort:
             result = await commands.execute(agent, slash)
             write_frame({"type": "event", "event": "text_delta", "payload": {"delta": result}})
         else:
-            await agent.run(user_content(prompt, attachments))
+            await agent.run(user_content(commands.prepare_turn(agent, prompt), attachments))
         write_frame({"type": "done", "status": "completed"})
     except asyncio.CancelledError:
         write_frame({"type": "done", "status": "interrupted"})

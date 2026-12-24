@@ -12,6 +12,7 @@ Release: `symphony-code` and `symphony-harness` 0.0.18. `symphony-core` stays at
 - Enabled plugins can emit scoped events for the terminal and web interfaces.
 
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
+- Invoke a loaded skill from the composer with `/<skill>` or `/<plugin>:<skill>`. The turn must read that `SKILL.md` before acting. Up to six skills can lead one message. Built-in commands keep their names. A bundled `create-profile` skill writes a Symphony agent profile.
 - Link another thread from the composer: type `#` in the TUI or Symphony Web, pick a thread, and the agent reads it with the new `read_thread` tool. `session/list` rows carry each thread's `handle`.
 - Symphony Web no longer drops typed characters when a prompt wraps onto a second line.
 
