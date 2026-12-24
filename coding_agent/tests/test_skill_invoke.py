@@ -53,7 +53,7 @@ def test_prepare_turn_rewrites_only_a_loaded_skill(tmp_path: Path):
 
     class Agent:
         skills = type("Skills", (), {"registry": SkillRegistry((skill,))})()
-        config = type("Config", (), {"skills": type("Switch", (), {"enabled": True})()})()
+        config = type("Config", (), {"skills": type("Switch", (), {"enabled": True, "disabled": [], "settings": {}})()})()
         user_addons = type("Addons", (), {"surface": type("Surface", (), {"slash_commands": ()})()})()
 
     agent = Agent()
@@ -62,6 +62,10 @@ def test_prepare_turn_rewrites_only_a_loaded_skill(tmp_path: Path):
     assert prepare_turn(agent, "/help") == "/help"
     assert prepare_turn(agent, "plain text") == "plain text"
     agent.config.skills.enabled = False
+    assert prepare_turn(agent, "/orient-first map auth") == "/orient-first map auth"
+    agent.config.skills.enabled = True
+    agent.config.skills.disabled = ["orient-first"]
+    agent.config.skills.settings = {}
     assert prepare_turn(agent, "/orient-first map auth") == "/orient-first map auth"
     assert prepare_turn(type("Bare", (), {})(), "/orient-first") == "/orient-first"
 

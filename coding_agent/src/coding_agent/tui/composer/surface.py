@@ -7,7 +7,6 @@ from textual.widget import Widget
 from textual.widgets import Button, OptionList, TextArea
 from textual.worker import WorkerState, get_current_worker
 
-from coding_agent.addons.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.commands.catalog import (
     command_matches,
     effort_matches,
@@ -72,6 +71,8 @@ class ComposerSurface:
         if text.startswith("/"):
             images = event.input.take_images()
             if self._agent is not None:
+                from coding_agent.addons.skills.invoke import prepare_turn
+
                 invoked = prepare_turn(self._agent, text)
                 if invoked != text:
                     turn = QueuedTurn(build_user_content(invoked, images), text, pasted_chunks, images)
@@ -254,6 +255,8 @@ class ComposerSurface:
             model_id = self._agent.harness.model_id if self._agent is not None else ""
             extra = ()
             if self._agent is not None:
+                from coding_agent.addons.skills.invoke import skill_slash_commands
+
                 extra = (*self._agent.user_addons.surface.slash_commands, *skill_slash_commands(self._agent))
             menu.set_commands(
                 command_matches(

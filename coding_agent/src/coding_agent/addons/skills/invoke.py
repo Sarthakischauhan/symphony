@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
+from coding_agent.addons.skills.catalog import effective_mode
 from coding_agent.addons.skills.models import Skill
 from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.commands.catalog import SlashCommand
@@ -52,17 +53,29 @@ def reserved_commands(agent: _SkillHost) -> frozenset[str]:
     return BUILTIN_COMMAND_NAMES | addon
 
 
-def skill_registry(agent: _SkillHost) -> SkillRegistry | None:
+def _skills_config(agent: _SkillHost) -> object | None:
+    config = getattr(getattr(agent, "config", None), "skills", None)
+    if config is None or not config.enabled:
+        return None
+    return config
+
+
+def invocable_registry(agent: _SkillHost) -> SkillRegistry | None:
     skills = getattr(agent, "skills", None)
     registry = skills if isinstance(skills, SkillRegistry) else getattr(skills, "registry", None)
-    enabled = getattr(getattr(agent, "config", None), "skills", None)
-    if not isinstance(registry, SkillRegistry) or enabled is None or not enabled.enabled:
+    config = _skills_config(agent)
+    if not isinstance(registry, SkillRegistry) or config is None:
         return None
-    return registry
+    disabled = frozenset(config.disabled)
+    available = tuple(
+        skill for skill in registry.skills
+        if effective_mode(skill, config.settings, disabled) != "off"
+    )
+    return SkillRegistry(available)
 
 
 def skill_slash_commands(agent: _SkillHost) -> tuple[SlashCommand, ...]:
-    registry = skill_registry(agent)
+    registry = invocable_registry(agent)
     if registry is None:
         return ()
     taken = reserved_commands(agent)
@@ -74,7 +87,7 @@ def skill_slash_commands(agent: _SkillHost) -> tuple[SlashCommand, ...]:
 
 
 def prepare_turn(agent: _SkillHost, prompt: str) -> str:
-    registry = skill_registry(agent)
+    registry = invocable_registry(agent)
     if registry is None:
         return prompt
     trigger = parse_skill_trigger(prompt, registry, reserved=reserved_commands(agent))
