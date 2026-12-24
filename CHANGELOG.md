@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
+
 ## 0.0.18
 
 Release: `symphony-code` and `symphony-harness` 0.0.18. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.
