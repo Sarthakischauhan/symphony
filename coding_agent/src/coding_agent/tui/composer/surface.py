@@ -74,11 +74,11 @@ class ComposerSurface:
             if self._agent is not None:
                 invoked = prepare_turn(self._agent, text)
                 if invoked != text:
+                    turn = QueuedTurn(build_user_content(invoked, images), text, pasted_chunks, images)
                     if self._busy:
-                        self.add_notice("A skill invocation waits until the current run finishes.", "warning")
-                        return
-                    user_content = build_user_content(invoked, images)
-                    self._start_turn(QueuedTurn(user_content, text, pasted_chunks, images))
+                        self.queue_turn(turn)
+                    else:
+                        self._start_turn(turn)
                     return
             await self._run_slash_command(text)
             return
