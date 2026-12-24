@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Claude models now receive the reasoning effort you choose. It was accepted by `/effort` and Symphony Web but never sent. A request with an effort allows 64,000 output tokens instead of 8,192, because thinking counts toward that limit.
 - A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
 
 ## 0.0.18
