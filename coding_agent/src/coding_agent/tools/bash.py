@@ -349,24 +349,36 @@ async def stream_output(
 
 async def stop_process_group(proc: asyncio.subprocess.Process) -> None:
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        if not _signal_group(proc.pid, sig) or await _group_exited(proc.pid, STOP_GRACE_SECONDS):
+        if not _signal_group(proc, sig) or await _group_exited(proc, STOP_GRACE_SECONDS):
             break
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(proc.wait(), timeout=STOP_GRACE_SECONDS)
 
 
-def _signal_group(pgid: int, sig: int) -> bool:
+def _signal_group(proc: asyncio.subprocess.Process, sig: int) -> bool:
+    if proc.returncode is not None and _pid_exists(proc.pid):
+        return False
     try:
-        os.killpg(pgid, sig)
+        os.killpg(proc.pid, sig)
     except (ProcessLookupError, PermissionError):
         return False
     return True
 
 
-async def _group_exited(pgid: int, timeout: float) -> bool:
+def _pid_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+async def _group_exited(proc: asyncio.subprocess.Process, timeout: float) -> bool:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    while _signal_group(pgid, 0):
+    while _signal_group(proc, 0):
         if loop.time() >= deadline:
             return False
         await asyncio.sleep(STOP_POLL_SECONDS)

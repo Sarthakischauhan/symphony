@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from coding_agent.tools.bash import BashTool
+from coding_agent.tools.bash import BashTool, stop_process_group
 
 IGNORES_SIGTERM = (
     "python3 -c \"import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
@@ -64,3 +64,22 @@ def test_cancel_kills_a_child_that_outlived_its_shell(tmp_path: Path, child_pid_
         return await _wait_until_gone(int(child_pid_file.read_text()))
 
     assert asyncio.run(_run())
+
+
+def test_stop_spares_an_unrelated_group_that_reused_the_shell_pid() -> None:
+    async def _run() -> int | None:
+        shell = await asyncio.create_subprocess_shell("exit 0", start_new_session=True)
+        await shell.wait()
+        unrelated = await asyncio.create_subprocess_exec("sleep", "60", start_new_session=True)
+        try:
+            shell.pid = unrelated.pid
+            await stop_process_group(shell)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(unrelated.wait(), timeout=0.5)
+            return unrelated.returncode
+        finally:
+            if unrelated.returncode is None:
+                unrelated.kill()
+                await unrelated.wait()
+
+    assert asyncio.run(_run()) is None
