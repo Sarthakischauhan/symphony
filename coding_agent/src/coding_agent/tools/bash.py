@@ -27,6 +27,8 @@ OUTPUT_FLUSH_SECONDS = 0.1
 # Most characters sent per event. A UI shows a tail, so when a burst exceeds
 # this only its newest lines are sent; the tool result is not affected.
 OUTPUT_EVENT_CHARS = 4096
+STOP_GRACE_SECONDS = 1.0
+STOP_POLL_SECONDS = 0.02
 Stream: TypeAlias = Literal["stdout", "stderr"]
 
 
@@ -346,15 +348,26 @@ async def stream_output(
 
 
 async def stop_process_group(proc: asyncio.subprocess.Process) -> None:
-    if proc.returncode is not None:
-        return
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
+        if not _signal_group(proc.pid, sig) or await _group_exited(proc.pid, STOP_GRACE_SECONDS):
             break
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=1.0)
-            return
-        except asyncio.TimeoutError:
-            continue
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(proc.wait(), timeout=STOP_GRACE_SECONDS)
+
+
+def _signal_group(pgid: int, sig: int) -> bool:
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+async def _group_exited(pgid: int, timeout: float) -> bool:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while _signal_group(pgid, 0):
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(STOP_POLL_SECONDS)
+    return True
