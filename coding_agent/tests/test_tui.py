@@ -2846,6 +2846,7 @@ def test_slash_command_discovery_and_model_resolution() -> None:
     assert [effort.id for effort in EFFORT_CATALOG] == [
         "default",
         "none",
+        "minimal",
         "low",
         "medium",
         "high",
@@ -3425,8 +3426,9 @@ def test_slash_menu_and_commands(
 
             await app._run_slash_command("/effort")
             await pilot.pause()
-            assert prompt.value == "/effort "  # type: ignore[attr-defined]
-            assert menu.selected_value == "/effort xhigh"
+            assert app.screen.choice.id == "xhigh"
+            await pilot.press("escape")
+            await pilot.pause()
 
             await app._run_slash_command("/effort default")
             assert fake.harness.reasoning_effort is None

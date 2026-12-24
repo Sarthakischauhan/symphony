@@ -159,6 +159,7 @@ class CodingAgentApp(
     BINDINGS = [
         Binding("ctrl+g", "subagents", "Subagents", show=False),
         Binding("ctrl+b", "dashboard", "Agents", show=False),
+        Binding("ctrl+t", "effort", "Effort", show=False),
         Binding("ctrl+d", "quit", "Quit", show=False),
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+l", "clear_transcript", "Clear", show=False),
@@ -235,7 +236,7 @@ class CodingAgentApp(
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
         self._run_generation = 0
-        self._topbar_model: Optional[str] = None
+        self._topbar_shown: tuple[str, str] | None = None
         self._theme_signature = theme_signature()
         self._theme_timer = None
         self._palette: ThemePalette | None = None
@@ -320,7 +321,6 @@ class CodingAgentApp(
         self.call_after_refresh(self._start_agent)
 
     def _start_agent(self) -> None:
-        topbar = self.query_one("#topbar", TopBar)
         from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
         from coding_agent.tui.events import EventPresenter
@@ -345,9 +345,9 @@ class CodingAgentApp(
                 client="tui",
                 profile_name=self.profile_name,
             )
-            from coding_agent.protocols.commands import load_state
+            from coding_agent.tui.commands import restore_effort
 
-            load_state(self._agent)
+            restore_effort(self._agent, config.last_effort)
             self.sink.fields.bind(self._agent)
         except Exception as exc:
             self._agent = None
@@ -379,7 +379,6 @@ class CodingAgentApp(
                 store.remember_workspace(self._agent.session_id, self.workspace)
         self._agent.harness.inbox.serve(self)
         self._agent.start_mcp()
-        topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
         self.welcome_summary = WelcomeSummary(
@@ -448,6 +447,11 @@ class CodingAgentApp(
             self.add_notice(OFFLINE_HINT, "error")
             return
         show_model_picker(self)
+
+    def action_effort(self) -> None:
+        from coding_agent.tui.commands import open_effort_picker
+
+        open_effort_picker(self)
 
     def submit_op(self, op: Op) -> bool:
         if self._agent is not None:

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
+- Gemini's `minimal` effort level can now be selected.
 - A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
 
 ## 0.0.18

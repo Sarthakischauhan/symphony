@@ -187,7 +187,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/login [name]` | Add or switch provider credentials (`/provider` remains an alias) |
 | `/perf` | View the latest observed run’s latency and prompt-cache usage |
 | `/usage` | View provider-reported account usage; Ctrl+R refreshes |
-| `/effort [level]` | Set model reasoning effort when supported |
+| `/effort [level]` | Open the effort slider, or set a level directly, when the model supports it |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
 | `/mcp [login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); with an action, run it on one server |

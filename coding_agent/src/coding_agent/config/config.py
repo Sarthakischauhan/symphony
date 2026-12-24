@@ -291,6 +291,7 @@ class CodingAgentConfig(BaseModel):
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     mcp: McpConfig = Field(default_factory=McpConfig)
     last_model: str | None = None
+    last_effort: str | None = None
     # Default "direct" inserts that catalog segment. null = stock prompt only.
     personality: str | None = "direct"
     # "default" is Symphony's own dark palette; otherwise "<plugin>:<Theme Name>"

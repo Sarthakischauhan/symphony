@@ -10,7 +10,14 @@ from typing import Any, Sequence
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.commands.catalog import EFFORT_CATALOG, EFFORTS, SLASH_COMMANDS, SlashCommand
+from coding_agent.commands.catalog import (
+    DEFAULT_EFFORT,
+    EFFORT_CATALOG,
+    EFFORTS,
+    SLASH_COMMANDS,
+    SlashCommand,
+    supported_effort,
+)
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import installed_report
 from coding_agent.commands.performance import RunPerformance
@@ -59,9 +66,10 @@ def slash_command(agent: Any, prompt: str) -> str | None:
 
 def apply_effort(agent: Any, effort: str) -> None:
     """Set the harness's reasoning effort for the next turn; ``default`` clears it."""
-    if effort not in EFFORTS:
+    accepted = supported_effort(agent.harness.model_id, effort)
+    if accepted is None and effort != DEFAULT_EFFORT:
         raise ValueError(f"Unsupported reasoning effort: {effort}")
-    agent.harness.reasoning_effort = None if effort == "default" else effort
+    agent.harness.reasoning_effort = accepted
 
 
 def _state_path(agent: Any) -> Path | None:
@@ -84,7 +92,7 @@ def load_state(agent: Any) -> None:
         agent.harness.reasoning_effort = None if effort == "default" else effort
 
 
-def _save_state(agent: Any, **changes: str) -> None:
+def save_state(agent: Any, **changes: str) -> None:
     path = _state_path(agent)
     if path is None:
         return
@@ -138,7 +146,7 @@ async def execute(agent: Any, value: str) -> str:
         if argument.lower() not in EFFORTS:
             return f"Unknown effort. Options: {', '.join(EFFORTS)}."
         agent.harness.reasoning_effort = None if argument.lower() == "default" else argument.lower()
-        _save_state(agent, effort=argument.lower())
+        save_state(agent, effort=argument.lower())
         return f"Reasoning effort: {argument.lower()}."
     if command == "personality":
         choices = {item.id: item for item in load_personalities()}
