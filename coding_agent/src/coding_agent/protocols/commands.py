@@ -7,11 +7,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
-from coding_agent.addons.manager.bridge import BUILTIN_COMMAND_NAMES
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.skills.invoke import forced_skill_prompt, parse_skill_trigger, skill_commands
 from coding_agent.commands.catalog import EFFORT_CATALOG, EFFORTS, SLASH_COMMANDS, SlashCommand
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import installed_report
@@ -21,42 +19,11 @@ from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
 
 
-def reserved_commands(agent: Any) -> frozenset[str]:
-    return BUILTIN_COMMAND_NAMES | {item.name.lower() for item in agent.user_addons.surface.slash_commands}
-
-
-def _skill_registry(agent: Any) -> Any | None:
-    skills = getattr(agent, "skills", None)
-    config = getattr(getattr(agent, "config", None), "skills", None)
-    registry = getattr(skills, "registry", None)
-    if registry is None or config is None or not config.enabled:
-        return None
-    return registry
-
-
-def skill_slash_commands(agent: Any) -> tuple[SlashCommand, ...]:
-    registry = _skill_registry(agent)
-    if registry is None:
-        return ()
-    return tuple(
-        SlashCommand(skill.name, skill.description, "[request]")
-        for skill in skill_commands(registry.skills, reserved=reserved_commands(agent))
-    )
-
-
-def prepare_turn(agent: Any, prompt: str) -> str:
-    registry = _skill_registry(agent)
-    if registry is None:
-        return prompt
-    trigger = parse_skill_trigger(prompt, registry, reserved=reserved_commands(agent))
-    return prompt if trigger is None else forced_skill_prompt(trigger)
-
-
 def catalog(
     workspace: Path | None = None,
     extra: Sequence[SlashCommand] = (),
 ) -> list[dict[str, Any]]:
-    """Built-in commands plus ``extra`` (addon commands and invocable skills)."""
+    """Built-in commands plus ``extra`` (the live agent's user-addon commands)."""
     choices = {
         "personality": [
             {"value": item.id, "label": item.name, "description": item.description or ""}

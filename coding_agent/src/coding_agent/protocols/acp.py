@@ -15,10 +15,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
+from coding_agent.addons.skills.invoke import prepare_turn
 from coding_agent.agent import build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
-from coding_agent.protocols.commands import prepare_turn
 from coding_agent.protocols.framing import (
     InvalidJsonError,
     NonObjectFrameError,

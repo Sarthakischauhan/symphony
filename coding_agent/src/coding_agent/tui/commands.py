@@ -14,6 +14,7 @@ from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.sessions import session_images
+from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
 from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.commands.catalog import (
@@ -32,7 +33,6 @@ from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
-from coding_agent.protocols.commands import skill_slash_commands
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.images import ImageAttachment, image_summary

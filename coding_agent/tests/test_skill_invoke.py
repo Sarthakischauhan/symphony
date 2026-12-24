@@ -1,10 +1,9 @@
 from pathlib import Path
 
-from coding_agent.addons.skills.invoke import forced_skill_prompt, parse_skill_trigger, skill_commands
+from coding_agent.addons.skills.invoke import parse_skill_trigger, prepare_turn
 from coding_agent.addons.skills.models import Skill, SkillSource
 from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.commands.catalog import SlashCommand, command_matches
-from coding_agent.protocols.commands import prepare_turn
 
 
 def _skill(name: str, path: Path) -> Skill:
@@ -19,9 +18,6 @@ def test_leading_skill_and_plugin_skill_force_a_read(tmp_path: Path):
 
     one = parse_skill_trigger("/review the diff", registry, reserved=reserved)
     assert one is not None and one.skills == (review,) and one.remainder == "the diff"
-    assert "read_file" in forced_skill_prompt(one)
-    assert str(review.path) in forced_skill_prompt(one)
-    assert forced_skill_prompt(one).endswith("the diff")
 
     namespaced = parse_skill_trigger("/search:lookup", registry, reserved=reserved)
     assert namespaced is not None and namespaced.skills == (plugin,) and namespaced.remainder == ""
@@ -39,7 +35,6 @@ def test_commands_mid_message_and_unknown_names_are_not_skills(tmp_path: Path):
     assert parse_skill_trigger("please /review this", registry, reserved=reserved) is None
     assert parse_skill_trigger("/missing now", registry, reserved=reserved) is None
     assert parse_skill_trigger("/review/extra", registry, reserved=reserved) is None
-    assert skill_commands((review, _skill("skills", tmp_path / "skills.md")), reserved=reserved) == (review,)
 
 
 def test_a_chain_stops_at_six(tmp_path: Path):
@@ -53,41 +48,22 @@ def test_a_chain_stops_at_six(tmp_path: Path):
 
 
 def test_prepare_turn_rewrites_only_a_loaded_skill(tmp_path: Path):
-    class Registry:
-        skills = (Skill("orient-first", "Map owners.", tmp_path / "SKILL.md", "bundled"),)
-
-        def get(self, name: str) -> Skill | None:
-            return self.skills[0] if name == "orient-first" else None
-
-    class Skills:
-        registry = Registry()
-
-    class Config:
-        class _Skills:
-            enabled = True
-
-        skills = _Skills()
-
-    class Surface:
-        slash_commands = ()
-
-    class Addons:
-        surface = Surface()
+    path = tmp_path / "SKILL.md"
+    skill = Skill("orient-first", "Map owners.", path, "bundled")
 
     class Agent:
-        config = Config()
-        skills = Skills()
-        user_addons = Addons()
+        skills = type("Skills", (), {"registry": SkillRegistry((skill,))})()
+        config = type("Config", (), {"skills": type("Switch", (), {"enabled": True})()})()
+        user_addons = type("Addons", (), {"surface": type("Surface", (), {"slash_commands": ()})()})()
 
     agent = Agent()
     forced = prepare_turn(agent, "/orient-first map auth")
-    assert str(tmp_path / "SKILL.md") in forced
-    assert forced.endswith("map auth")
+    assert "read_file" in forced and str(path) in forced and forced.endswith("map auth")
     assert prepare_turn(agent, "/help") == "/help"
     assert prepare_turn(agent, "plain text") == "plain text"
-
     agent.config.skills.enabled = False
     assert prepare_turn(agent, "/orient-first map auth") == "/orient-first map auth"
+    assert prepare_turn(type("Bare", (), {})(), "/orient-first") == "/orient-first"
 
 
 def test_skill_names_complete_without_taking_command_prefixes():

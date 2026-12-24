@@ -2,12 +2,20 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Protocol
 
 from coding_agent.addons.skills.models import Skill
 from coding_agent.addons.skills.registry import SkillRegistry
+from coding_agent.commands.catalog import SlashCommand
 
 MAX_TRIGGERS = 6
-_TOKEN = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*(?::[A-Za-z0-9][A-Za-z0-9_-]*)?)")
+_TOKEN = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*(?::[A-Za-z0-9][A-Za-z0-9_-]*)?)(?=\s|$)")
+
+
+class _SkillHost(Protocol):
+    skills: object
+    config: object
+    user_addons: object
 
 
 @dataclass(frozen=True)
@@ -24,40 +32,65 @@ def parse_skill_trigger(
 ) -> SkillTrigger | None:
     body = text.lstrip()
     found: list[Skill] = []
-    while body.startswith("/") and len(found) < MAX_TRIGGERS:
+    while len(found) < MAX_TRIGGERS:
         match = _TOKEN.match(body)
         if match is None:
             break
         name = match.group(1)
-        if name.lower() in reserved:
-            break
-        skill = registry.get(name)
+        skill = None if name.lower() in reserved else registry.get(name)
         if skill is None:
             break
-        rest = body[match.end():]
-        if rest and not rest[0].isspace():
-            break
         found.append(skill)
-        body = rest.lstrip() if rest.startswith(" ") else rest
-    if not found:
+        body = body[match.end():].lstrip()
+    return SkillTrigger(tuple(found), body) if found else None
+
+
+def reserved_commands(agent: _SkillHost) -> frozenset[str]:
+    from coding_agent.addons.manager.bridge import BUILTIN_COMMAND_NAMES
+
+    addon = {item.name.lower() for item in agent.user_addons.surface.slash_commands}
+    return BUILTIN_COMMAND_NAMES | addon
+
+
+def skill_registry(agent: _SkillHost) -> SkillRegistry | None:
+    skills = getattr(agent, "skills", None)
+    registry = skills if isinstance(skills, SkillRegistry) else getattr(skills, "registry", None)
+    enabled = getattr(getattr(agent, "config", None), "skills", None)
+    if not isinstance(registry, SkillRegistry) or enabled is None or not enabled.enabled:
         return None
-    return SkillTrigger(tuple(found), body)
+    return registry
 
 
-def skill_commands(skills: tuple[Skill, ...], *, reserved: frozenset[str] = frozenset()) -> tuple[Skill, ...]:
-    return tuple(skill for skill in skills if skill.name.lower() not in reserved)
+def skill_slash_commands(agent: _SkillHost) -> tuple[SlashCommand, ...]:
+    registry = skill_registry(agent)
+    if registry is None:
+        return ()
+    taken = reserved_commands(agent)
+    return tuple(
+        SlashCommand(skill.name, skill.description, "[request]")
+        for skill in registry.skills
+        if skill.name.lower() not in taken
+    )
 
 
-def forced_skill_prompt(trigger: SkillTrigger) -> str:
+def prepare_turn(agent: _SkillHost, prompt: str) -> str:
+    registry = skill_registry(agent)
+    if registry is None:
+        return prompt
+    trigger = parse_skill_trigger(prompt, registry, reserved=reserved_commands(agent))
+    if trigger is None:
+        return prompt
     lines = [
         "The user invoked these skills. Read each SKILL.md with read_file and follow it before acting.",
-        "The skill body is the instruction for this turn; do not skip it because the catalog already lists the skill.",
+        *(f"- {skill.name} (file: {skill.path})" for skill in trigger.skills),
     ]
-    for skill in trigger.skills:
-        lines.append(f"- {skill.name} (file: {skill.path})")
-    if trigger.remainder:
-        lines.extend(["", trigger.remainder])
-    return "\n".join(lines)
+    return "\n".join(lines + ["", trigger.remainder]) if trigger.remainder else "\n".join(lines)
 
 
-__all__ = ["MAX_TRIGGERS", "SkillTrigger", "forced_skill_prompt", "parse_skill_trigger", "skill_commands"]
+__all__ = [
+    "MAX_TRIGGERS",
+    "SkillTrigger",
+    "parse_skill_trigger",
+    "prepare_turn",
+    "skill_slash_commands",
+]

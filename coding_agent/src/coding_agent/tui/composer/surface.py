@@ -7,6 +7,7 @@ from textual.widget import Widget
 from textual.widgets import Button, OptionList, TextArea
 from textual.worker import WorkerState, get_current_worker
 
+from coding_agent.addons.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.commands.catalog import (
     command_matches,
     effort_matches,
@@ -17,7 +18,6 @@ from coding_agent.commands.catalog import (
 )
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.extensions.roots import BUNDLED_SKILLS
-from coding_agent.protocols.commands import prepare_turn, skill_slash_commands
 from coding_agent.tui.chrome import DEFAULT_HINT, ComposerOverlay
 from coding_agent.tui.composer.input import PromptInput, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
