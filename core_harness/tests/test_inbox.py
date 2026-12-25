@@ -847,3 +847,30 @@ def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatc
         await harness.inbox.close()
 
     asyncio.run(scenario())
+
+
+def test_message_sent_while_a_run_starts_goes_to_that_runs_session() -> None:
+    class SlowStore(MemoryInboxStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.reading = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def items(self, session_id: str, **kwargs: Any) -> List[InboxItem]:
+            self.reading.set()
+            await self.release.wait()
+            return await super().items(session_id, **kwargs)
+
+    async def scenario() -> None:
+        registry, store = Registry(), SlowStore()
+        harness = build(registry, addons=[InboxAddon(store)])
+        running = asyncio.create_task(harness.run("go", session_id="session-2"))
+        await store.reading.wait()
+        assert harness.running
+        sent = await harness.send("use bcrypt")
+        store.release.set()
+        await running
+        assert sent.session_id == "session-2"
+        assert user_texts(registry.seen[0]) == ["go", "use bcrypt"]
+
+    asyncio.run(scenario())

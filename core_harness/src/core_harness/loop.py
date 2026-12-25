@@ -188,7 +188,7 @@ class CoreHarness:
         if self.running:
             raise RuntimeError("this harness already has an active run")
         session = session_id or self.current_session_id
-        self._run_task = asyncio.current_task()
+        self._run_task, self._active_session_id = asyncio.current_task(), session
         self._interrupt_reason = None
         status = "failed"
         try:
@@ -381,9 +381,9 @@ class _Run:
     async def _load(self, user_input: Optional[Content], conversation: Optional[List[Message]],
                     opening: Optional[InboxItem]) -> float:
         h = self.h
-        await h.inbox.begin_run(self.session_id, automatic=user_input is None)
-        h._active_run_id, h._active_session_id = self.run_id, self.session_id
+        h._active_run_id = self.run_id
         h._active_run_started_ts, h._event_seq = None, 0
+        await h.inbox.begin_run(self.session_id, automatic=user_input is None)
         started_at = time.time()
         self.messages = await h._initial_messages(self.session_id, user_input, conversation, opening)
         return started_at
