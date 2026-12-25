@@ -1,38 +1,20 @@
-"""Versioned artifact files under ``<session dir>/artifacts``.
-
-Layout, per session::
-
-    artifacts/index.json                  every artifact's latest manifest
-    artifacts/<artifact_id>/manifest.json the latest version's manifest
-    artifacts/<artifact_id>/v<N>/...      the files of version N
-
-A version directory is staged under a temporary name and renamed into place,
-and both JSON files are published with a temporary file plus rename, so a
-reader never sees a partial artifact. The id is derived from the kind and the
-source path, so later writes of the same file or site are versions of one
-artifact. A snapshot whose sha256 matches the latest version stores nothing.
-"""
-
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-import shutil
 import threading
-import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coding_agent.addons.artifacts.capture import Snapshot
-from coding_agent.addons.artifacts.kinds import ArtifactKind
+from coding_agent.addons.artifacts.kinds import ArtifactKind, kind_of, mime_of
 from coding_agent.addons.persistence.files import safe_path, snapshot
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 ARTIFACT_ID = re.compile(r"^[0-9a-f]{16}$")
 INDEX = "index.json"
-MANIFEST = "manifest.json"
+ROOT = Path(".symphony/artifacts")
 
 
 @dataclass(frozen=True)
@@ -77,24 +59,8 @@ class Manifest:
         )
 
 
-@dataclass(frozen=True)
-class Saved:
-    """A stored version. ``created`` is false when it updated an existing artifact."""
-
-    manifest: Manifest
-    created: bool
-
-
 def artifact_id(kind: ArtifactKind, source: str) -> str:
     return hashlib.sha256(f"{kind.value}:{source}".encode()).hexdigest()[:16]
-
-
-def content_digest(files: tuple[tuple[str, bytes], ...]) -> str:
-    """sha256 of one file's bytes, or of a folder's sorted (path, file sha256) list."""
-    if len(files) == 1:
-        return hashlib.sha256(files[0][1]).hexdigest()
-    listing = "".join(f"{name}\0{hashlib.sha256(payload).hexdigest()}\n" for name, payload in sorted(files))
-    return hashlib.sha256(listing.encode()).hexdigest()
 
 
 def _now() -> str:
@@ -111,111 +77,93 @@ def _read_json(path: Path) -> dict[str, object] | None:
     return data
 
 
-class ArtifactStore:
+class ArtifactIndex:
     """Artifacts of the sessions under one sessions directory."""
 
-    def __init__(self, sessions_root: Path) -> None:
+    def __init__(self, sessions_root: Path, workspace: Path) -> None:
         self.sessions_root = Path(sessions_root).expanduser().resolve()
-        self._lock = threading.Lock()
+        self.workspace = workspace.resolve()
 
     def directory(self, session_id: str) -> Path:
         if session_id in {".", ".."} or not SESSION_ID.fullmatch(session_id):
             raise ValueError(f"invalid session_id: {session_id!r}")
         return safe_path(self.sessions_root, session_id, "artifacts")
 
-    def folder(self, session_id: str, artifact: str) -> Path:
-        if not ARTIFACT_ID.fullmatch(artifact):
-            raise ValueError(f"invalid artifact_id: {artifact!r}")
-        return safe_path(self.directory(session_id), artifact)
-
-    def save(self, session_id: str, captured: Snapshot, tool_call_id: str) -> Saved | None:
-        """Store ``captured`` as a new version; ``None`` when its content is unchanged."""
-        identifier = artifact_id(captured.kind, captured.source)
-        digest = content_digest(captured.files)
-        with self._lock:
-            folder = self.folder(session_id, identifier)
-            stored = _read_json(folder / MANIFEST)
-            previous = Manifest.from_json(stored) if stored is not None else None
-            if previous is not None and previous.sha256 == digest and previous.title == captured.title:
-                return None
-            version = previous.version + 1 if previous is not None else 1
-            self._write_version(folder, f"v{version}", captured.files)
-            now = _now()
-            manifest = Manifest(
-                id=identifier,
-                kind=captured.kind,
-                title=captured.title,
-                created_at=previous.created_at if previous is not None else now,
-                updated_at=now,
-                version=version,
-                tool_call_id=tool_call_id,
-                source=captured.source,
-                entry=f"v{version}/{captured.entry}",
-                mime=captured.mime,
-                sha256=digest,
-                size=sum(len(payload) for _, payload in captured.files),
-            )
-            snapshot(folder / MANIFEST, manifest.to_json())
-            self._index(session_id, manifest)
-            return Saved(manifest=manifest, created=previous is None)
-
-    def _write_version(self, folder: Path, name: str, files: tuple[tuple[str, bytes], ...]) -> None:
-        folder.mkdir(parents=True, exist_ok=True)
-        staging = safe_path(folder, f".{name}.{uuid.uuid4().hex}.tmp")
-        try:
-            for relative, payload in files:
-                target = safe_path(staging, *relative.split("/"))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(payload)
-            final = safe_path(folder, name)
-            if final.exists():
-                # Left by a save that crashed before its manifest was published.
-                shutil.rmtree(final)
-            staging.rename(final)
-        finally:
-            if staging.exists():
-                shutil.rmtree(staging)
-
-    def _index(self, session_id: str, manifest: Manifest) -> None:
-        rows = [row for row in self.manifests(session_id) if row.id != manifest.id]
-        rows.append(manifest)
-        snapshot(self.directory(session_id) / INDEX, {"artifacts": [row.to_json() for row in rows]})
-
     def manifests(self, session_id: str) -> list[Manifest]:
         """Every artifact of the session in creation order; empty before the first."""
-        data = _read_json(self.directory(session_id) / INDEX)
+        data = _read_json(safe_path(self.directory(session_id), INDEX))
         rows = data.get("artifacts") if data is not None else []
         if not isinstance(rows, list):
             raise ValueError("artifact index must hold a list")
         return [Manifest.from_json(row) for row in rows if isinstance(row, dict)]
 
-    def get(self, session_id: str, artifact: str) -> Manifest:
-        stored = _read_json(self.folder(session_id, artifact) / MANIFEST)
-        if stored is None:
-            raise KeyError(f"unknown artifact: {artifact}")
-        return Manifest.from_json(stored)
+    _lock = threading.Lock()
 
-    def delete(self, session_id: str, artifact: str) -> None:
-        """Remove one session artifact, including all versions."""
+    def get(self, session_id: str, artifact: str) -> Manifest:
+        if not ARTIFACT_ID.fullmatch(artifact):
+            raise ValueError("invalid artifact id")
+        for row in self.manifests(session_id):
+            if row.id == artifact:
+                return row
+        raise KeyError(artifact)
+
+    def entry_path(self, source: str) -> Path:
+        path = Path(source).expanduser()
+        if path.is_absolute():
+            path = path.relative_to(self.workspace)
+        parts = path.relative_to(ROOT).parts
+        if len(parts) < 2 or any(part.startswith(".") or part == "node_modules" for part in parts):
+            raise ValueError("expected .symphony/artifacts/<name>/<file>")
+        entry = safe_path(self.workspace, str(path))
+        if not entry.is_file() or entry.stat().st_nlink != 1:
+            raise ValueError("expected a regular artifact file")
+        return entry
+
+    def present(self, session_id: str, path: str, kind: ArtifactKind, title: str) -> tuple[Manifest, bool]:
+        entry = self.entry_path(path)
+        if kind_of(entry) != kind:
+            raise ValueError("artifact kind must match the file extension")
+        source = entry.relative_to(self.workspace).as_posix()
+        key = artifact_id(kind, str(entry))
+        size = entry.stat().st_size
+        if size > 20 * 1024 * 1024:
+            raise ValueError("artifact exceeds 20 MiB")
+        with entry.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
         with self._lock:
-            folder = self.folder(session_id, artifact)
-            self.get(session_id, artifact)
-            rows = [row for row in self.manifests(session_id) if row.id != artifact]
-            snapshot(self.directory(session_id) / INDEX, {"artifacts": [row.to_json() for row in rows]})
-            shutil.rmtree(folder)
+            rows = self.manifests(session_id)
+            previous = next((row for row in rows if row.id == key), None)
+            now = _now()
+            manifest = Manifest(
+                id=key, kind=kind, title=title.strip() or (previous.title if previous else entry.name),
+                created_at=previous.created_at if previous else now, updated_at=now,
+                version=previous.version + 1 if previous else 1, tool_call_id="", source=source,
+                entry=entry.name, mime=mime_of(kind, entry), sha256=digest, size=size,
+            )
+            if previous:
+                rows[rows.index(previous)] = manifest
+            else:
+                rows.append(manifest)
+            snapshot(safe_path(self.directory(session_id), INDEX), {"artifacts": [row.to_json() for row in rows]})
+            return manifest, previous is None
 
     def file(self, session_id: str, artifact: str, relative: str) -> Path:
-        """A stored file of the artifact; rejects traversal, links and folders."""
-        parts = [part for part in relative.split("/") if part]
-        path = safe_path(self.folder(session_id, artifact), *parts)
-        if not parts or not path.is_file():
-            raise KeyError(f"no such artifact file: {relative}")
-        return path
-
-    def files(self, session_id: str, manifest: Manifest) -> list[str]:
-        """The latest version's files, relative to its version folder."""
-        version = safe_path(self.folder(session_id, manifest.id), f"v{manifest.version}")
-        return sorted(path.relative_to(version).as_posix() for path in version.rglob("*") if path.is_file())
-
-
-__all__ = ["ArtifactStore", "Manifest", "Saved", "artifact_id", "content_digest"]
+        row = self.get(session_id, artifact)
+        if re.fullmatch(r"v[0-9]+/[^/]+", row.entry):
+            if not relative.startswith(f"v{row.version}/"):
+                raise ValueError("unknown version")
+            path = safe_path(self.directory(session_id), artifact, relative)
+            if not path.is_file():
+                raise ValueError("missing file")
+            return path
+        entry = self.entry_path(row.source)
+        if artifact_id(row.kind, str(entry)) != artifact or entry.name != row.entry:
+            raise ValueError("wrong workspace")
+        if relative == row.entry:
+            return entry
+        if row.kind != ArtifactKind.HTML or Path(relative).suffix.lower() not in {
+            ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+            ".woff", ".woff2", ".mp4", ".webm", ".ico", ".avif",
+        }:
+            raise ValueError("unknown asset")
+        return self.entry_path(str(safe_path(entry.parent, relative)))

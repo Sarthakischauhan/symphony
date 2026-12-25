@@ -9,7 +9,6 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.artifacts.addon import ArtifactsAddon
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore
 from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
@@ -77,7 +76,6 @@ class SessionRuntime:
     bash_jobs: BashJobs
     tools: List[Tool]
     approval: ApprovalAddon
-    artifacts: Optional[ArtifactsAddon]
     inbox_store: Optional[SqliteInboxStore]
     harness: CoreHarness
     user_addons: UserAddonRuntime
@@ -167,8 +165,7 @@ class SessionRuntime:
             )
         )
         gate = self.approval.fork_for_child(parent)
-        artifacts = self.artifacts.fork_for_child(parent) if self.artifacts is not None else None
-        return addons + [addon for addon in (gate, artifacts) if addon is not None]
+        return addons + ([gate] if gate is not None else [])
 
     async def run(
         self,

@@ -58,7 +58,7 @@ def model(monkeypatch):
                                 "name": "write_file",
                                 "arguments": json.dumps(
                                     {
-                                        "path": "table.csv" if "csv" in str(prompt) else "web-result.txt",
+                                        "path": ".symphony/artifacts/table/table.csv" if "csv" in str(prompt) else "web-result.txt",
                                         "content": "a,b\n1,2\n" if "csv" in str(prompt) else "Web works\n",
                                         "activity": {"verb": "Writing", "reason": "Create the requested file."},
                                     }
@@ -67,6 +67,14 @@ def model(monkeypatch):
                         }
                     ]
                 }
+                if "csv" in str(prompt):
+                    delta["tool_calls"].append({
+                        "index": 1, "id": "present-1", "type": "function",
+                        "function": {"name": "create_artifact", "arguments": json.dumps({
+                            "path": ".symphony/artifacts/table/table.csv", "kind": "csv",
+                            "activity": {"verb": "Presenting", "reason": "Show table."},
+                        })},
+                    })
                 reason = "tool_calls"
             else:
                 delta, reason = {"content": "Web task completed"}, "stop"

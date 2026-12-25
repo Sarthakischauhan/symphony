@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.web.backend import CodingAgentBackend
 from coding_agent.web.guard import ARTIFACT_ROUTE
 
@@ -24,7 +24,7 @@ def create_artifacts_router(
     artifact_token: str,
 ) -> APIRouter:
     router = APIRouter()
-    artifacts = ArtifactStore(backend.store.root)
+    artifacts = ArtifactIndex(backend.store.root, backend.workspace)
 
     @router.get("/api/sessions/{session_id}/artifacts")
     def session_artifacts(session_id: uuid.UUID) -> dict[str, object]:
@@ -40,7 +40,7 @@ def create_artifacts_router(
             raise HTTPException(status_code=403, detail="Invalid capability")
         try:
             path = artifacts.file(str(session_id), artifact_id, relative)
-        except (KeyError, ValueError):
+        except (KeyError, ValueError, OSError):
             raise HTTPException(status_code=404, detail="Not found") from None
         return FileResponse(
             path,
