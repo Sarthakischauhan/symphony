@@ -498,7 +498,7 @@ class CodingAgentApp(
                 self.add_update(*banner)
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
-        prompt.disabled = False
+        prompt.disabled = self._editing_input
         self._update_composer_hint()
         prompt.focus()
 

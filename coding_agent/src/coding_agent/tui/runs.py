@@ -238,7 +238,7 @@ class TurnSurface:
             prompt = self.query_one("#prompt", PromptInput)
             if not child_question_pending:
                 prompt.submit_on_enter = True
-            prompt.disabled = False
+            prompt.disabled = self._editing_input and not child_question_pending
             self._update_composer_hint()
             prompt.focus()
             if agent is not None and result is not None and result.messages and not child_question_pending:

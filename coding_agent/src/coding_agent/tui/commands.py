@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -618,8 +619,8 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
     assert agent is not None
     source, inbox = app.session_id, agent.harness.inbox
     app._busy = app._forking = True
+    started = time.time()
     try:
-        before = {item.id for item in await inbox.user_items(source)}
         new_id = await _write_fork(app, fork)
     finally:
         app._busy = app._forking = False
@@ -627,7 +628,7 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         await resume_session(app, new_id)
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")
-    typed = [item.id for item in await inbox.user_items(source) if item.id not in before]
+    typed = [item.id for item in await inbox.user_items(source) if item.created_at >= started]
     if app.session_id != source:
         for item_id in typed:
             await inbox.transfer(item_id, app.session_id, session_id=source)

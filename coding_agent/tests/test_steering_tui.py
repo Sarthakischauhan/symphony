@@ -8,7 +8,7 @@ from typing import Awaitable, Callable
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.commands import resume_session, start_new_session
+from coding_agent.tui.commands import fork_session, resume_session, start_new_session
 from coding_agent.tui.composer import PromptInput, SlashMenu
 from coding_agent.tui.images import ImageAttachment
 from coding_agent.tui.transcript import Notice, UserMessage
@@ -420,5 +420,67 @@ def test_up_takes_back_the_message_sent_most_recently(running) -> None:
         assert _queued(app) == ["queued first"]
         await pilot.press("escape", "escape")
         await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+@pytest.mark.parametrize("ending", ["completes", "cancelled"])
+def test_an_edit_still_open_when_the_run_ends_keeps_the_composer_locked(running, ending: str) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "almost right")
+        prompt = app.query_one("#prompt", PromptInput)
+        inbox = app._agent.harness.inbox
+        withdraw, taken, release = inbox.withdraw, asyncio.Event(), asyncio.Event()
+
+        async def slow(item_id: str):
+            item = await withdraw(item_id)
+            taken.set()
+            await release.wait()
+            return item
+
+        inbox.withdraw = slow
+        await pilot.press("up")
+        await taken.wait()
+        if ending == "completes":
+            registry.gate.set()
+        else:
+            await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+        await pilot.press("x")
+        release.set()
+        await _wait_for(pilot, lambda: not app._editing_input)
+        await pilot.pause()
+        assert prompt.text == "almost right" and prompt.has_focus and not prompt.disabled
+        assert _user_rows(app) == [PROMPT] and _queued(app) == []
+
+    running(scenario)
+
+
+def test_a_message_sent_as_a_fork_begins_moves_to_the_fork(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+        source, inbox, store = app.session_id, app._agent.harness.inbox, app._agent.persistence
+        user_items, fork = inbox.user_items, store.fork_session
+        sent: list[bool] = []
+
+        async def type_once() -> None:
+            if app._forking and not sent:
+                sent.append(True)
+                await inbox.harness.send("typed early", delivery="queue", wake=False)
+
+        async def reading(session_id: str | None = None):
+            await type_once()
+            return await user_items(session_id)
+
+        async def forking(*args):
+            await type_once()
+            return await fork(*args)
+
+        inbox.user_items, store.fork_session = reading, forking
+        await fork_session(app)
+        assert sent and app.session_id != source
+        assert await user_items(source) == []
+        await _wait_for(pilot, lambda: _queued(app) == ["typed early"])
 
     running(scenario)
