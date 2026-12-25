@@ -143,8 +143,8 @@ def test_legacy_stdio_lists_latest_site_files(legacy_site):
 def test_live_site_lists_only_servable_assets(tmp_path: Path):
     index = ArtifactIndex(tmp_path / "sessions", tmp_path)
     site = tmp_path / ".symphony/artifacts/site"
-    expected = ["app.css", "assets/chart.svg", "assets/main.js", "fonts/a.ttf", "fonts/b.otf", "index.html"]
-    for name in [*expected, "secret.json", ".hidden/x.css", "node_modules/lib.js", "other.html"]:
+    expected = ["app.css", "assets/chart.svg", "assets/main.js", "fonts/a.ttf", "fonts/b.otf", "index.html", "pages/other.html"]
+    for name in [*expected, "secret.json", ".hidden/x.css", "node_modules/lib.js"]:
         path = site / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(name)

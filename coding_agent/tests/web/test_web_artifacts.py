@@ -61,6 +61,8 @@ def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     site.mkdir(parents=True)
     (site / "index.html").write_text("<script>document.title='x'</script>")
     (site / "app.css").write_text("body{}")
+    (site / "pages").mkdir()
+    (site / "pages/about.html").write_text("<h1>About</h1>")
     sid = str(uuid.uuid4())
     saved, _ = ArtifactIndex(sessions_dir(client="web"), tmp_path).present(
         sid, str(site / "index.html"), ArtifactKind.HTML, "Site"
@@ -76,6 +78,9 @@ def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     assert policy.startswith("sandbox allow-scripts;") and "allow-same-origin" not in policy
     assert f"frame-ancestors {web.origin}" in policy and "connect-src 'none'" in policy
     assert artifact_request(web, f"{base}/app.css")[1]["Content-Type"].startswith("text/css")
+    status, headers, body = artifact_request(web, f"{base}/pages/about.html")
+    assert status == 200 and body == b"<h1>About</h1>"
+    assert headers["Content-Security-Policy"] == policy
     for extension in ("ttf", "otf"):
         (site / f"local.{extension}").write_bytes(b"font data")
         status, _, body = artifact_request(web, f"{base}/local.{extension}")

@@ -17,7 +17,7 @@ ARTIFACT_ID = re.compile(r"^[0-9a-f]{16}$")
 INDEX = "index.json"
 ROOT = Path(".symphony/artifacts")
 SITE_ASSETS = {
-    ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+    ".html", ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
     ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".ico", ".avif",
 }
 
@@ -189,7 +189,7 @@ class ArtifactIndex:
             dirs[:] = [name for name in dirs if not name.startswith(".") and name != "node_modules"]
             for name in files:
                 path = Path(root) / name
-                if path.suffix.lower() not in SITE_ASSETS:
+                if path == entry or path.suffix.lower() not in SITE_ASSETS:
                     continue
                 try:
                     self.entry_path(str(path))
