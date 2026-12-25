@@ -43,7 +43,7 @@ from coding_agent.tui.chrome import (
     render_footer,
     topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, QueuedTurn, SlashMenu
+from coding_agent.tui.composer import PromptInput, QueuedPrompt, QueuedTurn, SlashMenu
 from coding_agent.tui.events import ControlPlaneEvent, RunMetrics, UiRunState
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui.images import (
@@ -98,6 +98,7 @@ from textual.widgets import OptionList, Static
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
     HarnessResult,
+    InboxItem,
     build_context_report,
     estimate_prompt_tokens,
 )
@@ -181,202 +182,6 @@ def test_tui_escape_stops_in_flight_turn(
                     break
             else:
                 raise AssertionError("escape did not stop the in-flight turn")
-
-    asyncio.run(_run())
-
-
-def test_queued_send_now_adds_to_active_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    finished: list[str] = []
-    concurrent = 0
-    max_concurrent = 0
-    gate = asyncio.Event()
-    submitted: list[object] = []
-
-    def submit(op: object) -> bool:
-        submitted.append(op)
-        return True
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            nonlocal concurrent, max_concurrent
-            label = str(user_input)
-            started.append(label)
-            concurrent += 1
-            max_concurrent = max(max_concurrent, concurrent)
-            try:
-                if label == "first":
-                    await gate.wait()
-                return HarnessResult(output_text=label, messages=[])
-            finally:
-                concurrent -= 1
-                finished.append(label)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            app.query_one("#queued-send-now").press()
-            await pilot.pause()
-            assert len(submitted) == 1
-            assert submitted[0].content == "second"
-            assert started == ["first"] and not finished
-            assert not app._queued_turns
-            assert not app.sink.cancelled
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if finished:
-                    break
-            assert finished == ["first"]
-            assert max_concurrent == 1
-
-    asyncio.run(_run())
-
-
-def test_queued_follow_up_starts_after_current_run_finishes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    gate = asyncio.Event()
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            label = str(user_input)
-            started.append(label)
-            if label == "first":
-                await gate.wait()
-            return HarnessResult(output_text=label, messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            assert started == ["first"]
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if started == ["first", "second"]:
-                    break
-            else:
-                raise AssertionError(f"queued follow-up did not start: {started!r}")
-
-    asyncio.run(_run())
-
-
-def test_escape_keeps_queued_follow_up(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            started.append(str(user_input))
-            await asyncio.sleep(30)
-            return HarnessResult(output_text="late", messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.press("escape", "escape")
-            for _ in range(20):
-                await pilot.pause()
-                if not app._busy:
-                    break
-            else:
-                raise AssertionError("escape did not stop the in-flight turn")
-            assert started == ["first"]
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "second"
-
-    asyncio.run(_run())
-
-
-def test_approval_keeps_composer_follow_up_and_queued_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            prompt = app.query_one("#prompt", PromptInput)
-            prompt.load_text("then run the linter")
-            app.queue_turn(QueuedTurn("queued", "queued follow-up", (), ()))
-            await pilot.pause()
-            app.sink.interaction.expect("approval-keep")
-            app._busy = True
-            app._show_question(
-                {
-                    "request_id": "approval-keep",
-                    "question": "Allow bash command once?\n`uv run pytest`",
-                    "choices": ["Allow once", "Deny"],
-                    "default": "Allow once",
-                    "kind": "approval",
-                    "tool_name": "bash",
-                }
-            )
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert app.query_one("#queued-prompt-row").display
-
-            menu = app.query_one("#approval-menu", SlashMenu)
-            app.choose_menu_option(menu, submit=True)
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert not prompt.disabled
 
     asyncio.run(_run())
 
@@ -2660,7 +2465,8 @@ def test_reasoning_and_queued_prompt_render_markup_literally(
                 {"turn": 0, "summary_index": 0, "delta": content, "text": content},
             )
             app._presenter.flush_stream_paints()
-            app.queue_turn(QueuedTurn(content, content, (), ()))
+            app.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue([InboxItem(
+                session_id="s1", kind="user", origin="user", content=content, delivery="queue")], busy=True)
             await pilot.pause()
 
             thought = app.query_one(ReasoningWidget)

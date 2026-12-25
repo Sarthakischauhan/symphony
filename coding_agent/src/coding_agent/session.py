@@ -259,7 +259,7 @@ class SessionRuntime:
             if self.learning_loop is not None:
                 try:
                     partial = await self.persistence.load_conversation(session_id=session_id or self.session_id)
-                    self.learning_loop.capture(task_text, partial)
+                    self.learning_loop.capture(self.harness.run_prompt or task_text, partial)
                 except Exception:
                     pass
             raise

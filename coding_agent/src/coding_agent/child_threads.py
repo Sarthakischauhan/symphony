@@ -14,7 +14,7 @@ from core_ai.types import Content
 from core_harness.children import ChildTask
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from core_harness import CoreHarness, UserInput
+from core_harness import CoreHarness
 
 
 @dataclass(frozen=True)
@@ -124,9 +124,9 @@ class ChildThreads:
         live = self._live_child(child_id)
         if live is None:
             await self.child_thread(child_id)  # UnknownChild unless it is a stored child
-        if (live is None or live.task is None or live.task.done()
-                or not live.child.submit(UserInput(message))):
+        if live is None or live.task is None or live.task.done() or not live.child.running:
             raise ChildFinished("Subagent has finished; fork it to continue.")
+        await live.child.send(message)
 
     async def fork_child(self, child_id: str, checkpoint_id: int | None = None) -> tuple[str, int]:
         """Copy a finished child's conversation into a new top-level session.

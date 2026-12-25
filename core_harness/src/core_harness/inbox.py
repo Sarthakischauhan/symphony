@@ -37,6 +37,9 @@ T = TypeVar("T")
 
 Origin = Literal["user", "automated"]
 ItemState = Literal["pending", "claimed", "delivered"]
+Delivery = Literal["steer", "queue"]
+USER_KIND = "user"
+CLAIM_RETRY_SECONDS = 1.0
 ENVELOPE_TAG = "inbox-item"
 PREVIEW_CHARS = 300
 _SESSION_ID = re.compile(r"[^\s/\\\x00-\x1f\x7f]{1,200}")
@@ -64,6 +67,7 @@ class InboxItem(BaseModel):
     content: Content
     origin: Origin = "automated"
     wake: bool = False
+    delivery: Delivery = "steer"
     key: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=256)
     source_id: str = ""
     payload: Dict[str, Any] = Field(default_factory=dict)
@@ -107,6 +111,15 @@ class InboxStore(Protocol):
 
     async def claim(self, session_id: str, *, owner: str, limit: int, max_chars: int) -> List[InboxItem]: ...
 
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str,
+                         delivery: Optional[Delivery] = None) -> Optional[InboxItem]: ...
+
+    async def redirect(self, session_id: str, item_id: str, delivery: Delivery) -> bool: ...
+
+    async def withdraw(self, session_id: str, item_id: str) -> Optional[InboxItem]: ...
+
+    async def transfer(self, session_id: str, item_id: str, target_session_id: str) -> bool: ...
+
     async def acknowledge(self, session_id: str, *, owner: str, ids: Sequence[str]) -> None: ...
 
     async def release(self, session_id: str, *, owner: str, ids: Sequence[str]) -> None: ...
@@ -143,10 +156,42 @@ class MemoryInboxStore:
         return PutResult(stored, accepted=True)
 
     async def claim(self, session_id: str, *, owner: str, limit: int, max_chars: int) -> List[InboxItem]:
-        batch = select_batch(self._session(session_id, "pending"), limit=limit, max_chars=max_chars)
+        automated = [item for item in self._session(session_id, "pending") if item.origin == "automated"]
+        batch = select_batch(automated, limit=limit, max_chars=max_chars)
         for item in batch:
             self._set(item, "claimed", owner)
         return [self._items[item.id] for item in batch]
+
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str,
+                         delivery: Optional[Delivery] = None) -> Optional[InboxItem]:
+        item = self._pending(session_id, item_id)
+        if item is None or delivery not in (None, item.delivery):
+            return None
+        self._set(item, "claimed", owner)
+        return self._items[item_id]
+
+    async def redirect(self, session_id: str, item_id: str, delivery: Delivery) -> bool:
+        item = self._pending(session_id, item_id)
+        if item is None:
+            return False
+        self._items[item_id] = item.model_copy(update={"delivery": delivery})
+        return True
+
+    async def withdraw(self, session_id: str, item_id: str) -> Optional[InboxItem]:
+        item = self._pending(session_id, item_id)
+        if item is not None:
+            del self._items[item_id]
+            del self._keys[(item.session_id, item.key)]
+        return item
+
+    async def transfer(self, session_id: str, item_id: str, target_session_id: str) -> bool:
+        item = self._pending(session_id, item_id)
+        if item is None:
+            return False
+        del self._keys[(session_id, item.key)]
+        self._items[item_id] = item.model_copy(update={"session_id": target_session_id})
+        self._keys[(target_session_id, item.key)] = item_id
+        return True
 
     async def acknowledge(self, session_id: str, *, owner: str, ids: Sequence[str]) -> None:
         for item in self._owned(session_id, owner, ids):
@@ -167,7 +212,8 @@ class MemoryInboxStore:
     async def stats(self, session_id: str) -> InboxStats:
         rows = self._session(session_id)
         return InboxStats(pending=sum(item.state == "pending" for item in rows),
-                          waking=sum(item.state == "pending" and item.wake for item in rows),
+                          waking=sum(item.state == "pending" and item.wake and item.origin == "automated"
+                                     for item in rows),
                           claimed=sum(item.state == "claimed" for item in rows),
                           delivered=sum(item.state == "delivered" for item in rows))
 
@@ -175,6 +221,10 @@ class MemoryInboxStore:
                     limit: Optional[int] = None) -> List[InboxItem]:
         rows = sorted(self._session(session_id, state), key=claim_order)
         return rows if limit is None else rows[:limit]
+
+    def _pending(self, session_id: str, item_id: str) -> Optional[InboxItem]:
+        item = self._items.get(item_id)
+        return item if item is not None and (item.session_id, item.state) == (session_id, "pending") else None
 
     def _session(self, session_id: str, state: Optional[ItemState] = None) -> List[InboxItem]:
         return [item for item in self._items.values()
@@ -209,6 +259,7 @@ class SessionInbox:
         self._claimed: Dict[str, List[str]] = {}
         self._recovered: Set[str] = set()
         self._armed: Set[str] = set()
+        self._retry_at = 0.0
         self._reported: Optional[str] = None
         self._host: Optional[SessionRunHost] = None
         self._signal = asyncio.Event()
@@ -246,22 +297,121 @@ class SessionInbox:
                 self._signal.set()
         return result
 
-    def steer(self, content: Content, session_id: str) -> None:
+    async def open(self, session_id: str) -> Optional[InboxItem]:
         self._used = True
-        self._volatile.append(InboxItem(session_id=session_id, kind="user", origin="user", wake=True,
-                                        content=content))
+        released = await self.released(session_id)
+        return await self._take(session_id, released[0]) if released else None
+
+    async def released(self, session_id: Optional[str] = None) -> List[InboxItem]:
+        if not self._armed or self._retrying:
+            return []
+        session_id = session_id or self.session_id
+        await self._guard("recover", None, self._recover(session_id))
+        return [item for item in await self.user_items(session_id) if item.id in self._armed]
+
+    @property
+    def _retrying(self) -> bool:
+        return time.monotonic() < self._retry_at
+
+    async def _take(self, session_id: str, item: InboxItem,
+                    delivery: Optional[Delivery] = None) -> Optional[InboxItem]:
+        if item in self._volatile:
+            self._volatile.remove(item)
+            self._armed.discard(item.id)
+            return item
+        try:
+            claimed = await self.store.claim_item(session_id, item.id, owner=self.owner, delivery=delivery)
+        except Exception as exc:
+            await self._retry_later("claim", exc, item.id)
+            return None
+        if claimed is not None:
+            self._armed.discard(item.id)
+            self._claimed.setdefault(session_id, []).append(claimed.id)
+        return claimed
+
+    async def _retry_later(self, operation: str, exc: Exception, inbox_id: str = "") -> None:
+        self._retry_at = time.monotonic() + CLAIM_RETRY_SECONDS
+        asyncio.get_running_loop().call_later(CLAIM_RETRY_SECONDS, self._signal.set)
+        await self._failed(operation, exc, inbox_id)
+
+    async def user_items(self, session_id: Optional[str] = None) -> List[InboxItem]:
+        session_id = session_id or self.session_id
+        stored = await self._guard("items", [], self.store.items(session_id, state="pending"))
+        rows = [item for item in (*self._fallback(session_id), *stored) if item.origin == "user"]
+        return sorted(rows, key=opening_order)
+
+    async def redirect(self, item_id: str, delivery: Delivery, *, session_id: Optional[str] = None) -> bool:
+        session_id = session_id or self.session_id
+        for index, item in enumerate(self._volatile):
+            if (item.session_id, item.id) == (session_id, item_id):
+                self._volatile[index] = item.model_copy(update={"delivery": delivery})
+                break
+        else:
+            if not await self._guard("redirect", False, self.store.redirect(session_id, item_id, delivery)):
+                return False
+        if delivery == "steer":
+            self._armed.add(item_id)
+            self._signal.set()
+        return True
+
+    async def withdraw(self, item_id: str, *, session_id: Optional[str] = None) -> Optional[InboxItem]:
+        session_id = session_id or self.session_id
+        for item in self._volatile:
+            if (item.session_id, item.id) == (session_id, item_id):
+                self._volatile.remove(item)
+                return item
+        return await self._guard("withdraw", None, self.store.withdraw(session_id, item_id))
+
+    async def transfer(self, item_id: str, target_session_id: str, *, session_id: Optional[str] = None) -> bool:
+        session_id = session_id or self.session_id
+        for index, item in enumerate(self._volatile):
+            if (item.session_id, item.id) == (session_id, item_id):
+                self._volatile[index] = item.model_copy(update={"session_id": target_session_id})
+                break
+        else:
+            moving = self.store.transfer(session_id, item_id, target_session_id)
+            if not await self._guard("transfer", False, moving):
+                return False
+        self._armed.discard(item_id)
+        return True
+
+    def unpause(self) -> None:
+        self.automatic_runs, self.paused, self._reported = 0, None, None
+
+    async def resume(self) -> None:
+        self.unpause()
+        self._retry_at = 0.0
+        self._armed.update(item.id for item in await self.user_items())
+        self._signal.set()
 
     async def deliver(self, session_id: str) -> List[InboxItem]:
         self._used = True
         config = self.harness.config
-        limit, max_chars = config.inbox_batch_items, config.inbox_batch_chars
-        batch = select_batch([item for item in self._volatile if item.session_id == session_id],
-                             limit=limit, max_chars=max_chars)
-        taken = {item.id for item in batch}
-        self._volatile = [item for item in self._volatile if item.id not in taken]
-        used = sum(len(item.text) for item in batch)
-        if len(batch) < limit and used < max_chars:
-            claimed = await self._guard("claim", [], self._claim(session_id, limit - len(batch), max_chars - used))
+        steers = await self._deliver_steers(session_id, config.inbox_batch_items, config.inbox_batch_chars)
+        limit = config.inbox_batch_items - len(steers)
+        max_chars = config.inbox_batch_chars - _size(steers)
+        return [*steers, *await self._deliver_automated(session_id, limit, max_chars)]
+
+    async def _deliver_steers(self, session_id: str, limit: int, max_chars: int) -> List[InboxItem]:
+        steers = [item for item in await self.released(session_id) if item.delivery == "steer"]
+        batch: List[InboxItem] = []
+        for item in select_batch(steers, limit=limit, max_chars=max_chars):
+            taken = await self._take(session_id, item, "steer")
+            if taken is None:
+                break
+            batch.append(taken)
+        return batch
+
+    async def _deliver_automated(self, session_id: str, limit: int, max_chars: int) -> List[InboxItem]:
+        if limit <= 0 or max_chars <= 0:
+            return []
+        automated = [item for item in self._fallback(session_id) if item.origin == "automated"]
+        batch = select_batch(automated, limit=limit, max_chars=max_chars)
+        for item in batch:
+            self._volatile.remove(item)
+        limit, max_chars = limit - len(batch), max_chars - _size(batch)
+        if limit > 0 and max_chars > 0:
+            claimed = await self._guard("claim", [], self._claim(session_id, limit, max_chars))
             self._claimed.setdefault(session_id, []).extend(item.id for item in claimed)
             batch.extend(claimed)
         self._armed.difference_update(item.id for item in batch)
@@ -278,7 +428,9 @@ class SessionInbox:
             await self._guard("release", None, self.store.release(session_id, owner=self.owner, ids=ids))
 
     async def has_waking(self, session_id: str) -> bool:
-        if any(item.session_id == session_id and item.wake for item in self._volatile):
+        if any(item.wake and item.origin == "automated" for item in self._fallback(session_id)):
+            return True
+        if any(item.delivery == "steer" for item in await self.released(session_id)):
             return True
         stats = await self._guard("stats", InboxStats(), self._stats(session_id))
         return stats.waking > 0
@@ -286,19 +438,19 @@ class SessionInbox:
     async def stats(self, session_id: Optional[str] = None) -> InboxStats:
         session_id = session_id or self.session_id
         stats = await self._guard("stats", InboxStats(), self._stats(session_id))
-        volatile = [item for item in self._volatile if item.session_id == session_id]
+        volatile = self._fallback(session_id)
         return InboxStats(pending=stats.pending + len(volatile),
-                          waking=stats.waking + sum(item.wake for item in volatile),
+                          waking=stats.waking + sum(item.wake and item.origin == "automated" for item in volatile),
                           claimed=stats.claimed, delivered=stats.delivered)
 
-    def begin_run(self, *, automatic: bool) -> None:
+    async def begin_run(self, session_id: str, *, automatic: bool) -> None:
         if automatic:
             self.automatic_runs += 1
-        else:
-            self.automatic_runs, self.paused, self._reported = 0, None, None
+            return
+        self.unpause()
+        self._armed.update(item.id for item in await self.user_items(session_id) if item.delivery == "steer")
 
     async def end_run(self, session_id: str, status: str) -> None:
-        self._volatile = [item for item in self._volatile if item.origin != "user"]
         await self.release(session_id)
         if status != "completed":
             self.paused = status
@@ -321,16 +473,17 @@ class SessionInbox:
             await asyncio.gather(task, return_exceptions=True)
 
     async def waiting(self, session_id: Optional[str] = None) -> List[str]:
-        session_id = session_id or self.session_id
+        return sorted(item.id for item in await self._waiting(session_id or self.session_id))
+
+    async def _waiting(self, session_id: str) -> List[InboxItem]:
         if not self._armed:
             return []
-        pending = {item.id for item in self._volatile if item.session_id == session_id}
-        pending.update(item.id for item in await self.store.items(session_id, state="pending"))
-        self._armed &= pending
-        return sorted(self._armed)
+        pending = [*self._fallback(session_id), *await self.store.items(session_id, state="pending")]
+        self._armed &= {item.id for item in pending}
+        return [item for item in pending if item.id in self._armed]
 
     async def _dispatch(self) -> None:
-        while True:
+        while self._dispatcher is asyncio.current_task():
             await self._signal.wait()
             self._signal.clear()
             try:
@@ -340,25 +493,32 @@ class SessionInbox:
 
     async def _wake(self) -> None:
         host, session_id = self._host, self.session_id
-        if host is None or self.harness.running:
+        if host is None or self.harness.running or self._retrying:
             return
-        waiting = await self.waiting(session_id)
+        waiting = await self._waiting(session_id)
         if not waiting:
             return
-        reason = self._suppression()
+        inputs = sum(item.origin == "user" for item in waiting)
+        reason = self._suppression(inputs=inputs)
         if reason is None:
             await host.run_automatically(session_id)
         elif reason != self._reported:
             self._reported = reason
             await self.harness.emit("inbox_wake_suppressed", {
-                "reason": reason, "pending": len(waiting), "inbox_ids": waiting,
+                "reason": reason, "pending": len(waiting), "inputs": inputs,
+                "inbox_ids": sorted(item.id for item in waiting),
                 "automatic_runs": self.automatic_runs, "wake_budget": self.harness.config.inbox_wake_budget})
 
-    def _suppression(self) -> Optional[str]:
+    def _suppression(self, *, inputs: int) -> Optional[str]:
         if self.paused is not None:
             return self.paused
+        if inputs:
+            return None
         budget = self.harness.config.inbox_wake_budget
         return "budget" if budget is not None and self.automatic_runs >= budget else None
+
+    def _fallback(self, session_id: str) -> List[InboxItem]:
+        return [item for item in self._volatile if item.session_id == session_id]
 
     async def _claim(self, session_id: str, limit: int, max_chars: int) -> List[InboxItem]:
         await self._recover(session_id)
@@ -390,7 +550,7 @@ class SessionInbox:
 
     def _describe(self, item: InboxItem, *, durable: bool) -> Dict[str, Any]:
         return {"inbox_id": item.id, "kind": item.kind, "origin": item.origin, "source_id": item.source_id,
-                "wake": item.wake, "durable": durable, "payload": dict(item.payload),
+                "wake": item.wake, "delivery": item.delivery, "durable": durable, "payload": dict(item.payload),
                 "preview": item.text[:PREVIEW_CHARS], "inbox_session_id": item.session_id}
 
 
@@ -412,6 +572,10 @@ def validate_session_id(session_id: Any) -> str:
 
 def claim_order(item: InboxItem) -> Tuple[bool, int, float]:
     return item.origin != "user", item.sequence, item.created_at
+
+
+def opening_order(item: InboxItem) -> Tuple[bool, int, float]:
+    return item.delivery != "steer", item.sequence, item.created_at
 
 
 def select_batch(items: Iterable[InboxItem], *, limit: int, max_chars: int) -> List[InboxItem]:
@@ -441,7 +605,9 @@ def parse_envelope(text: str) -> Optional[Tuple[Dict[str, str], str]]:
 
 
 def inbox_message(item: InboxItem) -> Message:
-    return Message(role="user", content=item.content if item.origin == "user" else render_envelope(item))
+    if item.origin == "user":
+        return Message(role="user", content=item.content, id=item.id)
+    return Message(role="user", content=render_envelope(item))
 
 
 def delivered_ids(messages: Iterable[Message]) -> Set[str]:
@@ -449,10 +615,16 @@ def delivered_ids(messages: Iterable[Message]) -> Set[str]:
     for message in messages:
         if message.role != "user":
             continue
+        if message.id:
+            found.add(message.id)
         parsed = parse_envelope(text_from_content(message.content))
         if parsed is not None and parsed[0].get("id"):
             found.add(parsed[0]["id"])
     return found
+
+
+def _size(items: Iterable[InboxItem]) -> int:
+    return sum(len(item.text) for item in items)
 
 
 def _new_id() -> str:

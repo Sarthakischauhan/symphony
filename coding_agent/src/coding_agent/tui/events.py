@@ -1023,6 +1023,8 @@ class EventPresenter:
         self.view.add_notice(f"Injected {role} message · {content}")
 
     def _on_inbox_item_received(self, payload: Mapping[str, Any]) -> None:
+        if payload.get("origin") == "user":
+            return
         durable = payload.get("durable") is not False
         if payload.get("kind") == "subagent" and durable:
             return
@@ -1044,7 +1046,9 @@ class EventPresenter:
         self.view.add_notice(f"Inbox {operation} failed · {message}", "error")
 
     def _on_inbox_wake_suppressed(self, payload: Mapping[str, Any]) -> None:
-        pending = int(payload.get("pending") or 0)
+        pending = int(payload.get("pending") or 0) - int(payload.get("inputs") or 0)
+        if not pending:
+            return
         noun = "result is" if pending == 1 else "results are"
         reason = str(payload.get("reason") or "")
         if reason == "budget":

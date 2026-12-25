@@ -9,6 +9,7 @@ import pytest
 from core_ai.types import Message, StreamEvent
 
 from core_harness import (
+    Addon,
     Answer,
     CoreHarness,
     EventSink,
@@ -17,7 +18,6 @@ from core_harness import (
     InteractionPort,
     Interrupt,
     Tool,
-    UserInput,
 )
 
 
@@ -77,7 +77,6 @@ def _payloads(sink: EventSink, event_type: str) -> list[dict[str, Any]]:
 def test_ops_without_an_active_run_are_refused() -> None:
     harness, _ = _harness(ScriptedRegistry([_text_turn()]))
     assert harness.submit(Interrupt()) is False
-    assert harness.submit(UserInput("hello")) is False
     assert harness.submit(Answer("nobody-asked", "yes")) is False
 
 
@@ -98,6 +97,22 @@ def test_interrupt_cancels_the_run_and_reports_its_reason() -> None:
     assert [p["reason"] for p in _payloads(sink, "run_cancelled")] == ["user_cancel"]
     assert not _payloads(sink, "run_completed")
     assert harness.submit(Interrupt()) is False
+
+
+def test_interrupt_while_the_run_is_starting_reports_cancelled() -> None:
+    class InterruptAtStart(Addon):
+        name = "interrupt-at-start"
+
+        async def before_run(self, **kwargs: Any) -> None:
+            assert harness.submit(Interrupt("user_cancel")) is True
+            await asyncio.sleep(1)
+
+    harness, sink = _harness(ScriptedRegistry([_text_turn()]))
+    harness.register_addon(InterruptAtStart())
+    with pytest.raises(HarnessCancelled, match="user_cancel"):
+        asyncio.run(harness.run("go"))
+    assert [p["reason"] for p in _payloads(sink, "run_cancelled")] == ["user_cancel"]
+    assert harness.inbox.paused == "cancelled"
 
 
 def test_bare_task_cancel_still_reports_cancelled() -> None:
@@ -146,7 +161,7 @@ def test_user_input_is_injected_before_the_next_turn() -> None:
 
     async def on_call(call: int) -> None:
         if call == 0:
-            assert harness.submit(UserInput("use metric units")) is True
+            assert (await harness.send("use metric units")).delivery == "steer"
 
     registry = ScriptedRegistry([_tool_turn("noop"), _text_turn("final")], on_call)
     harness, sink = _harness(registry, tools=[Tool(noop)])
@@ -165,7 +180,7 @@ def test_user_input_during_the_last_turn_extends_the_run() -> None:
 
     async def on_call(call: int) -> None:
         if call == 0:
-            harness.submit(UserInput("one more thing"))
+            await harness.send("one more thing")
 
     registry = ScriptedRegistry([_text_turn("first"), _text_turn("second")], on_call)
     harness, sink = _harness(registry)

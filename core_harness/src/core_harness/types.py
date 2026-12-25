@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "HarnessCancelled", "HarnessConfig",
     "HarnessLimitExceeded", "HarnessResult", "Interrupt", "Op", "PendingToolCall", "RunLimits", "SettingsSource",
-    "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "UserInput", "load_harness_config",
+    "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "load_harness_config",
     "resolve_harness_config",
 ]
 
@@ -135,12 +135,7 @@ class Answer:
     value: str = ""
 
 
-@dataclass(frozen=True)
-class UserInput:
-    content: Content
-
-
-Op = Union[Interrupt, Answer, UserInput]
+Op = Union[Interrupt, Answer]
 
 
 class HarnessCancelled(RuntimeError):

@@ -10,6 +10,7 @@ from core_harness.inbox import inbox_message
 
 from core_harness import (
     Addon,
+    ChildConfig,
     CoreHarness,
     EventSink,
     HarnessCancelled,
@@ -18,11 +19,11 @@ from core_harness import (
     InboxConflict,
     InboxError,
     InboxItem,
+    Interrupt,
     MemoryInboxStore,
     NullPersistence,
     PersistenceAddon,
     SubagentAddon,
-    UserInput,
     delivered_ids,
     parse_envelope,
     render_envelope,
@@ -115,7 +116,7 @@ def test_envelope_round_trip_escapes_forged_boundaries() -> None:
 def test_user_origin_items_are_not_wrapped() -> None:
     steer = item("use metric units", origin="user", kind="user")
     assert inbox_message(steer).content == "use metric units"
-    assert delivered_ids([inbox_message(steer)]) == set()
+    assert delivered_ids([inbox_message(steer)]) == {steer.id}
 
 
 def test_invalid_session_ids_are_rejected() -> None:
@@ -209,7 +210,7 @@ def test_user_steering_is_delivered_before_automated_items() -> None:
         async def on_call(call: int) -> None:
             if call == 0:
                 await harness.inbox.post(item("job finished"))
-                assert harness.submit(UserInput("stop after this"))
+                await harness.send("stop after this")
 
         registry = Registry(on_call)
         harness = build(registry)
@@ -494,7 +495,7 @@ def test_store_is_mounted_once_and_before_use() -> None:
     with pytest.raises(InboxError):
         harness.inbox.mount(MemoryInboxStore())
     fresh = build(Registry())
-    fresh.inbox.steer("hello", SESSION)
+    asyncio.run(fresh.send("hello"))
     with pytest.raises(InboxError):
         fresh.register_addon(InboxAddon(MemoryInboxStore()))
 
@@ -529,5 +530,474 @@ def test_background_child_completion_wakes_an_idle_parent() -> None:
         assert "child findings" in body
         await parent.inbox.close()
         await parent.shutdown_children()
+
+    asyncio.run(scenario())
+
+
+def test_queued_messages_open_one_run_each_in_order() -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("second", delivery="queue", payload={"text": "second"})
+                await harness.send("third", delivery="queue")
+
+        registry = Registry(on_call)
+        harness = build(registry)
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.run("first")
+        await wait_for_runs(host, 2)
+        await settle()
+        assert [user_texts(call) for call in registry.seen] == [["first"], ["second"], ["third"]]
+        started = events(harness, "run_started")
+        assert [(run["prompt"], run["origin"]) for run in started] == [
+            ("first", "user"), ("second", "user"), ("third", "user")]
+        assert "input" not in started[0]
+        assert started[1]["input"]["content"] == "second" and started[1]["input"]["payload"] == {"text": "second"}
+        assert not events(harness, "message_injected")
+        assert harness.inbox.automatic_runs == 0
+        assert (await harness.inbox.stats()).delivered == 2
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_redirecting_a_queued_message_steers_the_active_run() -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                queued = await harness.send("now please", delivery="queue")
+                assert await harness.inbox.redirect(queued.id, "steer")
+
+        registry = Registry(on_call)
+        harness = build(registry)
+        await harness.run("go")
+        assert user_texts(registry.seen[1]) == ["go", "now please"]
+        assert len(events(harness, "run_started")) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("delivery", ["steer", "queue"])
+def test_undelivered_message_survives_a_cancel_and_waits_for_resume(delivery: str) -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("use bcrypt", delivery=delivery)
+                harness.submit(Interrupt("user_cancel"))
+                await asyncio.sleep(5)
+
+        registry = Registry(on_call)
+        harness = build(registry)
+        host = Host(harness)
+        harness.inbox.serve(host)
+        with pytest.raises(HarnessCancelled):
+            await harness.run("go")
+        await settle()
+        assert host.results == []
+        assert [entry.text for entry in await harness.inbox.user_items()] == ["use bcrypt"]
+        [suppressed] = events(harness, "inbox_wake_suppressed")
+        assert (suppressed["reason"], suppressed["pending"], suppressed["inputs"]) == ("cancelled", 1, 1)
+        await harness.inbox.resume()
+        await wait_for_runs(host, 1)
+        await settle()
+        assert user_texts(registry.seen[-1])[-1] == "use bcrypt"
+        assert await harness.inbox.user_items() == []
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_steer_after_the_last_turn_opens_the_next_run() -> None:
+    async def scenario() -> None:
+        class LateSteer(Addon):
+            name = "late-steer"
+            tasks: List[str] = []
+
+            async def after_run(self, *, task: str, **payload: Any) -> None:
+                self.tasks.append(task)
+                if len(self.tasks) == 1:
+                    await harness.send("also add tests")
+
+        registry = Registry()
+        addon = LateSteer()
+        harness = build(registry, addons=[addon])
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.run("go")
+        await wait_for_runs(host, 1)
+        await settle()
+        assert user_texts(registry.seen[-1])[-1] == "also add tests"
+        assert addon.tasks == ["go", "also add tests"]
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_queued_message_runs_even_when_the_wake_budget_is_spent() -> None:
+    async def scenario() -> None:
+        registry = Registry()
+        harness = build(registry, config=HarnessConfig(inbox_wake_budget=0))
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.inbox.post(item("job done"))
+        await settle()
+        assert registry.seen == []
+        await harness.send("typed", delivery="queue")
+        await wait_for_runs(host, 1)
+        await settle()
+        opening, job = user_texts(registry.seen[0])
+        assert opening == "typed" and parse_envelope(job)[1] == "job done"
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_withdrawn_message_is_never_delivered() -> None:
+    async def scenario() -> None:
+        registry = Registry()
+        harness = build(registry)
+        queued = await harness.send("never mind")
+        withdrawn = await harness.inbox.withdraw(queued.id)
+        assert withdrawn is not None and withdrawn.text == "never mind"
+        assert await harness.inbox.withdraw(queued.id) is None
+        await harness.run("go")
+        assert user_texts(registry.seen[0]) == ["go"]
+
+    asyncio.run(scenario())
+
+
+def test_message_kept_in_memory_after_a_store_failure_can_still_be_managed() -> None:
+    class BrokenPut(MemoryInboxStore):
+        async def put(self, entry: InboxItem):
+            raise OSError("disk full")
+
+    async def scenario() -> None:
+        registry = Registry()
+        harness = build(registry, addons=[InboxAddon(BrokenPut())])
+        first = await harness.send("first", delivery="queue")
+        second = await harness.send("second", delivery="queue")
+        assert await harness.inbox.redirect(second.id, "steer")
+        assert [entry.text for entry in await harness.inbox.user_items()] == ["second", "first"]
+        assert (await harness.inbox.withdraw(first.id)).text == "first"
+        await harness.run()
+        assert user_texts(registry.seen[0]) == ["second"]
+
+    asyncio.run(scenario())
+
+
+def test_steer_sent_while_a_child_wraps_up_continues_the_child() -> None:
+    async def scenario() -> None:
+        class LateSteer(Addon):
+            name = "late-steer"
+            sent = False
+
+            def attach(self, harness: Any) -> None:
+                self.harness = harness
+
+            async def after_run(self, **payload: Any) -> None:
+                if not self.sent:
+                    self.sent = True
+                    await self.harness.send("one more file")
+
+        registry = Registry()
+        parent = build(registry, addons=[SubagentAddon(configure=lambda *_args, **_kwargs: ChildConfig(addons=[LateSteer()]))])
+        reply = await parent.tools["spawn_agent"].execute(sink=parent.sink, args={"prompt": "investigate"})
+        assert "reply 1" in reply
+        assert user_texts(registry.seen[1]) == ["investigate", "one more file"]
+        [completed] = events(parent, "agent_completed")
+        assert completed["usage"]["total_tokens"] == 4
+
+    asyncio.run(scenario())
+
+
+def test_close_stops_the_dispatcher_even_if_the_host_absorbs_the_cancellation() -> None:
+    class AbsorbingHost(Host):
+        async def run_automatically(self, session_id: str) -> bool:
+            self.finished.set()
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                pass
+            return True
+
+    async def scenario() -> None:
+        harness = build(Registry())
+        host = AbsorbingHost(harness)
+        harness.inbox.serve(host)
+        await harness.inbox.post(item("job done"))
+        await host.finished.wait()
+        await asyncio.wait_for(harness.inbox.close(), 1)
+
+    asyncio.run(scenario())
+
+
+def test_background_wake_leaves_messages_from_an_earlier_process_waiting() -> None:
+    async def scenario() -> None:
+        store = MemoryInboxStore()
+        await store.put(InboxItem(session_id=SESSION, kind="user", origin="user", wake=True,
+                                  content="typed before the restart", delivery="queue"))
+        registry = Registry()
+        harness = build(registry, addons=[InboxAddon(store)])
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.inbox.post(item("job done"))
+        await wait_for_runs(host, 1)
+        await settle()
+        assert [parse_envelope(text)[1] for text in user_texts(registry.seen[0])] == ["job done"]
+        assert len(registry.seen) == 1
+        await harness.inbox.resume()
+        await wait_for_runs(host, 2)
+        await settle()
+        assert user_texts(registry.seen[1])[-1] == "typed before the restart"
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def _typed(text: str, delivery: str) -> InboxItem:
+    return InboxItem(session_id=SESSION, kind="user", origin="user", wake=True, content=text, delivery=delivery)
+
+
+def test_unreleased_steer_stays_out_of_automated_runs_and_joins_the_next_user_run() -> None:
+    async def scenario() -> None:
+        store = MemoryInboxStore()
+        await store.put(_typed("steer from before", "steer"))
+        registry = Registry()
+        harness = build(registry, addons=[InboxAddon(store)])
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.inbox.post(item("job done"))
+        await wait_for_runs(host, 1)
+        await settle()
+        assert len(registry.seen) == 1
+        assert [parse_envelope(text)[1] for text in user_texts(registry.seen[0])] == ["job done"]
+        await harness.run("I am back")
+        assert user_texts(registry.seen[1]) == ["I am back", "steer from before"]
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_redirecting_an_unreleased_message_releases_it() -> None:
+    async def scenario() -> None:
+        store = MemoryInboxStore()
+        old = (await store.put(_typed("old", "queue"))).item
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                assert await harness.inbox.redirect(old.id, "steer")
+
+        registry = Registry(on_call)
+        harness = build(registry, addons=[InboxAddon(store)])
+        await harness.run("go")
+        assert user_texts(registry.seen[1]) == ["go", "old"]
+
+    asyncio.run(scenario())
+
+
+def test_steer_moved_to_the_queue_while_it_is_claimed_opens_the_next_run() -> None:
+    class Store(MemoryInboxStore):
+        moved = False
+
+        async def claim_item(self, session_id: str, item_id: str, **options: Any):
+            if not self.moved:
+                self.moved = await self.redirect(session_id, item_id, "queue")
+            return await super().claim_item(session_id, item_id, **options)
+
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("later please")
+
+        registry, store = Registry(on_call), Store()
+        harness = build(registry, addons=[InboxAddon(store)])
+        host = Host(harness)
+        await harness.run("go")
+        assert store.moved
+        assert len(registry.seen) == 1
+        harness.inbox.serve(host)
+        await wait_for_runs(host, 1)
+        assert user_texts(registry.seen[1])[-1] == "later please"
+        assert len(events(harness, "run_started")) == 2
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_taking_back_the_only_steer_as_the_run_ends_does_not_call_the_model_again() -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+        sent: List[InboxItem] = []
+
+        class Persistence(NullPersistence):
+            async def save_checkpoint(self, *, checkpoint: Any) -> None:
+                if sent:
+                    await harness.inbox.withdraw(sent.pop().id)
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                sent.append(await harness.send("never mind"))
+
+        registry = Registry(on_call)
+        harness = build(registry, addons=[PersistenceAddon(Persistence())])
+        result = await harness.run("go")
+        assert len(registry.seen) == 1
+        assert result.output_text == "reply 0"
+        assert [event["turn"] for event in events(harness, "run_completed")] == [0]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("delivery", ["steer", "queue"])
+def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatch, delivery: str) -> None:
+    monkeypatch.setattr("core_harness.inbox.CLAIM_RETRY_SECONDS", 0.05)
+
+    class Flaky(MemoryInboxStore):
+        attempts = 0
+
+        async def claim_item(self, session_id: str, item_id: str, **options: Any):
+            self.attempts += 1
+            if self.attempts <= 2:
+                raise OSError("database is locked")
+            return await super().claim_item(session_id, item_id, **options)
+
+    class PokingHost(Host):
+        async def run_automatically(self, session_id: str) -> bool:
+            await super().run_automatically(session_id)
+            self.harness.inbox.poke()
+            return True
+
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("typed", delivery=delivery)
+
+        registry, store = Registry(on_call), Flaky()
+        harness = build(registry, addons=[InboxAddon(store)])
+        harness.inbox.serve(PokingHost(harness))
+        await harness.run("go")
+
+        async def delivered() -> None:
+            while (await harness.inbox.stats()).delivered == 0:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(delivered(), 2)
+        await settle()
+        assert store.attempts == 3
+        assert user_texts(registry.seen[-1])[-1] == "typed"
+        assert len(registry.seen) == 2
+        assert len(events(harness, "inbox_failed")) == 2
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_message_sent_while_a_run_starts_goes_to_that_runs_session() -> None:
+    class SlowStore(MemoryInboxStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.reading = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def items(self, session_id: str, **kwargs: Any) -> List[InboxItem]:
+            self.reading.set()
+            await self.release.wait()
+            return await super().items(session_id, **kwargs)
+
+    async def scenario() -> None:
+        registry, store = Registry(), SlowStore()
+        harness = build(registry, addons=[InboxAddon(store)])
+        running = asyncio.create_task(harness.run("go", session_id="session-2"))
+        await store.reading.wait()
+        assert harness.running
+        sent = await harness.send("use bcrypt")
+        store.release.set()
+        await running
+        assert sent.session_id == "session-2"
+        assert user_texts(registry.seen[0]) == ["go", "use bcrypt"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("wake", [True, False])
+def test_new_message_restarts_a_paused_session_unless_it_is_held(wake: bool) -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("waiting", delivery="queue")
+                harness.submit(Interrupt("user_cancel"))
+                await asyncio.sleep(5)
+
+        registry = Registry(on_call)
+        harness = build(registry)
+        host = Host(harness)
+        harness.inbox.serve(host)
+        with pytest.raises(HarnessCancelled):
+            await harness.run("go")
+        await settle()
+        assert host.results == []
+        await harness.send("I am back", wake=wake)
+        if wake:
+            await wait_for_runs(host, 2)
+        await settle()
+        assert [user_texts(call) for call in registry.seen[1:]] == ([["I am back"], ["waiting"]] if wake else [])
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_transferred_message_moves_to_the_other_session_and_waits(broken: bool) -> None:
+    class Store(MemoryInboxStore):
+        async def put(self, entry: InboxItem):
+            if broken:
+                raise OSError("disk full")
+            return await super().put(entry)
+
+    async def scenario() -> None:
+        harness = build(Registry(), addons=[InboxAddon(Store())])
+        host = Host(harness)
+        sent = await harness.send("typed during the fork", delivery="queue")
+        assert await harness.inbox.transfer(sent.id, "session-2")
+        assert await harness.inbox.user_items(SESSION) == []
+        assert [(entry.id, entry.session_id) for entry in await harness.inbox.user_items("session-2")] == [
+            (sent.id, "session-2")]
+        harness.session_id = "session-2"
+        harness.inbox.serve(host)
+        await settle()
+        assert host.results == []
+        await harness.inbox.resume()
+        await wait_for_runs(host, 1)
+        assert not await harness.inbox.transfer(sent.id, SESSION)
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_steer_that_fills_the_batch_leaves_results_for_the_next_turn() -> None:
+    class BrokenPut(MemoryInboxStore):
+        async def put(self, entry: InboxItem):
+            raise OSError("disk full")
+
+    async def scenario() -> None:
+        harness = build(Registry(), config=HarnessConfig(inbox_batch_chars=10), addons=[InboxAddon(BrokenPut())])
+        await harness.inbox.post(item("job done"))
+        await harness.send("x" * 10)
+        assert [entry.text for entry in await harness.inbox.deliver(SESSION)] == ["x" * 10]
+        assert [entry.text for entry in await harness.inbox.deliver(SESSION)] == ["job done"]
 
     asyncio.run(scenario())

@@ -26,7 +26,6 @@ from coding_agent.tui.composer import (
     PromptInput,
     QuestionSurface,
     QueuedPrompt,
-    QueuedTurn,
     SlashMenu,
 )
 from coding_agent.tui.events import UiRunState
@@ -62,7 +61,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.theme import ThemeDocument, ThemePalette
     from coding_agent.tui.widgets.call import ToolCallSummary, ToolCallWidget
-    from core_harness import Op
+    from core_harness import InboxItem, Op
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -201,17 +200,11 @@ class CodingAgentApp(
         self.welcome_summary: WelcomeSummary | None = None
         self._escape_confirm_until = 0.0
         self._reload_queued = False
-        self._queued_turns: list[QueuedTurn] = []
+        self._pending_inputs: list[InboxItem] = []
+        self._inputs_read = 0
+        self._opening = False
+        self._editing_input = False
         self._init_runtime_state()
-
-    def queue_turn(self, turn: QueuedTurn) -> None:
-        self._queued_turns.append(turn)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-
-    def pop_queued_turn(self) -> QueuedTurn:
-        turn = self._queued_turns.pop(0)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-        return turn
 
     def _init_runtime_state(self) -> None:
         self._ui_state = UiRunState()
@@ -378,6 +371,7 @@ class CodingAgentApp(
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
         self._agent.harness.inbox.serve(self)
+        self.schedule_inputs_refresh()
         self._agent.start_mcp()
         self._presenter.refresh_chrome()
         agent = self._agent
@@ -504,7 +498,7 @@ class CodingAgentApp(
                 self.add_update(*banner)
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
-        prompt.disabled = False
+        prompt.disabled = self._editing_input
         self._update_composer_hint()
         prompt.focus()
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -581,7 +582,7 @@ async def reload_after_provider(app: CodingAgentApp) -> None:
     app.add_update(f"Providers ready · {labels}. Use /model to switch.")
 
 
-QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Send now or Edit it above the composer"
+QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Enter sends it, ↑ edits it"
 
 
 async def fork_session(app: CodingAgentApp) -> None:
@@ -614,8 +615,11 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
     if app._busy:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
-    queued_before = len(app._queued_turns)
+    agent = app._agent
+    assert agent is not None
+    source, inbox = app.session_id, agent.harness.inbox
     app._busy = app._forking = True
+    started = time.time()
     try:
         new_id = await _write_fork(app, fork)
     finally:
@@ -624,5 +628,10 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         await resume_session(app, new_id)
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")
-    if len(app._queued_turns) > queued_before:
+    typed = [item.id for item in await inbox.user_items(source) if item.created_at >= started]
+    if app.session_id != source:
+        for item_id in typed:
+            await inbox.transfer(item_id, app.session_id, session_id=source)
+    if typed:
+        await app.refresh_inputs()
         app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")

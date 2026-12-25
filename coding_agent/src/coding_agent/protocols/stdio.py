@@ -43,7 +43,7 @@ from coding_agent.protocols.requests import (
     session_list,
 )
 from coding_agent.widget_fields import EventFields
-from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInput
+from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
 CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
 APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested
@@ -245,8 +245,10 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
             prompt = command.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
                 write_frame({"type": "error", "message": "prompt is required"})
-            elif not agent.harness.submit(UserInput(prompt)):
+            elif not agent.harness.running:
                 write_frame({"type": "error", "message": "steer requires an active run"})
+            else:
+                await agent.harness.send(prompt)
         elif kind == "run" and running():
             write_frame({"type": "error", "message": "run rejected: a run is already active"})
         elif kind == "run":
