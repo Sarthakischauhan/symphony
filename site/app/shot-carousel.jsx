@@ -165,88 +165,103 @@ export default function ShotCarousel() {
     }
   };
 
+  const current = slides[active];
+
   return (
     <div className="carousel" onKeyDown={onKeyDown}>
-      <div className="carousel-toolbar">
-        <div className="carousel-tabs" role="tablist" aria-label="Product screenshots">
-          {slides.map((s, i) => (
+      <div className="wrap">
+        <div className="carousel-toolbar">
+          <div className="carousel-tabs" role="tablist" aria-label="Product screenshots">
+            {slides.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={active === i}
+                className="carousel-tab"
+                onClick={() => goTo(i)}
+              >
+                <SlideIcon name={s.icon} />
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="carousel-arrows">
+            <span className="carousel-counter" aria-live="polite">
+              {active + 1} / {slides.length}
+            </span>
             <button
-              key={s.id}
               type="button"
-              role="tab"
-              aria-selected={active === i}
-              className="carousel-tab"
-              onClick={() => goTo(i)}
+              className="icon-btn"
+              aria-label="Previous screenshot"
+              disabled={active === 0}
+              onClick={() => goTo(active - 1)}
             >
-              <SlideIcon name={s.icon} />
-              <span>{s.label}</span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5" /></svg>
             </button>
-          ))}
-        </div>
-        <div className="carousel-arrows">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Previous screenshot"
-            disabled={active === 0}
-            onClick={() => goTo(active - 1)}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5" /></svg>
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Next screenshot"
-            disabled={active === slides.length - 1}
-            onClick={() => goTo(active + 1)}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
-          </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Next screenshot"
+              disabled={active === slides.length - 1}
+              onClick={() => goTo(active + 1)}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="carousel-stage">
-        <div className="carousel-parallax-bg" ref={bgRef} aria-hidden="true" />
-        <div
-          className="carousel-track"
-          ref={trackRef}
-          tabIndex={0}
-          role="region"
-          aria-roledescription="carousel"
-          aria-label="Symphony v0.0.18 real screenshots"
-        >
-          {slides.map((s) => (
-            <figure className="carousel-slide" key={s.id}>
-              <div className="window float-window">
-                <div className="chrome">
-                  <div className="dots" aria-hidden="true"><i /><i /><i /></div>
-                  <div className="title">{s.chrome}</div>
-                </div>
-                <div className="screen">
-                  <img
-                    className="shot-light"
-                    src={`${basePath}/shots/${s.shot}-light.webp`}
-                    width={s.width}
-                    height={s.height}
-                    alt={s.alt}
-                    loading="lazy"
-                  />
-                  <img
-                    className="shot-dark"
-                    src={`${basePath}/shots/${s.shot}.webp`}
-                    width={s.width}
-                    height={s.height}
-                    alt={s.alt}
-                    loading="lazy"
-                  />
+      <div className="stage-wrap">
+        <div className="carousel-stage">
+          <div className="carousel-parallax-bg" ref={bgRef} aria-hidden="true" />
+          <div
+            className="carousel-track"
+            ref={trackRef}
+            tabIndex={0}
+            role="region"
+            aria-roledescription="carousel"
+            aria-label="Symphony v0.0.18 real screenshots"
+          >
+            {slides.map((s) => (
+              <div className="carousel-slide" key={s.id}>
+                <div className="window float-window">
+                  <div className="chrome">
+                    <div className="dots" aria-hidden="true"><i /><i /><i /></div>
+                    <div className="title">{s.chrome}</div>
+                  </div>
+                  <div className="screen">
+                    <img
+                      className="shot-light"
+                      src={`${basePath}/shots/${s.shot}-light.webp`}
+                      width={s.width}
+                      height={s.height}
+                      alt={s.alt}
+                      loading="lazy"
+                    />
+                    <img
+                      className="shot-dark"
+                      src={`${basePath}/shots/${s.shot}.webp`}
+                      width={s.width}
+                      height={s.height}
+                      alt={s.alt}
+                      loading="lazy"
+                    />
+                  </div>
                 </div>
               </div>
-              <figcaption className="slide-caption">
-                <strong>{s.title}</strong>
-                <span>{s.caption}</span>
-              </figcaption>
-            </figure>
-          ))}
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="wrap">
+        <div className="carousel-caption-bar">
+          <p>
+            <strong>{current.title}</strong>
+            <span>{current.caption}</span>
+          </p>
+          <span className="carousel-caption-hint">← / → keys to navigate</span>
         </div>
       </div>
     </div>

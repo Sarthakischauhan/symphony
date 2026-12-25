@@ -64,3 +64,30 @@ export function CopyInstall({ full = false, command: customCommand, label }) {
     </button>
   );
 }
+
+export function CopyCodeButton({ text, label = 'Copy code' }) {
+  const [status, setStatus] = useState('');
+  const clearStatus = useRef(null);
+
+  useEffect(() => () => clearTimeout(clearStatus.current), []);
+
+  async function copyText() {
+    let message;
+    try {
+      await navigator.clipboard.writeText(text);
+      message = 'Copied';
+    } catch {
+      message = 'Copy failed';
+    }
+    clearTimeout(clearStatus.current);
+    setStatus(message);
+    clearStatus.current = setTimeout(() => setStatus(''), 1600);
+  }
+
+  return (
+    <button className="code-copy" type="button" onClick={copyText} aria-label={label}>
+      {status || 'Copy'}
+      <span className="sr-only" role="status" aria-live="polite">{status}</span>
+    </button>
+  );
+}

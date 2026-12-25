@@ -1,95 +1,141 @@
+/* Hero Scenic Stage + Minimal Integrated Step Bar */
 .hero-demo {
-  margin-top: 28px;
+  margin-top: 48px;
 }
-.demo-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.demo-progress {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.demo-progress button,
-.demo-pause {
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font: 500 13px/1.2 var(--sans);
-  cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
-}
-.demo-progress button[aria-pressed="true"] {
-  background: var(--btn);
-  color: var(--btn-fg);
-  border-color: var(--btn);
-}
-.demo-progress button:hover,
-.demo-pause:hover {
-  color: var(--fg);
-  border-color: var(--line-strong);
-}
-.demo-progress button[aria-pressed="true"]:hover {
-  color: var(--btn-fg);
-}
+
 .demo-stage {
-  border-radius: 16px;
-  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
   background-image: var(--stage);
   background-size: cover;
   background-position: 50% 60%;
-  padding: clamp(22px, 3.6vw, 44px);
+  padding: clamp(20px, 3.6vw, 44px);
 }
+
 .demo-window {
-  font: 400 13px/1.26 var(--mono);
+  font: 400 13px/1.28 var(--mono);
   width: 100%;
 }
+
 .demo-viewport {
   overflow-x: auto;
   display: grid;
   background: #0a0a0a;
-  color: #ededed;
+  color: #f4f4f2;
 }
+
 html[data-theme="light"] .demo-viewport {
   background: #fafafa;
-  color: #1f2328;
+  color: #141413;
 }
+
 .demo-layer {
   grid-area: 1 / 1;
   min-width: 100ch;
   background: inherit;
 }
+
 .demo-layer.outgoing {
   pointer-events: none;
   user-select: none;
-  animation: demo-fade-out 320ms ease both;
+  animation: demo-fade-out 280ms ease both;
 }
+
 @keyframes demo-fade-out {
   from { opacity: 1; }
   to { opacity: 0; }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .demo-layer.outgoing { animation: none; }
 }
+
 .demo-terminal {
   margin: 0;
-  padding: 10px 14px 14px;
+  padding: 12px 16px 16px;
   font: inherit;
   font-variant-ligatures: none;
   white-space: pre;
 }
+
 .demo-line {
   display: block;
   height: 1lh;
 }
-.demo-line > span {
-  display: inline-block;
-  height: 100%;
-  vertical-align: top;
+
+/* Minimal underline/ghost control strip integrated directly below the stage */
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-progress {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  overflow-x: auto;
+}
+
+.demo-progress button {
+  position: relative;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-tertiary);
+  font: 500 13px/1.2 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.demo-progress button:hover {
+  color: var(--fg);
+}
+
+.demo-progress button[aria-pressed="true"] {
+  color: var(--fg);
+}
+
+.demo-progress button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--fg);
+}
+
+.demo-pause {
+  flex: none;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-tertiary);
+  font: 400 12.5px/1.2 var(--mono);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.demo-pause:hover {
+  color: var(--fg);
+}
+
+@media (max-width: 768px) {
+  .hero-demo {
+    margin-top: 32px;
+  }
+
+  .demo-stage {
+    padding: 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .demo-progress {
+    gap: 16px;
+  }
 }

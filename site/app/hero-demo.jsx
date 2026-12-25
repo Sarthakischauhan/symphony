@@ -72,6 +72,20 @@ export default function HeroDemo() {
 
   return (
     <div className="hero-demo" aria-label="Interactive Symphony terminal session">
+      <div className="demo-stage">
+        <div className="window float-window demo-window">
+          <div className="chrome">
+            <div className="dots" aria-hidden="true"><i /><i /><i /></div>
+            <div className="title">~/acme-api — symphony · v0.0.18</div>
+          </div>
+          <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
+            <div className="demo-layer">
+              <Terminal frames={frames} stepId={stepId} />
+            </div>
+            {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
+          </div>
+        </div>
+      </div>
       <div className="demo-bar">
         <div className="demo-progress" role="group" aria-label="Session steps">
           {steps.map(({ id, label: stepLabel }) => (
@@ -86,20 +100,6 @@ export default function HeroDemo() {
         >
           {paused ? 'Resume' : 'Pause'}
         </button>
-      </div>
-      <div className="demo-stage">
-        <div className="window float-window demo-window">
-          <div className="chrome">
-            <div className="dots" aria-hidden="true"><i /><i /><i /></div>
-            <div className="title">~/acme-api — symphony · v0.0.18</div>
-          </div>
-          <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
-            <div className="demo-layer">
-              <Terminal frames={frames} stepId={stepId} />
-            </div>
-            {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
-          </div>
-        </div>
       </div>
     </div>
   );
