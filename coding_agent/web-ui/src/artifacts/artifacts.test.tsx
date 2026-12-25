@@ -153,3 +153,44 @@ it("accepts artifact events", () => {
     parseFrame({ type: "event", event: "artifact_updated", payload }),
   ).not.toBeNull();
 });
+
+it.each(["html", "image", "json", "csv"] as const)(
+  "refreshes a live %s preview when only its version changes",
+  async (kind) => {
+    const entry = kind === "image" ? "plot.png" : `report.${kind}`;
+    const artifact = manifest(kind, "live", entry);
+    const panel = (revision: number) => (
+      <ArtifactsPanel sessionId="s1" revision={revision} onClose={() => {}} />
+    );
+    const routes = (version: number) => ({
+      "/api/sessions/s1/artifacts": JSON.stringify({
+        base: BASE,
+        artifacts: [{ ...artifact, version }],
+      }),
+      [`${BASE}/live/${entry}`]:
+        kind === "csv" ? `value\nrow${version}\n` : JSON.stringify({ value: 100 + version }),
+    });
+    respond(routes(1));
+    const { container, rerender } = render(panel(1));
+    const media = () => container.querySelector(kind === "html" ? "iframe" : "img");
+    const isMedia = kind === "html" || kind === "image";
+    if (isMedia) {
+      await waitFor(() => expect(media()).toBeTruthy());
+    } else {
+      await screen.findByText(kind === "csv" ? "row1" : "101");
+    }
+    const original = media();
+    respond(routes(2));
+    rerender(panel(2));
+    if (isMedia) {
+      await waitFor(() => {
+        expect(media()).toBeTruthy();
+        expect(media()).not.toBe(original);
+      });
+      expect(media()?.getAttribute("src")).toBe(`${BASE}/live/${entry}`);
+    } else {
+      await screen.findByText(kind === "csv" ? "row2" : "102");
+      expect(screen.queryByText(kind === "csv" ? "row1" : "101")).toBeNull();
+    }
+  },
+);

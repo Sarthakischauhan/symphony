@@ -4,8 +4,8 @@ import http.client
 import uuid
 
 import pytest
-from coding_agent.addons.artifacts.capture import snapshot_path
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.kinds import ArtifactKind
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.web.routes import Attachment, stage_attachments
 from web_harness import PNG, events, open_session, request, start, status_of
@@ -57,35 +57,46 @@ def artifact_request(web, path, headers=None):
 @pytest.mark.slow
 def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     tmp_path = web.workspace
-    site = tmp_path / "site"
-    site.mkdir()
+    site = tmp_path / ".symphony/artifacts/site"
+    site.mkdir(parents=True)
     (site / "index.html").write_text("<script>document.title='x'</script>")
     (site / "app.css").write_text("body{}")
+    (site / "pages").mkdir()
+    (site / "pages/about.html").write_text("<h1>About</h1>")
     sid = str(uuid.uuid4())
-    saved = ArtifactStore(sessions_dir(client="web")).save(sid, snapshot_path(site, tmp_path), "c1")
+    saved, _ = ArtifactIndex(sessions_dir(client="web"), tmp_path).present(
+        sid, str(site / "index.html"), ArtifactKind.HTML, "Site"
+    )
     assert saved is not None
     root = web.artifact_base
-    base = f"{root}/{sid}/{saved.manifest.id}"
+    base = f"{root}/{sid}/{saved.id}"
 
-    status, headers, body = artifact_request(web, f"{base}/v1/index.html", {"Sec-Fetch-Site": "cross-site"})
+    status, headers, body = artifact_request(web, f"{base}/index.html", {"Sec-Fetch-Site": "cross-site"})
     assert status == 200 and body.startswith(b"<script>")
     assert headers["Content-Type"].startswith("text/html")
     policy = headers["Content-Security-Policy"]
     assert policy.startswith("sandbox allow-scripts;") and "allow-same-origin" not in policy
     assert f"frame-ancestors {web.origin}" in policy and "connect-src 'none'" in policy
-    assert artifact_request(web, f"{base}/v1/app.css")[1]["Content-Type"].startswith("text/css")
+    assert artifact_request(web, f"{base}/app.css")[1]["Content-Type"].startswith("text/css")
+    status, headers, body = artifact_request(web, f"{base}/pages/about.html")
+    assert status == 200 and body == b"<h1>About</h1>"
+    assert headers["Content-Security-Policy"] == policy
+    for extension in ("ttf", "otf"):
+        (site / f"local.{extension}").write_bytes(b"font data")
+        status, _, body = artifact_request(web, f"{base}/local.{extension}")
+        assert status == 200 and body == b"font data"
 
     (tmp_path / "secret.txt").write_text("secret")
     for path in [
-        f"{base}/v1/../../../../../secret.txt",
-        f"{base}/v1/%2e%2e/%2e%2e/manifest.json/../../x",
+        f"{base}/../../../../../secret.txt",
+        f"{base}/%2e%2e/%2e%2e/manifest.json/../../x",
         f"{base}/v1",
-        f"{root}/{sid}/..%2f..%2f/v1/index.html",
+        f"{root}/{sid}/..%2f..%2f/index.html",
     ]:
         assert artifact_request(web, path)[0] in {400, 403, 404, 422}, path
-    assert artifact_request(web, f"/artifacts/{web.token}/{sid}/{saved.manifest.id}/v1/index.html")[0] == 403
-    assert artifact_request(web, f"{base}/v1/index.html", {"Host": "evil.example"})[0] == 403
-    assert artifact_request(web, f"{root}/not-a-uuid/x/v1/a")[0] == 422
+    assert artifact_request(web, f"/artifacts/{web.token}/{sid}/{saved.id}/index.html")[0] == 403
+    assert artifact_request(web, f"{base}/index.html", {"Host": "evil.example"})[0] == 403
+    assert artifact_request(web, f"{root}/not-a-uuid/x/a")[0] == 422
 
 
 @pytest.mark.slow
@@ -97,7 +108,7 @@ def test_session_artifacts_come_from_the_run(web):
     status, listed = request(web, f"/api/sessions/{sid}/artifacts")
     assert status == 200 and listed["base"] == f"{web.artifact_base}/{sid}"
     [artifact] = listed["artifacts"]
-    assert (artifact["kind"], artifact["title"], artifact["entry"]) == ("csv", "table.csv", "v1/table.csv")
+    assert (artifact["kind"], artifact["title"], artifact["entry"]) == ("csv", "table.csv", "table.csv")
     status, _, body = artifact_request(web, f"{listed['base']}/{artifact['id']}/{artifact['entry']}")
     assert status == 200 and body == b"a,b\n1,2\n"
     assert request(web, f"/api/sessions/{sid}/artifacts", headers={"X-Symphony-Token": "bad"})[0] == 403

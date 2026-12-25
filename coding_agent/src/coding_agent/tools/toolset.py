@@ -13,14 +13,12 @@ from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.codemode import CodeModeTool
 from coding_agent.tools.create_artifact import CreateArtifactTool
-from coding_agent.tools.delete_artifact import DeleteArtifactTool
 from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.read_thread import ReadThreadTool
 from coding_agent.tools.search import SearchTool
-from coding_agent.tools.update_artifact import UpdateArtifactTool
 from coding_agent.tools.web_search import WebSearchTool
 from coding_agent.tools.write_file import WriteFileTool
 from core_harness import Tool
@@ -29,8 +27,6 @@ TOOL_CLASSES: tuple[Type[WorkspaceTool], ...] = (
     ReadFileTool,
     WriteFileTool,
     CreateArtifactTool,
-    UpdateArtifactTool,
-    DeleteArtifactTool,
     MemoryTool,
     MemorySearchTool,
     MemoryGetTool,

@@ -88,7 +88,7 @@ def publish_html_player(
     """Package an MP4 inside an HTML <video> player folder and version it (no GIFs)."""
     if video.suffix.lower() != ".mp4":
         raise ValueError(f"HTML video player only accepts .mp4 recordings (got {video.name!r}).")
-    player = output / "player"
+    player = output / ".symphony/artifacts" / artifact_name
     if player.exists():
         shutil.rmtree(player)
     player.mkdir(parents=True, exist_ok=True)
@@ -105,15 +105,12 @@ def publish_html_player(
     )
     if list(player.rglob("*.gif")):
         raise RuntimeError("GIF files are forbidden in the MP4 HTML player folder.")
-    from coding_agent.addons.artifacts.capture import snapshot_site
-    from coding_agent.addons.artifacts.store import ArtifactStore, artifact_id
+    from coding_agent.addons.artifacts.kinds import ArtifactKind
+    from coding_agent.addons.artifacts.store import ArtifactIndex
 
-    store = ArtifactStore(output / "versions")
-    captured = snapshot_site(player, output, title)
-    saved = store.save(artifact_name, captured, "pty-e2e")
-    manifest = saved.manifest if saved else store.get(artifact_name, artifact_id(captured.kind, captured.source))
-    artifact = store.folder(artifact_name, manifest.id) / f"v{manifest.version}"
-    return artifact, manifest.version
+    index = ArtifactIndex(output / "sessions", output)
+    manifest, _ = index.present(artifact_name, str(player.resolve() / "index.html"), ArtifactKind.HTML, title)
+    return player, manifest.version
 
 
 def child_subagent(workspace: Path, log: Path) -> None:
@@ -1308,7 +1305,7 @@ def main() -> int:
     parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "mcp", "recap", "usage", "steer"), default="subagent")
     parser.add_argument("--size", default="100x32")
     parser.add_argument("--timeout", type=float, default=35, help="Scenario deadline in seconds")
-    parser.add_argument("--output", type=Path, default=Path("artifacts/tui-e2e"))
+    parser.add_argument("--output", type=Path, default=Path(".symphony/artifacts/tui-e2e"))
     parser.add_argument("--child", nargs=3, metavar=("SCENARIO", "WORKSPACE", "LOG"))
     args = parser.parse_args()
     if args.child:

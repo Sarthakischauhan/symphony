@@ -511,69 +511,11 @@ and `null` for top-level events.
 
 ### Protocol 4: artifacts
 
-`ready` reports `"protocol_version": 4` and the `artifacts` capability. Every
-protocol 3 frame is unchanged. Symphony keeps the html, csv, json and image
-files a run produces as versioned session artifacts, under
-`$SYMPHONY_HOME/sessions/v2/<session_id>/artifacts/` (TUI sessions:
-`$SYMPHONY_HOME/tui/sessions/v2/<session_id>/artifacts/`):
+The `artifacts` capability lists explicit presentations. Pass `kind`, `path` and an optional `title` to `create_artifact`. The path must name an existing file under `.symphony/artifacts/<name>/` in the workspace. Content arguments and separate update and delete tools have been retired.
 
-```
-artifacts/index.json                    {"artifacts": [manifest, ...]}
-artifacts/<artifact_id>/manifest.json   the latest version's manifest
-artifacts/<artifact_id>/v<N>/...        the files of version N
-```
+The session index stores metadata only. The manifest includes a stable ID, kind, title, workspace-relative source, entry filename, MIME type, size, SHA-256 of the entry at presentation time, timestamps and presentation count (`version`). Repeating a path refreshes its preview. Earlier counts do not identify archived files. Older session snapshots remain readable.
 
-Files are written to a temporary name and renamed, so readers never see a
-partial version.
-
-A manifest has:
-
-| Field | Meaning |
-| --- | --- |
-| `id` | 16 hex characters, derived from `kind` and `source`, so rewriting a file versions one artifact |
-| `kind` | `"html"`, `"csv"`, `"json"` or `"image"` |
-| `title` | Display name: the `create_artifact` title, else the file or folder name |
-| `created_at`, `updated_at` | ISO 8601 UTC times of the first and the latest version |
-| `version` | Latest version number, from 1 |
-| `tool_call_id` | The call that produced the latest version |
-| `source` | The workspace path it came from (relative inside the workspace), or `<tool_call_id>#image-<n>` for an image a tool returned inline |
-| `entry` | The file to open, relative to the artifact folder, e.g. `v2/index.html` |
-| `mime` | The entry's media type: `text/html`, `text/csv`, `application/json`, or `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/svg+xml` |
-| `sha256` | The entry file's sha256; for a website folder, the sha256 of its sorted `path\0sha256\n` file list |
-| `size` | Bytes in the version (all files of a website) |
-
-Capture (the `artifacts` add-on, after each successful tool call):
-
-- `write_file` and `patch` writing `.html`, `.csv`,
-  `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`. CSV must be
-  UTF-8 and JSON must parse. `index.html` in a folder below the workspace
-  keeps that whole folder (a website with its assets), and writing any file
-  inside that folder versions the site again; any other `.html` is a
-  single-file artifact.
-- Not auto-captured: `package.json`, `package-lock.json`,
-  `npm-shrinkwrap.json`, `tsconfig*.json`, `*.config.json`, lockfiles
-  (`*.lock`, `*.lockb`, `*-lock.json`, `*-lock.yaml`, `*.lock.json`), anything
-  under `node_modules`, `.git`, `dist` or `build`, and a `patch` to an html or
-  json file that git tracks (`git ls-files --error-unmatch` in the file's
-  repository) unless it is part of a website folder.
-- `create_artifact` directly stores either `content` (text or base64 image, with a title)
-  or an existing `path` (file or website folder, with an optional title), together
-  with `kind`. It returns the artifact ID; supply exactly one of content or path.
-- An image another tool returns inline (not `read_file`).
-
-Content whose sha256 matches the latest version stores nothing and emits
-nothing. Otherwise the parent session's harness emits, in the ordinary
-`event` envelope and the journal:
-
-| Event | Payload |
-| --- | --- |
-| `artifact_created` | the manifest plus `path`, the absolute path of the entry file (`version` is 1) |
-| `artifact_deleted` | `id`, the removed artifact ID |
-| `artifact_updated` | the same, for a new version of an existing artifact |
-
-The event payloads also carry the usual stamped keys (`run_id`,
-`session_id`, `seq`, `ts`, `agent_id`, `parent_id`). Artifacts produced by a
-subagent are stored in, and emitted by, the parent session.
+The harness emits `artifact_created` on first presentation and `artifact_updated` on subsequent presentations, carrying the manifest and absolute entry path.
 
 ## Agent Client Protocol host
 

@@ -57,7 +57,7 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
 def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
     if agent.artifacts is None:
         return {}
-    store = agent.artifacts.store
+    store = agent.artifacts
     from coding_agent.protocols.requests import artifact_list
 
     reply = artifact_list(agent, "tui-resume", agent.session_id)
@@ -68,7 +68,10 @@ def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
             continue
         manifest = Manifest.from_json(row)
         detail = f"{manifest.kind.value} · v{manifest.version}"
-        path = store.folder(agent.session_id, manifest.id) / manifest.entry
+        try:
+            path = store.file(agent.session_id, manifest.id, manifest.entry)
+        except (KeyError, ValueError, OSError):
+            continue
         found[artifact_key(path)] = (manifest.title, detail, path)
     return found
 

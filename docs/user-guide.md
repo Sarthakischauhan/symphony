@@ -383,7 +383,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
-| `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
+| `images/`, `artifacts/`, `memories/` | Image attachments, artifact references and session memory |
 
 Background results that have not reached the agent yet are kept in
 `~/.symphony/inbox/inbox.sqlite3`, one row per result, keyed by session. The
@@ -425,7 +425,7 @@ The list holds the threads of the interface you are in: the terminal and the web
 | `mcp` | List, describe and call tools on your [MCP servers](#mcp-servers) (only when one is configured) |
 | `bash` | Run a shell command |
 | `browser` | Inspect and test a local web app (bundled build-verify plugin) |
-| `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
+| `create_artifact` | Present a workspace file or refresh its preview |
 | `ask_user` | Request human input when the interface supports it |
 | `read_thread` | Read a thread you [linked](#link-another-thread) with `#` |
 | `spawn_agent` | Delegate a bounded task to a child agent |
@@ -493,12 +493,11 @@ Interactive approval prompts can ask before selected operations. A harness used 
 
 ### Artifacts
 
-The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`) that the agent writes with `write_file` or `patch` are kept as **artifacts** of the session, in `~/.symphony/sessions/v2/<session>/artifacts/` (TUI sessions: `~/.symphony/tui/sessions/v2/...`; `SYMPHONY_HOME` moves both). A folder below the workspace with an `index.html` is kept as one website, with its stylesheets, scripts and images. Each change that alters the content adds a version (`v1`, `v2`, ...); rewriting identical content adds nothing. Project plumbing is skipped: package manifests, `tsconfig*.json` and `*.config.json`, lockfiles, anything under `node_modules`, `.git`, `dist` or `build`, and patches to html or json files your git repository already tracks (outside a website folder). Files made another way, such as a command's output, are kept with `create_artifact`, which takes the path, the kind (`html`, `csv`, `json` or `image`) and an optional title.
+The bundled `create-artifact` skill guides the agent through creation, verification and presentation. Each deliverable lives in `.symphony/artifacts/<name>/` inside the workspace. The agent calls `create_artifact` with an HTML, CSV, JSON or image entry file. Editing a file alone no longer creates a preview. Present the same path again to refresh it. Keep the files in place because session history holds references only.
 
 - **TUI:** each new artifact or version adds an `Artifact: <title>` row with its path. Click it to open the file with your system's default app.
 - **Symphony Web:** the **Artifacts** button lists the session's artifacts and previews them: a website in a sandboxed frame (its scripts run, but cannot reach Symphony or your session), a CSV as a table, JSON as a collapsible tree and images in a viewer.
-- The agent can use `create_artifact`, `update_artifact`, and `delete_artifact` to manage session artifacts without creating files in the working directory. Content is text for HTML, CSV and JSON, and base64-encoded bytes for images. `create_artifact` also publishes existing files and website folders via `path`; provide exactly one of `content` or `path`.
-- **stdio hosts:** see `artifact_created`, `artifact_updated`, `artifact_deleted`, `artifacts_list` and `artifacts_get` in the [stdio protocol](reference.md#stdio-protocol).
+- **stdio hosts:** see `artifact_created`, `artifact_updated`, `artifacts_list` and `artifacts_get` in the [stdio protocol](reference.md#stdio-protocol).
 
 ### Web search
 
