@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 from textual import work
 from textual.worker import WorkerCancelled, WorkerFailed
 
+from coding_agent.commands.catalog import effort_label, model_supports_effort
 from coding_agent.tui.chrome import (
     SessionChrome,
     TopBar,
@@ -45,9 +46,15 @@ class TurnSurface:
             layout=False,
         )
         model_id = self._ui_state.model_id or self.model_id or ""
-        if model_id != self._topbar_model:
-            self._topbar_model = model_id
-            self.query_one("#topbar", TopBar).set_context(self.workspace, model_id)
+        shown = (model_id, self._active_effort(model_id))
+        if shown != self._topbar_shown:
+            self._topbar_shown = shown
+            self.query_one("#topbar", TopBar).set_context(self.workspace, model_id, effort=shown[1])
+
+    def _active_effort(self, model_id: str) -> str:
+        if self._agent is None or not model_supports_effort(model_id):
+            return ""
+        return effort_label(model_id, self._agent.harness.reasoning_effort)
 
     def _schedule_stream_flush(self, callback: Callable[[], None]) -> None:
         self._stream_flush_callback = callback

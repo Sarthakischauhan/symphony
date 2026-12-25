@@ -108,6 +108,7 @@ Read the proposed actions. Symphony may ask before running shell commands or ove
 - Type `/` to discover slash commands; `/model` selects a model.
 - Type `@` at the end of a workspace-path mention to get file suggestions.
 - Type `#` to [link another thread](#link-another-thread).
+- Press `Ctrl+T` to choose how much effort the model spends.
 - Press `Esc` or `Ctrl+X` to cancel an active run.
 - Press `Ctrl+B` to open the agent dashboard; `Ctrl+G` opens subagent sessions.
 
@@ -155,8 +156,17 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
+| Choose the model's effort | `Ctrl+T`, `/effort`, or click the level beside the model name |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
+
+### Effort
+
+The top bar shows the active effort beside the model name, such as `gpt-6.2-sol · high`. Models without effort settings show no level, and the label is hidden in terminals narrower than about 60 columns.
+
+`Ctrl+T` opens a slider with the levels the active model supports. Move with `←`/`→`, a number key, or a click. `d` selects the model's own default, Enter applies, and Esc cancels. `/effort high` sets a level directly.
+
+You can change effort during a run; it applies from the next model call. Symphony saves the level with the session and starts new sessions with the last one you chose. Switching to a model that lacks the level resets it to the default. Changing effort mid-conversation can make the provider rebuild its prompt cache.
 
 ### Background work
 
