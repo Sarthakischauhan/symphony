@@ -1,4 +1,5 @@
 import HeroDemo from './hero-demo';
+import ShotCarousel from './shot-carousel';
 import { CopyInstall, GitHubLink, ThemeToggle } from './site-controls';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -6,67 +7,45 @@ const repo = 'https://github.com/Sarthakischauhan/symphony';
 const security = `${repo}/blob/main/SECURITY.md`;
 const benchDoc = `${repo}/blob/main/bench/README.md`;
 
-function ShotFrame({ title, meta, shot, alt, width = 2560, height = 1570 }) {
-  return (
-    <div className="frame">
-      <div className="frame-bar">
-        <span className="frame-title">{title}</span>
-        {meta ? <span className="frame-meta">{meta}</span> : null}
-      </div>
-      <div className="frame-screen">
-        <img
-          className="shot-light"
-          src={`${basePath}/shots/${shot}-light.webp`}
-          width={width}
-          height={height}
-          alt={alt}
-          loading="lazy"
-        />
-        <img
-          className="shot-dark"
-          src={`${basePath}/shots/${shot}.webp`}
-          width={width}
-          height={height}
-          alt={alt}
-          loading="lazy"
-        />
-      </div>
-    </div>
-  );
-}
-
 const navItems = [
-  ['[1]', 'Surfaces', '#surfaces'],
-  ['[2]', 'Terminal', '#terminal'],
-  ['[3]', 'Web UI', '#web-ui'],
-  ['[4]', 'Runtime', '#runtime'],
-  ['[5]', 'Architecture', '#architecture'],
-  ['[6]', 'Benchmarks', '#benchmarks'],
-  ['[7]', 'Install', '#install'],
+  ['01', 'Demo', '#demo'],
+  ['02', 'Showcase', '#showcase'],
+  ['03', 'Architecture', '#architecture'],
+  ['04', 'Benchmarks', '#benchmarks'],
+  ['05', 'Install', '#install'],
 ];
 
-const sdkExample = `import asyncio
-from core_ai import build_default_registry, default_model_id
-from core_harness import CoreHarness, HarnessConfig, Tool
+const badges = [
+  ['7+ Providers', 'layers'],
+  ['ChatGPT · Claude · Grok', 'key'],
+  ['MCP Gateway', 'plug'],
+  ['Monty Code Mode', 'cpu'],
+  ['Headless Chromium', 'globe'],
+  ['Background Subagents', 'git'],
+  ['Checkpointed Runs', 'shield'],
+  ['ACP & Headless CI', 'term'],
+];
 
-def read_text(path: str) -> str:
-    """Read a UTF-8 text file."""
-    with open(path, encoding="utf-8") as f:
-        return f.read()
-
-async def main() -> None:
-    registry = build_default_registry()
-    harness = CoreHarness(
-        registry=registry,
-        model_id=default_model_id(registry),
-        system_prompt="Answer concisely. Use tools when useful.",
-        config=HarnessConfig(),
-        tools=[Tool(read_text)],
-    )
-    result = await harness.run("Summarize README.md")
-    print(result.output_text)
-
-asyncio.run(main())`;
+function CapIcon({ kind }) {
+  switch (kind) {
+    case 'layers':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2 14 5.5 8 9 2 5.5 8 2ZM2 8.5 8 12l6-3.5M2 11.5 8 15l6-3.5" /></svg>;
+    case 'key':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="5.5" cy="8" r="3" /><path d="M8.5 8H14M12 8v2.5M14 8v2" /></svg>;
+    case 'plug':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0V5.5ZM8 11.5v2.5" /></svg>;
+    case 'cpu':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" /><path d="M6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14" /></svg>;
+    case 'globe':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M2.5 8h11M8 2a9 9 0 0 1 0 12M8 2a9 9 0 0 0 0 12" /></svg>;
+    case 'git':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="4.5" cy="4" r="1.5" /><circle cx="11.5" cy="4" r="1.5" /><circle cx="4.5" cy="12" r="1.5" /><path d="M4.5 5.5v5M11.5 5.5c0 3-7 1.5-7 5" /></svg>;
+    case 'shield':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4l5-2Z" /></svg>;
+    default:
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="m5 6.5 2 1.75L5 10M8.5 10H11" /></svg>;
+  }
+}
 
 export default function Page() {
   return (
@@ -117,7 +96,7 @@ export default function Page() {
           <div className="topbar">
             <a className="release-banner" href={`${basePath}/changelog/`}>
               <span className="release-tag">v0.0.18</span>
-              <span className="release-text">Reasoning effort slider, Monty Code Mode, MCP servers, and Symphony Web</span>
+              <span>Symphony Web, MCP servers, Monty Code Mode &amp; effort slider</span>
             </a>
             <div className="topbar-actions">
               <a className="pill ghost" href={`${basePath}/docs/`}>Docs</a>
@@ -127,344 +106,111 @@ export default function Page() {
           </div>
 
           <main id="main-content">
-            <section className="hero">
-              <h1>The open-source Python coding agent</h1>
+            <section className="hero" id="demo">
+              <h1>An open-source Python coding agent.</h1>
               <p className="hero-lede">
-                Run in your terminal, local browser cockpit, or CI. Bring any API key, ChatGPT, Claude, or Grok subscription, or local model. You approve every shell command, file overwrite, and MCP tool call.
+                Terminal, browser, or CI. Any model or subscription. You approve every action.
               </p>
               <div className="hero-actions">
                 <CopyInstall />
-                <a className="pill" href="#install">Get started</a>
-                <a className="pill ghost" href={`${basePath}/docs/`}>Read docs</a>
+                <a className="pill" href="#install">Install</a>
+                <a className="pill ghost" href={`${basePath}/docs/`}>Docs</a>
               </div>
-            </section>
-
-            <section className="surfaces" id="surfaces" aria-label="Product surfaces">
-              <div className="surface-grid">
-                <article className="surface-card">
-                  <div className="surface-media">
-                    <img className="shot-dark" src={`${basePath}/shots/effort.webp`} width="3200" height="1962" alt="Symphony terminal UI with reasoning effort slider" />
-                    <img className="shot-light" src={`${basePath}/shots/effort-light.webp`} width="3200" height="1962" alt="Symphony terminal UI in light mode with reasoning effort slider" />
-                  </div>
-                  <div className="surface-body">
-                    <h2>Terminal TUI</h2>
-                    <p>Native terminal workflow with <code>/diff</code>, <code>Ctrl+T</code> effort slider, <code>#</code> thread links, and background subagents.</p>
-                    <a className="pill" href="#terminal">Inspect TUI</a>
-                  </div>
-                </article>
-
-                <article className="surface-card">
-                  <div className="surface-media">
-                    <img className="shot-dark" src={`${basePath}/shots/web-cockpit.webp`} width="2560" height="1570" alt="Symphony Web local browser cockpit" />
-                    <img className="shot-light" src={`${basePath}/shots/web-cockpit-light.webp`} width="2560" height="1570" alt="Symphony Web local browser cockpit in light mode" />
-                  </div>
-                  <div className="surface-body">
-                    <h2>Symphony Web</h2>
-                    <p>Local FastAPI + React workspace cockpit sharing the exact same sessions, approvals, and split diff review.</p>
-                    <a className="pill" href="#web-ui">Inspect Web UI</a>
-                  </div>
-                </article>
-
-                <article className="surface-card">
-                  <div className="surface-media">
-                    <img className="shot-dark" src={`${basePath}/shots/mcp.webp`} width="3200" height="1962" alt="Symphony MCP server status panel" />
-                    <img className="shot-light" src={`${basePath}/shots/mcp-light.webp`} width="3200" height="1962" alt="Symphony MCP server status panel in light mode" />
-                  </div>
-                  <div className="surface-body">
-                    <h2>MCP &amp; Code Mode</h2>
-                    <p>Connect stdio, HTTP, or SSE MCP servers and batch workspace calls inside a 64&nbsp;MiB Monty Python worker.</p>
-                    <a className="pill" href="#runtime">Inspect Runtime</a>
-                  </div>
-                </article>
-
-                <article className="surface-card">
-                  <div className="surface-media">
-                    <pre className="surface-code" aria-label="CoreHarness Python snippet">
-                      <code>
-                        <span className="kw">from</span> core_harness <span className="kw">import</span> CoreHarness{'\n'}
-                        <span className="kw">from</span> core_ai <span className="kw">import</span> build_default_registry{'\n\n'}
-                        harness = <span className="fn">CoreHarness</span>({'\n'}
-                        {'  '}registry=<span className="fn">build_default_registry</span>(),{'\n'}
-                        {'  '}tools=[<span className="fn">Tool</span>(read_text)],{'\n'}
-                        ){'\n'}
-                        <span className="kw">await</span> harness.<span className="fn">run</span>(<span className="str">&quot;Summarize README&quot;</span>)
-                      </code>
-                    </pre>
-                  </div>
-                  <div className="surface-body">
-                    <h2>Python Runtime</h2>
-                    <p>Build custom agents on <code>symphony-core</code> and <code>symphony-harness</code> with typed streaming events.</p>
-                    <a className="pill ghost" href="#architecture">View SDK</a>
-                  </div>
-                </article>
-              </div>
-            </section>
-
-            <section className="band" id="terminal">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[2] Terminal TUI</p>
-                  <h2>Real terminal control, zero guesswork.</h2>
-                </div>
-                <p className="band-desc">
-                  Every shell command, file overwrite, web search, and MCP tool call pauses for approval. Inspect workspace diffs inline, steer reasoning effort mid-run, and link prior threads without leaving your shell.
-                </p>
-              </div>
-
               <HeroDemo />
-
-              <div className="shot-grid">
-                <div className="shot-card">
-                  <ShotFrame
-                    title="Ctrl+T · /effort"
-                    meta="mid-run slider"
-                    shot="effort"
-                    width={3200}
-                    height={1962}
-                    alt="Symphony TUI reasoning effort slider showing low, medium, high, and max levels for claude-opus-4-6"
-                  />
-                  <div className="shot-caption">
-                    <h3>Reasoning effort slider</h3>
-                    <p>Press <kbd>Ctrl</kbd>+<kbd>T</kbd>, run <code>/effort</code>, or click the top-bar level beside the model name. Persists per session across Anthropic, OpenAI, Gemini, and Grok.</p>
-                  </div>
-                </div>
-
-                <div className="shot-card">
-                  <ShotFrame
-                    title="/diff"
-                    meta="workspace diff modal"
-                    shot="diff"
-                    alt="Symphony /diff modal showing time.time() replaced with time.monotonic() in ratelimit.py"
-                  />
-                  <div className="shot-caption">
-                    <h3>Explicit approvals &amp; /diff</h3>
-                    <p>Allow once, allow for the session, or deny. Deny rules in config always win, even in <code>--unattended</code> runs. <a href={security}>Read SECURITY.md</a>.</p>
-                  </div>
-                </div>
-
-                <div className="shot-card">
-                  <ShotFrame
-                    title="# thread picker"
-                    meta="read_thread tool"
-                    shot="threads-skills"
-                    width={3200}
-                    height={1962}
-                    alt="Symphony TUI composer showing # thread picker listing recent workspace sessions"
-                  />
-                  <div className="shot-caption">
-                    <h3>Thread links &amp; composer skills</h3>
-                    <p>Type <code>#</code> to link another session for the agent to read via <code>read_thread</code>, or invoke loaded workflows directly with <code>/&lt;skill&gt;</code> and <code>/&lt;plugin&gt;:&lt;skill&gt;</code>.</p>
-                  </div>
-                </div>
-
-                <div className="shot-card">
-                  <ShotFrame
-                    title="/model"
-                    meta="7 providers + subscriptions"
-                    shot="model"
-                    alt="Symphony /model picker listing Anthropic Claude models"
-                  />
-                  <div className="shot-caption">
-                    <h3>Any model or subscription</h3>
-                    <p>Switch mid-session across Anthropic, OpenAI, Gemini, Grok, OpenRouter, Vercel AI Gateway, Ollama, or any OpenAI-compatible server. Use <code>/login</code> for ChatGPT, Claude, or Grok plans.</p>
-                  </div>
-                </div>
-
-                <div className="shot-card">
-                  <ShotFrame
-                    title="Ctrl+G · subagent transcript"
-                    meta="background children"
-                    shot="subagent-child"
-                    alt="Child subagent transcript running Auth audit on openai:gpt-5.5 with reply box"
-                  />
-                  <div className="shot-caption">
-                    <h3>Bounded subagents</h3>
-                    <p>Delegate parallel subtasks to child agents with isolated context and separate models. Inspect or steer with <kbd>Ctrl</kbd>+<kbd>G</kbd>; monitor live CPU, RAM, and disk with <kbd>Ctrl</kbd>+<kbd>B</kbd>.</p>
-                  </div>
-                </div>
-
-                <div className="shot-card">
-                  <ShotFrame
-                    title="ask_user"
-                    meta="structured clarification"
-                    shot="ask"
-                    alt="Symphony structured question prompt asking how deep a /healthz endpoint check should go"
-                  />
-                  <div className="shot-caption">
-                    <h3>Structured Q&amp;A</h3>
-                    <p>When requirements are ambiguous, Symphony asks up to four multiple-choice questions with descriptions instead of guessing, then injects your choice directly into the run.</p>
-                  </div>
-                </div>
-              </div>
             </section>
 
-            <section className="band" id="web-ui">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[3] Symphony Web</p>
-                  <h2>Local browser cockpit on the same sessions.</h2>
-                </div>
-                <p className="band-desc">
-                  Run <code>symphony web --workspace .</code> to launch a local FastAPI + React interface on <code>127.0.0.1</code> with file browsing, split/unified diff review, context breakdown, and pluggable themes.
-                </p>
-              </div>
-
-              <div className="stack">
-                <ShotFrame
-                  title="symphony web · workspace cockpit"
-                  meta="127.0.0.1 · Files & Changes"
-                  shot="web-cockpit"
-                  alt="Symphony Web local browser cockpit showing workspace file tree, composer, and +2 -2 changes badge"
-                />
-                <ShotFrame
-                  title="symphony web · split diff review"
-                  meta="src/acme/ratelimit.py (+2 -2)"
-                  shot="web-diff-context"
-                  alt="Symphony Web split diff modal comparing time.time() and time.monotonic() in src/acme/ratelimit.py"
-                />
-              </div>
-
-              <dl className="spec-row">
-                <div className="spec-item">
-                  <dt>Shared JsonlPersistence</dt>
-                  <dd>Open historical TUI sessions in the browser or resume them seamlessly. Exclusive <code>claim_session</code> leases prevent concurrent writers from colliding.</dd>
-                </div>
-                <div className="spec-item">
-                  <dt>Split &amp; Unified Diff Review</dt>
-                  <dd>Inspect workspace changes, copy patches, view generated artifacts, and check exact token/context usage without leaving the session.</dd>
-                </div>
-                <div className="spec-item">
-                  <dt>Pluggable Token Themes</dt>
-                  <dd>Ships built-in dark, light, and warm editorial themes driven by CSS <code>--sym-*</code> tokens. Same approval policy and deny rules as the TUI.</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="band" id="runtime">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[4] Runtime Capabilities</p>
-                  <h2>MCP servers, Monty Code Mode, and headless verification.</h2>
-                </div>
-                <p className="band-desc">
-                  Connect external tools through one audited gateway, collapse multi-step file reads into a single Python script, and verify local web apps in headless Chromium.
-                </p>
-              </div>
-
-              <div className="stack">
-                <ShotFrame
-                  title="/mcp · 2/2 connected"
-                  meta="stdio · streamable HTTP · SSE · OAuth"
-                  shot="mcp"
-                  width={3200}
-                  height={1962}
-                  alt="Symphony /mcp modal showing connected github and postgres-staging stdio MCP servers and their discovered tools"
-                />
-                <ShotFrame
-                  title="codemode · Monty Python worker"
-                  meta="64 MiB heap · 60 s · 64 calls"
-                  shot="codemode"
-                  width={3200}
-                  height={1962}
-                  alt="Symphony TUI transcript executing a Monty Python Code Mode pass across src/ in one tool call"
-                />
-              </div>
-
-              <dl className="spec-row">
-                <div className="spec-item">
-                  <dt>Unified MCP Gateway</dt>
-                  <dd>Configure <code>mcp.servers</code> in <code>config.json</code> (compatible with <code>.mcp.json</code>), manage with <code>symphony mcp add|login|list</code>, and approve calls as <code>mcp:&lt;server&gt;/&lt;tool&gt;</code>.</dd>
-                </div>
-                <div className="spec-item">
-                  <dt>Python Code Mode (Monty)</dt>
-                  <dd>On by default. Models send one Python script with top-level <code>await</code> against workspace and MCP tools. Every nested call routes through the standard approval and event pipeline.</dd>
-                </div>
-                <div className="spec-item">
-                  <dt>Build &amp; Verify + Workflows</dt>
-                  <dd>Bundled <code>build-verify</code> launches headless Chromium to exercise UI flows and capture screenshots. Named Python workflows checkpoint steps and resume cleanly after interruption.</dd>
-                </div>
-              </dl>
+            <section className="band" id="showcase">
+              <p className="band-kicker">
+                <CapIcon kind="globe" />
+                <span>Real v0.0.18 Screenshots</span>
+              </p>
+              <h2>Terminal TUI and local browser cockpit.</h2>
+              <p className="band-sub">
+                Shared sessions, split diffs, MCP servers, Monty Code Mode, and live effort controls.
+              </p>
+              <ShotCarousel />
             </section>
 
             <section className="band" id="architecture">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[5] Architecture &amp; SDK</p>
-                  <h2>Four decoupled Python packages.</h2>
-                </div>
-                <p className="band-desc">
-                  Dependency direction is strictly enforced in CI (<code>core_ai → core_harness → products</code>). Files, shells, TUIs, and HTTP stay out of the harness so you can build non-coding agents on the exact same loop.
-                </p>
-              </div>
+              <p className="band-kicker">
+                <CapIcon kind="layers" />
+                <span>Architecture &amp; SDK</span>
+              </p>
+              <h2>Four decoupled Python packages.</h2>
+              <p className="band-sub">
+                Strict one-way dependency flow enforced in CI: <code>core_ai</code> → <code>core_harness</code> → products.
+              </p>
 
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Package</th>
-                      <th>Import</th>
-                      <th>Responsibility</th>
-                      <th>Guide</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="mono hl">symphony-core</td>
-                      <td><code>core_ai</code></td>
-                      <td>Model-neutral streaming adapters, connection pooling, prompt-cache accounting, OAuth.</td>
-                      <td><a href={`${basePath}/docs/core-ai/`}>core-ai</a></td>
-                    </tr>
-                    <tr>
-                      <td className="mono hl">symphony-harness</td>
-                      <td><code>core_harness</code></td>
-                      <td>Product-agnostic agent loop: tool runner, subagents, compaction, checkpoints, hooks, typed events.</td>
-                      <td><a href={`${basePath}/docs/core-harness/`}>core-harness</a></td>
-                    </tr>
-                    <tr>
-                      <td className="mono hl">symphony-code</td>
-                      <td><code>coding_agent</code></td>
-                      <td>Workspace tools, MCP client, Monty Code Mode, TUI, Symphony Web, ACP, and CLI.</td>
-                      <td><a href={`${basePath}/docs/user-guide/`}>user-guide</a></td>
-                    </tr>
-                    <tr>
-                      <td className="mono hl">core-server</td>
-                      <td><code>core_server</code></td>
-                      <td>Harness runs and typed event streams over HTTP/SSE.</td>
-                      <td><a href={`${basePath}/docs/core-server/`}>core-server</a></td>
-                    </tr>
-                  </tbody>
-                </table>
+              <div className="arch-flow">
+                <a className="arch-node" href={`${basePath}/docs/core-ai/`}>
+                  <div className="arch-node-top"><CapIcon kind="key" /><span className="arch-step">01</span></div>
+                  <strong>core_ai</strong>
+                  <span>Streaming providers, pooling, cache accounting, OAuth.</span>
+                </a>
+                <a className="arch-node" href={`${basePath}/docs/core-harness/`}>
+                  <div className="arch-node-top"><CapIcon kind="cpu" /><span className="arch-step">02</span></div>
+                  <strong>core_harness</strong>
+                  <span>Tool runner, subagents, compaction, hooks, events.</span>
+                </a>
+                <a className="arch-node" href={`${basePath}/docs/user-guide/`}>
+                  <div className="arch-node-top"><CapIcon kind="term" /><span className="arch-step">03</span></div>
+                  <strong>coding_agent</strong>
+                  <span>TUI, Symphony Web, MCP client, Monty, ACP.</span>
+                </a>
+                <a className="arch-node" href={`${basePath}/docs/core-server/`}>
+                  <div className="arch-node-top"><CapIcon kind="globe" /><span className="arch-step">04</span></div>
+                  <strong>core_server</strong>
+                  <span>Harness runs and typed event streams over HTTP/SSE.</span>
+                </a>
               </div>
 
               <div className="code-panel">
-                <div className="frame-bar">
-                  <span className="frame-title">minimal_agent.py</span>
-                  <span className="frame-meta">symphony-core + symphony-harness</span>
+                <div className="code-header">
+                  <span>minimal_agent.py</span>
+                  <span>Python · symphony-harness</span>
                 </div>
-                <pre><code>{sdkExample}</code></pre>
+                <pre><code>
+                  <span className="tok-kw">import</span> asyncio{'\n'}
+                  <span className="tok-kw">from</span> core_ai <span className="tok-kw">import</span> build_default_registry, default_model_id{'\n'}
+                  <span className="tok-kw">from</span> core_harness <span className="tok-kw">import</span> CoreHarness, HarnessConfig, Tool{'\n\n'}
+                  <span className="tok-kw">def</span> <span className="tok-fn">read_text</span>(path: <span className="tok-val">str</span>) -&gt; <span className="tok-val">str</span>:{'\n'}
+                  {'    '}<span className="tok-str">&quot;&quot;&quot;Read a UTF-8 text file.&quot;&quot;&quot;</span>{'\n'}
+                  {'    '}<span className="tok-kw">with</span> <span className="tok-fn">open</span>(path, encoding=<span className="tok-str">&quot;utf-8&quot;</span>) <span className="tok-kw">as</span> f:{'\n'}
+                  {'        '}<span className="tok-kw">return</span> f.<span className="tok-fn">read</span>(){'\n\n'}
+                  <span className="tok-kw">async def</span> <span className="tok-fn">main</span>() -&gt; <span className="tok-val">None</span>:{'\n'}
+                  {'    '}registry = <span className="tok-fn">build_default_registry</span>(){'\n'}
+                  {'    '}harness = <span className="tok-fn">CoreHarness</span>({'\n'}
+                  {'        '}registry=registry,{'\n'}
+                  {'        '}model_id=<span className="tok-fn">default_model_id</span>(registry),{'\n'}
+                  {'        '}config=<span className="tok-fn">HarnessConfig</span>(),{'\n'}
+                  {'        '}tools=[<span className="tok-fn">Tool</span>(read_text)],{'\n'}
+                  {'    '}){'\n'}
+                  {'    '}result = <span className="tok-kw">await</span> harness.<span className="tok-fn">run</span>(<span className="tok-str">&quot;Summarize README.md&quot;</span>){'\n'}
+                  {'    '}<span className="tok-fn">print</span>(result.output_text){'\n\n'}
+                  asyncio.<span className="tok-fn">run</span>(<span className="tok-fn">main</span>())
+                </code></pre>
               </div>
             </section>
 
             <section className="band" id="benchmarks">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[6] Verified Benchmarks</p>
-                  <h2>Measured in-repo, reproducible locally.</h2>
-                </div>
-                <p className="band-desc">
-                  Code Mode switched from QuickJS to Monty in <code>v0.0.17</code>. Timings below are from <code>bench/codemode.py</code> on Linux (Python&nbsp;3.11.18, Monty&nbsp;1.7.0 vs <code>quickjs-ng 0.18.0.2</code>, 50 timed runs per engine, fresh worker each run).
-                </p>
-              </div>
+              <p className="band-kicker">
+                <CapIcon kind="cpu" />
+                <span>Verified Benchmarks</span>
+              </p>
+              <h2>Monty Code Mode vs QuickJS.</h2>
+              <p className="band-sub">
+                <code>bench/codemode.py</code> · Linux · Python&nbsp;3.11.18 · 50 timed runs per engine.
+              </p>
 
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Code Mode Workload</th>
+                      <th>Workload</th>
                       <th className="num">Monty p50</th>
                       <th className="num">QuickJS p50</th>
                       <th className="num">Monty p95</th>
-                      <th className="num">Speedup (p50)</th>
+                      <th className="num">Speedup</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -508,67 +254,61 @@ export default function Page() {
               </div>
 
               <p className="bench-note">
-                Peak sampled child RSS on 12 parallel reads: <strong>13.04&nbsp;MiB</strong> (Monty) vs 14.64&nbsp;MiB (QuickJS). Reproduce Code Mode, <code>core_ai</code> streaming, or Harbor SWE-bench trials via <a href={benchDoc}>bench/README.md</a>.
+                Peak sampled child RSS: <strong>13.04&nbsp;MiB</strong> (Monty) vs 14.64&nbsp;MiB (QuickJS). <a href={benchDoc}>Reproduce via bench/README.md</a>.
               </p>
             </section>
 
             <section className="band" id="install">
-              <div className="band-head">
-                <div>
-                  <p className="band-kicker">[7] Install &amp; Run</p>
-                  <h2>One command. macOS and Linux.</h2>
-                </div>
-                <p className="band-desc">
-                  Installs <code>uv</code> if needed and installs <code>symphony-code</code> from PyPI with no sudo required. Requires Python&nbsp;3.11+.
-                </p>
-              </div>
+              <p className="band-kicker">
+                <CapIcon kind="term" />
+                <span>Install &amp; Run</span>
+              </p>
+              <h2>One command on macOS and Linux.</h2>
+              <p className="band-sub">
+                Python&nbsp;3.11+. No sudo required.
+              </p>
 
-              <CopyInstall full />
+              <div style={{ marginTop: 18 }}>
+                <CopyInstall full />
+              </div>
 
               <div className="install-grid">
                 <div className="install-box">
-                  <h3>Package managers</h3>
-                  <pre><code>{`pip install symphony-code
-uv tool install symphony-code`}</code></pre>
-                  <p>Run the installer script again any time to upgrade to the latest release.</p>
+                  <div className="install-box-head"><CapIcon kind="layers" /><span>Package Managers</span></div>
+                  <pre><code>
+                    <span className="tok-fn">pip</span> <span className="tok-kw">install</span> <span className="tok-str">symphony-code</span>{'\n'}
+                    <span className="tok-fn">uv</span> <span className="tok-kw">tool install</span> <span className="tok-str">symphony-code</span>
+                  </code></pre>
                 </div>
                 <div className="install-box">
-                  <h3>Interactive</h3>
-                  <pre><code>{`symphony --workspace .
-symphony web --workspace .`}</code></pre>
-                  <p>First launch guides provider setup or reads <code>ANTHROPIC_API_KEY</code> / <code>OPENAI_API_KEY</code>.</p>
+                  <div className="install-box-head"><CapIcon kind="term" /><span>Interactive</span></div>
+                  <pre><code>
+                    <span className="tok-fn">symphony</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>{'\n'}
+                    <span className="tok-fn">symphony</span> <span className="tok-kw">web</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>
+                  </code></pre>
                 </div>
                 <div className="install-box">
-                  <h3>CI &amp; Editors</h3>
-                  <pre><code>{`symphony run --unattended
-symphony acp`}</code></pre>
-                  <p>Headless runs for scripts and Agent Client Protocol support for external editors.</p>
+                  <div className="install-box-head"><CapIcon kind="shield" /><span>CI &amp; Editors</span></div>
+                  <pre><code>
+                    <span className="tok-fn">symphony</span> <span className="tok-kw">run</span> <span className="tok-val">--unattended</span>{'\n'}
+                    <span className="tok-fn">symphony</span> <span className="tok-kw">acp</span>
+                  </code></pre>
                 </div>
               </div>
 
-              <div className="cap-grid" aria-label="Full capability index">
-                <div className="cap-item"><b>7+ Providers</b><span>Anthropic, OpenAI, Gemini, Grok, OpenRouter, Vercel, Ollama, vLLM.</span></div>
-                <div className="cap-item"><b>Subscriptions</b><span>Sign in via <code>/login</code> with ChatGPT, Claude, or Grok plans.</span></div>
-                <div className="cap-item"><b>Usage Dashboard</b><span>Inspect ChatGPT and Grok subscription quotas directly in TUI.</span></div>
-                <div className="cap-item"><b>Reasoning Effort</b><span><code>Ctrl+T</code> slider + top-bar indicator, saved per session.</span></div>
-                <div className="cap-item"><b>MCP Servers</b><span>stdio, streamable HTTP, SSE, OAuth, and <code>/mcp</code> panel.</span></div>
-                <div className="cap-item"><b>Monty Code Mode</b><span>Isolated 64&nbsp;MiB Python worker with top-level <code>await</code>.</span></div>
-                <div className="cap-item"><b>Build &amp; Verify</b><span>Headless Chromium app verification and runtime diagnostics.</span></div>
-                <div className="cap-item"><b>Symphony Web</b><span>Local workspace cockpit with split/unified diff review.</span></div>
-                <div className="cap-item"><b>Subagents</b><span>Background child agents with isolated context and models.</span></div>
-                <div className="cap-item"><b>Session Inbox</b><span>Completion wakeups for background bash jobs and subagents.</span></div>
-                <div className="cap-item"><b>Thread Links</b><span>Reference prior sessions with <code>#</code> and <code>read_thread</code>.</span></div>
-                <div className="cap-item"><b>Skill Triggers</b><span>Invoke <code>SKILL.md</code> workflows via <code>/&lt;skill&gt;</code> in composer.</span></div>
-                <div className="cap-item"><b>Checkpoints</b><span>Resume interrupted runs and named Python workflows cleanly.</span></div>
-                <div className="cap-item"><b>Learning Memory</b><span>Editable corrections and preferences via <code>/learning</code>.</span></div>
-                <div className="cap-item"><b>Agent Profiles</b><span>YAML model, instructions, and tool allowlists via <code>--profile</code>.</span></div>
-                <div className="cap-item"><b>Context Control</b><span><code>/compact</code>, <code>/context</code>, and turn recaps outside history.</span></div>
+              <div className="badge-strip" aria-label="Core capabilities">
+                {badges.map(([label, kind]) => (
+                  <div className="cap-badge" key={label}>
+                    <CapIcon kind={kind} />
+                    <span>{label}</span>
+                  </div>
+                ))}
               </div>
             </section>
           </main>
 
           <footer className="site-footer">
-            <span>Symphony is MIT licensed.</span>
+            <span>MIT License · Symphony</span>
             <span>
               <a href={repo}>GitHub</a> ·{' '}
               <a href="https://pypi.org/project/symphony-code/">PyPI</a> ·{' '}

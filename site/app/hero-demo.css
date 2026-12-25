@@ -18,10 +18,10 @@
 .demo-pause {
   padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  font: 400 13px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 500 13px/1.2 var(--sans);
   cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
@@ -33,13 +33,22 @@
 .demo-progress button:hover,
 .demo-pause:hover {
   color: var(--fg);
-  border-color: var(--fg);
+  border-color: var(--line-strong);
 }
 .demo-progress button[aria-pressed="true"]:hover {
   color: var(--btn-fg);
 }
+.demo-stage {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background-image: var(--stage);
+  background-size: cover;
+  background-position: 50% 60%;
+  padding: clamp(22px, 3.6vw, 44px);
+}
 .demo-window {
-  font: 400 13px/1.26 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 400 13px/1.26 var(--mono);
+  width: 100%;
 }
 .demo-viewport {
   overflow-x: auto;

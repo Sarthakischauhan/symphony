@@ -5,10 +5,10 @@ import demo from './demo-frames.json';
 import './hero-demo.css';
 
 const steps = [
-  { id: 'welcome', label: '01 Ask' },
-  { id: 'approval', label: '02 Approve' },
-  { id: 'result', label: '03 Result' },
-  { id: 'diff', label: '04 Diff' },
+  { id: 'welcome', label: 'Ask' },
+  { id: 'approval', label: 'Approve' },
+  { id: 'result', label: 'Result' },
+  { id: 'diff', label: 'Diff' },
 ];
 const intervalMs = 6000;
 const fadeMs = 320;
@@ -87,16 +87,18 @@ export default function HeroDemo() {
           {paused ? 'Resume' : 'Pause'}
         </button>
       </div>
-      <div className="frame term-frame demo-window">
-        <div className="frame-bar">
-          <span className="frame-title">~/acme-api — symphony</span>
-          <span className="frame-meta">v0.0.18 · real TUI replay</span>
-        </div>
-        <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
-          <div className="demo-layer">
-            <Terminal frames={frames} stepId={stepId} />
+      <div className="demo-stage">
+        <div className="window float-window demo-window">
+          <div className="chrome">
+            <div className="dots" aria-hidden="true"><i /><i /><i /></div>
+            <div className="title">~/acme-api — symphony · v0.0.18</div>
           </div>
-          {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
+          <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
+            <div className="demo-layer">
+              <Terminal frames={frames} stepId={stepId} />
+            </div>
+            {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
+          </div>
         </div>
       </div>
     </div>
