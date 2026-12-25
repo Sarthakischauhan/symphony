@@ -18,8 +18,8 @@ from coding_agent.stats import (
     load_stats_days,
     record_usage,
 )
-from coding_agent.tui.screens.stats import StatsModal, heatmap_level, render_stats_view
-from coding_agent.tui.theme.palette import PaletteVariables
+from coding_agent.tui.screens.stats import StatsModal, heatmap_level, heatmap_palette, render_stats_view
+from coding_agent.tui.theme.palette import PaletteVariables, base_palette
 from rich.console import Console
 from textual.app import App
 
@@ -230,6 +230,18 @@ def test_render_stats_view_contains_expected_sections_and_no_opencode() -> None:
         assert "claude-sonnet-4-6" in rendered
         assert "gpt-5.6-luna" in rendered
         assert "opencode" not in rendered.lower()
+
+
+def test_heatmap_palette_honors_theme_colors() -> None:
+    light = base_palette("light")
+    light_shades = heatmap_palette(light)
+    assert len(light_shades) == 4
+    assert light_shades[-1].lower() == light["accent"].lower()
+    assert light_shades[0].lower() != light_shades[-1].lower()
+
+    ansi = base_palette("dark-ansi")
+    ansi_shades = heatmap_palette(ansi)
+    assert ansi_shades[-1] == ansi["accent"]
 
 
 def test_stats_command_in_catalog() -> None:

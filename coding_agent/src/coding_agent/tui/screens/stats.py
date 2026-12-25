@@ -167,11 +167,11 @@ def heatmap_level(tokens: int, max_tokens: int) -> int:
 
 def heatmap_palette(colors: Mapping[str, str]) -> tuple[str, str, str, str]:
     bg_raw = colors.get("background", "")
-    fg_raw = colors.get("attribute", "")
-    if bg_raw.startswith("#") and fg_raw.startswith("#"):
+    accent_raw = colors.get("accent", "")
+    if bg_raw.startswith("#") and accent_raw.startswith("#"):
         try:
             bg = TextualColor.parse(bg_raw)
-            fg = TextualColor.parse(fg_raw)
+            fg = TextualColor.parse(accent_raw)
             return tuple(bg.blend(fg, factor).hex for factor in _HEATMAP_FACTORS)  # type: ignore[return-value]
         except ColorParseError:
             pass
@@ -179,7 +179,7 @@ def heatmap_palette(colors: Mapping[str, str]) -> tuple[str, str, str, str]:
         colors.get("edge", "bright_black"),
         colors.get("muted", "bright_black"),
         colors.get("function", "blue"),
-        colors.get("attribute", "bright_blue"),
+        colors.get("accent", "bright_magenta"),
     )
 
 
@@ -268,7 +268,7 @@ def render_models_section(
     shown = models[:_TOP_MODELS_LIMIT]
     bar_width = max(12, min(28, width // 4))
     max_share = max((item.share for item in shown), default=1.0) or 1.0
-    filled_color = colors["attribute"]
+    filled_color = colors["accent"]
     track_color = colors["edge"] if colors["edge"] != colors["background"] else colors["muted"]
 
     table = Table.grid(expand=True, padding=(0, 1))
@@ -370,7 +370,7 @@ class StatsModal(ModalBase[None]):
     CSS = """
     StatsModal {
         align: center middle;
-        background: rgba(0, 0, 0, 0.72);
+        background: $palette-background 65%;
     }
     #stats-pane {
         width: 96%;
@@ -464,6 +464,9 @@ class StatsModal(ModalBase[None]):
         self.run_worker(self._load_days, thread=True, exclusive=True, group="stats-load")
 
     def on_resize(self) -> None:
+        self._render_current()
+
+    def restyle(self) -> None:
         self._render_current()
 
     def _load_days(self) -> None:
