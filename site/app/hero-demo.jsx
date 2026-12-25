@@ -5,13 +5,13 @@ import demo from './demo-frames.json';
 import './hero-demo.css';
 
 const steps = [
-  { id: 'welcome', label: 'Ask' },
-  { id: 'approval', label: 'Approve' },
-  { id: 'result', label: 'Result' },
-  { id: 'diff', label: 'Diff' },
+  { id: 'welcome', label: '01 Ask' },
+  { id: 'approval', label: '02 Approve' },
+  { id: 'result', label: '03 Result' },
+  { id: 'diff', label: '04 Diff' },
 ];
-const intervalMs = 6500;
-const fadeMs = 460;
+const intervalMs = 6000;
+const fadeMs = 320;
 
 function Terminal({ frames, stepId }) {
   return (
@@ -26,8 +26,9 @@ function Terminal({ frames, stepId }) {
 export default function HeroDemo() {
   const [stepId, setStepId] = useState('welcome');
   const [outgoingId, setOutgoingId] = useState(null);
+  const [paused, setPaused] = useState(false);
   const [theme, setTheme] = useState('dark');
-  const [motion, setMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const frames = demo.themes[theme] ?? demo.themes.dark;
 
   function show(id) {
@@ -39,7 +40,7 @@ export default function HeroDemo() {
     const root = document.documentElement;
     const syncTheme = () => setTheme(root.dataset.theme === 'light' ? 'light' : 'dark');
     const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
-    const syncMotion = () => setMotion(motionQuery.matches);
+    const syncMotion = () => setReducedMotion(motionQuery.matches);
     syncTheme();
     syncMotion();
     const observer = new MutationObserver(syncTheme);
@@ -52,44 +53,52 @@ export default function HeroDemo() {
   }, []);
 
   useEffect(() => {
-    if (motion) return undefined;
+    if (reducedMotion || paused) return undefined;
     const timer = window.setTimeout(() => {
       const index = steps.findIndex(({ id }) => id === stepId);
       setOutgoingId(stepId);
       setStepId(steps[(index + 1) % steps.length].id);
     }, intervalMs);
     return () => window.clearTimeout(timer);
-  }, [motion, stepId]);
+  }, [reducedMotion, paused, stepId]);
 
   useEffect(() => {
     if (!outgoingId) return undefined;
-    const timer = window.setTimeout(() => setOutgoingId(null), motion ? 0 : fadeMs);
+    const timer = window.setTimeout(() => setOutgoingId(null), reducedMotion ? 0 : fadeMs);
     return () => window.clearTimeout(timer);
-  }, [motion, outgoingId]);
+  }, [reducedMotion, outgoingId]);
 
   const label = steps.find(({ id }) => id === stepId).label;
 
   return (
-    <section className="wrap hero-demo" aria-label="Symphony terminal session">
-      <div className="stage hero-stage demo-stage" style={{ '--bgpos': '50% 62%' }}>
-        <div className="window term demo-window">
-          <div className="chrome">
-            <div className="dots" aria-hidden="true"><i /><i /><i /></div>
-            <div className="title">~/acme-api — symphony</div>
+    <div className="hero-demo" aria-label="Interactive Symphony terminal session">
+      <div className="demo-bar">
+        <div className="demo-progress" role="group" aria-label="Session steps">
+          {steps.map(({ id, label: stepLabel }) => (
+            <button key={id} type="button" aria-pressed={stepId === id} onClick={() => show(id)}>{stepLabel}</button>
+          ))}
+        </div>
+        <button
+          className="demo-pause"
+          type="button"
+          aria-pressed={paused}
+          onClick={() => setPaused((p) => !p)}
+        >
+          {paused ? 'Resume' : 'Pause'}
+        </button>
+      </div>
+      <div className="frame term-frame demo-window">
+        <div className="frame-bar">
+          <span className="frame-title">~/acme-api — symphony</span>
+          <span className="frame-meta">v0.0.18 · real TUI replay</span>
+        </div>
+        <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
+          <div className="demo-layer">
+            <Terminal frames={frames} stepId={stepId} />
           </div>
-          <div className="demo-viewport" tabIndex={0} role="region" aria-label={`${label} terminal output`}>
-            <div className="demo-layer">
-              <Terminal frames={frames} stepId={stepId} />
-            </div>
-            {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
-          </div>
+          {outgoingId ? <div className="demo-layer outgoing" aria-hidden="true"><Terminal frames={frames} stepId={outgoingId} /></div> : null}
         </div>
       </div>
-      <div className="demo-progress" role="group" aria-label="Session steps">
-        {steps.map(({ id, label: stepLabel }) => (
-          <button key={id} type="button" aria-pressed={stepId === id} onClick={() => show(id)}>{stepLabel}</button>
-        ))}
-      </div>
-    </section>
+    </div>
   );
 }

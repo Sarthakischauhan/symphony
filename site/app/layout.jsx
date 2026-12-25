@@ -3,17 +3,17 @@ import './site.css';
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export const metadata = {
-  title: 'Symphony Code: an open-source coding agent for your terminal',
-  description: 'Describe a change. Symphony reads the project, edits files, and runs your tests, and asks before it runs a shell command. Any model, your subscription, open source.',
+  metadataBase: new URL('https://symphony.sarchauhan.dev'),
+  title: 'Symphony — Open-source Python coding agent and runtime',
+  description: 'A coding agent for your terminal, browser, and CI. Any model or subscription. You approve every shell command, overwrite, and MCP tool call.',
   icons: { icon: { url: `${basePath}/symphony-logo.svg`, type: 'image/svg+xml' } },
   openGraph: {
-    title: 'Symphony Code',
-    description: 'An open-source coding agent for your terminal. Any model. You stay in control.',
-    images: [`${basePath}/shots/approve.webp`],
+    title: 'Symphony',
+    description: 'Open-source Python coding agent and 4-layer agent runtime. Terminal TUI, Symphony Web, MCP, and Monty Code Mode.',
+    images: [`${basePath}/shots/web-diff-context.webp`],
   },
 };
 
-// Set the theme before first paint; the toggle uses the same storage key.
 const initializeTheme = `(() => {
   let theme;
   try { theme = localStorage.getItem('symphony.site.theme'); } catch {}
@@ -23,17 +23,10 @@ const initializeTheme = `(() => {
   document.documentElement.dataset.theme = theme;
 })();`;
 
-const stageAssets = {
-  '--stage-day': `url("${basePath}/stage/stage-day.webp")`,
-  '--stage-night': `url("${basePath}/stage/stage-night.webp")`,
-};
-
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" style={stageAssets} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
-        <link rel="preload" as="image" href={`${basePath}/stage/stage-day.webp`} media="(prefers-color-scheme: light)" />
-        <link rel="preload" as="image" href={`${basePath}/stage/stage-night.webp`} media="(prefers-color-scheme: dark)" />
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>
       <body>{children}</body>
