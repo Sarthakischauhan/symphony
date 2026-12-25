@@ -803,6 +803,61 @@ def test_redirecting_an_unreleased_message_releases_it() -> None:
     asyncio.run(scenario())
 
 
+def test_steer_moved_to_the_queue_while_it_is_claimed_opens_the_next_run() -> None:
+    class Store(MemoryInboxStore):
+        moved = False
+
+        async def claim_item(self, session_id: str, item_id: str, **options: Any):
+            if not self.moved:
+                self.moved = await self.redirect(session_id, item_id, "queue")
+            return await super().claim_item(session_id, item_id, **options)
+
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("later please")
+
+        registry, store = Registry(on_call), Store()
+        harness = build(registry, addons=[InboxAddon(store)])
+        host = Host(harness)
+        await harness.run("go")
+        assert store.moved
+        assert len(registry.seen) == 1
+        harness.inbox.serve(host)
+        await wait_for_runs(host, 1)
+        assert user_texts(registry.seen[1])[-1] == "later please"
+        assert len(events(harness, "run_started")) == 2
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_taking_back_the_only_steer_as_the_run_ends_does_not_call_the_model_again() -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+        sent: List[InboxItem] = []
+
+        class Persistence(NullPersistence):
+            async def save_checkpoint(self, *, checkpoint: Any) -> None:
+                if sent:
+                    await harness.inbox.withdraw(sent.pop().id)
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                sent.append(await harness.send("never mind"))
+
+        registry = Registry(on_call)
+        harness = build(registry, addons=[PersistenceAddon(Persistence())])
+        result = await harness.run("go")
+        assert len(registry.seen) == 1
+        assert result.output_text == "reply 0"
+        assert [event["turn"] for event in events(harness, "run_completed")] == [0]
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("delivery", ["steer", "queue"])
 def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatch, delivery: str) -> None:
     monkeypatch.setattr("core_harness.inbox.CLAIM_RETRY_SECONDS", 0.05)
@@ -810,11 +865,11 @@ def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatc
     class Flaky(MemoryInboxStore):
         attempts = 0
 
-        async def claim_item(self, session_id: str, item_id: str, *, owner: str):
+        async def claim_item(self, session_id: str, item_id: str, **options: Any):
             self.attempts += 1
             if self.attempts <= 2:
                 raise OSError("database is locked")
-            return await super().claim_item(session_id, item_id, owner=owner)
+            return await super().claim_item(session_id, item_id, **options)
 
     class PokingHost(Host):
         async def run_automatically(self, session_id: str) -> bool:
@@ -842,7 +897,7 @@ def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatc
         await settle()
         assert store.attempts == 3
         assert user_texts(registry.seen[-1])[-1] == "typed"
-        assert len(registry.seen) == (3 if delivery == "steer" else 2)
+        assert len(registry.seen) == 2
         assert len(events(harness, "inbox_failed")) == 2
         await harness.inbox.close()
 

@@ -111,7 +111,8 @@ class InboxStore(Protocol):
 
     async def claim(self, session_id: str, *, owner: str, limit: int, max_chars: int) -> List[InboxItem]: ...
 
-    async def claim_item(self, session_id: str, item_id: str, *, owner: str) -> Optional[InboxItem]: ...
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str,
+                         delivery: Optional[Delivery] = None) -> Optional[InboxItem]: ...
 
     async def redirect(self, session_id: str, item_id: str, delivery: Delivery) -> bool: ...
 
@@ -161,9 +162,10 @@ class MemoryInboxStore:
             self._set(item, "claimed", owner)
         return [self._items[item.id] for item in batch]
 
-    async def claim_item(self, session_id: str, item_id: str, *, owner: str) -> Optional[InboxItem]:
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str,
+                         delivery: Optional[Delivery] = None) -> Optional[InboxItem]:
         item = self._pending(session_id, item_id)
-        if item is None:
+        if item is None or delivery not in (None, item.delivery):
             return None
         self._set(item, "claimed", owner)
         return self._items[item_id]
@@ -311,18 +313,19 @@ class SessionInbox:
     def _retrying(self) -> bool:
         return time.monotonic() < self._retry_at
 
-    async def _take(self, session_id: str, item: InboxItem) -> Optional[InboxItem]:
+    async def _take(self, session_id: str, item: InboxItem,
+                    delivery: Optional[Delivery] = None) -> Optional[InboxItem]:
         if item in self._volatile:
             self._volatile.remove(item)
             self._armed.discard(item.id)
             return item
         try:
-            claimed = await self.store.claim_item(session_id, item.id, owner=self.owner)
+            claimed = await self.store.claim_item(session_id, item.id, owner=self.owner, delivery=delivery)
         except Exception as exc:
             await self._retry_later("claim", exc, item.id)
             return None
-        self._armed.discard(item.id)
         if claimed is not None:
+            self._armed.discard(item.id)
             self._claimed.setdefault(session_id, []).append(claimed.id)
         return claimed
 
@@ -393,7 +396,7 @@ class SessionInbox:
         steers = [item for item in await self.released(session_id) if item.delivery == "steer"]
         batch: List[InboxItem] = []
         for item in select_batch(steers, limit=limit, max_chars=max_chars):
-            taken = await self._take(session_id, item)
+            taken = await self._take(session_id, item, "steer")
             if taken is None:
                 break
             batch.append(taken)

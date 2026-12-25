@@ -96,8 +96,9 @@ class SqliteInboxStore:
     async def claim(self, session_id: str, *, owner: str, limit: int, max_chars: int) -> List[InboxItem]:
         return await self._run(self._claim, validate_session_id(session_id), owner, limit, max_chars)
 
-    async def claim_item(self, session_id: str, item_id: str, *, owner: str) -> Optional[InboxItem]:
-        return await self._run(self._claim_item, validate_session_id(session_id), item_id, owner)
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str,
+                         delivery: Optional[Delivery] = None) -> Optional[InboxItem]:
+        return await self._run(self._claim_item, validate_session_id(session_id), item_id, owner, delivery)
 
     async def redirect(self, session_id: str, item_id: str, delivery: Delivery) -> bool:
         return await self._run(self._redirect, validate_session_id(session_id), item_id, delivery)
@@ -206,10 +207,11 @@ class SqliteInboxStore:
         return [item.model_copy(update={"state": "claimed"}) for item in batch]
 
     def _claim_item(self, connection: sqlite3.Connection, session_id: str, item_id: str,
-                    owner: str) -> Optional[InboxItem]:
+                    owner: str, delivery: Optional[Delivery]) -> Optional[InboxItem]:
         with _transaction(connection):
-            row = connection.execute("SELECT * FROM inbox_items WHERE session_id = ? AND id = ? AND state = 'pending'",
-                                     (session_id, item_id)).fetchone()
+            row = connection.execute("SELECT * FROM inbox_items WHERE session_id = ? AND id = ? AND state = 'pending'"
+                                     " AND delivery = COALESCE(?, delivery)",
+                                     (session_id, item_id, delivery)).fetchone()
             if row is None:
                 return None
             connection.execute("UPDATE inbox_items SET state = 'claimed', owner = ?, updated_at = ? WHERE id = ?",

@@ -7,7 +7,20 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from itertools import count
-from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Type, TypeVar
+from typing import (
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Type,
+    TypeVar,
+)
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
@@ -406,10 +419,15 @@ class _Run:
 
     async def _run_turns(self) -> HarnessResult:
         h = self.h
+        answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_limit("max_tokens", self.usage.total_tokens)
-            await self.inject(await h.inbox.deliver(self.session_id))
+            arrived = await h.inbox.deliver(self.session_id)
+            if answer is not None and not arrived:
+                self.turn -= 1
+                return await self.complete(*answer)
+            await self.inject(arrived)
             context: Dict[str, str] = {}
             await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
             text, calls, budget, sizes = await self.model_turn(context)
@@ -418,8 +436,9 @@ class _Run:
             self.tool_calls.extend(calls)
             self.check_limit("max_tool_calls", len(self.tool_calls))
             self.check_limit("max_tokens", self.usage.total_tokens)
-            if not calls and not await h.inbox.has_waking(self.session_id):
-                return await self.complete(text, budget, sizes)
+            answer = None if calls else (text, budget, sizes)
+            if answer is not None and not await h.inbox.has_waking(self.session_id):
+                return await self.complete(*answer)
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")

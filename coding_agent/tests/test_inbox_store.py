@@ -219,7 +219,8 @@ def test_user_messages_are_claimed_only_by_id(store_name: str, tmp_path: Path) -
         assert (await store.stats("s1")).waking == 1
         assert [entry.text for entry in await store.claim("s1", owner="me", limit=9, max_chars=999)] == ["job"]
         assert await store.claim_item("other", later.id, owner="me") is None
-        claimed = await store.claim_item("s1", later.id, owner="me")
+        assert await store.claim_item("s1", later.id, owner="me", delivery="steer") is None
+        claimed = await store.claim_item("s1", later.id, owner="me", delivery="queue")
         assert (claimed.text, claimed.delivery, claimed.state) == ("later", "queue", "claimed")
         assert await store.claim_item("s1", later.id, owner="me") is None
         await store.acknowledge("s1", owner="me", ids=[later.id])

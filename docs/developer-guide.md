@@ -1208,7 +1208,8 @@ reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw
 (owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
 and `items`. `claim` takes only automated items; the inbox claims each user
 message by id with `claim_item` once it is released, and tries a failed claim
-again after a short delay. coding_agent supplies `SqliteInboxStore`, a shared
+again after a short delay. With `delivery` set, `claim_item` must return `None` if
+the message has been redirected since it was listed. coding_agent supplies `SqliteInboxStore`, a shared
 `~/.symphony/inbox/inbox.sqlite3` with session-scoped rows, WAL, versioned
 schema and a private directory; the TUI is the only host that serves the inbox,
 and its session lease keeps one owner per session across processes.
