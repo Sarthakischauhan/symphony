@@ -454,6 +454,20 @@ class CommandManager:
                 app.add_notice(app._presenter.performance.report(app._agent.session_id))
         elif command == "dashboard":
             app.action_dashboard()
+        elif command == "stats":
+            from coding_agent.tui.screens.stats import StatsModal
+
+            selected_year: int | None = None
+            if argument:
+                try:
+                    selected_year = int(argument)
+                except ValueError:
+                    app.add_notice(f"Invalid year: {argument}. Use /stats or /stats 2026.", "warning")
+                    return
+                if not 1970 <= selected_year <= 9999:
+                    app.add_notice(f"Invalid year: {argument}. Use a four-digit year.", "warning")
+                    return
+            app.push_screen(StatsModal(year=selected_year))
         elif command == "usage":
             from coding_agent.tui.screens.modals import UsageScreen
 

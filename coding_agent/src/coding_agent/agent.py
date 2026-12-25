@@ -29,10 +29,12 @@ from coding_agent.config.config import (
     ensure_spawn_settings,
     resolve_coding_agent_config,
 )
+from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.mcp_client.manager import McpManager
 from coding_agent.session import SessionRuntime
+from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
@@ -98,7 +100,11 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.registry = registry
         self.model_id = model_id
         self.session_id = session_id or str(uuid.uuid4())
-        self.persistence = persistence or JsonlPersistence(sessions_dir())
+        self.persistence = persistence or JsonlPersistence(
+            sessions_dir(),
+            stats_file=stats_path(),
+            stats_roots=default_session_roots(),
+        )
         self.goal = ""
         if isinstance(self.persistence, JsonlPersistence):
             self.persistence.checkpoint_metadata = self._checkpoint_metadata
@@ -290,7 +296,11 @@ def build_agent(
         overrides=overrides or None,
     )
     profile = load_agent_profile(workspace, profile_name) if profile_name else None
-    store = JsonlPersistence(sessions_dir(client=client))
+    store = JsonlPersistence(
+        sessions_dir(client=client),
+        stats_file=stats_path(),
+        stats_roots=default_session_roots(),
+    )
     agent = CodingAgent(
         registry=registry,
         model_id=default_model_id(registry, model_id or (profile.model if profile else "") or resolved.last_model),

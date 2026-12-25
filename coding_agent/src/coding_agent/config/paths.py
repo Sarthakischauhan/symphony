@@ -13,6 +13,7 @@ from pathlib import Path
 SPAWN_SETTINGS_NAME = "config.json"
 DEFAULT_THEME = "default"
 THEME_FILE = "theme.toml"
+STATS_FILE = "stats.json"
 
 
 def symphony_dir() -> Path:
@@ -30,6 +31,10 @@ def symphony_dir() -> Path:
 def user_theme_path() -> Path:
     """The user's own ``theme.toml`` in the Symphony home. When it exists it overrides every other theme."""
     return symphony_dir() / THEME_FILE
+
+
+def stats_path() -> Path:
+    return symphony_dir() / STATS_FILE
 
 
 def spawn_settings_path(workspace: str | Path | None = None) -> Path:

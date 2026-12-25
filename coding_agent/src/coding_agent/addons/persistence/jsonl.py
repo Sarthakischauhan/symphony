@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
+import logging
 import os
 import re
 import tempfile
@@ -38,6 +39,7 @@ from coding_agent.addons.persistence.collection import (
     is_collected,
 )
 from coding_agent.addons.persistence.files import archive, fsync_dir, hydrate, publish, safe_path, snapshot
+from coding_agent.stats import record_usage
 from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
 if TYPE_CHECKING:
@@ -47,6 +49,7 @@ FORMAT_VERSION = 2
 SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
 _MESSAGE_FIELDS = ("role", "content", "tool_calls", "tool_call_id", "tool_call_metadata")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+_LOGGER = logging.getLogger(__name__)
 
 
 def sessions_dir(*, client: str = "") -> Path:
@@ -209,9 +212,17 @@ class _Session:
 class JsonlPersistence:
     """The coding agent's ``Persistence``: conversations, checkpoints and the event journal."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        stats_file: Path | None = None,
+        stats_roots: tuple[Path, ...] | None = None,
+    ) -> None:
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
+        self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
         self._held: Dict[str, list[int]] = {}
@@ -437,9 +448,27 @@ class JsonlPersistence:
             session.events.append([{"type": event_type, "payload": archive(dict(payload), session.dir)}])
             if not session.dir.joinpath("session.json").exists():
                 self._update_manifest(session_id)
-            if event_type == "usage" and not payload.get("parent_id"):
-                self.record_message_cost(session_id, str(payload.get("model_id") or ""),
-                                         payload.get("session_cost"))  # type: ignore[arg-type]
+            if event_type == "usage":
+                if not payload.get("parent_id"):
+                    self.record_message_cost(session_id, str(payload.get("model_id") or ""),
+                                             payload.get("session_cost"))  # type: ignore[arg-type]
+                if self.stats_file is not None:
+                    raw_tokens = payload.get("total_tokens")
+                    raw_ts = payload.get("ts")
+                    try:
+                        record_usage(
+                            self.stats_file,
+                            tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
+                            session_id="" if payload.get("parent_id") else session_id,
+                            model_id=str(payload.get("model_id") or ""),
+                            ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
+                            event_session_id=session_id,
+                            event_key=key,
+                            journal_path=session.events.path,
+                            session_roots=self.stats_roots,
+                        )
+                    except (OSError, ValueError) as exc:
+                        _LOGGER.warning("Failed to update stats file %s: %s", self.stats_file, exc)
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:
                 with self._writing(child):

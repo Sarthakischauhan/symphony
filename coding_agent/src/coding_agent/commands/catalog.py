@@ -158,6 +158,7 @@ SLASH_COMMANDS = (
     SlashCommand("effort", "Set model reasoning effort", "[level]"),
     SlashCommand("login", "Sign in or add a model provider", "[name]"),
     SlashCommand("perf", "View latest run latency and prompt-cache usage"),
+    SlashCommand("stats", "View yearly token usage, activity heatmap, and streaks", "[year]"),
     SlashCommand("usage", "View provider subscription usage"),
     SlashCommand("new", "Start a fresh conversation"),
     SlashCommand("fork", "Copy this conversation through its latest completed turn into a new session"),
