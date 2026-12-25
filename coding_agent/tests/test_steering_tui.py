@@ -8,6 +8,7 @@ from typing import Awaitable, Callable
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.commands import resume_session, start_new_session
 from coding_agent.tui.composer import PromptInput, SlashMenu
 from coding_agent.tui.images import ImageAttachment
 from coding_agent.tui.transcript import Notice, UserMessage
@@ -314,5 +315,96 @@ def test_paused_steering_message_offers_send_now(running) -> None:
         await pilot.click("#queued-send-now")
         await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
         assert _user_rows(app) == [PROMPT, "use bcrypt"]
+
+    running(scenario)
+
+
+@pytest.mark.parametrize("switch", ["new", "resume"])
+def test_switching_sessions_shows_that_sessions_queue(running, switch: str) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        first = app.session_id
+        await _send(app, pilot, "for the first session")
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+        await start_new_session(app)
+        await _wait_for(pilot, lambda: not app._pending_inputs)
+        assert not app.query_one("#queued-prompt-row").display
+        if switch == "resume":
+            await resume_session(app, first)
+            await _wait_for(pilot, lambda: _queued(app) == ["for the first session"])
+            assert _row(app) == "Queued: for the first session"
+
+    running(scenario)
+
+
+def test_editing_keeps_the_remaining_image_after_another_was_removed(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        prompt = app.query_one("#prompt", PromptInput)
+        for number, data in ((1, b"one"), (2, b"two")):
+            prompt._images.append(ImageAttachment(
+                f"[Image {number}]", f"{number}.png", "image/png", base64.b64encode(data).decode()))
+        prompt.load_text("compare [Image 2]")
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: len(app._pending_inputs) == 1)
+        sent = app._pending_inputs[0]
+        await pilot.press("up")
+        await _wait_for(pilot, lambda: prompt.text == "compare [Image 2]")
+        assert [(image.marker, image.decoded()) for image in prompt.images] == [("[Image 2]", b"two")]
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: len(app._pending_inputs) == 1)
+        assert app._pending_inputs[0].content == sent.content
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+def test_a_slow_edit_loses_neither_the_message_nor_the_draft(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "first")
+        await _send(app, pilot, "second")
+        prompt = app.query_one("#prompt", PromptInput)
+        inbox = app._agent.harness.inbox
+        withdraw, release = inbox.withdraw, asyncio.Event()
+
+        async def slow(item_id: str):
+            item = await withdraw(item_id)
+            await release.wait()
+            return item
+
+        inbox.withdraw = slow
+        await pilot.press("up", "up", "x")
+        assert prompt.text == ""
+        release.set()
+        await _wait_for(pilot, lambda: prompt.text == "second")
+        assert _queued(app) == ["first"] and prompt.has_focus and not prompt.disabled
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+def test_an_edit_interrupted_by_a_question_goes_back_to_the_queue(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "queued")
+        prompt = app.query_one("#prompt", PromptInput)
+        inbox = app._agent.harness.inbox
+        withdraw, release = inbox.withdraw, asyncio.Event()
+
+        async def slow(item_id: str):
+            item = await withdraw(item_id)
+            await release.wait()
+            return item
+
+        inbox.withdraw = slow
+        await pilot.press("up")
+        app.sink.interaction.expect("q-1")
+        app._show_question({"request_id": "q-1", "question": "Which one?", "choices": [], "default": "both"})
+        release.set()
+        await _wait_for(pilot, lambda: not app._editing_input)
+        assert [item.text for item in await inbox.user_items()] == _queued(app) == ["queued"]
+        assert prompt.text == "both" and not prompt.disabled
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
 
     running(scenario)

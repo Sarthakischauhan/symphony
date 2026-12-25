@@ -37,7 +37,9 @@ class QueuedTurn:
             start = self.text.find(chunk)
             if start >= 0:
                 spans.append([start, start + len(chunk)])
-        return {"text": self.text, "pasted": spans, "images": [image.marker for image in self.images]}
+        return {"text": self.text, "pasted": spans, "images": [
+            image.marker for image in self.images if image.marker in self.text
+        ]}
 
     @classmethod
     def from_inbox(cls, content: Content, payload: Mapping[str, Any]) -> QueuedTurn:

@@ -1152,10 +1152,11 @@ instead. Runs opened by the user do not count against `inbox_wake_budget`.
 
 While a message is pending, `inbox.user_items()` lists it,
 `inbox.redirect(id, "steer")` changes its delivery and `inbox.withdraw(id)`
-removes and returns it. `redirect` returns `False` and `withdraw` returns
+removes and returns it. Redirecting a message to `"steer"` also releases it. `redirect` returns `False` and `withdraw` returns
 `None` once a run has claimed it. After a run that did not complete, pending
 messages stay where they are and wakeups pause. Those, and messages left by an
-earlier process, open a run only after `inbox.resume()`. The saved transcript records the inbox id as `Message.id`, so a
+earlier process, open a run only after `inbox.resume()`. An automated run
+never delivers them; a waiting steer also joins the next run the user starts. The saved transcript records the inbox id as `Message.id`, so a
 message claimed before a crash is not delivered twice.
 
 **Delivery.** At the start of every model turn the run claims a batch of
@@ -1197,7 +1198,9 @@ memory store, and its reports go to the parent's inbox. A store implements
 `InboxStore`: `put` (idempotent per `(session_id, key)`, `InboxConflict` for a
 reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw`, `acknowledge` and `release`
 (owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
-and `items`. coding_agent supplies `SqliteInboxStore`, a shared
+and `items`. `claim` takes only automated items; the inbox claims each user
+message by id with `claim_item` once it is released, and tries a failed claim
+again after a short delay. coding_agent supplies `SqliteInboxStore`, a shared
 `~/.symphony/inbox/inbox.sqlite3` with session-scoped rows, WAL, versioned
 schema and a private directory; the TUI is the only host that serves the inbox,
 and its session lease keeps one owner per session across processes.

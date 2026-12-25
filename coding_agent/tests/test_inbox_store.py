@@ -72,14 +72,14 @@ def test_duplicate_keys_deduplicate_and_conflicting_content_is_rejected(store_na
     run(store_name, tmp_path, scenario)
 
 
-def test_claim_orders_user_items_first_and_respects_bounds(store_name: str, tmp_path: Path) -> None:
+def test_claim_takes_automated_items_in_order_and_respects_bounds(store_name: str, tmp_path: Path) -> None:
     async def scenario(store: Any) -> None:
         await store.put(item("a" * 10))
         await store.put(item("b" * 10))
         await store.put(item("steer", origin="user"))
         await store.put(item("c" * 10))
-        batch = await store.claim("s1", owner="o", limit=3, max_chars=100)
-        assert [entry.text for entry in batch] == ["steer", "a" * 10, "b" * 10]
+        batch = await store.claim("s1", owner="o", limit=2, max_chars=100)
+        assert [entry.text for entry in batch] == ["a" * 10, "b" * 10]
         assert all(entry.state == "claimed" for entry in batch)
         rest = await store.claim("s1", owner="o", limit=10, max_chars=5)
         assert [entry.text for entry in rest] == ["c" * 10]
@@ -211,13 +211,13 @@ def _user(text: str, delivery: str) -> InboxItem:
     return InboxItem(session_id="s1", kind="user", origin="user", content=text, wake=True, delivery=delivery)
 
 
-def test_queued_messages_are_claimed_only_by_id(store_name: str, tmp_path: Path) -> None:
+def test_user_messages_are_claimed_only_by_id(store_name: str, tmp_path: Path) -> None:
     async def scenario(store: Any) -> None:
         for entry in (item("job", wake=True), _user("now", "steer")):
             await store.put(entry)
         later = (await store.put(_user("later", "queue"))).item
-        assert (await store.stats("s1")).waking == 2
-        assert [entry.text for entry in await store.claim("s1", owner="me", limit=9, max_chars=999)] == ["now", "job"]
+        assert (await store.stats("s1")).waking == 1
+        assert [entry.text for entry in await store.claim("s1", owner="me", limit=9, max_chars=999)] == ["job"]
         assert await store.claim_item("other", later.id, owner="me") is None
         claimed = await store.claim_item("s1", later.id, owner="me")
         assert (claimed.text, claimed.delivery, claimed.state) == ("later", "queue", "claimed")

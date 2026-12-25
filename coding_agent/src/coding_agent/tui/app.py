@@ -203,6 +203,7 @@ class CodingAgentApp(
         self._pending_inputs: list[InboxItem] = []
         self._inputs_read = 0
         self._opening = False
+        self._editing_input = False
         self._init_runtime_state()
 
     def _init_runtime_state(self) -> None:

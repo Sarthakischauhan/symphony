@@ -759,3 +759,91 @@ def test_background_wake_leaves_messages_from_an_earlier_process_waiting() -> No
         await harness.inbox.close()
 
     asyncio.run(scenario())
+
+
+def _typed(text: str, delivery: str) -> InboxItem:
+    return InboxItem(session_id=SESSION, kind="user", origin="user", wake=True, content=text, delivery=delivery)
+
+
+def test_unreleased_steer_stays_out_of_automated_runs_and_joins_the_next_user_run() -> None:
+    async def scenario() -> None:
+        store = MemoryInboxStore()
+        await store.put(_typed("steer from before", "steer"))
+        registry = Registry()
+        harness = build(registry, addons=[InboxAddon(store)])
+        host = Host(harness)
+        harness.inbox.serve(host)
+        await harness.inbox.post(item("job done"))
+        await wait_for_runs(host, 1)
+        await settle()
+        assert len(registry.seen) == 1
+        assert [parse_envelope(text)[1] for text in user_texts(registry.seen[0])] == ["job done"]
+        await harness.run("I am back")
+        assert user_texts(registry.seen[1]) == ["I am back", "steer from before"]
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_redirecting_an_unreleased_message_releases_it() -> None:
+    async def scenario() -> None:
+        store = MemoryInboxStore()
+        old = (await store.put(_typed("old", "queue"))).item
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                assert await harness.inbox.redirect(old.id, "steer")
+
+        registry = Registry(on_call)
+        harness = build(registry, addons=[InboxAddon(store)])
+        await harness.run("go")
+        assert user_texts(registry.seen[1]) == ["go", "old"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("delivery", ["steer", "queue"])
+def test_failed_claim_is_retried_without_spinning(monkeypatch: pytest.MonkeyPatch, delivery: str) -> None:
+    monkeypatch.setattr("core_harness.inbox.CLAIM_RETRY_SECONDS", 0.05)
+
+    class Flaky(MemoryInboxStore):
+        attempts = 0
+
+        async def claim_item(self, session_id: str, item_id: str, *, owner: str):
+            self.attempts += 1
+            if self.attempts <= 2:
+                raise OSError("database is locked")
+            return await super().claim_item(session_id, item_id, owner=owner)
+
+    class PokingHost(Host):
+        async def run_automatically(self, session_id: str) -> bool:
+            await super().run_automatically(session_id)
+            self.harness.inbox.poke()
+            return True
+
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("typed", delivery=delivery)
+
+        registry, store = Registry(on_call), Flaky()
+        harness = build(registry, addons=[InboxAddon(store)])
+        harness.inbox.serve(PokingHost(harness))
+        await harness.run("go")
+
+        async def delivered() -> None:
+            while (await harness.inbox.stats()).delivered == 0:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(delivered(), 2)
+        await settle()
+        assert store.attempts == 3
+        assert user_texts(registry.seen[-1])[-1] == "typed"
+        assert len(registry.seen) == (3 if delivery == "steer" else 2)
+        assert len(events(harness, "inbox_failed")) == 2
+        await harness.inbox.close()
+
+    asyncio.run(scenario())

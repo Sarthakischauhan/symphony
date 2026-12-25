@@ -126,21 +126,30 @@ class ComposerSurface:
     def edit_last_queued(self) -> bool:
         if not self._pending_inputs:
             return False
-        self.run_worker(self._edit_input(self._pending_inputs[-1].id), exclusive=True, group="edit-input")
+        if not self._editing_input:
+            self._editing_input = True
+            self.query_one("#prompt", PromptInput).disabled = True
+            self.run_worker(self._edit_input(self._pending_inputs[-1].id), exclusive=False, group="edit-input")
         return True
 
     async def _edit_input(self, item_id: str) -> None:
         assert self._agent is not None
-        item = await self._agent.harness.inbox.withdraw(item_id)
-        await self.refresh_inputs()
-        if item is None:
-            self.add_notice("The agent already has that message.")
-            return
+        harness = self._agent.harness
         prompt = self.query_one("#prompt", PromptInput)
-        prompt.restore_turn(QueuedTurn.from_inbox(item.content, item.payload))
-        prompt.submit_on_enter = True
-        prompt.disabled = False
-        prompt.focus()
+        try:
+            item = await harness.inbox.withdraw(item_id)
+            if item is None:
+                self.add_notice("The agent already has that message.")
+            elif prompt.text or self._pending_question_id is not None:
+                await harness.send(item.content, delivery=item.delivery, payload=item.payload)
+            else:
+                prompt.restore_turn(QueuedTurn.from_inbox(item.content, item.payload))
+                prompt.submit_on_enter = True
+            await self.refresh_inputs()
+        finally:
+            self._editing_input = False
+            prompt.disabled = False
+            prompt.focus()
 
     def show_delivered_input(self, payload: Mapping[str, Any]) -> None:
         self._mount_process_item(_user_row(QueuedTurn.from_inbox(payload["content"], payload["payload"])))

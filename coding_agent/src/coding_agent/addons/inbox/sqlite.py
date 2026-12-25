@@ -193,7 +193,7 @@ class SqliteInboxStore:
         with _transaction(connection):
             rows = connection.execute(
                 f"SELECT * FROM inbox_items WHERE session_id = ? AND state = 'pending'"
-                f" AND delivery = 'steer' {_ORDER} LIMIT ?",
+                f" AND origin = 'automated' {_ORDER} LIMIT ?",
                 (session_id, limit)).fetchall()
             batch = select_batch([_item(row) for row in rows], limit=limit, max_chars=max_chars)
             now = time.time()
@@ -255,7 +255,7 @@ class SqliteInboxStore:
     def _stats(self, connection: sqlite3.Connection, session_id: str) -> InboxStats:
         row = connection.execute(
             "SELECT COALESCE(SUM(state = 'pending'), 0),"
-            " COALESCE(SUM(state = 'pending' AND wake = 1 AND delivery = 'steer'), 0),"
+            " COALESCE(SUM(state = 'pending' AND wake = 1 AND origin = 'automated'), 0),"
             " COALESCE(SUM(state = 'claimed'), 0), COALESCE(SUM(state = 'delivered'), 0)"
             " FROM inbox_items WHERE session_id = ?", (session_id,)).fetchone()
         return InboxStats(pending=row[0], waking=row[1], claimed=row[2], delivered=row[3])

@@ -53,7 +53,7 @@ def test_child_screen_reuses_main_composer_and_replies_while_running(monkeypatch
             await pilot.press("enter")
             await pilot.pause()
             assert app.screen is screen
-            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).waking == 1
+            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).pending == 1
             assert prompt.text == ""
             assert [m.message_text for m in screen.query(UserMessage)][-1] == "Focus on the queue"
             registry.release.set()
@@ -86,7 +86,7 @@ def test_finished_child_hides_composer_and_f_forks_into_new_session(monkeypatch,
             await pilot.pause()
             assert agent.harness.child_tasks[child_id].task is task
             assert registry.child_calls == calls
-            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).waking == 0
+            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).pending == 0
 
             await pilot.press("f")
             await _wait_for(pilot, lambda: app.session_id != parent_session)

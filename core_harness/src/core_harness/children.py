@@ -94,7 +94,7 @@ async def run_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content
     child._last_run_status = "running"
     try:
         result = await child.run(prompt, conversation=conversation)
-        while await child.inbox.user_items():
+        while await child.inbox.released():
             follow_up = await child.run(conversation=result.messages)
             follow_up.usage.add(result.usage)
             result = follow_up

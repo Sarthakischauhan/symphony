@@ -380,7 +380,7 @@ class _Run:
     async def _begin_run(self, user_input: Optional[Content], conversation: Optional[List[Message]],
                          opening: Optional[InboxItem]) -> None:
         h = self.h
-        h.inbox.begin_run(automatic=user_input is None)
+        await h.inbox.begin_run(self.session_id, automatic=user_input is None)
         h._active_run_id, h._active_session_id = self.run_id, self.session_id
         h._active_run_started_ts, h._event_seq = None, 0
         started_at = time.time()
