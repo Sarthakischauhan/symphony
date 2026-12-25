@@ -94,7 +94,8 @@ class ComposerSurface:
             return
         assert self._agent is not None
         await self._agent.harness.send(
-            turn.content, delivery="steer" if steer else "queue", payload=turn.inbox_payload()
+            turn.content, delivery="steer" if steer else "queue", wake=not self._forking,
+            payload=turn.inbox_payload(),
         )
         await self.refresh_inputs()
 
@@ -129,7 +130,8 @@ class ComposerSurface:
         if not self._editing_input:
             self._editing_input = True
             self.query_one("#prompt", PromptInput).disabled = True
-            self.run_worker(self._edit_input(self._pending_inputs[-1].id), exclusive=False, group="edit-input")
+            newest = max(self._pending_inputs, key=lambda item: (item.created_at, item.sequence))
+            self.run_worker(self._edit_input(newest.id), exclusive=False, group="edit-input")
         return True
 
     async def _edit_input(self, item_id: str) -> None:

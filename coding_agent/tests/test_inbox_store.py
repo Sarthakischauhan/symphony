@@ -266,3 +266,17 @@ def test_sqlite_upgrades_a_version_one_database(tmp_path: Path) -> None:
         store.close()
 
     asyncio.run(main())
+
+
+def test_transfer_moves_a_pending_message_in_one_step(store_name: str, tmp_path: Path) -> None:
+    async def scenario(store: Any) -> None:
+        moved = (await store.put(_user("typed", "queue"))).item
+        assert not await store.transfer("other", moved.id, "s2")
+        assert await store.transfer("s1", moved.id, "s2")
+        assert await store.items("s1") == []
+        [entry] = await store.items("s2")
+        assert (entry.id, entry.session_id, entry.text, entry.delivery) == (moved.id, "s2", "typed", "queue")
+        assert await store.claim_item("s2", moved.id, owner="me") is not None
+        assert not await store.transfer("s2", moved.id, "s1")
+
+    run(store_name, tmp_path, scenario)

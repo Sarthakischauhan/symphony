@@ -156,6 +156,8 @@ class CoreHarness:
 
     async def send(self, content: Content, *, delivery: Delivery = "steer", wake: bool = True,
                    payload: Optional[Dict[str, Any]] = None) -> InboxItem:
+        if wake and not self.running:
+            self.inbox.unpause()
         result = await self.inbox.post(InboxItem(
             session_id=self.current_session_id, kind=USER_KIND, origin="user", content=content, delivery=delivery,
             wake=wake, payload=payload or {}))

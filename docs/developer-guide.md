@@ -804,7 +804,7 @@ until a user-started run or `inbox.resume()` resets the state.
 ```
 
 An inbox store operation (`put`, `claim`, `recover`, `items`, `redirect`,
-`withdraw`, `acknowledge`, `release`, `stats`) raised. The run continues: a failed `put` keeps the item in memory, a failed
+`withdraw`, `transfer`, `acknowledge`, `release`, `stats`) raised. The run continues: a failed `put` keeps the item in memory, a failed
 `claim` or `stats` delivers nothing that turn, and a failed `acknowledge`
 leaves rows claimed until the next process reconciles them against the
 transcript.
@@ -1152,12 +1152,20 @@ instead. Runs opened by the user do not count against `inbox_wake_budget`.
 
 While a message is pending, `inbox.user_items()` lists it,
 `inbox.redirect(id, "steer")` changes its delivery and `inbox.withdraw(id)`
-removes and returns it. Redirecting a message to `"steer"` also releases it. `redirect` returns `False` and `withdraw` returns
+removes and returns it. Redirecting a message to `"steer"` also releases it.
+`inbox.transfer(id, session_id)` moves it to another session, where it waits for
+`inbox.resume()`. `redirect` returns `False` and `withdraw` returns
 `None` once a run has claimed it. After a run that did not complete, pending
-messages stay where they are and wakeups pause. Those, and messages left by an
-earlier process, open a run only after `inbox.resume()`. An automated run
-never delivers them; a waiting steer also joins the next run the user starts. The saved transcript records the inbox id as `Message.id`, so a
-message claimed before a crash is not delivered twice.
+messages stay where they are and wakeups pause until the user sends a new
+message or `inbox.resume()` is called.
+
+Some messages are held: those sent with `wake=False`, moved from another
+session, or left by an earlier process. They open a run only after
+`inbox.resume()`, and an automated run never delivers them. A waiting steer,
+held or not, also joins the next run the user starts.
+
+The saved transcript records the inbox id as `Message.id`, so a message
+claimed before a crash is not delivered twice.
 
 **Delivery.** At the start of every model turn the run claims a batch of
 `"steer"` items: user messages first, then FIFO by store sequence, at most `inbox_batch_items` items
@@ -1196,7 +1204,7 @@ harness.inbox.close()` stops wakeups; posts are still recorded.
 `InboxError`. Children do not inherit it: each child harness keeps its own
 memory store, and its reports go to the parent's inbox. A store implements
 `InboxStore`: `put` (idempotent per `(session_id, key)`, `InboxConflict` for a
-reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw`, `acknowledge` and `release`
+reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw`, `transfer`, `acknowledge` and `release`
 (owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
 and `items`. `claim` takes only automated items; the inbox claims each user
 message by id with `claim_item` once it is released, and tries a failed claim

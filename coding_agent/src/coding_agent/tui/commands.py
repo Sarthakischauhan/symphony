@@ -628,10 +628,9 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")
     typed = [item.id for item in await inbox.user_items(source) if item.id not in before]
-    for item_id in typed:
-        item = await inbox.withdraw(item_id, session_id=source)
-        if item is not None:
-            await agent.harness.send(item.content, delivery="queue", wake=False, payload=item.payload)
+    if app.session_id != source:
+        for item_id in typed:
+            await inbox.transfer(item_id, app.session_id, session_id=source)
     if typed:
         await app.refresh_inputs()
         app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")

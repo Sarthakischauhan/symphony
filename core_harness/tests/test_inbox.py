@@ -874,3 +874,75 @@ def test_message_sent_while_a_run_starts_goes_to_that_runs_session() -> None:
         assert user_texts(registry.seen[0]) == ["go", "use bcrypt"]
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("wake", [True, False])
+def test_new_message_restarts_a_paused_session_unless_it_is_held(wake: bool) -> None:
+    async def scenario() -> None:
+        harness: CoreHarness
+
+        async def on_call(call: int) -> None:
+            if call == 0:
+                await harness.send("waiting", delivery="queue")
+                harness.submit(Interrupt("user_cancel"))
+                await asyncio.sleep(5)
+
+        registry = Registry(on_call)
+        harness = build(registry)
+        host = Host(harness)
+        harness.inbox.serve(host)
+        with pytest.raises(HarnessCancelled):
+            await harness.run("go")
+        await settle()
+        assert host.results == []
+        await harness.send("I am back", wake=wake)
+        if wake:
+            await wait_for_runs(host, 2)
+        await settle()
+        assert [user_texts(call) for call in registry.seen[1:]] == ([["I am back"], ["waiting"]] if wake else [])
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_transferred_message_moves_to_the_other_session_and_waits(broken: bool) -> None:
+    class Store(MemoryInboxStore):
+        async def put(self, entry: InboxItem):
+            if broken:
+                raise OSError("disk full")
+            return await super().put(entry)
+
+    async def scenario() -> None:
+        harness = build(Registry(), addons=[InboxAddon(Store())])
+        host = Host(harness)
+        sent = await harness.send("typed during the fork", delivery="queue")
+        assert await harness.inbox.transfer(sent.id, "session-2")
+        assert await harness.inbox.user_items(SESSION) == []
+        assert [(entry.id, entry.session_id) for entry in await harness.inbox.user_items("session-2")] == [
+            (sent.id, "session-2")]
+        harness.session_id = "session-2"
+        harness.inbox.serve(host)
+        await settle()
+        assert host.results == []
+        await harness.inbox.resume()
+        await wait_for_runs(host, 1)
+        assert not await harness.inbox.transfer(sent.id, SESSION)
+        await harness.inbox.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_steer_that_fills_the_batch_leaves_results_for_the_next_turn() -> None:
+    class BrokenPut(MemoryInboxStore):
+        async def put(self, entry: InboxItem):
+            raise OSError("disk full")
+
+    async def scenario() -> None:
+        harness = build(Registry(), config=HarnessConfig(inbox_batch_chars=10), addons=[InboxAddon(BrokenPut())])
+        await harness.inbox.post(item("job done"))
+        await harness.send("x" * 10)
+        assert [entry.text for entry in await harness.inbox.deliver(SESSION)] == ["x" * 10]
+        assert [entry.text for entry in await harness.inbox.deliver(SESSION)] == ["job done"]
+
+    asyncio.run(scenario())

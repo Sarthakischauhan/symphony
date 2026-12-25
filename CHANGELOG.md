@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes the last queued message back for editing. The composer lists the queue and shows a steering message until the model has it.
+- Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes back the message you sent last for editing. The composer lists the queue and shows a steering message until the model has it.
 - Steering and queued messages now use the session inbox that already delivers background results and wakes the agent. They are saved with the session, survive a restart, and are no longer lost when a run is cancelled or is just finishing. After a failed run the queue now pauses instead of continuing.
-- **Breaking (SDK):** `UserInput` is replaced by `await harness.send(content, delivery="steer" | "queue")`. `InboxStore` implementations need `claim_item`, `redirect` and `withdraw`. The inbox database moves to schema 2, which older Symphony versions refuse to open.
+- **Breaking (SDK):** `UserInput` is replaced by `await harness.send(content, delivery="steer" | "queue")`. `InboxStore` implementations need `claim_item`, `redirect`, `withdraw` and `transfer`. The inbox database moves to schema 2, which older Symphony versions refuse to open.
 - Editing a queued message keeps its images and pasted text.
 - Stopping a run in Symphony Web now shows it as cancelled instead of failed. Every client now also reports a run stopped in its first moments as cancelled.
 - Quitting while a run that Symphony started by itself was active could hang the terminal app. It now exits.

@@ -408,3 +408,17 @@ def test_an_edit_interrupted_by_a_question_goes_back_to_the_queue(running) -> No
         await _wait_for(pilot, lambda: not app._busy)
 
     running(scenario)
+
+
+def test_up_takes_back_the_message_sent_most_recently(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        prompt = app.query_one("#prompt", PromptInput)
+        await _send(app, pilot, "queued first")
+        await _send(app, pilot, "steered second", "ctrl+enter")
+        await pilot.press("up")
+        await _wait_for(pilot, lambda: prompt.text == "steered second")
+        assert _queued(app) == ["queued first"]
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)

@@ -105,6 +105,10 @@ class SqliteInboxStore:
     async def withdraw(self, session_id: str, item_id: str) -> Optional[InboxItem]:
         return await self._run(self._withdraw, validate_session_id(session_id), item_id)
 
+    async def transfer(self, session_id: str, item_id: str, target_session_id: str) -> bool:
+        return await self._run(self._transfer, validate_session_id(session_id), item_id,
+                               validate_session_id(target_session_id))
+
     async def acknowledge(self, session_id: str, *, owner: str, ids: Sequence[str]) -> None:
         await self._run(self._transition, validate_session_id(session_id), owner, list(ids), "delivered")
 
@@ -227,6 +231,15 @@ class SqliteInboxStore:
             if row is not None:
                 connection.execute("DELETE FROM inbox_items WHERE id = ?", (item_id,))
         return None if row is None else _item(row)
+
+    def _transfer(self, connection: sqlite3.Connection, session_id: str, item_id: str,
+                  target_session_id: str) -> bool:
+        with _transaction(connection):
+            cursor = connection.execute(
+                "UPDATE inbox_items SET session_id = ?, updated_at = ?"
+                " WHERE session_id = ? AND id = ? AND state = 'pending'",
+                (target_session_id, time.time(), session_id, item_id))
+        return cursor.rowcount == 1
 
     def _transition(self, connection: sqlite3.Connection, session_id: str, owner: str, ids: List[str],
                     state: ItemState) -> None:

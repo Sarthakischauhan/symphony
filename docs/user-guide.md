@@ -155,7 +155,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Link another thread | Type `#`, then part of its title |
 | Queue a message during a run | `Enter` |
 | Send a message into the active run | `Ctrl+Enter`, or `Enter` on an empty composer for the oldest queued message |
-| Edit the last queued message | `↑` on an empty composer |
+| Edit the last waiting message | `↑` on an empty composer |
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
@@ -172,7 +172,7 @@ You can keep typing while the agent works. Each message goes one of two ways:
 
 Terminals that do not report `Ctrl+Enter` treat it as `Enter`. There, press `Enter` twice: once to queue the message, and once more on the empty composer to send the oldest queued message into the run.
 
-`↑` on an empty composer takes the last queued message back for editing, with its pasted text and images. Clear the composer to discard it, or press `↑` again on the empty composer for the one before.
+`↑` on an empty composer takes back the waiting message you sent last, steering or queued, with its pasted text and images. Clear the composer to discard it, or press `↑` again on the empty composer for the one before.
 
 Both kinds of message are saved with the session in the same inbox that delivers background results, so they survive a restart and stay with their conversation. If a run is cancelled, fails, or reaches a limit, everything still waiting is kept and paused. Press `Enter` on the empty composer to continue: a steering message goes first, then the queue. If you send a new message instead, the waiting steering message joins that run.
 
