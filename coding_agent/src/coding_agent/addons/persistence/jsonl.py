@@ -223,7 +223,6 @@ class JsonlPersistence:
         self.root.mkdir(parents=True, exist_ok=True)
         self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
         self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
-        self._stats_dirty = False
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
         self._held: Dict[str, list[int]] = {}
@@ -467,11 +466,8 @@ class JsonlPersistence:
                             event_key=key,
                             journal_path=session.events.path,
                             session_roots=self.stats_roots,
-                            reconcile=self._stats_dirty,
                         )
-                        self._stats_dirty = False
                     except (OSError, ValueError) as exc:
-                        self._stats_dirty = True
                         _LOGGER.warning("Failed to update stats file %s: %s", self.stats_file, exc)
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:

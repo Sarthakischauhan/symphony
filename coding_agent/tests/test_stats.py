@@ -378,7 +378,22 @@ def test_readonly_stats_does_not_interrupt_persistence_and_reconciles(tmp_path: 
         asyncio.run(_append(3, 1_500, ts2))
     finally:
         stats_dir.chmod(0o755)
-    asyncio.run(_append(4, 1_000, ts2))
+    restarted_store = JsonlPersistence(sessions_root, stats_file=target, stats_roots=(sessions_root,))
+
+    async def _append_restarted() -> None:
+        await restarted_store.append_event(
+            event_type="usage",
+            payload={
+                "session_id": "s-ro",
+                "run_id": "r1",
+                "seq": 4,
+                "total_tokens": 1_000,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts2,
+            },
+        )
+
+    asyncio.run(_append_restarted())
     assert compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1)).total_tokens == 8_000
 
 

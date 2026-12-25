@@ -85,12 +85,11 @@ def record_usage(
     event_key: tuple[str, int] | None = None,
     journal_path: Path | None = None,
     session_roots: Sequence[Path] | None = None,
-    reconcile: bool = False,
 ) -> None:
     clean_tokens = max(0, int(tokens))
     clean_session = session_id.strip()
     clean_model = model_id.strip()
-    if clean_tokens == 0 and not clean_session:
+    if clean_tokens == 0 and not clean_session and journal_path is None:
         return
     target = stats_path() if path is None else path
     resolved_day = day if day is not None else _day_from_ts(ts)
@@ -104,24 +103,22 @@ def record_usage(
         existed = target.is_file()
         if existed:
             raw = _read_raw(target)
-            if reconcile and roots:
-                for root in roots:
-                    _scan_session_root(raw, root)
         else:
             raw = _empty_payload()
             for root in roots:
                 _scan_session_root(raw, root)
+        if journal_path is not None and dedupe_session:
+            changed = _scan_events_file(raw, journal_path, dedupe_session)
+            if changed or (not existed and raw["days"]):
+                _write_raw(target, raw)
+            return
         if dedupe_session and event_key is not None and _already_recorded(raw, dedupe_session, event_key):
-            if journal_path is not None:
-                _record_journal_size(raw, dedupe_session, journal_path)
-            if not existed or reconcile:
+            if not existed:
                 _write_raw(target, raw)
             return
         _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session, clean_model)
         if dedupe_session and event_key is not None:
             _set_last_key(raw, dedupe_session, event_key)
-        if dedupe_session and journal_path is not None:
-            _record_journal_size(raw, dedupe_session, journal_path)
         _write_raw(target, raw)
 
 
@@ -232,15 +229,6 @@ def _set_journal_offset(payload: dict[str, Any], session_id: str, offset: int) -
     offsets = payload.setdefault("journal_offsets", {})
     if isinstance(offsets, dict):
         offsets[session_id] = max(0, int(offset))
-
-
-def _record_journal_size(payload: dict[str, Any], session_id: str, journal_path: Path) -> None:
-    try:
-        size = journal_path.stat().st_size
-    except OSError:
-        return
-    if size > _journal_offset(payload, session_id):
-        _set_journal_offset(payload, session_id, size)
 
 
 def _stored_last_key(payload: Mapping[str, Any], session_id: str) -> tuple[str, int] | None:
