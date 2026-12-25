@@ -11,9 +11,9 @@ from core_harness import CoreHarness
 
 
 class CreateArgs(ToolArgsModel):
-    kind: ArtifactKind
+    kind: ArtifactKind = Field(description="Preview type matching the file extension: html, csv, json or image.")
     path: NonEmptyPath = Field(description="Existing entry file under .symphony/artifacts/<name>/")
-    title: str = ""
+    title: str = Field("", description="Short display name. Defaults to the previous title or filename.")
 
 
 class CreateArtifactTool(WorkspaceTool):
