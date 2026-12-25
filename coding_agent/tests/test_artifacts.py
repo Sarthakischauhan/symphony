@@ -138,3 +138,22 @@ def test_legacy_stdio_lists_latest_site_files(legacy_site):
     result = artifact_get(SimpleNamespace(artifacts=index), "request", "session", key)
     assert result["files"] == ["assets/site.css", "index.html"]
     assert Path(result["path"]).read_text() == "second"
+
+
+def test_live_site_lists_only_servable_assets(tmp_path: Path):
+    index = ArtifactIndex(tmp_path / "sessions", tmp_path)
+    site = tmp_path / ".symphony/artifacts/site"
+    expected = ["app.css", "assets/chart.svg", "assets/main.js", "fonts/a.ttf", "fonts/b.otf", "index.html"]
+    for name in [*expected, "secret.json", ".hidden/x.css", "node_modules/lib.js", "other.html"]:
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    (site / "link.js").symlink_to(site / "assets/main.js")
+    (site / "alias").symlink_to(site / "assets", target_is_directory=True)
+    row, _ = index.present("s", str(site / "index.html"), ArtifactKind.HTML, "")
+    agent = SimpleNamespace(artifacts=index)
+    assert artifact_get(agent, "r", "s", row.id)["files"] == expected
+    for name in expected:
+        assert index.file("s", row.id, name).read_text() == name
+    data, _ = index.present("s", str(site / "secret.json"), ArtifactKind.JSON, "")
+    assert artifact_get(agent, "r", "s", data.id)["files"] == ["secret.json"]

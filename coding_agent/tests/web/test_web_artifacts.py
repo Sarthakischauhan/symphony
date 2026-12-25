@@ -76,6 +76,10 @@ def test_artifact_files_are_sandboxed_and_cannot_traverse(web):
     assert policy.startswith("sandbox allow-scripts;") and "allow-same-origin" not in policy
     assert f"frame-ancestors {web.origin}" in policy and "connect-src 'none'" in policy
     assert artifact_request(web, f"{base}/app.css")[1]["Content-Type"].startswith("text/css")
+    for extension in ("ttf", "otf"):
+        (site / f"local.{extension}").write_bytes(b"font data")
+        status, _, body = artifact_request(web, f"{base}/local.{extension}")
+        assert status == 200 and body == b"font data"
 
     (tmp_path / "secret.txt").write_text("secret")
     for path in [

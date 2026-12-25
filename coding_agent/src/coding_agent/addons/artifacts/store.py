@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 from dataclasses import asdict, dataclass
@@ -15,6 +16,10 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 ARTIFACT_ID = re.compile(r"^[0-9a-f]{16}$")
 INDEX = "index.json"
 ROOT = Path(".symphony/artifacts")
+SITE_ASSETS = {
+    ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+    ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".ico", ".avif",
+}
 
 
 @dataclass(frozen=True)
@@ -166,9 +171,29 @@ class ArtifactIndex:
             raise ValueError("wrong workspace")
         if relative == row.entry:
             return entry
-        if row.kind != ArtifactKind.HTML or Path(relative).suffix.lower() not in {
-            ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
-            ".woff", ".woff2", ".mp4", ".webm", ".ico", ".avif",
-        }:
+        if row.kind != ArtifactKind.HTML or Path(relative).suffix.lower() not in SITE_ASSETS:
             raise ValueError("unknown asset")
         return self.entry_path(str(safe_path(entry.parent, relative)))
+
+    def files(self, row: Manifest, entry: Path) -> list[str]:
+        if row.archived:
+            return sorted(
+                path.relative_to(entry.parent).as_posix()
+                for path in entry.parent.rglob("*")
+                if not path.is_symlink() and path.is_file()
+            )
+        names = [entry.name]
+        if row.kind != ArtifactKind.HTML:
+            return names
+        for root, dirs, files in os.walk(entry.parent):
+            dirs[:] = [name for name in dirs if not name.startswith(".") and name != "node_modules"]
+            for name in files:
+                path = Path(root) / name
+                if path.suffix.lower() not in SITE_ASSETS:
+                    continue
+                try:
+                    self.entry_path(str(path))
+                except (OSError, ValueError):
+                    continue
+                names.append(path.relative_to(entry.parent).as_posix())
+        return sorted(names)

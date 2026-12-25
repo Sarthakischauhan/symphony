@@ -145,20 +145,13 @@ def artifact_get(agent: CodingAgent, request_id: str, session_id: str, artifact_
     store = _artifacts(agent)
     manifest = store.get(session_id, artifact_id)
     entry = store.file(session_id, artifact_id, manifest.entry)
-    files = [entry.name]
-    if manifest.archived:
-        files = sorted(
-            path.relative_to(entry.parent).as_posix()
-            for path in entry.parent.rglob("*")
-            if not path.is_symlink() and path.is_file()
-        )
     return {
         "type": "artifact",
         "request_id": request_id,
         "session_id": session_id,
         "artifact": manifest.to_json(),
         "path": str(entry),
-        "files": files,
+        "files": store.files(manifest, entry),
     }
 
 
