@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
+import logging
 import os
 import re
 import tempfile
@@ -48,6 +49,7 @@ FORMAT_VERSION = 2
 SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
 _MESSAGE_FIELDS = ("role", "content", "tool_calls", "tool_call_id", "tool_call_metadata")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+_LOGGER = logging.getLogger(__name__)
 
 
 def sessions_dir(*, client: str = "") -> Path:
@@ -221,6 +223,7 @@ class JsonlPersistence:
         self.root.mkdir(parents=True, exist_ok=True)
         self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
         self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
+        self._stats_dirty = False
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
         self._held: Dict[str, list[int]] = {}
@@ -453,16 +456,22 @@ class JsonlPersistence:
                 if self.stats_file is not None:
                     raw_tokens = payload.get("total_tokens")
                     raw_ts = payload.get("ts")
-                    record_usage(
-                        self.stats_file,
-                        tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
-                        session_id="" if payload.get("parent_id") else session_id,
-                        model_id=str(payload.get("model_id") or ""),
-                        ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
-                        event_session_id=session_id,
-                        event_key=key,
-                        session_roots=self.stats_roots,
-                    )
+                    try:
+                        record_usage(
+                            self.stats_file,
+                            tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
+                            session_id="" if payload.get("parent_id") else session_id,
+                            model_id=str(payload.get("model_id") or ""),
+                            ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
+                            event_session_id=session_id,
+                            event_key=key,
+                            session_roots=self.stats_roots,
+                            reconcile=self._stats_dirty,
+                        )
+                        self._stats_dirty = False
+                    except (OSError, ValueError) as exc:
+                        self._stats_dirty = True
+                        _LOGGER.warning("Failed to update stats file %s: %s", self.stats_file, exc)
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:
                 with self._writing(child):

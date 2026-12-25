@@ -84,6 +84,7 @@ def record_usage(
     event_session_id: str = "",
     event_key: tuple[str, int] | None = None,
     session_roots: Sequence[Path] | None = None,
+    reconcile: bool = False,
 ) -> None:
     clean_tokens = max(0, int(tokens))
     clean_session = session_id.strip()
@@ -99,14 +100,19 @@ def record_usage(
         else tuple(session_roots or ())
     )
     with _locked(target):
-        if target.is_file():
+        existed = target.is_file()
+        if existed:
+            stats_mtime_ns = _mtime_ns(target)
             raw = _read_raw(target)
+            if reconcile and roots:
+                for root in roots:
+                    _scan_session_root(raw, root, since_mtime_ns=stats_mtime_ns)
         else:
             raw = _empty_payload()
             for root in roots:
                 _scan_session_root(raw, root)
         if dedupe_session and event_key is not None and _already_recorded(raw, dedupe_session, event_key):
-            if not target.is_file():
+            if not existed or reconcile:
                 _write_raw(target, raw)
             return
         _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session, clean_model)
@@ -121,18 +127,12 @@ def ensure_stats(
     session_roots: Sequence[Path] | None = None,
 ) -> dict[date, DayStats]:
     target = stats_path() if path is None else path
-    if target.is_file():
-        return _parse_days(_read_raw(target))
     roots = default_session_roots() if session_roots is None else tuple(session_roots)
-    with _locked(target):
-        if target.is_file():
-            return _parse_days(_read_raw(target))
-        raw = _empty_payload()
-        for root in roots:
-            _scan_session_root(raw, root)
-        if raw["days"]:
-            _write_raw(target, raw)
-        return _parse_days(raw)
+    try:
+        with _locked(target):
+            return _ensure_stats_unlocked(target, roots, persist=True)
+    except (OSError, ValueError):
+        return _ensure_stats_unlocked(target, roots, persist=False)
 
 
 def compute_year_stats(
@@ -192,16 +192,50 @@ def compute_year_stats(
     )
 
 
+def _ensure_stats_unlocked(
+    target: Path,
+    roots: Sequence[Path],
+    *,
+    persist: bool,
+) -> dict[date, DayStats]:
+    existed = target.is_file()
+    stats_mtime_ns = _mtime_ns(target) if existed else None
+    raw = _read_raw(target) if existed else _empty_payload()
+    changed = False
+    for root in roots:
+        if _scan_session_root(raw, root, since_mtime_ns=stats_mtime_ns):
+            changed = True
+    if persist and (changed or (not existed and raw["days"])):
+        try:
+            _write_raw(target, raw)
+        except (OSError, ValueError):
+            pass
+    return _parse_days(raw)
+
+
+def _mtime_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def _empty_payload() -> dict[str, Any]:
     return {"version": STATS_VERSION, "days": {}, "last_keys": {}}
 
 
-def _already_recorded(payload: Mapping[str, Any], session_id: str, key: tuple[str, int]) -> bool:
+def _stored_last_key(payload: Mapping[str, Any], session_id: str) -> tuple[str, int] | None:
     last_keys = payload.get("last_keys")
     if not isinstance(last_keys, Mapping):
-        return False
+        return None
     stored = last_keys.get(session_id)
-    return isinstance(stored, list) and len(stored) == 2 and stored[0] == key[0] and stored[1] == key[1]
+    if isinstance(stored, list) and len(stored) == 2 and isinstance(stored[0], str) and isinstance(stored[1], int):
+        return (stored[0], stored[1])
+    return None
+
+
+def _already_recorded(payload: Mapping[str, Any], session_id: str, key: tuple[str, int]) -> bool:
+    return _stored_last_key(payload, session_id) == key
 
 
 def _set_last_key(payload: dict[str, Any], session_id: str, key: tuple[str, int]) -> None:
@@ -354,22 +388,37 @@ def _longest_streak(sorted_days: Sequence[date]) -> int:
     return best
 
 
-def _scan_session_root(payload: dict[str, Any], root: Path) -> None:
+def _scan_session_root(
+    payload: dict[str, Any],
+    root: Path,
+    *,
+    since_mtime_ns: int | None = None,
+) -> bool:
     if not root.is_dir():
-        return
+        return False
     try:
         entries = list(root.iterdir())
     except OSError:
-        return
+        return False
+    changed = False
     for entry in entries:
         events_file = entry / "events.jsonl"
         if not events_file.is_file():
             continue
-        _scan_events_file(payload, events_file, entry.name)
+        if since_mtime_ns is not None:
+            file_mtime_ns = _mtime_ns(events_file)
+            if file_mtime_ns is None or file_mtime_ns <= since_mtime_ns:
+                continue
+        if _scan_events_file(payload, events_file, entry.name):
+            changed = True
+    return changed
 
 
-def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: str) -> None:
+def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: str) -> bool:
     seen_keys: set[tuple[str, int]] = set()
+    markers: dict[str, tuple[str, int] | None] = {}
+    past_marker: dict[str, bool] = {}
+    changed = False
     try:
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -400,6 +449,14 @@ def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: 
                 session_id = "" if is_child else event_session
                 if tokens == 0 and not session_id:
                     continue
+                if event_session not in markers:
+                    stored = _stored_last_key(payload, event_session)
+                    markers[event_session] = stored
+                    past_marker[event_session] = stored is None
+                if not past_marker[event_session]:
+                    if dedupe_key is not None and dedupe_key == markers[event_session]:
+                        past_marker[event_session] = True
+                    continue
                 raw_model = event_payload.get("model_id")
                 model_id = raw_model.strip() if isinstance(raw_model, str) else ""
                 ts = event_payload.get("ts")
@@ -407,5 +464,7 @@ def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: 
                 _merge_entry(payload, day_key, tokens, session_id, model_id)
                 if event_session and dedupe_key is not None:
                     _set_last_key(payload, event_session, dedupe_key)
+                changed = True
     except OSError:
-        return
+        return changed
+    return changed

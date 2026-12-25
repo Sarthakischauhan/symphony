@@ -327,6 +327,61 @@ def test_concurrent_backfill_and_record_usage_does_not_double_count(tmp_path: Pa
     assert stats.sessions == 1
 
 
+def test_readonly_stats_does_not_interrupt_persistence_and_reconciles(tmp_path: Path) -> None:
+    sessions_root = tmp_path / "sessions"
+    stats_dir = tmp_path / "stats-home"
+    stats_dir.mkdir()
+    target = stats_dir / "stats.json"
+    store = JsonlPersistence(sessions_root, stats_file=target, stats_roots=(sessions_root,))
+    ts1 = datetime(2026, 5, 2, 15, 0, tzinfo=timezone.utc).timestamp()
+    ts2 = datetime(2026, 5, 2, 15, 5, tzinfo=timezone.utc).timestamp()
+
+    async def _append(seq: int, tokens: int, ts: float) -> None:
+        await store.append_event(
+            event_type="usage",
+            payload={
+                "session_id": "s-ro",
+                "run_id": "r1",
+                "seq": seq,
+                "total_tokens": tokens,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts,
+            },
+        )
+
+    asyncio.run(_append(1, 3_000, ts1))
+    assert compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1)).total_tokens == 3_000
+
+    stats_dir.chmod(0o555)
+    try:
+        asyncio.run(_append(2, 2_500, ts2))
+        reconciled_readonly = compute_year_stats(
+            ensure_stats(target, session_roots=(sessions_root,)),
+            year=2026,
+            today=date(2026, 6, 1),
+        )
+        assert reconciled_readonly.total_tokens == 5_500
+        assert reconciled_readonly.sessions == 1
+    finally:
+        stats_dir.chmod(0o755)
+
+    reconciled_persisted = compute_year_stats(
+        ensure_stats(target, session_roots=(sessions_root,)),
+        year=2026,
+        today=date(2026, 6, 1),
+    )
+    assert reconciled_persisted.total_tokens == 5_500
+    assert compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1)).total_tokens == 5_500
+
+    stats_dir.chmod(0o555)
+    try:
+        asyncio.run(_append(3, 1_500, ts2))
+    finally:
+        stats_dir.chmod(0o755)
+    asyncio.run(_append(4, 1_000, ts2))
+    assert compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1)).total_tokens == 8_000
+
+
 def test_render_stats_view_handles_year_9999_without_overflow() -> None:
     stats = compute_year_stats({}, year=9999, today=date(2026, 6, 1))
     buf = StringIO()
