@@ -217,3 +217,7 @@ html[data-theme="dark"] .shot-light {
     display: none;
   }
 }
+
+@media (pointer: coarse), (max-width: 768px) {
+  .carousel-arrows .icon-btn { width: 44px; height: 44px; }
+}

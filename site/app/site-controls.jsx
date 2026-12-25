@@ -12,18 +12,35 @@ export function GitHubLink({ href }) {
   );
 }
 
+function currentTheme() {
+  const root = document.documentElement;
+  return root.dataset.theme
+    || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+
 export function ThemeToggle() {
-  function toggleTheme() {
+  const [theme, setTheme] = useState('dark');
+
+  useEffect(() => {
     const root = document.documentElement;
-    const current = root.dataset.theme
-      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    const next = current === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
+    const sync = () => setTheme(currentTheme());
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+
+  function toggleTheme() {
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
     try { localStorage.setItem('symphony.site.theme', next); } catch {}
+    setTheme(next);
   }
 
+  const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+
   return (
-    <button className="theme" type="button" aria-label="Toggle light and dark theme" onClick={toggleTheme}>
+    <button className="theme" type="button" aria-label={label} onClick={toggleTheme}>
       <svg className="sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <circle cx="8" cy="8" r="3" />
         <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" />
@@ -35,59 +52,72 @@ export function ThemeToggle() {
   );
 }
 
-export function CopyInstall({ full = false, command: customCommand, label }) {
-  const command = customCommand || 'curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh';
-  const [status, setStatus] = useState('');
-  const clearStatus = useRef(null);
-
-  useEffect(() => () => clearTimeout(clearStatus.current), []);
-
-  async function copyCommand() {
-    let message;
+async function writeClipboard(text) {
+  if (navigator.clipboard?.writeText) {
     try {
-      await navigator.clipboard.writeText(command);
-      message = 'Copied';
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      message = 'Copy failed';
+      // Fall through to the legacy path.
     }
-    clearTimeout(clearStatus.current);
-    setStatus(message);
-    clearStatus.current = setTimeout(() => setStatus(''), 1600);
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.left = '-9999px';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+export function CopyButton({ text, label, className = 'copy-btn', resetKey }) {
+  const [state, setState] = useState('idle');
+  const timer = useRef(null);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => { setState('idle'); }, [resetKey]);
+
+  async function onCopy() {
+    const ok = await writeClipboard(text);
+    setState(ok ? 'copied' : 'error');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState('idle'), 1800);
   }
 
   return (
-    <button className={full ? 'cmd big' : 'cmd'} type="button" onClick={copyCommand} aria-label={label || 'Copy install command'}>
-      <span className="prompt" aria-hidden="true">$</span>
-      <span className="command-text">{full ? command : 'curl -fsSL …/symphony/main/install.sh | sh'}</span>
-      <span className="cmd-copy" aria-hidden="true">{status || 'Copy'}</span>
-      <span className="sr-only" role="status" aria-live="polite">{status}</span>
-    </button>
+    <>
+      <button type="button" className={className} data-state={state} onClick={onCopy} aria-label={label}>
+        <span className="copy-icon" aria-hidden="true">
+          <svg className="i-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+            <path d="M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H3.7A1.2 1.2 0 0 0 2.5 3.7v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+          </svg>
+          <svg className="i-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path d="m3.5 8.2 3 3 6-6.4" />
+          </svg>
+        </span>
+        <span className="copy-label" aria-hidden="true">
+          {state === 'copied' ? 'Copied' : state === 'error' ? 'Failed' : 'Copy'}
+        </span>
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {state === 'copied' ? 'Copied to clipboard' : state === 'error' ? 'Copy failed' : ''}
+      </span>
+    </>
   );
 }
 
-export function CopyCodeButton({ text, label = 'Copy code' }) {
-  const [status, setStatus] = useState('');
-  const clearStatus = useRef(null);
-
-  useEffect(() => () => clearTimeout(clearStatus.current), []);
-
-  async function copyText() {
-    let message;
-    try {
-      await navigator.clipboard.writeText(text);
-      message = 'Copied';
-    } catch {
-      message = 'Copy failed';
-    }
-    clearTimeout(clearStatus.current);
-    setStatus(message);
-    clearStatus.current = setTimeout(() => setStatus(''), 1600);
-  }
-
+export function CopyInstall({ command, label }) {
+  const value = command || 'curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh';
   return (
-    <button className="code-copy" type="button" onClick={copyText} aria-label={label}>
-      {status || 'Copy'}
-      <span className="sr-only" role="status" aria-live="polite">{status}</span>
-    </button>
+    <div className="cmd big">
+      <span className="prompt" aria-hidden="true">$</span>
+      <span className="command-text">{value}</span>
+      <CopyButton text={value} label={label || 'Copy install command'} className="copy-btn cmd-copy-btn" />
+    </div>
   );
 }

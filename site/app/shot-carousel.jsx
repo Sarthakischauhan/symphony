@@ -1,81 +1,53 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './shot-carousel.css';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 const slides = [
   {
-    id: 'web-cockpit',
+    id: 'web',
     label: 'Web UI',
-    title: 'Symphony Web cockpit',
-    caption: 'Local browser workspace sharing TUI sessions and approvals.',
+    caption: 'The same session, in your browser.',
     chrome: 'symphony web · 127.0.0.1',
     shot: 'web-cockpit',
     width: 2560,
     height: 1570,
-    alt: 'Symphony Web local browser cockpit showing workspace file tree and changes pill',
+    alt: 'Symphony Web workspace with the file tree and composer',
     icon: 'globe',
   },
   {
-    id: 'web-diff',
-    label: 'Split Diff',
-    title: 'Inline split diff review',
-    caption: 'Inspect workspace patches, copy diffs, and review changes.',
+    id: 'diff',
+    label: 'Split diff',
+    caption: 'Review every change side by side.',
     chrome: 'symphony web · src/acme/ratelimit.py',
     shot: 'web-diff-context',
     width: 2560,
     height: 1570,
-    alt: 'Symphony Web split diff modal comparing time.time() and time.monotonic()',
+    alt: 'Symphony Web split diff comparing two versions of a file',
     icon: 'diff',
-  },
-  {
-    id: 'mcp',
-    label: 'MCP',
-    title: 'Unified MCP gateway',
-    caption: 'Stdio, HTTP, and SSE servers behind one audited tool.',
-    chrome: '/mcp · 2/2 connected',
-    shot: 'mcp',
-    width: 3200,
-    height: 1962,
-    alt: 'Symphony /mcp modal showing connected github and postgres-staging stdio MCP servers',
-    icon: 'plug',
-  },
-  {
-    id: 'codemode',
-    label: 'Code Mode',
-    title: 'Monty Python Code Mode',
-    caption: 'Batch parallel tool calls in a 64 MiB Python worker.',
-    chrome: 'codemode · Monty worker',
-    shot: 'codemode',
-    width: 3200,
-    height: 1962,
-    alt: 'Symphony TUI running a Monty Python Code Mode pass across src/',
-    icon: 'cpu',
   },
   {
     id: 'effort',
     label: 'Effort',
-    title: 'Mid-run effort slider',
-    caption: 'Tune reasoning depth live with Ctrl+T or the top bar.',
-    chrome: 'Ctrl+T · /effort',
+    caption: 'Tune reasoning depth while it runs.',
+    chrome: 'symphony · effort',
     shot: 'effort',
     width: 3200,
     height: 1962,
-    alt: 'Symphony TUI reasoning effort slider with low, medium, high, and max levels',
+    alt: 'Symphony terminal reasoning effort slider',
     icon: 'sliders',
   },
   {
     id: 'threads',
     label: 'Threads',
-    title: 'Thread links & skills',
-    caption: 'Reference prior sessions with # or invoke /<skill> workflows.',
-    chrome: '# thread picker',
+    caption: 'Pick up an earlier session.',
+    chrome: 'symphony · threads',
     shot: 'threads-skills',
     width: 3200,
     height: 1962,
-    alt: 'Symphony TUI composer showing # thread picker listing recent workspace sessions',
+    alt: 'Symphony terminal thread picker listing recent sessions',
     icon: 'hash',
   },
 ];
@@ -86,10 +58,6 @@ function SlideIcon({ name }) {
       return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M2.5 8h11M8 2a9 9 0 0 1 0 12M8 2a9 9 0 0 0 0 12" /></svg>;
     case 'diff':
       return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M8 2.5v11M4.5 6.5h2M9.5 6.5h2M10.5 5.5v2" /></svg>;
-    case 'plug':
-      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0V5.5ZM8 11.5v2.5" /></svg>;
-    case 'cpu':
-      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" /><path d="M6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14" /></svg>;
     case 'sliders':
       return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" /><circle cx="10.5" cy="8" r="1.4" fill="currentColor" /><circle cx="7" cy="11.5" r="1.4" fill="currentColor" /></svg>;
     default:
@@ -97,11 +65,48 @@ function SlideIcon({ name }) {
   }
 }
 
-export default function ShotCarousel() {
+export function useTabIndicator(listRef, active) {
+  const [style, setStyle] = useState({ x: 0, w: 0, ready: false });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    const measure = () => {
+      const tab = list.querySelectorAll('[role="tab"]')[active];
+      if (!tab) return;
+      setStyle({ x: tab.offsetLeft, w: tab.offsetWidth, ready: true });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(list);
+    if (document.fonts?.ready) document.fonts.ready.then(measure);
+    return () => ro.disconnect();
+  }, [active, listRef]);
+  return style;
+}
+
+export function onTabListKey(event, active, count, go) {
+  let next = null;
+  if (event.key === 'ArrowRight') next = (active + 1) % count;
+  else if (event.key === 'ArrowLeft') next = (active - 1 + count) % count;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = count - 1;
+  if (next === null) return;
+  event.preventDefault();
+  go(next);
+  const tabs = event.currentTarget.querySelectorAll('[role="tab"]');
+  tabs[next]?.focus();
+}
+
+export default function ShotCarousel({ labelledBy }) {
   const trackRef = useRef(null);
   const bgRef = useRef(null);
+  const listRef = useRef(null);
+  const shellRef = useRef(null);
   const [active, setActive] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [pressed, setPressed] = useState(null);
+  const [announce, setAnnounce] = useState('');
+  const indicator = useTabIndicator(listRef, active);
 
   useEffect(() => {
     const mq = matchMedia('(prefers-reduced-motion: reduce)');
@@ -120,7 +125,7 @@ export default function ShotCarousel() {
     setActive(idx);
     if (bgRef.current) {
       if (reducedMotion) {
-        bgRef.current.style.transform = 'translate3d(0, 0, 0)';
+        bgRef.current.style.transform = 'none';
       } else {
         const shift = -scrollLeft * 0.25;
         bgRef.current.style.transform = `translate3d(${shift.toFixed(1)}px, 0, 0)`;
@@ -153,31 +158,55 @@ export default function ShotCarousel() {
       behavior: reducedMotion ? 'auto' : 'smooth',
     });
     setActive(clamped);
+    setAnnounce(`${slides[clamped].label}, ${clamped + 1} of ${slides.length}`);
   }, [reducedMotion]);
 
-  const onKeyDown = (e) => {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      goTo(active + 1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      goTo(active - 1);
-    }
-  };
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return undefined;
+    let timer = 0;
+    const onKey = (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (!shell.contains(document.activeElement)) return;
+      setPressed(event.key === 'ArrowLeft' ? 'left' : 'right');
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setPressed(null), 140);
+    };
+    shell.addEventListener('keydown', onKey);
+    return () => {
+      shell.removeEventListener('keydown', onKey);
+      clearTimeout(timer);
+    };
+  }, []);
 
   const current = slides[active];
 
   return (
-    <div className="carousel" onKeyDown={onKeyDown}>
+    <div
+      className="carousel"
+      ref={shellRef}
+      role="region"
+      aria-roledescription="carousel"
+      aria-labelledby={labelledBy}
+    >
       <div className="wrap">
         <div className="carousel-toolbar">
-          <div className="carousel-tabs" role="tablist" aria-label="Product screenshots">
+          <div
+            className="carousel-tabs"
+            role="tablist"
+            aria-label="Product screenshots"
+            ref={listRef}
+            onKeyDown={(event) => onTabListKey(event, active, slides.length, goTo)}
+          >
             {slides.map((s, i) => (
               <button
                 key={s.id}
                 type="button"
                 role="tab"
+                id={`shot-tab-${s.id}`}
+                aria-controls={`shot-panel-${s.id}`}
                 aria-selected={active === i}
+                tabIndex={active === i ? 0 : -1}
                 className="carousel-tab"
                 onClick={() => goTo(i)}
               >
@@ -185,17 +214,22 @@ export default function ShotCarousel() {
                 <span>{s.label}</span>
               </button>
             ))}
+            <span
+              className="tab-indicator"
+              aria-hidden="true"
+              style={{
+                transform: `translateX(${indicator.x}px) scaleX(${indicator.w || 0})`,
+                opacity: indicator.ready ? 1 : 0,
+              }}
+            />
           </div>
           <div className="carousel-arrows">
-            <span className="carousel-counter" aria-live="polite">
-              {active + 1} / {slides.length}
-            </span>
             <button
               type="button"
               className="icon-btn"
               aria-label="Previous screenshot"
-              disabled={active === 0}
-              onClick={() => goTo(active - 1)}
+              aria-disabled={active === 0}
+              onClick={() => { if (active > 0) goTo(active - 1); }}
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5" /></svg>
             </button>
@@ -203,8 +237,8 @@ export default function ShotCarousel() {
               type="button"
               className="icon-btn"
               aria-label="Next screenshot"
-              disabled={active === slides.length - 1}
-              onClick={() => goTo(active + 1)}
+              aria-disabled={active === slides.length - 1}
+              onClick={() => { if (active < slides.length - 1) goTo(active + 1); }}
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
             </button>
@@ -215,16 +249,17 @@ export default function ShotCarousel() {
       <div className="stage-wrap">
         <div className="carousel-stage">
           <div className="carousel-parallax-bg" ref={bgRef} aria-hidden="true" />
-          <div
-            className="carousel-track"
-            ref={trackRef}
-            tabIndex={0}
-            role="region"
-            aria-roledescription="carousel"
-            aria-label="Symphony v0.0.18 real screenshots"
-          >
-            {slides.map((s) => (
-              <div className="carousel-slide" key={s.id}>
+          <div className="carousel-track" ref={trackRef}>
+            {slides.map((s, i) => (
+              <div
+                className="carousel-slide"
+                key={s.id}
+                role="tabpanel"
+                id={`shot-panel-${s.id}`}
+                aria-labelledby={`shot-tab-${s.id}`}
+                tabIndex={active === i ? 0 : -1}
+                inert={active === i ? undefined : true}
+              >
                 <div className="window float-window">
                   <div className="chrome">
                     <div className="dots" aria-hidden="true"><i /><i /><i /></div>
@@ -257,13 +292,14 @@ export default function ShotCarousel() {
 
       <div className="wrap">
         <div className="carousel-caption-bar">
-          <p>
-            <strong>{current.title}</strong>
-            <span>{current.caption}</span>
-          </p>
-          <span className="carousel-caption-hint">← / → keys to navigate</span>
+          <p>{current.caption}</p>
+          <span className="carousel-hint" aria-hidden="true">
+            <kbd className="kbd" data-pressed={pressed === 'left' ? 'true' : 'false'}>←</kbd>
+            <kbd className="kbd" data-pressed={pressed === 'right' ? 'true' : 'false'}>→</kbd>
+          </span>
         </div>
       </div>
+      <p className="sr-only" aria-live="polite">{announce}</p>
     </div>
   );
 }
