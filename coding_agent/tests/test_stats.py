@@ -382,6 +382,46 @@ def test_readonly_stats_does_not_interrupt_persistence_and_reconciles(tmp_path: 
     assert compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1)).total_tokens == 8_000
 
 
+def test_reconciles_missed_session_even_after_another_session_updates_stats(tmp_path: Path) -> None:
+    sessions_root = tmp_path / "sessions"
+    stats_dir = tmp_path / "stats-home"
+    stats_dir.mkdir()
+    target = stats_dir / "stats.json"
+    store_a = JsonlPersistence(sessions_root, stats_file=target, stats_roots=(sessions_root,))
+    store_b = JsonlPersistence(sessions_root, stats_file=target, stats_roots=(sessions_root,))
+    ts = datetime(2026, 5, 2, 15, 0, tzinfo=timezone.utc).timestamp()
+
+    async def _append(store: JsonlPersistence, session_id: str, seq: int, tokens: int) -> None:
+        await store.append_event(
+            event_type="usage",
+            payload={
+                "session_id": session_id,
+                "run_id": "r1",
+                "seq": seq,
+                "total_tokens": tokens,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts,
+            },
+        )
+
+    asyncio.run(_append(store_a, "sess-a", 1, 2_000))
+    stats_dir.chmod(0o555)
+    try:
+        asyncio.run(_append(store_a, "sess-a", 2, 3_000))
+    finally:
+        stats_dir.chmod(0o755)
+
+    asyncio.run(_append(store_b, "sess-b", 1, 4_000))
+
+    stats = compute_year_stats(
+        ensure_stats(target, session_roots=(sessions_root,)),
+        year=2026,
+        today=date(2026, 6, 1),
+    )
+    assert stats.total_tokens == 9_000
+    assert stats.sessions == 2
+
+
 def test_render_stats_view_handles_year_9999_without_overflow() -> None:
     stats = compute_year_stats({}, year=9999, today=date(2026, 6, 1))
     buf = StringIO()

@@ -83,6 +83,7 @@ def record_usage(
     ts: float | int | None = None,
     event_session_id: str = "",
     event_key: tuple[str, int] | None = None,
+    journal_path: Path | None = None,
     session_roots: Sequence[Path] | None = None,
     reconcile: bool = False,
 ) -> None:
@@ -102,22 +103,25 @@ def record_usage(
     with _locked(target):
         existed = target.is_file()
         if existed:
-            stats_mtime_ns = _mtime_ns(target)
             raw = _read_raw(target)
             if reconcile and roots:
                 for root in roots:
-                    _scan_session_root(raw, root, since_mtime_ns=stats_mtime_ns)
+                    _scan_session_root(raw, root)
         else:
             raw = _empty_payload()
             for root in roots:
                 _scan_session_root(raw, root)
         if dedupe_session and event_key is not None and _already_recorded(raw, dedupe_session, event_key):
+            if journal_path is not None:
+                _record_journal_size(raw, dedupe_session, journal_path)
             if not existed or reconcile:
                 _write_raw(target, raw)
             return
         _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session, clean_model)
         if dedupe_session and event_key is not None:
             _set_last_key(raw, dedupe_session, event_key)
+        if dedupe_session and journal_path is not None:
+            _record_journal_size(raw, dedupe_session, journal_path)
         _write_raw(target, raw)
 
 
@@ -199,11 +203,10 @@ def _ensure_stats_unlocked(
     persist: bool,
 ) -> dict[date, DayStats]:
     existed = target.is_file()
-    stats_mtime_ns = _mtime_ns(target) if existed else None
     raw = _read_raw(target) if existed else _empty_payload()
     changed = False
     for root in roots:
-        if _scan_session_root(raw, root, since_mtime_ns=stats_mtime_ns):
+        if _scan_session_root(raw, root):
             changed = True
     if persist and (changed or (not existed and raw["days"])):
         try:
@@ -213,15 +216,31 @@ def _ensure_stats_unlocked(
     return _parse_days(raw)
 
 
-def _mtime_ns(path: Path) -> int | None:
-    try:
-        return path.stat().st_mtime_ns
-    except OSError:
-        return None
-
-
 def _empty_payload() -> dict[str, Any]:
-    return {"version": STATS_VERSION, "days": {}, "last_keys": {}}
+    return {"version": STATS_VERSION, "days": {}, "last_keys": {}, "journal_offsets": {}}
+
+
+def _journal_offset(payload: Mapping[str, Any], session_id: str) -> int:
+    offsets = payload.get("journal_offsets")
+    if not isinstance(offsets, Mapping):
+        return 0
+    raw_value = offsets.get(session_id)
+    return max(0, int(raw_value)) if isinstance(raw_value, int) else 0
+
+
+def _set_journal_offset(payload: dict[str, Any], session_id: str, offset: int) -> None:
+    offsets = payload.setdefault("journal_offsets", {})
+    if isinstance(offsets, dict):
+        offsets[session_id] = max(0, int(offset))
+
+
+def _record_journal_size(payload: dict[str, Any], session_id: str, journal_path: Path) -> None:
+    try:
+        size = journal_path.stat().st_size
+    except OSError:
+        return
+    if size > _journal_offset(payload, session_id):
+        _set_journal_offset(payload, session_id, size)
 
 
 def _stored_last_key(payload: Mapping[str, Any], session_id: str) -> tuple[str, int] | None:
@@ -280,7 +299,18 @@ def _read_raw(path: Path) -> dict[str, Any]:
         return _empty_payload()
     raw_keys = loaded.get("last_keys")
     last_keys = dict(raw_keys) if isinstance(raw_keys, dict) else {}
-    return {"version": STATS_VERSION, "days": dict(days), "last_keys": last_keys}
+    raw_offsets = loaded.get("journal_offsets")
+    journal_offsets = (
+        {str(k): max(0, int(v)) for k, v in raw_offsets.items() if isinstance(k, str) and isinstance(v, int)}
+        if isinstance(raw_offsets, dict)
+        else {}
+    )
+    return {
+        "version": STATS_VERSION,
+        "days": dict(days),
+        "last_keys": last_keys,
+        "journal_offsets": journal_offsets,
+    }
 
 
 def _write_raw(path: Path, payload: Mapping[str, Any]) -> None:
@@ -294,6 +324,9 @@ def _write_raw(path: Path, payload: Mapping[str, Any]) -> None:
     last_keys = payload.get("last_keys")
     if isinstance(last_keys, Mapping) and last_keys:
         out["last_keys"] = {key: last_keys[key] for key in sorted(last_keys)}
+    journal_offsets = payload.get("journal_offsets")
+    if isinstance(journal_offsets, Mapping) and journal_offsets:
+        out["journal_offsets"] = {key: journal_offsets[key] for key in sorted(journal_offsets)}
     body = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
     publish(path, body.encode("utf-8"))
 
@@ -388,12 +421,7 @@ def _longest_streak(sorted_days: Sequence[date]) -> int:
     return best
 
 
-def _scan_session_root(
-    payload: dict[str, Any],
-    root: Path,
-    *,
-    since_mtime_ns: int | None = None,
-) -> bool:
+def _scan_session_root(payload: dict[str, Any], root: Path) -> bool:
     if not root.is_dir():
         return False
     try:
@@ -405,23 +433,37 @@ def _scan_session_root(
         events_file = entry / "events.jsonl"
         if not events_file.is_file():
             continue
-        if since_mtime_ns is not None:
-            file_mtime_ns = _mtime_ns(events_file)
-            if file_mtime_ns is None or file_mtime_ns <= since_mtime_ns:
-                continue
         if _scan_events_file(payload, events_file, entry.name):
             changed = True
     return changed
 
 
 def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: str) -> bool:
+    try:
+        file_size = path.stat().st_size
+    except OSError:
+        return False
+    saved_offset = _journal_offset(payload, fallback_session_id)
+    if saved_offset > 0 and file_size <= saved_offset:
+        return False
+    start_offset = saved_offset if 0 < saved_offset < file_size else 0
     seen_keys: set[tuple[str, int]] = set()
     markers: dict[str, tuple[str, int] | None] = {}
     past_marker: dict[str, bool] = {}
     changed = False
+    end_offset = start_offset
     try:
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
+        with path.open("rb") as handle:
+            if start_offset:
+                handle.seek(start_offset)
+            while True:
+                raw_line = handle.readline()
+                if not raw_line:
+                    break
+                if not raw_line.endswith(b"\n"):
+                    break
+                end_offset = handle.tell()
+                line = raw_line.decode("utf-8", errors="replace")
                 if not line.strip():
                     continue
                 try:
@@ -449,13 +491,16 @@ def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: 
                 session_id = "" if is_child else event_session
                 if tokens == 0 and not session_id:
                     continue
-                if event_session not in markers:
-                    stored = _stored_last_key(payload, event_session)
-                    markers[event_session] = stored
-                    past_marker[event_session] = stored is None
-                if not past_marker[event_session]:
-                    if dedupe_key is not None and dedupe_key == markers[event_session]:
-                        past_marker[event_session] = True
+                if start_offset == 0:
+                    if event_session not in markers:
+                        stored = _stored_last_key(payload, event_session)
+                        markers[event_session] = stored
+                        past_marker[event_session] = stored is None
+                    if not past_marker[event_session]:
+                        if dedupe_key is not None and dedupe_key == markers[event_session]:
+                            past_marker[event_session] = True
+                        continue
+                elif dedupe_key is not None and _already_recorded(payload, event_session, dedupe_key):
                     continue
                 raw_model = event_payload.get("model_id")
                 model_id = raw_model.strip() if isinstance(raw_model, str) else ""
@@ -467,4 +512,7 @@ def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: 
                 changed = True
     except OSError:
         return changed
+    if end_offset > saved_offset:
+        _set_journal_offset(payload, fallback_session_id, end_offset)
+        changed = True
     return changed

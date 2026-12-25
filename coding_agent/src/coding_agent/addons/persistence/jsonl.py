@@ -465,6 +465,7 @@ class JsonlPersistence:
                             ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
                             event_session_id=session_id,
                             event_key=key,
+                            journal_path=session.events.path,
                             session_roots=self.stats_roots,
                             reconcile=self._stats_dirty,
                         )
