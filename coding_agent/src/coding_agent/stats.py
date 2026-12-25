@@ -81,6 +81,9 @@ def record_usage(
     model_id: str = "",
     day: date | None = None,
     ts: float | int | None = None,
+    event_session_id: str = "",
+    event_key: tuple[str, int] | None = None,
+    session_roots: Sequence[Path] | None = None,
 ) -> None:
     clean_tokens = max(0, int(tokens))
     clean_session = session_id.strip()
@@ -89,9 +92,26 @@ def record_usage(
         return
     target = stats_path() if path is None else path
     resolved_day = day if day is not None else _day_from_ts(ts)
+    dedupe_session = event_session_id.strip() or clean_session
+    roots = (
+        default_session_roots()
+        if session_roots is None and path is None
+        else tuple(session_roots or ())
+    )
     with _locked(target):
-        raw = _read_raw(target)
+        if target.is_file():
+            raw = _read_raw(target)
+        else:
+            raw = _empty_payload()
+            for root in roots:
+                _scan_session_root(raw, root)
+        if dedupe_session and event_key is not None and _already_recorded(raw, dedupe_session, event_key):
+            if not target.is_file():
+                _write_raw(target, raw)
+            return
         _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session, clean_model)
+        if dedupe_session and event_key is not None:
+            _set_last_key(raw, dedupe_session, event_key)
         _write_raw(target, raw)
 
 
@@ -173,7 +193,21 @@ def compute_year_stats(
 
 
 def _empty_payload() -> dict[str, Any]:
-    return {"version": STATS_VERSION, "days": {}}
+    return {"version": STATS_VERSION, "days": {}, "last_keys": {}}
+
+
+def _already_recorded(payload: Mapping[str, Any], session_id: str, key: tuple[str, int]) -> bool:
+    last_keys = payload.get("last_keys")
+    if not isinstance(last_keys, Mapping):
+        return False
+    stored = last_keys.get(session_id)
+    return isinstance(stored, list) and len(stored) == 2 and stored[0] == key[0] and stored[1] == key[1]
+
+
+def _set_last_key(payload: dict[str, Any], session_id: str, key: tuple[str, int]) -> None:
+    last_keys = payload.setdefault("last_keys", {})
+    if isinstance(last_keys, dict):
+        last_keys[session_id] = [key[0], key[1]]
 
 
 def _day_from_ts(ts: float | int | None) -> date:
@@ -210,7 +244,9 @@ def _read_raw(path: Path) -> dict[str, Any]:
     days = loaded.get("days")
     if not isinstance(days, dict):
         return _empty_payload()
-    return {"version": STATS_VERSION, "days": dict(days)}
+    raw_keys = loaded.get("last_keys")
+    last_keys = dict(raw_keys) if isinstance(raw_keys, dict) else {}
+    return {"version": STATS_VERSION, "days": dict(days), "last_keys": last_keys}
 
 
 def _write_raw(path: Path, payload: Mapping[str, Any]) -> None:
@@ -220,11 +256,11 @@ def _write_raw(path: Path, payload: Mapping[str, Any]) -> None:
         if isinstance(days, Mapping)
         else {}
     )
-    body = json.dumps(
-        {"version": STATS_VERSION, "days": ordered_days},
-        indent=2,
-        ensure_ascii=False,
-    ) + "\n"
+    out: dict[str, Any] = {"version": STATS_VERSION, "days": ordered_days}
+    last_keys = payload.get("last_keys")
+    if isinstance(last_keys, Mapping) and last_keys:
+        out["last_keys"] = {key: last_keys[key] for key in sorted(last_keys)}
+    body = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
     publish(path, body.encode("utf-8"))
 
 
@@ -333,41 +369,43 @@ def _scan_session_root(payload: dict[str, Any], root: Path) -> None:
 
 
 def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: str) -> None:
+    seen_keys: set[tuple[str, int]] = set()
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "usage":
+                    continue
+                event_payload = record.get("payload")
+                if not isinstance(event_payload, Mapping):
+                    continue
+                run_id = event_payload.get("run_id")
+                seq = event_payload.get("seq")
+                dedupe_key: tuple[str, int] | None = None
+                if isinstance(run_id, str) and run_id and isinstance(seq, int):
+                    dedupe_key = (run_id, seq)
+                    if dedupe_key in seen_keys:
+                        continue
+                    seen_keys.add(dedupe_key)
+                raw_tokens = event_payload.get("total_tokens")
+                tokens = max(0, int(raw_tokens)) if isinstance(raw_tokens, (int, float)) else 0
+                is_child = bool(event_payload.get("parent_id"))
+                raw_session = event_payload.get("session_id")
+                event_session = raw_session if isinstance(raw_session, str) and raw_session else fallback_session_id
+                session_id = "" if is_child else event_session
+                if tokens == 0 and not session_id:
+                    continue
+                raw_model = event_payload.get("model_id")
+                model_id = raw_model.strip() if isinstance(raw_model, str) else ""
+                ts = event_payload.get("ts")
+                day_key = _day_from_ts(ts if isinstance(ts, (int, float)) else None).isoformat()
+                _merge_entry(payload, day_key, tokens, session_id, model_id)
+                if event_session and dedupe_key is not None:
+                    _set_last_key(payload, event_session, dedupe_key)
     except OSError:
         return
-    seen_keys: set[tuple[str, int]] = set()
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(record, dict) or record.get("type") != "usage":
-            continue
-        event_payload = record.get("payload")
-        if not isinstance(event_payload, Mapping):
-            continue
-        run_id = event_payload.get("run_id")
-        seq = event_payload.get("seq")
-        if isinstance(run_id, str) and run_id and isinstance(seq, int):
-            dedupe_key = (run_id, seq)
-            if dedupe_key in seen_keys:
-                continue
-            seen_keys.add(dedupe_key)
-        raw_tokens = event_payload.get("total_tokens")
-        tokens = max(0, int(raw_tokens)) if isinstance(raw_tokens, (int, float)) else 0
-        is_child = bool(event_payload.get("parent_id"))
-        raw_session = event_payload.get("session_id")
-        session_id = "" if is_child else (
-            raw_session if isinstance(raw_session, str) and raw_session else fallback_session_id
-        )
-        if tokens == 0 and not session_id:
-            continue
-        raw_model = event_payload.get("model_id")
-        model_id = raw_model.strip() if isinstance(raw_model, str) else ""
-        ts = event_payload.get("ts")
-        day_key = _day_from_ts(ts if isinstance(ts, (int, float)) else None).isoformat()
-        _merge_entry(payload, day_key, tokens, session_id, model_id)

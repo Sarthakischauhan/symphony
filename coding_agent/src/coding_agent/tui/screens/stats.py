@@ -214,16 +214,20 @@ def render_heatmap(stats: YearStats, *, width: int, colors: Mapping[str, str]) -
     shades = heatmap_palette(colors)
     max_tokens = max(stats.daily_tokens.values(), default=0)
 
+    first_ordinal = first_day.toordinal()
+    last_ordinal = last_day.toordinal()
+    start_ordinal = start_monday.toordinal()
     lines: list[Text] = [Text("".join(header_chars).rstrip(), style=subtext, no_wrap=True)]
     for weekday in range(7):
         row = Text(no_wrap=True)
         row.append(f"{_DAY_LABELS[weekday]}  ", style=subtext)
         for week in range(weeks):
-            cell_day = start_monday + timedelta(days=week * 7 + weekday)
+            cell_ordinal = start_ordinal + week * 7 + weekday
             pad = " " if step == 2 else ""
-            if cell_day.year != stats.year:
+            if cell_ordinal < first_ordinal or cell_ordinal > last_ordinal:
                 row.append(" " * step)
                 continue
+            cell_day = date.fromordinal(cell_ordinal)
             tokens = stats.daily_tokens.get(cell_day, 0)
             level = heatmap_level(tokens, max_tokens)
             if level == 0:

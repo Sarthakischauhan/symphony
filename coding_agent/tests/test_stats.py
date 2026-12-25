@@ -244,6 +244,98 @@ def test_heatmap_palette_honors_theme_colors() -> None:
     assert ansi_shades[-1] == ansi["accent"]
 
 
+def test_first_recorded_usage_backfills_historical_sessions_without_double_counting(tmp_path: Path) -> None:
+    sessions_root = tmp_path / "sessions"
+    old_session = sessions_root / "old-sess"
+    old_session.mkdir(parents=True)
+    old_ts = datetime(2026, 2, 1, 10, 0, tzinfo=timezone.utc).timestamp()
+    (old_session / "events.jsonl").write_text(
+        json.dumps({
+            "type": "usage",
+            "payload": {
+                "session_id": "old-sess",
+                "run_id": "r-old",
+                "seq": 1,
+                "total_tokens": 3_000,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": old_ts,
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    target = tmp_path / "stats.json"
+    store = JsonlPersistence(sessions_root, stats_file=target, stats_roots=(sessions_root,))
+    new_ts = datetime(2026, 5, 2, 15, 0, tzinfo=timezone.utc).timestamp()
+
+    async def _run() -> None:
+        await store.append_event(
+            event_type="usage",
+            payload={
+                "session_id": "new-sess",
+                "run_id": "r-new",
+                "seq": 1,
+                "total_tokens": 2_000,
+                "model_id": "anthropic:claude-sonnet-4-6",
+                "ts": new_ts,
+            },
+        )
+
+    asyncio.run(_run())
+
+    stats = compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1))
+    assert stats.total_tokens == 5_000
+    assert stats.sessions == 2
+    assert stats.active_days == 2
+
+
+def test_concurrent_backfill_and_record_usage_does_not_double_count(tmp_path: Path) -> None:
+    sessions_root = tmp_path / "sessions"
+    live_session = sessions_root / "live-sess"
+    live_session.mkdir(parents=True)
+    ts = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc).timestamp()
+    (live_session / "events.jsonl").write_text(
+        json.dumps({
+            "type": "usage",
+            "payload": {
+                "session_id": "live-sess",
+                "run_id": "r1",
+                "seq": 7,
+                "total_tokens": 4_500,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts,
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    target = tmp_path / "stats.json"
+    ensure_stats(target, session_roots=(sessions_root,))
+    record_usage(
+        target,
+        tokens=4_500,
+        session_id="live-sess",
+        model_id="openai:gpt-5.6-luna",
+        ts=ts,
+        event_session_id="live-sess",
+        event_key=("r1", 7),
+        session_roots=(sessions_root,),
+    )
+
+    stats = compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1))
+    assert stats.total_tokens == 4_500
+    assert stats.sessions == 1
+
+
+def test_render_stats_view_handles_year_9999_without_overflow() -> None:
+    stats = compute_year_stats({}, year=9999, today=date(2026, 6, 1))
+    buf = StringIO()
+    console = Console(file=buf, width=116, force_terminal=False)
+    console.print(render_stats_view(stats, width=116))
+    rendered = buf.getvalue()
+    assert "Jan – Dec 9999" in rendered
+
+
 def test_stats_command_in_catalog() -> None:
     matched = [cmd.name for cmd in command_matches("/st")]
     assert "stats" in matched

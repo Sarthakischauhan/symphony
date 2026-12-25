@@ -210,10 +210,17 @@ class _Session:
 class JsonlPersistence:
     """The coding agent's ``Persistence``: conversations, checkpoints and the event journal."""
 
-    def __init__(self, root: str | Path, *, stats_file: Path | None = None) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        stats_file: Path | None = None,
+        stats_roots: tuple[Path, ...] | None = None,
+    ) -> None:
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
+        self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
         self._held: Dict[str, list[int]] = {}
@@ -452,6 +459,9 @@ class JsonlPersistence:
                         session_id="" if payload.get("parent_id") else session_id,
                         model_id=str(payload.get("model_id") or ""),
                         ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
+                        event_session_id=session_id,
+                        event_key=key,
+                        session_roots=self.stats_roots,
                     )
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:
