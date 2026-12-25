@@ -7,12 +7,27 @@ const repo = 'https://github.com/Sarthakischauhan/symphony';
 const security = `${repo}/blob/main/SECURITY.md`;
 const benchDoc = `${repo}/blob/main/bench/README.md`;
 
-const navItems = [
-  ['01', 'Demo', '#demo'],
-  ['02', 'Showcase', '#showcase'],
-  ['03', 'Architecture', '#architecture'],
-  ['04', 'Benchmarks', '#benchmarks'],
-  ['05', 'Install', '#install'],
+const timelineSteps = [
+  {
+    icon: 'prompt',
+    title: 'Prompt & context',
+    desc: 'Load AGENTS.md, link threads with #, or trigger /<skill>.',
+  },
+  {
+    icon: 'cpu',
+    title: 'Plan & tool calls',
+    desc: 'Batch reads in Monty Code Mode and query MCP servers.',
+  },
+  {
+    icon: 'shield',
+    title: 'Diff & human approval',
+    desc: 'Pause before shell commands, overwrites, or MCP tool calls.',
+  },
+  {
+    icon: 'check',
+    title: 'Tests & browser verify',
+    desc: 'Run pytest or exercise local flows in headless Chromium.',
+  },
 ];
 
 const badges = [
@@ -26,8 +41,14 @@ const badges = [
   ['ACP & Headless CI', 'term'],
 ];
 
-function CapIcon({ kind }) {
+function Icon({ kind }) {
   switch (kind) {
+    case 'prompt':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2.5 4.5 6 8l-3.5 3.5M7.5 11.5h6" /></svg>;
+    case 'check':
+      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="m5.5 8.2 1.7 1.7 3.3-3.6" /></svg>;
+    case 'arrow':
+      return <svg className="arch-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" /></svg>;
     case 'layers':
       return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2 14 5.5 8 9 2 5.5 8 2ZM2 8.5 8 12l6-3.5M2 11.5 8 15l6-3.5" /></svg>;
     case 'key':
@@ -52,273 +73,265 @@ export default function Page() {
     <>
       <a className="skip-link" href="#main-content">Skip to content</a>
 
-      <div className="shell">
-        <aside className="rail" aria-label="Section index">
-          <div>
-            <a className="rail-brand" href="#top">
-              <img src={`${basePath}/symphony-logo.svg`} width="1686" height="268" alt="Symphony" />
-            </a>
-            <nav className="rail-nav" aria-label="On this page">
-              {navItems.map(([idx, label, href]) => (
-                <a key={href} href={href}>
-                  <span className="idx">{idx}</span>
-                  <span>{label}</span>
-                </a>
-              ))}
-            </nav>
+      <header className="site-header">
+        <div className="wrap site-header-inner">
+          <a className="brand" href="#top">
+            <img src={`${basePath}/symphony-logo.svg`} width="1686" height="268" alt="Symphony" />
+          </a>
+          <nav className="navlinks" aria-label="Main">
+            <a className="nav-anchor" href="#workflow">Workflow</a>
+            <a className="nav-anchor" href="#showcase">Showcase</a>
+            <a className="nav-anchor" href="#architecture">Architecture</a>
+            <a className="nav-anchor" href="#benchmarks">Benchmarks</a>
+            <a href={`${basePath}/docs/`}>Docs</a>
+            <a href={`${basePath}/changelog/`}>Changelog</a>
+          </nav>
+          <div className="header-actions">
+            <GitHubLink href={repo} />
+            <ThemeToggle />
           </div>
-          <div className="rail-foot">
-            <div className="rail-links">
-              <a href={`${basePath}/docs/`}>Docs</a>
-              <a href={`${basePath}/changelog/`}>Changelog</a>
-              <a href={security}>Security</a>
-            </div>
-            <div className="rail-actions">
-              <GitHubLink href={repo} />
-              <ThemeToggle />
-            </div>
-          </div>
-        </aside>
-
-        <div className="content" id="top">
-          <header className="mobile-bar">
-            <a className="rail-brand" href="#top">
-              <img src={`${basePath}/symphony-logo.svg`} width="1686" height="268" alt="Symphony" />
-            </a>
-            <div className="mobile-actions">
-              <a className="nav-text" href={`${basePath}/docs/`}>Docs</a>
-              <a className="nav-text" href={`${basePath}/changelog/`}>Changelog</a>
-              <GitHubLink href={repo} />
-              <ThemeToggle />
-            </div>
-          </header>
-
-          <div className="topbar">
-            <a className="release-banner" href={`${basePath}/changelog/`}>
-              <span className="release-tag">v0.0.18</span>
-              <span>Symphony Web, MCP servers, Monty Code Mode &amp; effort slider</span>
-            </a>
-            <div className="topbar-actions">
-              <a className="pill ghost" href={`${basePath}/docs/`}>Docs</a>
-              <GitHubLink href={repo} />
-              <ThemeToggle />
-            </div>
-          </div>
-
-          <main id="main-content">
-            <section className="hero" id="demo">
-              <h1>An open-source Python coding agent.</h1>
-              <p className="hero-lede">
-                Terminal, browser, or CI. Any model or subscription. You approve every action.
-              </p>
-              <div className="hero-actions">
-                <CopyInstall />
-                <a className="pill" href="#install">Install</a>
-                <a className="pill ghost" href={`${basePath}/docs/`}>Docs</a>
-              </div>
-              <HeroDemo />
-            </section>
-
-            <section className="band" id="showcase">
-              <p className="band-kicker">
-                <CapIcon kind="globe" />
-                <span>Real v0.0.18 Screenshots</span>
-              </p>
-              <h2>Terminal TUI and local browser cockpit.</h2>
-              <p className="band-sub">
-                Shared sessions, split diffs, MCP servers, Monty Code Mode, and live effort controls.
-              </p>
-              <ShotCarousel />
-            </section>
-
-            <section className="band" id="architecture">
-              <p className="band-kicker">
-                <CapIcon kind="layers" />
-                <span>Architecture &amp; SDK</span>
-              </p>
-              <h2>Four decoupled Python packages.</h2>
-              <p className="band-sub">
-                Strict one-way dependency flow enforced in CI: <code>core_ai</code> → <code>core_harness</code> → products.
-              </p>
-
-              <div className="arch-flow">
-                <a className="arch-node" href={`${basePath}/docs/core-ai/`}>
-                  <div className="arch-node-top"><CapIcon kind="key" /><span className="arch-step">01</span></div>
-                  <strong>core_ai</strong>
-                  <span>Streaming providers, pooling, cache accounting, OAuth.</span>
-                </a>
-                <a className="arch-node" href={`${basePath}/docs/core-harness/`}>
-                  <div className="arch-node-top"><CapIcon kind="cpu" /><span className="arch-step">02</span></div>
-                  <strong>core_harness</strong>
-                  <span>Tool runner, subagents, compaction, hooks, events.</span>
-                </a>
-                <a className="arch-node" href={`${basePath}/docs/user-guide/`}>
-                  <div className="arch-node-top"><CapIcon kind="term" /><span className="arch-step">03</span></div>
-                  <strong>coding_agent</strong>
-                  <span>TUI, Symphony Web, MCP client, Monty, ACP.</span>
-                </a>
-                <a className="arch-node" href={`${basePath}/docs/core-server/`}>
-                  <div className="arch-node-top"><CapIcon kind="globe" /><span className="arch-step">04</span></div>
-                  <strong>core_server</strong>
-                  <span>Harness runs and typed event streams over HTTP/SSE.</span>
-                </a>
-              </div>
-
-              <div className="code-panel">
-                <div className="code-header">
-                  <span>minimal_agent.py</span>
-                  <span>Python · symphony-harness</span>
-                </div>
-                <pre><code>
-                  <span className="tok-kw">import</span> asyncio{'\n'}
-                  <span className="tok-kw">from</span> core_ai <span className="tok-kw">import</span> build_default_registry, default_model_id{'\n'}
-                  <span className="tok-kw">from</span> core_harness <span className="tok-kw">import</span> CoreHarness, HarnessConfig, Tool{'\n\n'}
-                  <span className="tok-kw">def</span> <span className="tok-fn">read_text</span>(path: <span className="tok-val">str</span>) -&gt; <span className="tok-val">str</span>:{'\n'}
-                  {'    '}<span className="tok-str">&quot;&quot;&quot;Read a UTF-8 text file.&quot;&quot;&quot;</span>{'\n'}
-                  {'    '}<span className="tok-kw">with</span> <span className="tok-fn">open</span>(path, encoding=<span className="tok-str">&quot;utf-8&quot;</span>) <span className="tok-kw">as</span> f:{'\n'}
-                  {'        '}<span className="tok-kw">return</span> f.<span className="tok-fn">read</span>(){'\n\n'}
-                  <span className="tok-kw">async def</span> <span className="tok-fn">main</span>() -&gt; <span className="tok-val">None</span>:{'\n'}
-                  {'    '}registry = <span className="tok-fn">build_default_registry</span>(){'\n'}
-                  {'    '}harness = <span className="tok-fn">CoreHarness</span>({'\n'}
-                  {'        '}registry=registry,{'\n'}
-                  {'        '}model_id=<span className="tok-fn">default_model_id</span>(registry),{'\n'}
-                  {'        '}config=<span className="tok-fn">HarnessConfig</span>(),{'\n'}
-                  {'        '}tools=[<span className="tok-fn">Tool</span>(read_text)],{'\n'}
-                  {'    '}){'\n'}
-                  {'    '}result = <span className="tok-kw">await</span> harness.<span className="tok-fn">run</span>(<span className="tok-str">&quot;Summarize README.md&quot;</span>){'\n'}
-                  {'    '}<span className="tok-fn">print</span>(result.output_text){'\n\n'}
-                  asyncio.<span className="tok-fn">run</span>(<span className="tok-fn">main</span>())
-                </code></pre>
-              </div>
-            </section>
-
-            <section className="band" id="benchmarks">
-              <p className="band-kicker">
-                <CapIcon kind="cpu" />
-                <span>Verified Benchmarks</span>
-              </p>
-              <h2>Monty Code Mode vs QuickJS.</h2>
-              <p className="band-sub">
-                <code>bench/codemode.py</code> · Linux · Python&nbsp;3.11.18 · 50 timed runs per engine.
-              </p>
-
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Workload</th>
-                      <th className="num">Monty p50</th>
-                      <th className="num">QuickJS p50</th>
-                      <th className="num">Monty p95</th>
-                      <th className="num">Speedup</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Constant expression</td>
-                      <td className="num hl">5.04 ms</td>
-                      <td className="num">43.76 ms</td>
-                      <td className="num">13.99 ms</td>
-                      <td className="num hl">8.7×</td>
-                    </tr>
-                    <tr>
-                      <td>Sum 10,000 squares</td>
-                      <td className="num hl">7.80 ms</td>
-                      <td className="num">43.12 ms</td>
-                      <td className="num">20.90 ms</td>
-                      <td className="num hl">5.5×</td>
-                    </tr>
-                    <tr>
-                      <td>One 16&nbsp;KB file read</td>
-                      <td className="num hl">7.12 ms</td>
-                      <td className="num">45.84 ms</td>
-                      <td className="num">17.49 ms</td>
-                      <td className="num hl">6.4×</td>
-                    </tr>
-                    <tr>
-                      <td>12 serial file reads</td>
-                      <td className="num hl">26.35 ms</td>
-                      <td className="num">58.71 ms</td>
-                      <td className="num">48.39 ms</td>
-                      <td className="num hl">2.2×</td>
-                    </tr>
-                    <tr>
-                      <td>12 parallel file reads</td>
-                      <td className="num hl">24.54 ms</td>
-                      <td className="num">59.40 ms</td>
-                      <td className="num">48.76 ms</td>
-                      <td className="num hl">2.4×</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <p className="bench-note">
-                Peak sampled child RSS: <strong>13.04&nbsp;MiB</strong> (Monty) vs 14.64&nbsp;MiB (QuickJS). <a href={benchDoc}>Reproduce via bench/README.md</a>.
-              </p>
-            </section>
-
-            <section className="band" id="install">
-              <p className="band-kicker">
-                <CapIcon kind="term" />
-                <span>Install &amp; Run</span>
-              </p>
-              <h2>One command on macOS and Linux.</h2>
-              <p className="band-sub">
-                Python&nbsp;3.11+. No sudo required.
-              </p>
-
-              <div style={{ marginTop: 18 }}>
-                <CopyInstall full />
-              </div>
-
-              <div className="install-grid">
-                <div className="install-box">
-                  <div className="install-box-head"><CapIcon kind="layers" /><span>Package Managers</span></div>
-                  <pre><code>
-                    <span className="tok-fn">pip</span> <span className="tok-kw">install</span> <span className="tok-str">symphony-code</span>{'\n'}
-                    <span className="tok-fn">uv</span> <span className="tok-kw">tool install</span> <span className="tok-str">symphony-code</span>
-                  </code></pre>
-                </div>
-                <div className="install-box">
-                  <div className="install-box-head"><CapIcon kind="term" /><span>Interactive</span></div>
-                  <pre><code>
-                    <span className="tok-fn">symphony</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>{'\n'}
-                    <span className="tok-fn">symphony</span> <span className="tok-kw">web</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>
-                  </code></pre>
-                </div>
-                <div className="install-box">
-                  <div className="install-box-head"><CapIcon kind="shield" /><span>CI &amp; Editors</span></div>
-                  <pre><code>
-                    <span className="tok-fn">symphony</span> <span className="tok-kw">run</span> <span className="tok-val">--unattended</span>{'\n'}
-                    <span className="tok-fn">symphony</span> <span className="tok-kw">acp</span>
-                  </code></pre>
-                </div>
-              </div>
-
-              <div className="badge-strip" aria-label="Core capabilities">
-                {badges.map(([label, kind]) => (
-                  <div className="cap-badge" key={label}>
-                    <CapIcon kind={kind} />
-                    <span>{label}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </main>
-
-          <footer className="site-footer">
-            <span>MIT License · Symphony</span>
-            <span>
-              <a href={repo}>GitHub</a> ·{' '}
-              <a href="https://pypi.org/project/symphony-code/">PyPI</a> ·{' '}
-              <a href={`${basePath}/docs/`}>Docs</a> ·{' '}
-              <a href={`${basePath}/changelog/`}>Changelog</a> ·{' '}
-              <a href={security}>Security</a>
-            </span>
-          </footer>
         </div>
-      </div>
+      </header>
+
+      <main id="main-content">
+        <section className="wrap hero" id="top">
+          <a className="release-pill" href={`${basePath}/changelog/`}>
+            <span className="release-tag">v0.0.18</span>
+            <span>Symphony Web, MCP servers, Monty Code Mode &amp; effort slider</span>
+          </a>
+          <h1>An open-source Python coding agent.</h1>
+          <p className="hero-lede">
+            Terminal, browser, or CI. Any model or subscription. You approve every action.
+          </p>
+          <div className="hero-actions">
+            <CopyInstall />
+            <a className="pill" href="#install">Install</a>
+            <a className="pill ghost" href={`${basePath}/docs/`}>Docs</a>
+          </div>
+          <HeroDemo />
+        </section>
+
+        <section className="wrap band" id="workflow">
+          <p className="band-kicker">
+            <Icon kind="shield" />
+            <span>Execution Loop</span>
+          </p>
+          <h2>Controlled from prompt to green tests.</h2>
+          <p className="band-sub">
+            Every run follows a checkpointed, human-approved loop across TUI, Web, and CI.
+          </p>
+
+          <ol className="timeline" aria-label="Symphony execution timeline">
+            {timelineSteps.map((step) => (
+              <li className="tl-step" key={step.title}>
+                <div className="tl-node"><Icon kind={step.icon} /></div>
+                <div className="tl-body">
+                  <strong>{step.title}</strong>
+                  <span>{step.desc}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="wrap band" id="showcase">
+          <p className="band-kicker">
+            <Icon kind="globe" />
+            <span>Real v0.0.18 Screenshots</span>
+          </p>
+          <h2>Terminal TUI and local browser cockpit.</h2>
+          <p className="band-sub">
+            Shared sessions, split diffs, MCP servers, Monty Code Mode, and live effort controls.
+          </p>
+          <ShotCarousel />
+        </section>
+
+        <section className="wrap band" id="architecture">
+          <p className="band-kicker">
+            <Icon kind="layers" />
+            <span>Architecture &amp; SDK</span>
+          </p>
+          <h2>Four decoupled Python packages.</h2>
+          <p className="band-sub">
+            Strict one-way dependency flow enforced in CI: <code>core_ai</code> → <code>core_harness</code> → products.
+          </p>
+
+          <div className="arch-flow">
+            <a className="arch-node" href={`${basePath}/docs/core-ai/`}>
+              <div className="arch-node-top"><Icon kind="key" /><Icon kind="arrow" /></div>
+              <strong>core_ai</strong>
+              <span>Streaming providers, pooling, cache accounting, OAuth.</span>
+            </a>
+            <a className="arch-node" href={`${basePath}/docs/core-harness/`}>
+              <div className="arch-node-top"><Icon kind="cpu" /><Icon kind="arrow" /></div>
+              <strong>core_harness</strong>
+              <span>Tool runner, subagents, compaction, hooks, events.</span>
+            </a>
+            <a className="arch-node" href={`${basePath}/docs/user-guide/`}>
+              <div className="arch-node-top"><Icon kind="term" /><Icon kind="arrow" /></div>
+              <strong>coding_agent</strong>
+              <span>TUI, Symphony Web, MCP client, Monty, ACP.</span>
+            </a>
+            <a className="arch-node" href={`${basePath}/docs/core-server/`}>
+              <div className="arch-node-top"><Icon kind="globe" /></div>
+              <strong>core_server</strong>
+              <span>Harness runs and typed event streams over HTTP/SSE.</span>
+            </a>
+          </div>
+
+          <div className="code-panel">
+            <div className="code-header">
+              <span>minimal_agent.py</span>
+              <span>Python · symphony-harness</span>
+            </div>
+            <pre><code>
+              <span className="tok-kw">import</span> asyncio{'\n'}
+              <span className="tok-kw">from</span> core_ai <span className="tok-kw">import</span> build_default_registry, default_model_id{'\n'}
+              <span className="tok-kw">from</span> core_harness <span className="tok-kw">import</span> CoreHarness, HarnessConfig, Tool{'\n\n'}
+              <span className="tok-kw">def</span> <span className="tok-fn">read_text</span>(path: <span className="tok-val">str</span>) -&gt; <span className="tok-val">str</span>:{'\n'}
+              {'    '}<span className="tok-str">&quot;&quot;&quot;Read a UTF-8 text file.&quot;&quot;&quot;</span>{'\n'}
+              {'    '}<span className="tok-kw">with</span> <span className="tok-fn">open</span>(path, encoding=<span className="tok-str">&quot;utf-8&quot;</span>) <span className="tok-kw">as</span> f:{'\n'}
+              {'        '}<span className="tok-kw">return</span> f.<span className="tok-fn">read</span>(){'\n\n'}
+              <span className="tok-kw">async def</span> <span className="tok-fn">main</span>() -&gt; <span className="tok-val">None</span>:{'\n'}
+              {'    '}registry = <span className="tok-fn">build_default_registry</span>(){'\n'}
+              {'    '}harness = <span className="tok-fn">CoreHarness</span>({'\n'}
+              {'        '}registry=registry,{'\n'}
+              {'        '}model_id=<span className="tok-fn">default_model_id</span>(registry),{'\n'}
+              {'        '}config=<span className="tok-fn">HarnessConfig</span>(),{'\n'}
+              {'        '}tools=[<span className="tok-fn">Tool</span>(read_text)],{'\n'}
+              {'    '}){'\n'}
+              {'    '}result = <span className="tok-kw">await</span> harness.<span className="tok-fn">run</span>(<span className="tok-str">&quot;Summarize README.md&quot;</span>){'\n'}
+              {'    '}<span className="tok-fn">print</span>(result.output_text){'\n\n'}
+              asyncio.<span className="tok-fn">run</span>(<span className="tok-fn">main</span>())
+            </code></pre>
+          </div>
+        </section>
+
+        <section className="wrap band" id="benchmarks">
+          <p className="band-kicker">
+            <Icon kind="cpu" />
+            <span>Verified Benchmarks</span>
+          </p>
+          <h2>Monty Code Mode vs QuickJS.</h2>
+          <p className="band-sub">
+            <code>bench/codemode.py</code> · Linux · Python&nbsp;3.11.18 · 50 timed runs per engine.
+          </p>
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Workload</th>
+                  <th className="num">Monty p50</th>
+                  <th className="num">QuickJS p50</th>
+                  <th className="num">Monty p95</th>
+                  <th className="num">Speedup</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Constant expression</td>
+                  <td className="num hl">5.04 ms</td>
+                  <td className="num">43.76 ms</td>
+                  <td className="num">13.99 ms</td>
+                  <td className="num hl">8.7×</td>
+                </tr>
+                <tr>
+                  <td>Sum 10,000 squares</td>
+                  <td className="num hl">7.80 ms</td>
+                  <td className="num">43.12 ms</td>
+                  <td className="num">20.90 ms</td>
+                  <td className="num hl">5.5×</td>
+                </tr>
+                <tr>
+                  <td>One 16&nbsp;KB file read</td>
+                  <td className="num hl">7.12 ms</td>
+                  <td className="num">45.84 ms</td>
+                  <td className="num">17.49 ms</td>
+                  <td className="num hl">6.4×</td>
+                </tr>
+                <tr>
+                  <td>12 serial file reads</td>
+                  <td className="num hl">26.35 ms</td>
+                  <td className="num">58.71 ms</td>
+                  <td className="num">48.39 ms</td>
+                  <td className="num hl">2.2×</td>
+                </tr>
+                <tr>
+                  <td>12 parallel file reads</td>
+                  <td className="num hl">24.54 ms</td>
+                  <td className="num">59.40 ms</td>
+                  <td className="num">48.76 ms</td>
+                  <td className="num hl">2.4×</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p className="bench-note">
+            Peak sampled child RSS: <strong>13.04&nbsp;MiB</strong> (Monty) vs 14.64&nbsp;MiB (QuickJS). <a href={benchDoc}>Reproduce via bench/README.md</a>.
+          </p>
+        </section>
+
+        <section className="wrap band" id="install">
+          <p className="band-kicker">
+            <Icon kind="term" />
+            <span>Install &amp; Run</span>
+          </p>
+          <h2>One command on macOS and Linux.</h2>
+          <p className="band-sub">
+            Python&nbsp;3.11+. No sudo required.
+          </p>
+
+          <div style={{ marginTop: 18 }}>
+            <CopyInstall full />
+          </div>
+
+          <div className="install-grid">
+            <div className="install-box">
+              <div className="install-box-head"><Icon kind="layers" /><span>Package Managers</span></div>
+              <pre><code>
+                <span className="tok-fn">pip</span> <span className="tok-kw">install</span> <span className="tok-str">symphony-code</span>{'\n'}
+                <span className="tok-fn">uv</span> <span className="tok-kw">tool install</span> <span className="tok-str">symphony-code</span>
+              </code></pre>
+            </div>
+            <div className="install-box">
+              <div className="install-box-head"><Icon kind="term" /><span>Interactive</span></div>
+              <pre><code>
+                <span className="tok-fn">symphony</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>{'\n'}
+                <span className="tok-fn">symphony</span> <span className="tok-kw">web</span> <span className="tok-val">--workspace</span> <span className="tok-str">.</span>
+              </code></pre>
+            </div>
+            <div className="install-box">
+              <div className="install-box-head"><Icon kind="shield" /><span>CI &amp; Editors</span></div>
+              <pre><code>
+                <span className="tok-fn">symphony</span> <span className="tok-kw">run</span> <span className="tok-val">--unattended</span>{'\n'}
+                <span className="tok-fn">symphony</span> <span className="tok-kw">acp</span>
+              </code></pre>
+            </div>
+          </div>
+
+          <div className="badge-strip" aria-label="Core capabilities">
+            {badges.map(([label, kind]) => (
+              <div className="cap-badge" key={label}>
+                <Icon kind={kind} />
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="wrap site-footer">
+        <span>MIT License · Symphony</span>
+        <span>
+          <a href={repo}>GitHub</a> ·{' '}
+          <a href="https://pypi.org/project/symphony-code/">PyPI</a> ·{' '}
+          <a href={`${basePath}/docs/`}>Docs</a> ·{' '}
+          <a href={`${basePath}/changelog/`}>Changelog</a> ·{' '}
+          <a href={security}>Security</a>
+        </span>
+      </footer>
     </>
   );
 }
