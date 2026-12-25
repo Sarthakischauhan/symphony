@@ -34,6 +34,10 @@ class Manifest:
     sha256: str
     size: int
 
+    @property
+    def archived(self) -> bool:
+        return bool(re.fullmatch(rf"v{self.version}/[^/]+", self.entry))
+
     def to_json(self) -> dict[str, object]:
         return {**asdict(self), "kind": self.kind.value}
 
@@ -149,8 +153,9 @@ class ArtifactIndex:
 
     def file(self, session_id: str, artifact: str, relative: str) -> Path:
         row = self.get(session_id, artifact)
-        if re.fullmatch(r"v[0-9]+/[^/]+", row.entry):
-            if not relative.startswith(f"v{row.version}/"):
+        if row.archived:
+            version = re.match(r"v([1-9][0-9]*)/", relative)
+            if not version or int(version[1]) > row.version:
                 raise ValueError("unknown version")
             path = safe_path(self.directory(session_id), artifact, relative)
             if not path.is_file():

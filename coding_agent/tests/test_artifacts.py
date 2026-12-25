@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from coding_agent.addons.artifacts.kinds import ArtifactKind
@@ -99,3 +101,40 @@ def test_tui_artifact_row_opens_the_entry(tmp_path: Path, monkeypatch: pytest.Mo
     click = Click()
     row.on_click(click)
     assert opened == [entry.as_uri()] and click.stopped
+
+
+@pytest.fixture
+def legacy_site(tmp_path: Path):
+    index = ArtifactIndex(tmp_path / "sessions", tmp_path)
+    directory = index.directory("session")
+    key = "0123456789abcdef"
+    folder = directory / key
+    (folder / "v1").mkdir(parents=True)
+    (folder / "v1/index.html").write_text("first")
+    (folder / "v2/assets").mkdir(parents=True)
+    (folder / "v2/index.html").write_text("second")
+    (folder / "v2/assets/site.css").write_text("body{}")
+    (folder / "v2/assets/link.css").symlink_to(folder / "v1/index.html")
+    (folder / "manifest.json").write_text("{}")
+    row = {
+        "id": key, "kind": "html", "entry": "v2/index.html", "version": 2,
+        "title": "Site", "source": "site", "size": 6, "mime": "text/html",
+        "tool_call_id": "", "created_at": "", "updated_at": "", "sha256": "0" * 64,
+    }
+    (directory / "index.json").write_text(json.dumps({"artifacts": [row]}))
+    return index, key
+
+
+def test_legacy_links_still_open(legacy_site):
+    index, key = legacy_site
+    assert index.file("session", key, "v1/index.html").read_text() == "first"
+    for path in ("manifest.json", "v1/../manifest.json", "v2/assets/link.css", "v3/index.html"):
+        with pytest.raises(ValueError):
+            index.file("session", key, path)
+
+
+def test_legacy_stdio_lists_latest_site_files(legacy_site):
+    index, key = legacy_site
+    result = artifact_get(SimpleNamespace(artifacts=index), "request", "session", key)
+    assert result["files"] == ["assets/site.css", "index.html"]
+    assert Path(result["path"]).read_text() == "second"
