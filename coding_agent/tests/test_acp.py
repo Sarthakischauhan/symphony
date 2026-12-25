@@ -151,6 +151,10 @@ def test_prompt_turn_streams_updates_asks_permission_and_ends(host, tmp_path) ->
         server = acp.Server()
         await _open(server, tmp_path)
         assert host.sent[0]["result"]["protocolVersion"] == 1
+        method, = host.sent[0]["result"]["authMethods"]
+        assert method["type"] == "terminal"
+        assert method["args"] == ["--setup"]
+        assert method["env"] == {}
         assert host.sent[0]["result"]["agentCapabilities"]["loadSession"] is False
         assert host.sent[1] == {"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "session-acp"}}
 
@@ -231,3 +235,24 @@ def test_serve_reads_lines_until_stdin_closes(host, monkeypatch: pytest.MonkeyPa
     assert asyncio.run(acp.serve()) == 0
     assert host.sent[0]["error"]["code"] == -32700
     assert host.sent[1]["result"]["agentInfo"]["name"] == "symphony"
+
+
+@pytest.mark.parametrize(("providers", "expected"), [(("openai",), 0), ((), 1), (None, 1)])
+def test_acp_setup_exits_after_provider_wizard(monkeypatch, tmp_path, providers, expected) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(acp.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(acp.sys, "stdout", SimpleNamespace(isatty=lambda: True))
+    loaded = []
+    monkeypatch.setattr(acp, "load_provider_env", loaded.append)
+    monkeypatch.setitem(acp.sys.modules, "coding_agent.tui.screens.onboard", SimpleNamespace(OnboardApp=lambda path: path))
+    monkeypatch.setitem(acp.sys.modules, "coding_agent.tui.stderr_guard", SimpleNamespace(run_guarded=lambda app: providers))
+    monkeypatch.setattr(acp, "redirect_stdout_to_stderr", lambda: pytest.fail("unexpected RPC startup"))
+    assert acp.main(["--model", "example", "--setup"]) == expected
+    assert loaded == [tmp_path.resolve()]
+
+
+def test_setup_rejects_protocol_pipes(monkeypatch) -> None:
+    monkeypatch.setattr(acp.sys, "stdin", io.StringIO())
+    with pytest.raises(SystemExit) as error:
+        acp.main(["--setup"])
+    assert error.value.code == 2
