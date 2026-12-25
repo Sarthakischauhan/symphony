@@ -12,24 +12,26 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.color import Color as TextualColor
 from textual.color import ColorParseError
-from textual.containers import Container
+from textual.containers import Container, Horizontal
 from textual.widgets import Static
 from textual.worker import get_current_worker
 
 from coding_agent.stats import (
     DayStats,
+    ModelUsage,
     YearStats,
     compute_year_stats,
     ensure_stats,
     format_compact_tokens,
 )
-from coding_agent.tui.base import ModalBase, loading_skeleton
+from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll, loading_skeleton
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 _DAY_LABELS = ("M", "T", "W", "T", "F", "S", "S")
 _MONTH_LABELS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _HEATMAP_FACTORS = (0.28, 0.50, 0.74, 1.0)
 _WIDE_THRESHOLD = 112
+_TOP_MODELS_LIMIT = 5
 
 _GLYPHS: dict[str, tuple[str, ...]] = {
     "0": (
@@ -232,18 +234,17 @@ def render_heatmap(stats: YearStats, *, width: int, colors: Mapping[str, str]) -
     return lines, grid_width
 
 
-def render_stats_view(stats: YearStats, *, width: int, colors: Mapping[str, str] | None = None) -> RenderableType:
+def render_stats_header_brand(colors: Mapping[str, str] | None = None) -> Text:
     c = SYMPHONY_COLORS if colors is None else colors
-    inner_width = max(44, width)
-
-    header = Table.grid(expand=True)
-    header.add_column(ratio=1, justify="left", no_wrap=True)
-    header.add_column(justify="right", no_wrap=True)
     brand = Text(no_wrap=True)
     brand.append("symphony", style=f"bold {c['foreground']}")
     brand.append(" / ", style=c["muted"])
     brand.append("stats", style=f"bold {c['foreground']}")
+    return brand
 
+
+def render_stats_header_period(stats: YearStats, colors: Mapping[str, str] | None = None) -> Text:
+    c = SYMPHONY_COLORS if colors is None else colors
     year_index = stats.available_years.index(stats.year) if stats.year in stats.available_years else 0
     has_prev = year_index > 0
     has_next = year_index < len(stats.available_years) - 1
@@ -253,7 +254,61 @@ def render_stats_view(stats: YearStats, *, width: int, colors: Mapping[str, str]
     period.append(f"Jan – Dec {stats.year}", style=c["subtext"])
     if has_next:
         period.append(" ›", style=c["muted"])
-    header.add_row(brand, period)
+    return period
+
+
+def render_models_section(
+    models: tuple[ModelUsage, ...],
+    *,
+    width: int,
+    colors: Mapping[str, str],
+) -> RenderableType | None:
+    if not models:
+        return None
+    shown = models[:_TOP_MODELS_LIMIT]
+    bar_width = max(12, min(28, width // 4))
+    max_share = max((item.share for item in shown), default=1.0) or 1.0
+    filled_color = colors["attribute"]
+    track_color = colors["edge"] if colors["edge"] != colors["background"] else colors["muted"]
+
+    table = Table.grid(expand=True, padding=(0, 1))
+    table.width = width
+    table.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    table.add_column(width=bar_width, no_wrap=True)
+    table.add_column(justify="right", no_wrap=True)
+    table.add_column(justify="right", width=4, no_wrap=True)
+
+    for item in shown:
+        provider, sep, name = item.model_id.partition(":")
+        label = Text(no_wrap=True, overflow="ellipsis")
+        label.append(name if sep else item.model_id, style=colors["foreground"])
+        if sep and provider:
+            label.append(f"  {provider}", style=colors["muted"])
+
+        filled = max(1, round((item.share / max_share) * bar_width))
+        bar = Text(no_wrap=True)
+        bar.append("━" * filled, style=filled_color)
+        if filled < bar_width:
+            bar.append("─" * (bar_width - filled), style=track_color)
+
+        tokens_text = Text(format_compact_tokens(item.tokens), style=f"bold {colors['foreground']}", no_wrap=True)
+        pct = round(item.share * 100)
+        pct_text = Text(f"{pct}%", style=colors["subtext"], no_wrap=True)
+        table.add_row(label, bar, tokens_text, pct_text)
+
+    title = Text("MOST USED MODELS", style=colors["subtext"], no_wrap=True)
+    return Align.center(Group(title, Text(""), table))
+
+
+def render_stats_view(
+    stats: YearStats,
+    *,
+    width: int,
+    colors: Mapping[str, str] | None = None,
+    include_header: bool = True,
+) -> RenderableType:
+    c = SYMPHONY_COLORS if colors is None else colors
+    inner_width = max(44, width)
 
     compact_tokens = format_compact_tokens(stats.total_tokens)
     hero_lines = render_big_number(compact_tokens, color=c["foreground"], max_width=inner_width)
@@ -280,9 +335,14 @@ def render_stats_view(stats: YearStats, *, width: int, colors: Mapping[str, str]
     )
     metrics_block = Align.center(metrics)
 
-    return Group(
-        header,
-        Text(""),
+    blocks: list[RenderableType] = []
+    if include_header:
+        header = Table.grid(expand=True)
+        header.add_column(ratio=1, justify="left", no_wrap=True)
+        header.add_column(justify="right", no_wrap=True)
+        header.add_row(render_stats_header_brand(c), render_stats_header_period(stats, c))
+        blocks.extend([header, Text("")])
+    blocks.extend([
         Text(""),
         hero_block,
         Text(""),
@@ -291,7 +351,11 @@ def render_stats_view(stats: YearStats, *, width: int, colors: Mapping[str, str]
         Text(""),
         Text(""),
         metrics_block,
-    )
+    ])
+    models_block = render_models_section(stats.top_models, width=metrics_width, colors=c)
+    if models_block is not None:
+        blocks.extend([Text(""), Text(""), models_block])
+    return Group(*blocks)
 
 
 def _metric_cell(value: str, label: str, colors: Mapping[str, str]) -> Text:
@@ -318,10 +382,37 @@ class StatsModal(ModalBase[None]):
         border: round $palette-panel-edge-focus;
         color: $palette-foreground;
     }
+    #stats-header {
+        height: 2;
+        width: 100%;
+    }
+    #stats-title {
+        width: 1fr;
+        height: 1;
+    }
+    #stats-period {
+        width: auto;
+        height: 1;
+        padding-right: 2;
+    }
+    #stats-header #modal-close {
+        width: auto;
+        height: 1;
+        color: $palette-subtext;
+    }
+    #stats-header #modal-close:focus {
+        color: $palette-accent;
+    }
+    #stats-scroll {
+        width: 100%;
+        height: auto;
+        max-height: 1fr;
+        scrollbar-size: 1 1;
+        scrollbar-color: $palette-panel-edge-focus;
+    }
     #stats-body {
         width: 100%;
         height: auto;
-        padding: 1 0;
     }
     #stats-footer {
         width: 100%;
@@ -357,10 +448,16 @@ class StatsModal(ModalBase[None]):
 
     def compose(self) -> ComposeResult:
         with Container(id="stats-pane", classes="modal-pane"):
-            yield Static(loading_skeleton("Loading usage stats…"), id="stats-body")
+            with Horizontal(id="stats-header"):
+                yield Static(render_stats_header_brand(), id="stats-title")
+                yield Static("", id="stats-period")
+                yield ModalCloseButton("Esc", id="modal-close")
+            with ModalScroll(id="stats-scroll"):
+                yield Static(loading_skeleton("Loading usage stats…"), id="stats-body")
             yield Static("Esc close", id="stats-footer", markup=False)
 
     def on_mount(self) -> None:
+        self.query_one("#stats-scroll").focus()
         if self._days is not None:
             self._apply_days(self._days)
             return
@@ -382,10 +479,12 @@ class StatsModal(ModalBase[None]):
     def _render_current(self) -> None:
         if self._stats is None or not self.is_attached:
             return
+        self.query_one("#stats-title", Static).update(render_stats_header_brand())
+        self.query_one("#stats-period", Static).update(render_stats_header_period(self._stats))
         body = self.query_one("#stats-body", Static)
         width = body.content_size.width or max(44, self.size.width - 12)
-        body.update(render_stats_view(self._stats, width=width))
-        hint = "← → year   ·   Esc close" if len(self._stats.available_years) > 1 else "Esc close"
+        body.update(render_stats_view(self._stats, width=width, include_header=False))
+        hint = "← → year   ·   ↑↓ scroll   ·   Esc close" if len(self._stats.available_years) > 1 else "↑↓ scroll   ·   Esc close"
         self.query_one("#stats-footer", Static).update(hint)
 
     def action_prev_year(self) -> None:

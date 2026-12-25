@@ -19,6 +19,14 @@ class DayStats:
     day: date
     tokens: int
     sessions: tuple[str, ...]
+    models: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class ModelUsage:
+    model_id: str
+    tokens: int
+    share: float
 
 
 @dataclass(frozen=True)
@@ -30,6 +38,7 @@ class YearStats:
     best_streak: int
     sessions: int
     available_years: tuple[int, ...]
+    top_models: tuple[ModelUsage, ...] = ()
 
 
 def format_compact_tokens(tokens: int) -> str:
@@ -69,18 +78,20 @@ def record_usage(
     *,
     tokens: int = 0,
     session_id: str = "",
+    model_id: str = "",
     day: date | None = None,
     ts: float | int | None = None,
 ) -> None:
     clean_tokens = max(0, int(tokens))
     clean_session = session_id.strip()
+    clean_model = model_id.strip()
     if clean_tokens == 0 and not clean_session:
         return
     target = stats_path() if path is None else path
     resolved_day = day if day is not None else _day_from_ts(ts)
     with _locked(target):
         raw = _read_raw(target)
-        _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session)
+        _merge_entry(raw, resolved_day.isoformat(), clean_tokens, clean_session, clean_model)
         _write_raw(target, raw)
 
 
@@ -120,6 +131,7 @@ def compute_year_stats(
     daily_tokens: dict[date, int] = {}
     active_dates: list[date] = []
     session_ids: set[str] = set()
+    model_totals: dict[str, int] = {}
     total_tokens = 0
 
     for entry_day, entry in days.items():
@@ -131,8 +143,23 @@ def compute_year_stats(
         if entry.tokens > 0 or entry.sessions:
             active_dates.append(entry_day)
         session_ids.update(entry.sessions)
+        for model_id, model_tokens in entry.models:
+            if model_id and model_tokens > 0:
+                model_totals[model_id] = model_totals.get(model_id, 0) + model_tokens
 
     active_dates.sort()
+    model_denominator = sum(model_totals.values())
+    top_models = tuple(
+        ModelUsage(
+            model_id=model_id,
+            tokens=model_tokens,
+            share=(model_tokens / model_denominator) if model_denominator > 0 else 0.0,
+        )
+        for model_id, model_tokens in sorted(
+            model_totals.items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+    )
     return YearStats(
         year=selected_year,
         total_tokens=total_tokens,
@@ -141,6 +168,7 @@ def compute_year_stats(
         best_streak=_longest_streak(active_dates),
         sessions=len(session_ids),
         available_years=tuple(sorted(years)),
+        top_models=top_models,
     )
 
 
@@ -200,11 +228,17 @@ def _write_raw(path: Path, payload: Mapping[str, Any]) -> None:
     publish(path, body.encode("utf-8"))
 
 
-def _merge_entry(payload: dict[str, Any], day_key: str, tokens: int, session_id: str) -> None:
+def _merge_entry(
+    payload: dict[str, Any],
+    day_key: str,
+    tokens: int,
+    session_id: str,
+    model_id: str = "",
+) -> None:
     days = payload.setdefault("days", {})
     existing = days.get(day_key)
     if not isinstance(existing, dict):
-        existing = {"tokens": 0, "sessions": []}
+        existing = {"tokens": 0, "sessions": [], "models": {}}
         days[day_key] = existing
     current_tokens = existing.get("tokens")
     existing["tokens"] = (int(current_tokens) if isinstance(current_tokens, (int, float)) else 0) + tokens
@@ -213,6 +247,20 @@ def _merge_entry(payload: dict[str, Any], day_key: str, tokens: int, session_id:
     if session_id and session_id not in sessions:
         sessions.append(session_id)
     existing["sessions"] = sessions
+    raw_models = existing.get("models")
+    models: dict[str, int] = (
+        {
+            str(name): max(0, int(amount))
+            for name, amount in raw_models.items()
+            if isinstance(name, str) and name and isinstance(amount, (int, float)) and amount > 0
+        }
+        if isinstance(raw_models, Mapping)
+        else {}
+    )
+    if model_id and tokens > 0:
+        models[model_id] = models.get(model_id, 0) + tokens
+    if models:
+        existing["models"] = models
 
 
 def _parse_days(payload: Mapping[str, Any]) -> dict[date, DayStats]:
@@ -235,8 +283,23 @@ def _parse_days(payload: Mapping[str, Any]) -> dict[date, DayStats]:
             if isinstance(raw_sessions, list)
             else ()
         )
+        raw_models = value.get("models")
+        models = (
+            tuple(
+                sorted(
+                    (
+                        (name, max(0, int(amount)))
+                        for name, amount in raw_models.items()
+                        if isinstance(name, str) and name and isinstance(amount, (int, float)) and amount > 0
+                    ),
+                    key=lambda item: (-item[1], item[0]),
+                )
+            )
+            if isinstance(raw_models, Mapping)
+            else ()
+        )
         if tokens > 0 or sessions:
-            parsed[parsed_day] = DayStats(day=parsed_day, tokens=tokens, sessions=sessions)
+            parsed[parsed_day] = DayStats(day=parsed_day, tokens=tokens, sessions=sessions, models=models)
     return parsed
 
 
@@ -303,6 +366,8 @@ def _scan_events_file(payload: dict[str, Any], path: Path, fallback_session_id: 
         )
         if tokens == 0 and not session_id:
             continue
+        raw_model = event_payload.get("model_id")
+        model_id = raw_model.strip() if isinstance(raw_model, str) else ""
         ts = event_payload.get("ts")
         day_key = _day_from_ts(ts if isinstance(ts, (int, float)) else None).isoformat()
-        _merge_entry(payload, day_key, tokens, session_id)
+        _merge_entry(payload, day_key, tokens, session_id, model_id)

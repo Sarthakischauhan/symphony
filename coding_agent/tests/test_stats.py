@@ -47,18 +47,19 @@ def test_stats_path_uses_symphony_home(monkeypatch: pytest.MonkeyPatch, tmp_path
 
 def test_record_usage_and_compute_year_stats(tmp_path: Path) -> None:
     target = tmp_path / "stats.json"
-    record_usage(target, tokens=10_000, session_id="s1", day=date(2026, 3, 1))
-    record_usage(target, tokens=5_000, session_id="s1", day=date(2026, 3, 1))
-    record_usage(target, tokens=2_000, session_id="", day=date(2026, 3, 2))
-    record_usage(target, tokens=8_000, session_id="s2", day=date(2026, 3, 2))
-    record_usage(target, tokens=4_000, session_id="s1", day=date(2026, 3, 3))
-    record_usage(target, tokens=1_000, session_id="s3", day=date(2026, 3, 10))
-    record_usage(target, tokens=50_000, session_id="s-prev", day=date(2025, 12, 31))
+    record_usage(target, tokens=10_000, session_id="s1", model_id="openai:gpt-5.6-luna", day=date(2026, 3, 1))
+    record_usage(target, tokens=5_000, session_id="s1", model_id="anthropic:claude-sonnet-4-6", day=date(2026, 3, 1))
+    record_usage(target, tokens=2_000, session_id="", model_id="openai:gpt-5.6-sol", day=date(2026, 3, 2))
+    record_usage(target, tokens=8_000, session_id="s2", model_id="openai:gpt-5.6-luna", day=date(2026, 3, 2))
+    record_usage(target, tokens=4_000, session_id="s1", model_id="anthropic:claude-sonnet-4-6", day=date(2026, 3, 3))
+    record_usage(target, tokens=1_000, session_id="s3", model_id="openai:gpt-5.6-luna", day=date(2026, 3, 10))
+    record_usage(target, tokens=50_000, session_id="s-prev", model_id="gemini:gemini-3-pro", day=date(2025, 12, 31))
 
     raw = json.loads(target.read_text(encoding="utf-8"))
     assert raw["version"] == 1
     assert raw["days"]["2026-03-01"]["tokens"] == 15_000
     assert raw["days"]["2026-03-01"]["sessions"] == ["s1"]
+    assert raw["days"]["2026-03-01"]["models"]["openai:gpt-5.6-luna"] == 10_000
 
     days = load_stats_days(target)
     stats_2026 = compute_year_stats(days, year=2026, today=date(2026, 6, 1))
@@ -67,12 +68,20 @@ def test_record_usage_and_compute_year_stats(tmp_path: Path) -> None:
     assert stats_2026.best_streak == 3
     assert stats_2026.sessions == 3
     assert stats_2026.available_years == (2025, 2026)
+    assert [m.model_id for m in stats_2026.top_models] == [
+        "openai:gpt-5.6-luna",
+        "anthropic:claude-sonnet-4-6",
+        "openai:gpt-5.6-sol",
+    ]
+    assert stats_2026.top_models[0].tokens == 19_000
+    assert stats_2026.top_models[0].share == pytest.approx(19_000 / 30_000)
 
     stats_2025 = compute_year_stats(days, year=2025, today=date(2026, 6, 1))
     assert stats_2025.total_tokens == 50_000
     assert stats_2025.active_days == 1
     assert stats_2025.best_streak == 1
     assert stats_2025.sessions == 1
+    assert stats_2025.top_models[0].model_id == "gemini:gemini-3-pro"
 
 
 def test_ensure_stats_backfills_from_v2_sessions_once(tmp_path: Path) -> None:
@@ -83,11 +92,25 @@ def test_ensure_stats_backfills_from_v2_sessions_once(tmp_path: Path) -> None:
     events = [
         {
             "type": "usage",
-            "payload": {"session_id": "sess-a", "run_id": "r1", "seq": 1, "total_tokens": 1200, "ts": ts},
+            "payload": {
+                "session_id": "sess-a",
+                "run_id": "r1",
+                "seq": 1,
+                "total_tokens": 1200,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts,
+            },
         },
         {
             "type": "usage",
-            "payload": {"session_id": "sess-a", "run_id": "r1", "seq": 1, "total_tokens": 1200, "ts": ts},
+            "payload": {
+                "session_id": "sess-a",
+                "run_id": "r1",
+                "seq": 1,
+                "total_tokens": 1200,
+                "model_id": "openai:gpt-5.6-luna",
+                "ts": ts,
+            },
         },
         {
             "type": "usage",
@@ -97,6 +120,7 @@ def test_ensure_stats_backfills_from_v2_sessions_once(tmp_path: Path) -> None:
                 "run_id": "r2",
                 "seq": 1,
                 "total_tokens": 300,
+                "model_id": "openai:gpt-5.6-sol",
                 "ts": ts,
             },
         },
@@ -113,6 +137,10 @@ def test_ensure_stats_backfills_from_v2_sessions_once(tmp_path: Path) -> None:
     assert stats.total_tokens == 1500
     assert stats.sessions == 1
     assert stats.active_days == 1
+    assert [(m.model_id, m.tokens) for m in stats.top_models] == [
+        ("openai:gpt-5.6-luna", 1200),
+        ("openai:gpt-5.6-sol", 300),
+    ]
 
 
 def test_jsonl_persistence_records_usage_to_stats_file(tmp_path: Path) -> None:
@@ -123,11 +151,25 @@ def test_jsonl_persistence_records_usage_to_stats_file(tmp_path: Path) -> None:
     async def _run() -> None:
         await store.append_event(
             event_type="usage",
-            payload={"session_id": "root-1", "run_id": "run-1", "seq": 1, "total_tokens": 4_000, "ts": ts},
+            payload={
+                "session_id": "root-1",
+                "run_id": "run-1",
+                "seq": 1,
+                "total_tokens": 4_000,
+                "model_id": "anthropic:claude-sonnet-4-6",
+                "ts": ts,
+            },
         )
         await store.append_event(
             event_type="usage",
-            payload={"session_id": "root-1", "run_id": "run-1", "seq": 1, "total_tokens": 4_000, "ts": ts},
+            payload={
+                "session_id": "root-1",
+                "run_id": "run-1",
+                "seq": 1,
+                "total_tokens": 4_000,
+                "model_id": "anthropic:claude-sonnet-4-6",
+                "ts": ts,
+            },
         )
         await store.append_event(
             event_type="usage",
@@ -137,6 +179,7 @@ def test_jsonl_persistence_records_usage_to_stats_file(tmp_path: Path) -> None:
                 "run_id": "run-2",
                 "seq": 1,
                 "total_tokens": 1_000,
+                "model_id": "openai:gpt-5.6-sol",
                 "ts": ts,
             },
         )
@@ -146,12 +189,26 @@ def test_jsonl_persistence_records_usage_to_stats_file(tmp_path: Path) -> None:
     stats = compute_year_stats(load_stats_days(target), year=2026, today=date(2026, 6, 1))
     assert stats.total_tokens == 5_000
     assert stats.sessions == 1
+    assert [(m.model_id, m.tokens) for m in stats.top_models] == [
+        ("anthropic:claude-sonnet-4-6", 4_000),
+        ("openai:gpt-5.6-sol", 1_000),
+    ]
 
 
 def test_render_stats_view_contains_expected_sections_and_no_opencode() -> None:
     days = {
-        date(2026, 1, 15): DayStats(date(2026, 1, 15), 50_000_000, ("s1", "s2")),
-        date(2026, 1, 16): DayStats(date(2026, 1, 16), 77_700_000, ("s3",)),
+        date(2026, 1, 15): DayStats(
+            date(2026, 1, 15),
+            50_000_000,
+            ("s1", "s2"),
+            (("openai:gpt-5.6-luna", 50_000_000),),
+        ),
+        date(2026, 1, 16): DayStats(
+            date(2026, 1, 16),
+            77_700_000,
+            ("s3",),
+            (("anthropic:claude-sonnet-4-6", 77_700_000),),
+        ),
     }
     stats = compute_year_stats(days, year=2026, today=date(2026, 6, 1))
     assert heatmap_level(0, 100) == 0
@@ -169,6 +226,9 @@ def test_render_stats_view_contains_expected_sections_and_no_opencode() -> None:
         assert "best streak" in rendered
         assert "active days" in rendered
         assert "sessions" in rendered
+        assert "MOST USED MODELS" in rendered
+        assert "claude-sonnet-4-6" in rendered
+        assert "gpt-5.6-luna" in rendered
         assert "opencode" not in rendered.lower()
 
 
@@ -194,6 +254,7 @@ def test_stats_modal_switches_years_and_closes() -> None:
             await pilot.pause()
             assert modal._stats is not None
             assert modal._stats.year == 2026
+            assert modal.query_one("#stats-header #modal-close") is not None
 
             await pilot.press("left")
             await pilot.pause()

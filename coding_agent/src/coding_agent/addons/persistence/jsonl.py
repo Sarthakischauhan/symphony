@@ -450,6 +450,7 @@ class JsonlPersistence:
                         self.stats_file,
                         tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
                         session_id="" if payload.get("parent_id") else session_id,
+                        model_id=str(payload.get("model_id") or ""),
                         ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
                     )
             child = str(payload.get("child_session_id") or "")
