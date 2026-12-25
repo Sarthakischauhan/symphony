@@ -6,6 +6,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 import httpx
 
 from core_ai.content import to_anthropic_blocks
+from core_ai.models import get_model
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.connection_pool import provider_client
 from core_ai.providers.http import (
@@ -17,6 +18,7 @@ from core_ai.providers.http import (
 from core_ai.types import Message, StreamEvent
 
 DEFAULT_MAX_TOKENS = 8192
+EFFORT_MAX_TOKENS = 64_000
 _EPHEMERAL = {"type": "ephemeral"}
 
 Content = Union[str, List[Dict[str, Any]]]
@@ -50,7 +52,7 @@ class AnthropicProvider(BaseProvider):
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
-        del reasoning_effort, extra_headers
+        del extra_headers
 
         async def attempt() -> AsyncGenerator[StreamEvent, None]:
             try:
@@ -59,6 +61,7 @@ class AnthropicProvider(BaseProvider):
                     messages,
                     tools,
                     max_output_tokens=max_output_tokens,
+                    reasoning_effort=reasoning_effort,
                 ):
                     yield event
             except Exception as exc:
@@ -69,6 +72,7 @@ class AnthropicProvider(BaseProvider):
                     messages,
                     tools,
                     max_output_tokens=max_output_tokens,
+                    reasoning_effort=reasoning_effort,
                 ):
                     yield event
 
@@ -94,14 +98,18 @@ class AnthropicProvider(BaseProvider):
         messages: List[Message],
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Dict[str, Any]:
         system, payload_messages = self._messages_payload(messages)
+        effort = _effort_value(model_name, reasoning_effort)
         payload: Dict[str, Any] = {
             "model": model_name,
-            "max_tokens": max_output_tokens or DEFAULT_MAX_TOKENS,
+            "max_tokens": max_output_tokens or (DEFAULT_MAX_TOKENS if effort is None else EFFORT_MAX_TOKENS),
             "stream": True,
             "messages": payload_messages,
         }
+        if effort is not None:
+            payload["output_config"] = {"effort": effort}
         if self.base_url == "https://api.anthropic.com":
             payload["cache_control"] = _EPHEMERAL
         if system:
@@ -126,12 +134,14 @@ class AnthropicProvider(BaseProvider):
         messages: List[Message],
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         payload = self._build_stream_payload(
             model_name,
             messages,
             tools,
             max_output_tokens=max_output_tokens,
+            reasoning_effort=reasoning_effort,
         )
         parser = _AnthropicStreamParser()
         async with self._client.stream(
@@ -308,6 +318,13 @@ class _AnthropicStreamParser:
                 )
             ]
         return []
+
+
+def _effort_value(model_name: str, requested: Optional[str]) -> Optional[str]:
+    model = get_model("anthropic", model_name)
+    if requested is None or model is None:
+        return None
+    return dict(model.thinking_level_map).get(requested)
 
 
 def message_usage(usage: Dict[str, Any]) -> StreamEvent:
