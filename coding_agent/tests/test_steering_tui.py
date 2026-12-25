@@ -185,7 +185,7 @@ def test_up_edits_the_last_queued_message_with_its_attachments(running) -> None:
         assert sent.payload["images"] == ["[Image 2]"] and sent.payload["pasted"] == [[0, 17]]
 
         await pilot.press("up")
-        await _wait_for(pilot, lambda: prompt.text == "[17 chars] [Image 2]")
+        await _wait_for(pilot, lambda: prompt.text == "[17 chars] [Image 2]" and not app._editing_input)
         assert _queued(app) == ["first"]
         await pilot.press("up")
         await pilot.pause()
@@ -196,10 +196,10 @@ def test_up_edits_the_last_queued_message_with_its_attachments(running) -> None:
         assert (again.content, again.payload) == (sent.content, sent.payload)
 
         await pilot.press("up")
-        await _wait_for(pilot, lambda: bool(prompt.text))
+        await _wait_for(pilot, lambda: bool(prompt.text) and not app._editing_input)
         prompt.load_text("")
         await pilot.press("up")
-        await _wait_for(pilot, lambda: prompt.text == "first")
+        await _wait_for(pilot, lambda: prompt.text == "first" and not app._editing_input)
         assert not app._pending_inputs
         registry.gate.set()
         await _wait_for(pilot, lambda: not app._busy)
@@ -348,7 +348,7 @@ def test_editing_keeps_the_remaining_image_after_another_was_removed(running) ->
         await _wait_for(pilot, lambda: len(app._pending_inputs) == 1)
         sent = app._pending_inputs[0]
         await pilot.press("up")
-        await _wait_for(pilot, lambda: prompt.text == "compare [Image 2]")
+        await _wait_for(pilot, lambda: prompt.text == "compare [Image 2]" and not app._editing_input)
         assert [(image.marker, image.decoded()) for image in prompt.images] == [("[Image 2]", b"two")]
         await pilot.press("enter")
         await _wait_for(pilot, lambda: len(app._pending_inputs) == 1)
@@ -376,7 +376,7 @@ def test_a_slow_edit_loses_neither_the_message_nor_the_draft(running) -> None:
         await pilot.press("up", "up", "x")
         assert prompt.text == ""
         release.set()
-        await _wait_for(pilot, lambda: prompt.text == "second")
+        await _wait_for(pilot, lambda: prompt.text == "second" and not app._editing_input)
         assert _queued(app) == ["first"] and prompt.has_focus and not prompt.disabled
         await pilot.press("escape", "escape")
         await _wait_for(pilot, lambda: not app._busy)
@@ -416,7 +416,7 @@ def test_up_takes_back_the_message_sent_most_recently(running) -> None:
         await _send(app, pilot, "queued first")
         await _send(app, pilot, "steered second", "ctrl+enter")
         await pilot.press("up")
-        await _wait_for(pilot, lambda: prompt.text == "steered second")
+        await _wait_for(pilot, lambda: prompt.text == "steered second" and not app._editing_input)
         assert _queued(app) == ["queued first"]
         await pilot.press("escape", "escape")
         await _wait_for(pilot, lambda: not app._busy)
