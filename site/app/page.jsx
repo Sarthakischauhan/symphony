@@ -1,37 +1,12 @@
 import HeroShot from './hero-shot';
-import ShotCarousel from './shot-carousel';
+import FeatureRows from './feature-rows';
 import InstallPanel from './install-panel';
-import { GitHubLink, ThemeToggle } from './site-controls';
+import { CopyInstall, GitHubLink, ThemeToggle } from './site-controls';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const repo = 'https://github.com/Sarthakischauhan/symphony';
 const security = `${repo}/blob/main/SECURITY.md`;
-
-const capabilities = [
-  {
-    icon: 'shield',
-    title: 'You approve every action',
-  },
-  {
-    icon: 'layers',
-    title: 'Any model or subscription',
-  },
-  {
-    icon: 'globe',
-    title: 'Terminal and browser',
-  },
-];
-
-function Icon({ kind }) {
-  switch (kind) {
-    case 'shield':
-      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4l5-2Z" /><path d="m5.8 8 1.6 1.6 2.9-3.1" /></svg>;
-    case 'layers':
-      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2 14 5.5 8 9 2 5.5 8 2ZM2 8.5 8 12l6-3.5M2 11.5 8 15l6-3.5" /></svg>;
-    default:
-      return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M2.5 8h11M8 2a9 9 0 0 1 0 12M8 2a9 9 0 0 0 0 12" /></svg>;
-  }
-}
+const installCommand = 'curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh';
 
 export default function Page() {
   return (
@@ -43,17 +18,12 @@ export default function Page() {
           <a className="brand" href="#top">
             <img src={`${basePath}/symphony-logo.svg`} width="1686" height="268" alt="Symphony" />
           </a>
-          <nav className="navlinks" aria-label="Main">
-            <a className="nav-anchor" href="#showcase">Showcase</a>
-            <a className="nav-anchor" href="#capabilities">Capabilities</a>
-            <a className="nav-anchor" href="#install">Install</a>
-            <a href={`${basePath}/docs/`}>Docs</a>
-          </nav>
-          <div className="nav-actions">
+          <nav className="nav-actions" aria-label="Main">
+            <a className="nav-docs" href={`${basePath}/docs/`}>Docs</a>
             <GitHubLink href={repo} />
             <ThemeToggle />
             <a className="nav-cta" href="#install">Install</a>
-          </div>
+          </nav>
         </div>
       </header>
 
@@ -72,53 +42,35 @@ export default function Page() {
               <p className="hero-lede">
                 Terminal or browser. Any model. You approve every action.
               </p>
-              <div className="hero-actions">
-                <a className="btn-primary" href="#install">Install</a>
-                <a className="btn-secondary" href={`${basePath}/docs/`}>Read docs</a>
+              <div className="hero-actions" id="install">
+                <CopyInstall command={installCommand} label="Copy install command" />
+                <a className="hero-docs" href={`${basePath}/docs/`}>
+                  Read docs <span aria-hidden="true">→</span>
+                </a>
               </div>
             </div>
-          </div>
 
-          <div className="stage-wrap">
             <HeroShot />
           </div>
         </section>
 
-        <section className="band" id="showcase" aria-labelledby="showcase-heading">
+        <section className="band" id="features" aria-label="What Symphony does">
           <div className="wrap">
-            <div className="band-head">
-              <h2 id="showcase-heading">See Symphony at work.</h2>
-            </div>
-          </div>
-          <ShotCarousel labelledBy="showcase-heading" />
-        </section>
-
-        <section className="band" id="capabilities" aria-labelledby="capabilities-heading">
-          <div className="wrap">
-            <div className="band-head">
-              <h2 id="capabilities-heading">Built around your control.</h2>
-            </div>
-            <ul className="cap-row">
-              {capabilities.map((item) => (
-                <li key={item.title}>
-                  <Icon kind={item.icon} />
-                  <h3>{item.title}</h3>
-                </li>
-              ))}
-            </ul>
+            <FeatureRows />
           </div>
         </section>
 
-        <section className="band" id="install" aria-labelledby="install-heading">
-          <div className="wrap">
-            <div className="band-head">
-              <h2 id="install-heading">Install and build.</h2>
-              <p className="band-sub">One command on macOS and Linux.</p>
+        <section className="band" id="build" aria-labelledby="build-heading">
+          <div className="wrap build-grid">
+            <div className="build-copy">
+              <h2 id="build-heading">Build with the Python SDK.</h2>
+              <p className="band-sub">Embed the same agent in your own tools, or drive it from the terminal.</p>
+              <div className="pip-alt">
+                <span className="pip-label">Prefer pip?</span>
+                <CopyInstall command="pip install symphony-code" label="Copy pip install command" prompt={false} />
+              </div>
             </div>
             <InstallPanel />
-            <p className="install-docs">
-              <a href={`${basePath}/docs/`}>Architecture and benchmarks in the docs <span aria-hidden="true">→</span></a>
-            </p>
           </div>
         </section>
       </main>
@@ -128,7 +80,9 @@ export default function Page() {
         <div className="site-footer-links">
           <a href={repo}>GitHub</a>
           <a href="https://pypi.org/project/symphony-code/">PyPI</a>
-          <a href={`${basePath}/docs/`}>Docs</a>
+          <a href={`${basePath}/docs/`}>
+            Docs
+          </a>
           <a href={`${basePath}/changelog/`}>Changelog</a>
           <a href={security}>Security</a>
         </div>

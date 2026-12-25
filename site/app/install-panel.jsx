@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CopyButton, CopyInstall } from './site-controls';
+import { CopyButton } from './site-controls';
 import { onTabListKey, useTabIndicator } from './shot-carousel';
-
-const installCommand = 'curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh';
 
 const sdkText = `import asyncio
 
@@ -54,10 +52,6 @@ export default function InstallPanel() {
 
   return (
     <div className="install-block">
-      <div className="install-cmd-wrap">
-        <CopyInstall command={installCommand} label="Copy install command" />
-      </div>
-
       <div className="code-panel">
         <div className="code-header">
           <div

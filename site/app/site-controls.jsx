@@ -111,12 +111,16 @@ export function CopyButton({ text, label, className = 'copy-btn', resetKey }) {
   );
 }
 
-export function CopyInstall({ command, label }) {
+export function CopyInstall({ command, label, prompt = true }) {
   const value = command || 'curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh';
   return (
     <div className="cmd big">
-      <span className="prompt" aria-hidden="true">$</span>
-      <span className="command-text">{value}</span>
+      {prompt ? <span className="prompt" aria-hidden="true">$</span> : null}
+      <span className="command-text">
+        {value.split(/(?<=\/)/).map((part, i) => (
+          <span key={i}>{part}<wbr /></span>
+        ))}
+      </span>
       <CopyButton text={value} label={label || 'Copy install command'} className="copy-btn cmd-copy-btn" />
     </div>
   );

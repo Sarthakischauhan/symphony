@@ -1,8 +1,10 @@
+import ScenicStage from './scenic-stage';
+
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export default function HeroShot() {
   return (
-    <div className="hero-stage">
+    <ScenicStage className="hero-stage">
       <div className="window float-window">
         <div className="chrome">
           <div className="dots" aria-hidden="true"><i /><i /><i /></div>
@@ -25,6 +27,6 @@ export default function HeroShot() {
           />
         </div>
       </div>
-    </div>
+    </ScenicStage>
   );
 }
