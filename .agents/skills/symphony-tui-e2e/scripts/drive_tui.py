@@ -783,8 +783,9 @@ def _run_steer(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
             ("queued run", lambda text, calls: calls == 3 and "Queued" not in text,
              STEER_CANCELLED.encode() + b"\x1b[13;5u"),
             ("ctrl+enter steering", lambda text, calls: f"Steering: {STEER_CANCELLED}" in text, b"\x18"),
-            ("returned to queue", lambda text, calls: f"Queued: {STEER_CANCELLED}" in text, b"\x1b[A"),
-            ("back in composer", lambda text, calls: STEER_CANCELLED in text and "Queued" not in text, b""),
+            ("kept after cancel", lambda text, calls: "Cancelled" in text and f"Steering: {STEER_CANCELLED}" in text,
+             b"\x1b[A"),
+            ("back in composer", lambda text, calls: STEER_CANCELLED in text and "Steering" not in text, b""),
         ))
         state, reached, action = next(steps)
         reached_at = 0.0

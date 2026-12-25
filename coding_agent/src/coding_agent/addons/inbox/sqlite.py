@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, List, Optional, Sequence, TypeVar
 
 from core_harness.inbox import (
+    Delivery,
     InboxConflict,
     InboxError,
     InboxItem,
@@ -24,7 +25,7 @@ from core_harness.inbox import (
 
 from coding_agent.config.paths import symphony_dir
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 LOCK_TIMEOUT_SECONDS = 5.0
 DELIVERED_RETENTION_SECONDS = 30 * 24 * 3600
 T = TypeVar("T")
@@ -49,7 +50,10 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = ((
         UNIQUE (session_id, item_key)
     )""",
     "CREATE INDEX inbox_items_by_state ON inbox_items (session_id, state, sequence)",
-),)
+), (
+    "ALTER TABLE inbox_items ADD COLUMN delivery TEXT NOT NULL DEFAULT 'steer'"
+    " CHECK (delivery IN ('steer', 'queue'))",
+))
 _ORDER = "ORDER BY origin != 'user', sequence"
 
 
@@ -75,7 +79,7 @@ def _marks(ids: Sequence[str]) -> str:
 
 def _item(row: sqlite3.Row) -> InboxItem:
     return InboxItem(id=row["id"], session_id=row["session_id"], key=row["item_key"], kind=row["kind"],
-                     origin=row["origin"], wake=bool(row["wake"]), source_id=row["source_id"],
+                     origin=row["origin"], wake=bool(row["wake"]), delivery=row["delivery"], source_id=row["source_id"],
                      content=json.loads(row["content"]), payload=json.loads(row["payload"]),
                      created_at=row["created_at"], sequence=row["sequence"], state=row["state"])
 
@@ -91,6 +95,15 @@ class SqliteInboxStore:
 
     async def claim(self, session_id: str, *, owner: str, limit: int, max_chars: int) -> List[InboxItem]:
         return await self._run(self._claim, validate_session_id(session_id), owner, limit, max_chars)
+
+    async def claim_item(self, session_id: str, item_id: str, *, owner: str) -> Optional[InboxItem]:
+        return await self._run(self._claim_item, validate_session_id(session_id), item_id, owner)
+
+    async def redirect(self, session_id: str, item_id: str, delivery: Delivery) -> bool:
+        return await self._run(self._redirect, validate_session_id(session_id), item_id, delivery)
+
+    async def withdraw(self, session_id: str, item_id: str) -> Optional[InboxItem]:
+        return await self._run(self._withdraw, validate_session_id(session_id), item_id)
 
     async def acknowledge(self, session_id: str, *, owner: str, ids: Sequence[str]) -> None:
         await self._run(self._transition, validate_session_id(session_id), owner, list(ids), "delivered")
@@ -168,10 +181,10 @@ class SqliteInboxStore:
                 raise InboxConflict(f"inbox item id {item.id!r} is already used")
             now = time.time()
             cursor = connection.execute(
-                "INSERT INTO inbox_items (id, session_id, item_key, kind, origin, wake, source_id, content, payload,"
-                " digest, state, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending',"
+                "INSERT INTO inbox_items (id, session_id, item_key, kind, origin, wake, delivery, source_id, content,"
+                " payload, digest, state, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending',"
                 " NULL, ?, ?)",
-                (item.id, item.session_id, item.key, item.kind, item.origin, int(item.wake), item.source_id,
+                (item.id, item.session_id, item.key, item.kind, item.origin, int(item.wake), item.delivery, item.source_id,
                  json.dumps(item.content), json.dumps(item.payload, default=str), digest, item.created_at, now))
         return PutResult(item.model_copy(update={"sequence": cursor.lastrowid, "state": "pending"}), accepted=True)
 
@@ -179,13 +192,41 @@ class SqliteInboxStore:
                max_chars: int) -> List[InboxItem]:
         with _transaction(connection):
             rows = connection.execute(
-                f"SELECT * FROM inbox_items WHERE session_id = ? AND state = 'pending' {_ORDER} LIMIT ?",
+                f"SELECT * FROM inbox_items WHERE session_id = ? AND state = 'pending'"
+                f" AND delivery = 'steer' {_ORDER} LIMIT ?",
                 (session_id, limit)).fetchall()
             batch = select_batch([_item(row) for row in rows], limit=limit, max_chars=max_chars)
             now = time.time()
             connection.executemany("UPDATE inbox_items SET state = 'claimed', owner = ?, updated_at = ? WHERE id = ?",
                                    [(owner, now, item.id) for item in batch])
         return [item.model_copy(update={"state": "claimed"}) for item in batch]
+
+    def _claim_item(self, connection: sqlite3.Connection, session_id: str, item_id: str,
+                    owner: str) -> Optional[InboxItem]:
+        with _transaction(connection):
+            row = connection.execute("SELECT * FROM inbox_items WHERE session_id = ? AND id = ? AND state = 'pending'",
+                                     (session_id, item_id)).fetchone()
+            if row is None:
+                return None
+            connection.execute("UPDATE inbox_items SET state = 'claimed', owner = ?, updated_at = ? WHERE id = ?",
+                               (owner, time.time(), item_id))
+        return _item(row).model_copy(update={"state": "claimed"})
+
+    def _redirect(self, connection: sqlite3.Connection, session_id: str, item_id: str, delivery: Delivery) -> bool:
+        with _transaction(connection):
+            cursor = connection.execute(
+                "UPDATE inbox_items SET delivery = ?, updated_at = ?"
+                " WHERE session_id = ? AND id = ? AND state = 'pending'",
+                (delivery, time.time(), session_id, item_id))
+        return cursor.rowcount == 1
+
+    def _withdraw(self, connection: sqlite3.Connection, session_id: str, item_id: str) -> Optional[InboxItem]:
+        with _transaction(connection):
+            row = connection.execute("SELECT * FROM inbox_items WHERE session_id = ? AND id = ? AND state = 'pending'",
+                                     (session_id, item_id)).fetchone()
+            if row is not None:
+                connection.execute("DELETE FROM inbox_items WHERE id = ?", (item_id,))
+        return None if row is None else _item(row)
 
     def _transition(self, connection: sqlite3.Connection, session_id: str, owner: str, ids: List[str],
                     state: ItemState) -> None:
@@ -213,7 +254,8 @@ class SqliteInboxStore:
 
     def _stats(self, connection: sqlite3.Connection, session_id: str) -> InboxStats:
         row = connection.execute(
-            "SELECT COALESCE(SUM(state = 'pending'), 0), COALESCE(SUM(state = 'pending' AND wake = 1), 0),"
+            "SELECT COALESCE(SUM(state = 'pending'), 0),"
+            " COALESCE(SUM(state = 'pending' AND wake = 1 AND delivery = 'steer'), 0),"
             " COALESCE(SUM(state = 'claimed'), 0), COALESCE(SUM(state = 'delivered'), 0)"
             " FROM inbox_items WHERE session_id = ?", (session_id,)).fetchone()
         return InboxStats(pending=row[0], waking=row[1], claimed=row[2], delivered=row[3])

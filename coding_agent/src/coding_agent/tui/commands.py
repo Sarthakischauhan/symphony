@@ -614,9 +614,12 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
     if app._busy:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
-    queued_before = len(app._queued_turns)
+    agent = app._agent
+    assert agent is not None
+    source, inbox = app.session_id, agent.harness.inbox
     app._busy = app._forking = True
     try:
+        before = {item.id for item in await inbox.user_items(source)}
         new_id = await _write_fork(app, fork)
     finally:
         app._busy = app._forking = False
@@ -624,5 +627,11 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         await resume_session(app, new_id)
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")
-    if len(app._queued_turns) > queued_before:
+    typed = [item.id for item in await inbox.user_items(source) if item.id not in before]
+    for item_id in typed:
+        item = await inbox.withdraw(item_id, session_id=source)
+        if item is not None:
+            await agent.harness.send(item.content, delivery="queue", wake=False, payload=item.payload)
+    if typed:
+        await app.refresh_inputs()
         app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")

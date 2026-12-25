@@ -102,8 +102,9 @@ Use `text_delta` for streamed output. A run can have multiple model turns, so de
 A harness handles one active run at a time. Use `harness.submit(...)` to send control messages; it returns whether the operation was accepted:
 
 - `Interrupt(reason="...")` requests interruption of an active run
-- `UserInput(content=...)` steers a running session
 - `Answer(request_id=..., value=...)` answers a pending interaction
+
+Use `await harness.send(content)` to add a user message to the active run, or `await harness.send(content, delivery="queue")` to give it a run of its own once the session is idle. Both go through the [session inbox](developer-guide.md#session-inbox). Serve the inbox with a run host so that waiting messages start runs by themselves; without one, a pending steer joins the next run you start, and `harness.run()` with no input opens the next waiting message.
 
 The default `InteractionPort` returns the request's default instead of prompting a person. Integrate a human interaction mechanism when explicit answers are required. A default interaction isn't an approval policy.
 

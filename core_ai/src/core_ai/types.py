@@ -16,6 +16,7 @@ class Message(BaseModel):
     tool_call_id: Optional[str] = None
     tool_call_metadata: Optional[Dict[str, Dict[str, Any]]] = None
     provider_state: Optional[Dict[str, Any]] = None
+    id: Optional[str] = None
 
     def assistant_signature(self) -> str:
         body = json.dumps([self.content, self.tool_calls], sort_keys=True, separators=(",", ":"))

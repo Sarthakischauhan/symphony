@@ -34,7 +34,6 @@ from core_harness import (
     HarnessLimitExceeded,
     HumanInteraction,
     Interrupt,
-    UserInput,
 )
 
 PROTOCOL_VERSION = 1
@@ -204,10 +203,6 @@ class AcpSink(EventSink):
             self._asking.add(task)
             task.add_done_callback(self._asking.discard)
             return
-        if event_type == "user_input_returned" and not payload.get("parent_id"):
-            self.connection.notify("_symphony/steer_returned", {
-                "sessionId": self.session_id, "prompt": payload["content"], "runStatus": payload["run_status"]})
-            return
         for update in session_updates(event_type, payload):
             self.connection.notify("session/update", {"sessionId": self.session_id, "update": update})
 
@@ -330,8 +325,11 @@ class Server:
         self._session(params).agent.harness.submit(Interrupt("user_cancel"))
 
     async def _steer(self, params: Mapping[str, Any], request_id: Any) -> Dict[str, Any]:
-        text = self._text(params)
-        return {"accepted": bool(self._session(params).agent.harness.submit(UserInput(text)))}
+        text, harness = self._text(params), self._session(params).agent.harness
+        if not harness.running:
+            return {"accepted": False}
+        await harness.send(text)
+        return {"accepted": True}
 
     async def shutdown(self) -> None:
         runs = [session.run for session in self.sessions.values() if session.busy]

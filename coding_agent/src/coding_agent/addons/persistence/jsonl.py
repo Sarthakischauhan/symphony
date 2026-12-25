@@ -67,6 +67,8 @@ def _payload(message: Message | Mapping[str, Any]) -> Dict[str, Any]:
     payload = {name: data.get(name) for name in _MESSAGE_FIELDS}
     if data.get("provider_state") is not None:
         payload["provider_state"] = data["provider_state"]
+    if data.get("id") is not None:
+        payload["id"] = data["id"]
     return payload
 
 

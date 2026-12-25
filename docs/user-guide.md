@@ -174,7 +174,7 @@ Terminals that do not report `Ctrl+Enter` treat it as `Enter`. There, press `Ent
 
 `↑` on an empty composer takes the last queued message back for editing, with its pasted text and images. Clear the composer to discard it, or press `↑` again on the empty composer for the one before.
 
-Cancelling a run keeps the queue and pauses it. A steering message the model had not received yet returns to the front of the queue. Press `Enter` on the empty composer to continue with the next queued message.
+Both kinds of message are saved with the session in the same inbox that delivers background results, so they survive a restart and stay with their conversation. If a run is cancelled, fails, or reaches a limit, everything still waiting is kept and paused. Press `Enter` on the empty composer to continue: a steering message goes first, then the queue. If you send a new message instead, the waiting steering message joins that run.
 
 ### Effort
 

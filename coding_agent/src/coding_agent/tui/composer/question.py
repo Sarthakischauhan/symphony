@@ -53,8 +53,6 @@ class QuestionSurface:
             prompt.value = "" if choices else default
             prompt.cursor_position = len(prompt.value)
         prompt.focus()
-        if self._queued_turns:
-            self.refresh_queued_prompt()
 
     def _show_continuation(self, payload: Mapping[str, Any]) -> None:
         message = " ".join(str(payload.get("message") or "").split())
@@ -87,6 +85,8 @@ class QuestionSurface:
             from core_harness import Answer
 
             self.submit_op(Answer(request_id, answer or ""))
+            if self._agent is not None:
+                self._agent.harness.inbox.poke()
         self._ui_state.phase = "thinking" if self._busy else "idle"
         self._ui_state.detail = "resuming" if self._busy else "ready"
         prompt = self.query_one("#prompt", PromptInput)

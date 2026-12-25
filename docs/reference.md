@@ -380,13 +380,13 @@ advertised `runs`, `resume`, `interrupt`, `input`, `steer`, `models`, `images`,
 `subagents`, and `commands`; protocol 3 adds `sessions`, `model_switch` and
 `widget_fields`; protocol 4 adds `artifacts`. A host sends `run`, `answer`, `interrupt`, or `steer`
 commands, or a request with a `request_id` (below), and reads `event`,
-`input_requested`, `error`, `done`, and reply frames. `answer`, `interrupt`,
-and `steer` are passed to `CoreHarness.submit` as `Answer`, `Interrupt`, and
-`UserInput` operations. `{"type":"steer","prompt":"..."}` adds a user message
+`input_requested`, `error`, `done`, and reply frames. `answer` and
+`interrupt` are passed to `CoreHarness.submit` as `Answer` and `Interrupt`
+operations, and `steer` goes to `CoreHarness.send`. `{"type":"steer","prompt":"..."}` adds a user message
 to the active run before its next model call and is an error when no run is
 active. A `run` that arrives while `harness.run` is active is the same
-injection: the text is queued and `message_injected` reports it. If the run
-ends first, `user_input_returned` carries the text back before `done`. Hosts do not
+injection: the text is queued and `message_injected` reports it. A steer
+that the run ends without reading stays in the session inbox and joins the next `run`. Hosts do not
 detect that themselves. A slash command, an image attachment, or a `run` whose
 task is not inside the harness is still rejected with `a run is already active`.
 
@@ -596,8 +596,7 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
 | `session/cancel` | `Interrupt("user_cancel")`. |
 | `session/update` | Sent for `text_delta` (`agent_message_chunk`), `reasoning_delta` (`agent_thought_chunk`), tool events (`tool_call`, `tool_call_update`), `context` (`usage_update`), and injected user input (`user_message_chunk`). |
 | `session/request_permission` | Sent for a `question_asked` event that has choices, such as an approval. The selected option is returned to the run as an `Answer`. |
-| `_symphony/steer` (`sessionId`, `prompt`) | Extension. `UserInput`: adds a user message before the run's next model call. Replies `{"accepted": bool}`. Advertised under `agentCapabilities._meta.symphony.steer`. |
-| `_symphony/steer_returned` (`sessionId`, `prompt`, `runStatus`) | Extension notification. An accepted steer was not delivered before the run ended. Sent before the `session/prompt` reply. |
+| `_symphony/steer` (`sessionId`, `prompt`) | Extension. `CoreHarness.send`: adds a user message before the run's next model call. If the run ends first, the message joins the next prompt's run. Replies `{"accepted": bool}`; `false` means no run is active. Advertised under `agentCapabilities._meta.symphony.steer`. |
 
 ### Limits
 

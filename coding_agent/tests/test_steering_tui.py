@@ -8,13 +8,13 @@ from typing import Awaitable, Callable
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.composer import PromptInput
+from coding_agent.tui.composer import PromptInput, SlashMenu
 from coding_agent.tui.images import ImageAttachment
-from coding_agent.tui.transcript import UserMessage
+from coding_agent.tui.transcript import Notice, UserMessage
 from core_ai.content import text_from_content
 from scripted_registry import ScriptedRegistry
 from textual.pilot import Pilot
-from textual.widgets import Button, Static
+from textual.widgets import Static
 
 from coding_agent import CodingAgent
 
@@ -45,7 +45,10 @@ async def _wait_for(pilot: Pilot, condition: Callable[[], bool]) -> None:
 
 async def _send(app: CodingAgentApp, pilot: Pilot, text: str, key: str = "enter") -> None:
     app.query_one("#prompt", PromptInput).load_text(text)
+    before = len(app._pending_inputs)
     await pilot.press(key)
+    if app._busy and text != PROMPT:
+        await _wait_for(pilot, lambda: len(app._pending_inputs) > before)
     await pilot.pause()
 
 
@@ -54,7 +57,7 @@ def _row(app: CodingAgentApp) -> str:
 
 
 def _queued(app: CodingAgentApp) -> list[str]:
-    return [turn.text for turn in app._queued_turns]
+    return [item.text for item in app._pending_inputs]
 
 
 def _user_rows(app: CodingAgentApp) -> list[str]:
@@ -83,9 +86,11 @@ def running(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[Scenar
                     config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
                 )
                 app.session_id = app._agent.session_id
+                app._agent.harness.inbox.serve(app)
                 await _send(app, pilot, PROMPT)
                 await _wait_for(pilot, lambda: len(registry.calls) == 1)
                 await scenario(app, pilot, registry)
+                await app._agent.harness.inbox.close()
 
         asyncio.run(main())
 
@@ -95,12 +100,11 @@ def running(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[Scenar
 def test_ctrl_enter_steers_the_active_run(running) -> None:
     async def scenario(app, pilot, registry) -> None:
         await _send(app, pilot, "use bcrypt", "ctrl+enter")
-        assert not app._queued_turns
         assert _row(app) == "Steering: use bcrypt"
         assert _user_rows(app) == [PROMPT]
-        assert not any(button.display for button in app.query("#queued-prompt-row Button").results(Button))
+        assert not app.query_one("#queued-send-now").display
         registry.gate.set()
-        await _wait_for(pilot, lambda: not app._busy)
+        await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
         assert [_user_texts(call) for call in registry.calls] == [[PROMPT], [PROMPT, "use bcrypt"]]
         assert _user_rows(app) == [PROMPT, "use bcrypt"]
         assert not app.query_one("#queued-prompt-row").display
@@ -108,32 +112,40 @@ def test_ctrl_enter_steers_the_active_run(running) -> None:
     running(scenario)
 
 
-def test_enter_queues_and_enter_again_steers_the_oldest(running) -> None:
+@pytest.mark.parametrize("trigger", ["enter", "button"])
+def test_queued_messages_run_in_order_and_the_oldest_can_steer(running, trigger: str) -> None:
     async def scenario(app, pilot, registry) -> None:
         await _send(app, pilot, "first")
         await _send(app, pilot, "second")
         assert _row(app) == "Queued (2): first\n  2. second"
-        await pilot.press("enter")
-        await pilot.pause()
-        assert _row(app) == "Steering: first\nQueued: second"
+        if trigger == "enter":
+            await pilot.press("enter")
+        else:
+            await pilot.click("#queued-send-now")
+        await _wait_for(pilot, lambda: _row(app) == "Steering: first\nQueued: second")
         registry.gate.set()
         await _wait_for(pilot, lambda: len(registry.calls) == 3 and not app._busy)
         assert [_user_texts(call)[1:] for call in registry.calls] == [[], ["first"], ["first", "second"]]
+        assert _user_rows(app) == [PROMPT, "first", "second"]
+        assert "Background work finished · continuing" not in [row.message_text for row in app.query(Notice)]
 
     running(scenario)
 
 
-def test_cancelled_run_returns_undelivered_steering_to_the_queue(running) -> None:
+def test_cancel_keeps_undelivered_messages_until_enter_resumes(running) -> None:
     async def scenario(app, pilot, registry) -> None:
-        await _send(app, pilot, "later")
         await _send(app, pilot, "use bcrypt", "ctrl+enter")
+        assert not app.query_one("#queued-send-now").display
+        await _send(app, pilot, "later")
         await pilot.press("escape", "escape")
         await _wait_for(pilot, lambda: not app._busy)
-        assert _queued(app) == ["use bcrypt", "later"]
-        assert not app._steering_turns
+        await pilot.pause(0.1)
+        assert not app._busy and _row(app) == "Steering: use bcrypt\nQueued: later"
+        assert app.query_one("#queued-send-now").display
+        assert not any("waiting" in row.message_text for row in app.query(Notice))
         registry.gate.set()
         await pilot.press("enter")
-        await _wait_for(pilot, lambda: not app._busy and not app._queued_turns)
+        await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
         assert _user_rows(app) == [PROMPT, "use bcrypt", "later"]
 
     running(scenario)
@@ -143,15 +155,13 @@ def test_steering_that_lands_after_the_last_turn_starts_the_next_run(running) ->
     async def scenario(app, pilot, registry) -> None:
         harness = app._agent.harness
         end_run = harness.inbox.end_run
+        late = ["add tests"]
 
         async def steer_then_end(session_id: str, status: str) -> None:
-            if "add tests" not in _user_rows(app) and not app._queued_turns:
-                harness.inbox.steer("add tests", session_id, item_id="late")
-                app._steering_turns["late"] = late
+            if late:
+                await harness.send(late.pop())
             await end_run(session_id, status)
 
-        await _send(app, pilot, "add tests")
-        late = app.pop_queued_turn()
         harness.inbox.end_run = steer_then_end
         registry.gate.set()
         await _wait_for(pilot, lambda: len(registry.calls) == 3 and not app._busy)
@@ -165,32 +175,79 @@ def test_up_edits_the_last_queued_message_with_its_attachments(running) -> None:
     async def scenario(app, pilot, registry) -> None:
         prompt = app.query_one("#prompt", PromptInput)
         await _send(app, pilot, "first")
-        pasted = "line one\nline two"
-        prompt._insert_paste(pasted)
-        prompt._images.append(ImageAttachment("[Image 1]", "a.png", "image/png", base64.b64encode(b"x").decode()))
-        prompt.insert(" [Image 1]")
+        prompt._insert_paste("line one\nline two")
+        prompt._images.append(ImageAttachment("[Image 2]", "a.png", "image/png", base64.b64encode(b"x").decode()))
+        prompt.insert(" [Image 2]")
         await pilot.press("enter")
-        await pilot.pause()
-        sent = app._queued_turns[-1]
-        assert sent.images and pasted in sent.text
+        await _wait_for(pilot, lambda: len(app._pending_inputs) == 2)
+        sent = app._pending_inputs[-1]
+        assert sent.payload["images"] == ["[Image 2]"] and sent.payload["pasted"] == [[0, 17]]
 
+        await pilot.press("up")
+        await _wait_for(pilot, lambda: prompt.text == "[17 chars] [Image 2]")
+        assert _queued(app) == ["first"]
         await pilot.press("up")
         await pilot.pause()
         assert _queued(app) == ["first"]
-        assert prompt.text == "[17 chars] [Image 1]"
-        await pilot.press("up")
-        assert _queued(app) == ["first"]
         await pilot.press("enter")
-        await pilot.pause()
-        assert app._queued_turns[-1] == sent
+        await _wait_for(pilot, lambda: len(app._pending_inputs) == 2)
+        again = app._pending_inputs[-1]
+        assert (again.content, again.payload) == (sent.content, sent.payload)
 
         await pilot.press("up")
-        await pilot.press("ctrl+u")
+        await _wait_for(pilot, lambda: bool(prompt.text))
         prompt.load_text("")
         await pilot.press("up")
-        assert prompt.text == "first" and not app._queued_turns
+        await _wait_for(pilot, lambda: prompt.text == "first")
+        assert not app._pending_inputs
         registry.gate.set()
         await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+def test_queue_survives_a_restart_and_waits_for_the_user(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "later")
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+        await app._agent.harness.inbox.close()
+        previous = app._agent
+        app._agent = CodingAgent(
+            registry=registry, model_id="fake:test", workspace=app.workspace, sink=app.sink,
+            session_id=previous.session_id, config=previous.config,
+        )
+        app._pending_inputs = []
+        app._agent.harness.inbox.serve(app)
+        await app.refresh_inputs()
+        await pilot.pause(0.1)
+        assert not app._busy and _row(app) == "Queued: later"
+        registry.gate.set()
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
+        assert _user_texts(registry.calls[-1]) == [PROMPT, "later"]
+
+    running(scenario)
+
+
+def test_approval_keeps_the_draft_and_the_queue(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "queued follow-up")
+        prompt = app.query_one("#prompt", PromptInput)
+        prompt.load_text("then run the linter")
+        app.sink.interaction.expect("approval-keep")
+        app._show_question({
+            "request_id": "approval-keep", "question": "Allow bash command once?\n`uv run pytest`",
+            "choices": ["Allow once", "Deny"], "default": "Allow once", "kind": "approval", "tool_name": "bash",
+        })
+        await pilot.pause()
+        assert app.query_one("#queued-prompt-row").display
+        app.choose_menu_option(app.query_one("#approval-menu", SlashMenu), submit=True)
+        await pilot.pause()
+        assert prompt.value == "then run the linter" and not prompt.disabled
+        assert _queued(app) == ["queued follow-up"]
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
 
     running(scenario)
 
@@ -202,8 +259,60 @@ def test_long_queue_is_summarised(running) -> None:
         assert _row(app).splitlines() == [
             "Queued (6): task 1", "  2. task 2", "  3. task 3", "  4. task 4", "  +2 more",
         ]
-        app._queued_turns.clear()
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+def test_crash_after_saving_an_opening_message_does_not_repeat_it(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "later")
+        store = app._agent.inbox_store
+        acknowledge = store.acknowledge
+
+        async def crash(session_id: str, *, owner: str, ids: list[str]) -> None:
+            raise OSError("process died")
+
+        store.acknowledge = store.release = crash
+        registry.gate.set()
+        await _wait_for(pilot, lambda: len(registry.calls) == 3 and not app._busy)
+        store.acknowledge = acknowledge
+        await app._agent.harness.inbox.close()
+        reopened = CodingAgent(
+            registry=registry, model_id="fake:test", workspace=app.workspace, sink=app.sink,
+            session_id=app._agent.session_id, config=app._agent.config,
+        )
+        await reopened.harness.run("after restart")
+        assert _user_texts(registry.calls[-1]) == [PROMPT, "later", "after restart"]
+        assert await reopened.harness.inbox.user_items() == []
+
+    running(scenario)
+
+
+def test_closing_the_inbox_during_a_run_it_opened_does_not_hang(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "later")
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy)
+        registry.calls.clear()
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: len(registry.calls) == 1)
+        await asyncio.wait_for(app._agent.harness.inbox.close(), 3)
         registry.gate.set()
         await _wait_for(pilot, lambda: not app._busy)
+
+    running(scenario)
+
+
+def test_paused_steering_message_offers_send_now(running) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        await _send(app, pilot, "use bcrypt", "ctrl+enter")
+        await pilot.press("escape", "escape")
+        await _wait_for(pilot, lambda: not app._busy and app.query_one("#queued-send-now").display)
+        registry.gate.set()
+        await pilot.click("#queued-send-now")
+        await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
+        assert _user_rows(app) == [PROMPT, "use bcrypt"]
 
     running(scenario)

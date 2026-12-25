@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "HarnessCancelled", "HarnessConfig",
     "HarnessLimitExceeded", "HarnessResult", "Interrupt", "Op", "PendingToolCall", "RunLimits", "SettingsSource",
-    "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "UserInput", "load_harness_config",
+    "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "load_harness_config",
     "resolve_harness_config",
 ]
 
@@ -136,13 +135,7 @@ class Answer:
     value: str = ""
 
 
-@dataclass(frozen=True)
-class UserInput:
-    content: Content
-    id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
-
-
-Op = Union[Interrupt, Answer, UserInput]
+Op = Union[Interrupt, Answer]
 
 
 class HarnessCancelled(RuntimeError):

@@ -15,7 +15,6 @@ LOGGED_EVENTS = frozenset(
         "auto_decision",
         "waiting_for_children",
         "message_injected",
-        "user_input_returned",
         "inbox_item_received",
         "inbox_wake_suppressed",
         "inbox_failed",

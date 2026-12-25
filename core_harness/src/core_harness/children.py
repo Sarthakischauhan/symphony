@@ -94,6 +94,10 @@ async def run_child(parent: "CoreHarness", child: "CoreHarness", prompt: Content
     child._last_run_status = "running"
     try:
         result = await child.run(prompt, conversation=conversation)
+        while await child.inbox.user_items():
+            follow_up = await child.run(conversation=result.messages)
+            follow_up.usage.add(result.usage)
+            result = follow_up
     except asyncio.CancelledError:
         await _emit_child_failed(parent, child, identity, "cancelled", "Child cancelled", "HarnessCancelled")
         raise

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 
@@ -11,13 +11,14 @@ from textual.message import Message
 from textual.widgets import Button, Static, TextArea
 
 from coding_agent.tui.base import ContentModal
-from coding_agent.tui.images import ImageAttachment, ImageModal, dropped_image_paths
+from coding_agent.tui.images import ImageAttachment, ImageModal, display_from_content, dropped_image_paths
 from coding_agent.tui.transcript import UserMessage
 
 if TYPE_CHECKING:
     from core_ai.types import Content
 
     from coding_agent.tui.composer.menu import SlashMenu
+    from core_harness import InboxItem
 
 PROMPT_PLACEHOLDER = "Ask Symphony..."
 VISIBLE_QUEUED = 4
@@ -29,6 +30,25 @@ class QueuedTurn:
     text: str
     pasted_chunks: tuple[str, ...]
     images: tuple[ImageAttachment, ...]
+
+    def inbox_payload(self) -> dict[str, Any]:
+        spans = []
+        for chunk in self.pasted_chunks:
+            start = self.text.find(chunk)
+            if start >= 0:
+                spans.append([start, start + len(chunk)])
+        return {"text": self.text, "pasted": spans, "images": [image.marker for image in self.images]}
+
+    @classmethod
+    def from_inbox(cls, content: Content, payload: Mapping[str, Any]) -> QueuedTurn:
+        shown, images = display_from_content(content)
+        text = str(payload.get("text") or shown)
+        markers = payload.get("images") or [image.marker for image in images]
+        return cls(
+            content, text,
+            tuple(text[start:end] for start, end in payload.get("pasted") or ()),
+            tuple(replace(image, marker=marker) for image, marker in zip(images, markers)),
+        )
 
 
 class PromptMenus(Protocol):
@@ -252,30 +272,32 @@ class QueuedPrompt(Container):
         yield Button("Send now ↵", id="queued-send-now", variant="default")
         yield Button("Edit last ↑", id="queued-edit", variant="default")
 
-    def refresh_queue(self, queued: Sequence[QueuedTurn], steering: Sequence[QueuedTurn] = ()) -> None:
-        visible = bool(queued or steering)
+    def refresh_queue(self, items: Sequence[InboxItem], *, busy: bool) -> None:
+        visible = bool(items)
         if self.display != visible:
             self.display = visible
-        for button in self.query(Button):
-            button.display = bool(queued)
         if visible:
-            self.query_one("#queued-prompt-text", Static).update("\n".join(_queue_lines(queued, steering)))
+            self.query_one("#queued-send-now", Button).display = not busy or any(
+                item.delivery == "queue" for item in items
+            )
+            self.query_one("#queued-prompt-text", Static).update("\n".join(_queue_lines(items)))
 
 
-def _queue_lines(queued: Sequence[QueuedTurn], steering: Sequence[QueuedTurn]) -> list[str]:
-    lines = [f"Steering: {_preview(turn)}" for turn in steering]
+def _queue_lines(items: Sequence[InboxItem]) -> list[str]:
+    queued = [item for item in items if item.delivery == "queue"]
+    lines = [f"Steering: {_preview(item)}" for item in items if item.delivery == "steer"]
     count = f" ({len(queued)})" if len(queued) > 1 else ""
     lines.extend(
-        f"Queued{count}: {_preview(turn)}" if position == 1 else f"  {position}. {_preview(turn)}"
-        for position, turn in enumerate(queued[:VISIBLE_QUEUED], start=1)
+        f"Queued{count}: {_preview(item)}" if position == 1 else f"  {position}. {_preview(item)}"
+        for position, item in enumerate(queued[:VISIBLE_QUEUED], start=1)
     )
     if len(queued) > VISIBLE_QUEUED:
         lines.append(f"  +{len(queued) - VISIBLE_QUEUED} more")
     return lines
 
 
-def _preview(turn: QueuedTurn) -> str:
-    return " ".join(turn.text.split())
+def _preview(item: InboxItem) -> str:
+    return " ".join(QueuedTurn.from_inbox(item.content, item.payload).text.split())
 
 
 class Composer(Container):

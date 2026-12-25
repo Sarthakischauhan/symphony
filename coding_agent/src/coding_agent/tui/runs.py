@@ -79,6 +79,7 @@ class TurnSurface:
         self._session_artifacts = dict(session.artifacts)
         self.query_one("#topbar", TopBar).set_artifact_count(len(self._session_artifacts))
         self._refresh_background_tasks()
+        self.schedule_inputs_refresh()
         self._set_status("")
 
     @work(exclusive=False)
@@ -91,7 +92,8 @@ class TurnSurface:
         resumed = Notice(f"Resumed session · {self._agent.session_id}")
         await self.query_one("#transcript", TranscriptScroll).restore([*rows, resumed])
         await self.restore_subagents()
-        pending = (await self._agent.harness.inbox.stats()).pending
+        await self.refresh_inputs()
+        pending = (await self._agent.harness.inbox.stats()).pending - len(self._pending_inputs)
         if pending:
             noun = "result is" if pending == 1 else "results are"
             self.add_notice(f"{pending} background {noun} waiting · delivered with your next message")
@@ -147,12 +149,13 @@ class TurnSurface:
             return
         if message.event_type == "response_interrupted":
             self._show_continuation(payload)
-        if message.event_type == "user_input_returned":
-            return
+        if message.event_type == "run_started" and self._opening:
+            self._opening = False
+            self.show_opening(payload)
         if message.event_type == "message_injected" and payload.get("source") == "user":
             if self._presenter is not None:
                 self._presenter.flush_stream_to_log()
-            self.show_delivered_input(str(payload["inbox_id"]))
+            self.show_delivered_input(payload)
             return
         if self._presenter is not None:
             self._presenter.handle(message.event_type, payload)
@@ -188,7 +191,7 @@ class TurnSurface:
         agent = self._agent
         if agent is None or session_id != agent.session_id or self._busy or self._pending_question_id is not None:
             return False
-        self._begin_turn(Notice("Background work finished · continuing"))
+        self._begin_turn(None)
         try:
             await self.run_agent(None).wait()
         except (WorkerCancelled, WorkerFailed):
@@ -213,25 +216,16 @@ class TurnSurface:
             if self._ui_state.detail != "failed" and self._presenter is not None:
                 self._presenter._show_banner("run_failed", {"message": str(exc)})
         finally:
-            self.requeue_returned_inputs()
             if generation != self._run_generation:
                 return
             child_question_pending = bool(
                 self._pending_question_id and self._pending_question_agent_id
             )
-            cancel_reason = self.sink.cancel_reason if self.sink.cancelled else None
-            dispatch_queued = (
-                not child_question_pending
-                and bool(self._queued_turns)
-                and cancel_reason not in {"user_cancel", "quit"}
-            )
-            if dispatch_queued:
-                self.call_after_refresh(self._start_turn, self.pop_queued_turn())
-                return
             if self._presenter is not None:
                 self._ui_state.phase = "paused" if child_question_pending else "idle"
                 self._presenter.refresh_chrome()
             self._busy = False
+            self.schedule_inputs_refresh()
             if self._reload_queued:
                 from coding_agent.tui.commands import reload_project
 
@@ -251,7 +245,7 @@ class TurnSurface:
                 agent.schedule_turn_recap(
                     result, idle=lambda: (
                         self._agent is agent and self._run_generation == generation
-                        and not self._busy and not self._queued_turns
+                        and not self._busy and not self._pending_inputs
                         and self._pending_question_id is None
                     ),
                 )

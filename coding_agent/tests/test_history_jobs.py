@@ -13,6 +13,7 @@ from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScr
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import CompletedRunSummary
 from core_ai.types import Message
+from fake_inbox import FakeInbox
 
 
 def _history_widgets(messages, events):  # type: ignore[no-untyped-def]
@@ -175,7 +176,7 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
                 session_store=store,
                 session_costs=lambda _session_id: {},
                 session_id="parent-session",
-                harness=SimpleNamespace(model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
+                harness=SimpleNamespace(inbox=FakeInbox(), model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
                 child_thread=_unknown_child,
             )
             await app.query_one(TranscriptScroll).restore(await load_session_history(app._agent, app))

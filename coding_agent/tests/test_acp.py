@@ -16,7 +16,7 @@ from coding_agent.protocols.acp import (
     session_updates,
 )
 
-from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt, UserInput
+from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt
 
 
 def test_stream_events_become_session_updates() -> None:
@@ -80,6 +80,11 @@ class FakeHarness:
         self.ops: list[Any] = []
         self.sink: Any = None
         self.accept = True
+        self.running = True
+        self.sent: list[Any] = []
+
+    async def send(self, content: Any) -> None:
+        self.sent.append(content)
 
     def submit(self, op: Any) -> bool:
         self.ops.append(op)
@@ -191,7 +196,7 @@ def test_prompt_stop_reasons(host, tmp_path, behaviour: str, stop: str) -> None:
     asyncio.run(scenario())
 
 
-def test_cancel_and_steer_become_harness_ops(host, tmp_path) -> None:
+def test_cancel_and_steer_reach_the_harness(host, tmp_path) -> None:
     async def scenario() -> None:
         server = acp.Server()
         await _open(server, tmp_path)
@@ -199,8 +204,16 @@ def test_cancel_and_steer_become_harness_ops(host, tmp_path) -> None:
         await server.handle({"jsonrpc": "2.0", "id": 4, "method": "_symphony/steer", "params": {
             "sessionId": "session-acp", "prompt": [{"type": "text", "text": "use metric units"}],
         }})
-        assert host.agents[0].harness.ops == [Interrupt("user_cancel"), UserInput("use metric units")]
+        assert host.agents[0].harness.ops == [Interrupt("user_cancel")]
+        assert host.agents[0].harness.sent == ["use metric units"]
         assert host.sent[-1] == {"jsonrpc": "2.0", "id": 4, "result": {"accepted": True}}
+
+        host.agents[0].harness.running = False
+        await server.handle({"jsonrpc": "2.0", "id": 5, "method": "_symphony/steer", "params": {
+            "sessionId": "session-acp", "prompt": [{"type": "text", "text": "too late"}],
+        }})
+        assert host.sent[-1] == {"jsonrpc": "2.0", "id": 5, "result": {"accepted": False}}
+        assert host.agents[0].harness.sent == ["use metric units"]
 
     asyncio.run(scenario())
 
@@ -231,16 +244,3 @@ def test_serve_reads_lines_until_stdin_closes(host, monkeypatch: pytest.MonkeyPa
     assert asyncio.run(acp.serve()) == 0
     assert host.sent[0]["error"]["code"] == -32700
     assert host.sent[1]["result"]["agentInfo"]["name"] == "symphony"
-
-
-def test_undelivered_steer_is_reported_to_the_client(host) -> None:
-    async def scenario() -> None:
-        sink = acp.AcpSink(acp.Connection())
-        sink.session_id = "session-acp"
-        returned = {"inbox_id": "i-1", "content": "use metric units", "run_status": "cancelled"}
-        await sink.deliver("user_input_returned", returned)
-        await sink.deliver("user_input_returned", {**returned, "parent_id": "root"})
-        assert host.sent == [{"jsonrpc": "2.0", "method": "_symphony/steer_returned", "params": {
-            "sessionId": "session-acp", "prompt": "use metric units", "runStatus": "cancelled"}}]
-
-    asyncio.run(scenario())

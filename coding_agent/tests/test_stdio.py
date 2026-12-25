@@ -199,16 +199,21 @@ def test_reload_refreshes_live_agent_configuration(monkeypatch, tmp_path):
     assert called == ["env", "prompt", "addons"]
 
 
-def test_answer_and_steer_commands_become_harness_ops(monkeypatch):
-    from core_harness import Answer, UserInput
+@pytest.mark.parametrize("running", [True, False])
+def test_answer_and_steer_commands_reach_the_harness(monkeypatch, running):
+    from core_harness import Answer
 
-    ops = []
-    frames = []
+    ops, sent, frames = [], [], []
+
+    async def send(content):
+        sent.append(content)
+
     monkeypatch.setattr(stdio, "write_frame", frames.append)
     monkeypatch.setattr(stdio, "load_provider_env", lambda _workspace: None)
-    monkeypatch.setattr(stdio, "build_agent", lambda **_kwargs: SimpleNamespace(tools=[], 
-        session_id="session-test",
-        harness=SimpleNamespace(model_id="test", submit=lambda op: ops.append(op) or False),
+    monkeypatch.setattr(stdio, "build_agent", lambda **_kwargs: SimpleNamespace(
+        tools=[], session_id="session-test",
+        harness=SimpleNamespace(
+            model_id="test", running=running, send=send, submit=lambda op: ops.append(op) or False),
     ))
     monkeypatch.setattr(stdio.sys, "stdin", io.StringIO(
         '{"type":"answer","request_id":"q-1","value":"Deny"}\n'
@@ -216,9 +221,11 @@ def test_answer_and_steer_commands_become_harness_ops(monkeypatch):
         '{"type":"steer","prompt":" "}\n'
     ))
     assert asyncio.run(stdio.serve(Path("."), None, None)) == 0
-    assert ops == [Answer("q-1", "Deny"), UserInput("use metric units")]
+    assert ops == [Answer("q-1", "Deny")]
+    assert sent == (["use metric units"] if running else [])
     assert [frame["message"] for frame in frames if frame["type"] == "error"] == [
-        "answer rejected: no question is waiting on that id", "steer requires an active run", "prompt is required",
+        "answer rejected: no question is waiting on that id",
+        *([] if running else ["steer requires an active run"]), "prompt is required",
     ]
 
 

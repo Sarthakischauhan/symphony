@@ -21,7 +21,7 @@ from core_harness.children import (
     start_child,
 )
 from core_harness.tools import Tool, current_tool_call_id
-from core_harness.types import HarnessResult, UserInput
+from core_harness.types import HarnessResult
 
 if TYPE_CHECKING:
     from core_harness.loop import CoreHarness
@@ -174,8 +174,10 @@ class SubagentAddon(Addon):
             if not message.strip():
                 return "error: message cannot be empty"
             if record.task is not None and not record.task.done():
-                accepted = record.child.submit(UserInput(message))
-                return "Message queued" if accepted else "error: child is not accepting input"
+                if not record.child.running:
+                    return "error: child is not accepting input"
+                await record.child.send(message)
+                return "Message queued"
             if record.status != "completed":
                 return f"error: cannot continue child with status {record.status}"
             await continue_child(harness, record, message)
