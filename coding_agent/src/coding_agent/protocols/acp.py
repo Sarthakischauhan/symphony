@@ -271,7 +271,14 @@ class Server:
                                   "promptCapabilities": {"image": False, "audio": False, "embeddedContext": True},
                                   "_meta": {"symphony": {"steer": True}}},
             "agentInfo": {"name": "symphony", "title": "Symphony", "version": release},
-            "authMethods": [],
+            "authMethods": [{
+                "id": "symphony-provider",
+                "name": "Connect a model provider",
+                "description": "Configure Symphony in a terminal, then reconnect the editor.",
+                "type": "terminal",
+                "args": ["--setup"],
+                "env": {},
+            }],
         }
 
     async def _new_session(self, params: Mapping[str, Any], request_id: Any) -> Dict[str, Any]:
@@ -358,8 +365,18 @@ async def serve(*, model: str | None = None, unattended: bool = False) -> int:
 
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="symphony acp")
+    parser.add_argument("--setup", action="store_true", help="Open provider setup in a terminal and exit")
     parser.add_argument("--model")
     parser.add_argument("--unattended", action="store_true", help="Auto-approve tools subject to Symphony deny rules")
     args = parser.parse_args(argv)
+    if args.setup:
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            parser.error("--setup requires an interactive terminal")
+        from coding_agent.tui.screens.onboard import OnboardApp
+        from coding_agent.tui.stderr_guard import run_guarded
+
+        workspace = Path.cwd()
+        load_provider_env(workspace)
+        return 0 if run_guarded(OnboardApp(workspace)) else 1
     redirect_stdout_to_stderr()
     return asyncio.run(serve(model=args.model, unattended=args.unattended))

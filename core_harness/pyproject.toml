@@ -1,7 +1,8 @@
 [project]
 name = "symphony-harness"
 version = "0.0.18"
-description = "Symphony agent harness: provider-agnostic tool loop, control-plane events, run limits, and compaction (import as core_harness)"
+description = "Symphony Harness: an async Python agent runtime with tool calling, subagents, context compaction and typed streaming events"
+keywords = ["agent harness", "AI agents", "tool calling", "subagents", "asyncio"]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -15,7 +16,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Sarthakischauhan/symphony"
+Homepage = "https://symphony.sarchauhan.dev/docs/"
+Issues = "https://github.com/Sarthakischauhan/symphony/issues"
+Changelog = "https://github.com/Sarthakischauhan/symphony/blob/main/CHANGELOG.md"
 Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-harness"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/core_harness"
 
