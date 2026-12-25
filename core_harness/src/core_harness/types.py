@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -138,6 +139,7 @@ class Answer:
 @dataclass(frozen=True)
 class UserInput:
     content: Content
+    id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
 
 
 Op = Union[Interrupt, Answer, UserInput]

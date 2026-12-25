@@ -39,6 +39,9 @@ uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario us
 # A background job started with on_close=wake continues the idle session (offline scripted provider)
 uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario wake --size 110x34 --output artifacts/tui-e2e-wake
 
+# Queue two messages, steer one, cancel with another undelivered, then edit it (offline scripted provider)
+uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario steer --size 110x34 --timeout 60 --output artifacts/tui-e2e-steer
+
 # Real MCP servers (stdio, SSE, one missing), two approved mcp calls, then the /mcp panel
 uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario mcp --size 110x36 --timeout 90 --output artifacts/tui-e2e-mcp
 ```
@@ -47,6 +50,7 @@ uv run python .agents/skills/symphony-tui-e2e/scripts/drive_tui.py --scenario mc
 - `recap` submits three prompts, checks a recap after the first and third, and verifies that a new prompt cancels the pending second recap before foreground inference starts.
 - `usage` opens /usage, changes the ChatGPT activity period, scrolls the breakdown, switches to Grok and checks credits, refreshes both accounts, then closes the screen.
 - `wake` submits a prompt whose scripted reply starts a real `sleep 3; echo build-ok` background job with `on_close: "wake"`, waits for that run to finish, then verifies that the job's exit notice, the `Background work finished · continuing` notice and an automatic reply appear without another prompt, and that the third provider request carried the job's inbox report.
+- `steer` queues two messages during a run, sends the first with Enter on an empty composer, checks that the next model call carries it and that the second starts its own run, then steers with `Ctrl+Enter`, cancels before delivery, and pulls the returned message back with `↑`.
 - `mcp` writes a `config.json` with a stdio fixture server, an SSE fixture server and a server whose command is missing, then checks the failure notice, approves two `mcp` calls, verifies the tool results the scripted provider received, and opens `/mcp` (saving `mcp-*.png` stills beside the MP4).
 - `dynamic-models` unregisters the latest Astra and Gemini 4 models before launch, lets `CodingAgentApp`'s real background subprocess fetch live `https://models.dev/api.json` data, drives `/model` filtering and switching in the PTY, submits a prompt on `openai:gpt-6.2-astra` (scripted LLM reply), and outputs an MP4 + HTML player.
 

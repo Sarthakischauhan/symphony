@@ -246,10 +246,10 @@ class SessionInbox:
                 self._signal.set()
         return result
 
-    def steer(self, content: Content, session_id: str) -> None:
+    def steer(self, content: Content, session_id: str, *, item_id: Optional[str] = None) -> None:
         self._used = True
         self._volatile.append(InboxItem(session_id=session_id, kind="user", origin="user", wake=True,
-                                        content=content))
+                                        content=content, id=item_id or _new_id()))
 
     async def deliver(self, session_id: str) -> List[InboxItem]:
         self._used = True
@@ -298,7 +298,11 @@ class SessionInbox:
             self.automatic_runs, self.paused, self._reported = 0, None, None
 
     async def end_run(self, session_id: str, status: str) -> None:
+        returned = [item for item in self._volatile if item.origin == "user"]
         self._volatile = [item for item in self._volatile if item.origin != "user"]
+        for item in returned:
+            await self.harness.emit("user_input_returned", {
+                "inbox_id": item.id, "content": item.content, "run_status": status})
         await self.release(session_id)
         if status != "completed":
             self.paused = status

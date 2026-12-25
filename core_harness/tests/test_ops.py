@@ -9,6 +9,7 @@ import pytest
 from core_ai.types import Message, StreamEvent
 
 from core_harness import (
+    Addon,
     Answer,
     CoreHarness,
     EventSink,
@@ -176,6 +177,54 @@ def test_user_input_during_the_last_turn_extends_the_run() -> None:
     assert result.output_text == "second"
     assert len(_payloads(sink, "run_completed")) == 1
     assert registry.seen[1][-1].content == "one more thing"
+
+
+def test_user_input_pending_at_cancel_is_returned() -> None:
+    harness: CoreHarness
+    steer = UserInput("use metric units")
+
+    async def on_call(call: int) -> None:
+        assert harness.submit(steer) is True
+        assert harness.submit(Interrupt("user_cancel")) is True
+        await asyncio.sleep(0)
+
+    harness, sink = _harness(ScriptedRegistry([_text_turn()], on_call))
+    with pytest.raises(HarnessCancelled):
+        asyncio.run(harness.run("go"))
+
+    [returned] = _payloads(sink, "user_input_returned")
+    assert (returned["inbox_id"], returned["content"], returned["run_status"]) == (
+        steer.id, "use metric units", "cancelled")
+    assert not _payloads(sink, "message_injected")
+
+
+def test_user_input_accepted_after_the_last_turn_is_returned() -> None:
+    class LateSteer(Addon):
+        name = "late-steer"
+
+        async def after_run(self, **kwargs: Any) -> None:
+            assert harness.submit(UserInput("also add tests")) is True
+
+    harness, sink = _harness(ScriptedRegistry([_text_turn()]))
+    harness.register_addon(LateSteer())
+    asyncio.run(harness.run("go"))
+
+    [returned] = _payloads(sink, "user_input_returned")
+    assert (returned["content"], returned["run_status"]) == ("also add tests", "completed")
+
+
+def test_delivered_user_input_is_not_returned() -> None:
+    harness: CoreHarness
+    steer = UserInput("one more thing")
+
+    async def on_call(call: int) -> None:
+        if call == 0:
+            harness.submit(steer)
+
+    harness, sink = _harness(ScriptedRegistry([_text_turn(), _text_turn()], on_call))
+    asyncio.run(harness.run("go"))
+    assert [p["inbox_id"] for p in _payloads(sink, "message_injected")] == [steer.id]
+    assert not _payloads(sink, "user_input_returned")
 
 
 def test_answer_resolves_a_question_asked_through_the_port() -> None:

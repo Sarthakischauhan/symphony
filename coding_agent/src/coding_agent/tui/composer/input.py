@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.composer.menu import SlashMenu
 
 PROMPT_PLACEHOLDER = "Ask Symphony..."
+VISIBLE_QUEUED = 4
 
 
 @dataclass(frozen=True)
@@ -42,11 +43,14 @@ class PromptMenus(Protocol):
 
     async def answer_question(self, answer: str) -> None: ...
 
+    def edit_last_queued(self) -> bool: ...
+
 
 class PromptInput(TextArea):
     class Submitted(Message):
-        def __init__(self, text_area: PromptInput) -> None:
+        def __init__(self, text_area: PromptInput, *, steer: bool = False) -> None:
             self.input = text_area
+            self.steer = steer
             super().__init__()
 
     COMPACT_PASTE_AFTER = UserMessage.COMPACT_PASTE_AFTER
@@ -78,6 +82,9 @@ class PromptInput(TextArea):
     def action_submit(self) -> None:
         self.post_message(self.Submitted(self))
 
+    def action_steer(self) -> None:
+        self.post_message(self.Submitted(self, steer=True))
+
     def on_key(self, event: events.Key) -> None:
         if event.key == "shift+enter":
             self.insert("\n")
@@ -100,6 +107,12 @@ class PromptInput(TextArea):
             elif choice:
                 menu._selected_questions.add(choice)
             menu._render_options()
+            event.prevent_default()
+            event.stop()
+            return
+        if event.key == "up" and not (
+            self.text or pending or menu.display or menus.approval_menu().display
+        ) and menus.edit_last_queued():
             event.prevent_default()
             event.stop()
             return
@@ -155,6 +168,19 @@ class PromptInput(TextArea):
         self._images.clear()
         self._image_seq = 0
         return images
+
+    def restore_turn(self, turn: QueuedTurn) -> None:
+        text = turn.text
+        self._pasted_chunks = []
+        for chunk in turn.pasted_chunks:
+            if chunk in text:
+                marker = f"[{len(chunk):,} chars]"
+                text = text.replace(chunk, marker, 1)
+                self._pasted_chunks.append((marker, chunk))
+        self._images = list(turn.images)
+        self._image_seq = max((int(image.number) for image in turn.images), default=0)
+        self.load_text(text)
+        self.cursor_position = len(text)
 
     def _insert_paste(self, content: str) -> None:
         if not content:
@@ -223,17 +249,33 @@ class PromptInput(TextArea):
 class QueuedPrompt(Container):
     def compose(self):  # type: ignore[no-untyped-def]
         yield Static("", id="queued-prompt-text", markup=False)
-        yield Button("Send now", id="queued-send-now", variant="default")
-        yield Button("Edit", id="queued-edit", variant="default")
+        yield Button("Send now ↵", id="queued-send-now", variant="default")
+        yield Button("Edit last ↑", id="queued-edit", variant="default")
 
-    def refresh_queue(self, queued: Sequence[QueuedTurn]) -> None:
-        visible = bool(queued)
+    def refresh_queue(self, queued: Sequence[QueuedTurn], steering: Sequence[QueuedTurn] = ()) -> None:
+        visible = bool(queued or steering)
         if self.display != visible:
             self.display = visible
-        if queued:
-            count = f" ({len(queued)})" if len(queued) > 1 else ""
-            preview = " ".join(queued[0].text.splitlines())
-            self.query_one("#queued-prompt-text", Static).update(f"Queued{count}: {preview}")
+        for button in self.query(Button):
+            button.display = bool(queued)
+        if visible:
+            self.query_one("#queued-prompt-text", Static).update("\n".join(_queue_lines(queued, steering)))
+
+
+def _queue_lines(queued: Sequence[QueuedTurn], steering: Sequence[QueuedTurn]) -> list[str]:
+    lines = [f"Steering: {_preview(turn)}" for turn in steering]
+    count = f" ({len(queued)})" if len(queued) > 1 else ""
+    lines.extend(
+        f"Queued{count}: {_preview(turn)}" if position == 1 else f"  {position}. {_preview(turn)}"
+        for position, turn in enumerate(queued[:VISIBLE_QUEUED], start=1)
+    )
+    if len(queued) > VISIBLE_QUEUED:
+        lines.append(f"  +{len(queued) - VISIBLE_QUEUED} more")
+    return lines
+
+
+def _preview(turn: QueuedTurn) -> str:
+    return " ".join(turn.text.split())
 
 
 class Composer(Container):

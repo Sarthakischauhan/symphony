@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes the last queued message back for editing. The composer lists the queue and shows a steering message until the model has it.
+- A steering message that was accepted but not delivered before the run ended is no longer lost. The TUI returns it to the front of the queue, and the new `user_input_returned` event (`_symphony/steer_returned` in ACP) hands it to other hosts.
+- Editing a queued message keeps its images and pasted text.
 - Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
 - Gemini's `minimal` effort level can now be selected.
 - Claude models now receive the reasoning effort you choose. It was accepted by `/effort` and Symphony Web but never sent. A request with an effort allows 64,000 output tokens instead of 8,192, because thinking counts toward that limit.

@@ -739,6 +739,28 @@ turn. `content` is the item's text; the model receives it wrapped in an
 produces the same event with `"source": "user"`, `"kind": "user_input"` and
 `"origin": "user"`, and reaches the model unwrapped.
 
+### `user_input_returned` (conditional)
+
+```json
+{
+  "event_type": "user_input_returned",
+  "payload": {
+    "inbox_id": "0c4f…",
+    "content": "Use bcrypt instead.",
+    "run_status": "cancelled"
+  }
+}
+```
+
+A `UserInput` op was accepted but its run ended before a model turn could
+receive it: the run was cancelled, failed or hit a limit, or the input arrived
+while a completed run was finishing. Emitted once per input, after the run's
+terminal event and before `CoreHarness.run` returns. `inbox_id` equals
+`UserInput.id`, and `run_status` is `"completed"`, `"cancelled"`, `"failed"`
+or `"limit_exceeded"`. The harness does not keep the input; the host decides
+whether to send it again. Each accepted input produces either this event or
+`message_injected`.
+
 ### `inbox_item_received` (conditional)
 
 ```json
@@ -1141,6 +1163,10 @@ the run ends first. The first time a process touches a session, claims left by
 an earlier process are reconciled against the saved transcript: items whose
 envelope is there are marked delivered, the rest return to pending. Delivery is
 at least once, never silently dropped; a replayed item can repeat a side effect.
+
+User steering is held in memory for the active run only. Input that no model
+turn received is handed back through `user_input_returned` when the run ends.
+The TUI puts it at the front of its message queue.
 
 **Run gate and wakeups.** One harness runs one parent run at a time;
 `run()` raises while another is active. `run()` with no `user_input` is the

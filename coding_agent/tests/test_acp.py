@@ -231,3 +231,16 @@ def test_serve_reads_lines_until_stdin_closes(host, monkeypatch: pytest.MonkeyPa
     assert asyncio.run(acp.serve()) == 0
     assert host.sent[0]["error"]["code"] == -32700
     assert host.sent[1]["result"]["agentInfo"]["name"] == "symphony"
+
+
+def test_undelivered_steer_is_reported_to_the_client(host) -> None:
+    async def scenario() -> None:
+        sink = acp.AcpSink(acp.Connection())
+        sink.session_id = "session-acp"
+        returned = {"inbox_id": "i-1", "content": "use metric units", "run_status": "cancelled"}
+        await sink.deliver("user_input_returned", returned)
+        await sink.deliver("user_input_returned", {**returned, "parent_id": "root"})
+        assert host.sent == [{"jsonrpc": "2.0", "method": "_symphony/steer_returned", "params": {
+            "sessionId": "session-acp", "prompt": "use metric units", "runStatus": "cancelled"}}]
+
+    asyncio.run(scenario())

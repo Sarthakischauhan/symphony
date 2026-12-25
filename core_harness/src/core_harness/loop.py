@@ -153,7 +153,7 @@ class CoreHarness:
                 task.cancel()
             return True
         if isinstance(op, UserInput):
-            self.inbox.steer(op.content, self.current_session_id)
+            self.inbox.steer(op.content, self.current_session_id, item_id=op.id)
             return True
         raise TypeError(f"unknown op: {type(op).__name__}")
 

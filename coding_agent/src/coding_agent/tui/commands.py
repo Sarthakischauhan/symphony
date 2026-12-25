@@ -581,7 +581,7 @@ async def reload_after_provider(app: CodingAgentApp) -> None:
     app.add_update(f"Providers ready · {labels}. Use /model to switch.")
 
 
-QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Send now or Edit it above the composer"
+QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Enter sends it, ↑ edits it"
 
 
 async def fork_session(app: CodingAgentApp) -> None:

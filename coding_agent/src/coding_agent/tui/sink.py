@@ -37,6 +37,7 @@ class TextualEventSink(EventSink):
         self._cancelled = False
         self._cancel_reason = "cancelled"
         self._cancel_parent: Optional[TextualEventSink] = None
+        self._returned_inputs: list[str] = []
         # Widget fields shared with stdio; forks share one instance.
         self.fields = EventFields()
 
@@ -66,8 +67,14 @@ class TextualEventSink(EventSink):
             request_id = str(payload.get("request_id") or "")
             if request_id:
                 self.interaction.expect(request_id)
+        if event_type == "user_input_returned":
+            self._returned_inputs.append(str(payload["inbox_id"]))
         for name, body in self.fields.apply(event_type, payload):
             self._app.post_message(HarnessEvent(name, body))
+
+    def take_returned_inputs(self) -> list[str]:
+        returned, self._returned_inputs = self._returned_inputs, []
+        return returned
 
     def request_cancel(self, reason: str = "user_cancel") -> None:
         """Dismiss pending questions. The TUI cancels the run worker."""

@@ -202,16 +202,22 @@ class CodingAgentApp(
         self._escape_confirm_until = 0.0
         self._reload_queued = False
         self._queued_turns: list[QueuedTurn] = []
+        self._steering_turns: dict[str, QueuedTurn] = {}
         self._init_runtime_state()
 
     def queue_turn(self, turn: QueuedTurn) -> None:
         self._queued_turns.append(turn)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
+        self.refresh_queued_prompt()
 
-    def pop_queued_turn(self) -> QueuedTurn:
-        turn = self._queued_turns.pop(0)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
+    def pop_queued_turn(self, index: int = 0) -> QueuedTurn:
+        turn = self._queued_turns.pop(index)
+        self.refresh_queued_prompt()
         return turn
+
+    def refresh_queued_prompt(self) -> None:
+        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(
+            self._queued_turns, tuple(self._steering_turns.values())
+        )
 
     def _init_runtime_state(self) -> None:
         self._ui_state = UiRunState()

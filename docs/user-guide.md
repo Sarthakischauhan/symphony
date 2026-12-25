@@ -153,12 +153,28 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Open the slash-command menu | Type `/` |
 | Get workspace-path suggestions | Type `@` at the end of a path mention |
 | Link another thread | Type `#`, then part of its title |
+| Queue a message during a run | `Enter` |
+| Send a message into the active run | `Ctrl+Enter`, or `Enter` on an empty composer for the oldest queued message |
+| Edit the last queued message | `↑` on an empty composer |
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
 | Choose the model's effort | `Ctrl+T`, `/effort`, or click the level beside the model name |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
+
+### Queue and steer
+
+You can keep typing while the agent works. Each message goes one of two ways:
+
+- **Queue it** with `Enter`. It waits above the composer and starts its own run when the current one ends. Queued messages run in order, one at a time.
+- **Steer** with `Ctrl+Enter`. The message joins the active run before its next model call, so a tool that is already running finishes first. The row reads `Steering: …` until the model has it, then the message appears in the transcript.
+
+Terminals that do not report `Ctrl+Enter` treat it as `Enter`. There, press `Enter` twice: once to queue the message, and once more on the empty composer to send the oldest queued message into the run.
+
+`↑` on an empty composer takes the last queued message back for editing, with its pasted text and images. Clear the composer to discard it, or press `↑` again on the empty composer for the one before.
+
+Cancelling a run keeps the queue and pauses it. A steering message the model had not received yet returns to the front of the queue. Press `Enter` on the empty composer to continue with the next queued message.
 
 ### Effort
 

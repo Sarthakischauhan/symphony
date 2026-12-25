@@ -41,6 +41,7 @@ class ControlPlaneEventType(str, Enum):
     COMPACTION_STARTED = "compaction_started"
     COMPACTION_COMPLETED = "compaction_completed"
     MESSAGE_INJECTED = "message_injected"
+    USER_INPUT_RETURNED = "user_input_returned"
     RUN_SUMMARY = "run_summary"
     RUN_PHASE = "run_phase"
     ASSISTANT_MESSAGE_STARTED = "assistant_message_started"

@@ -204,6 +204,10 @@ class AcpSink(EventSink):
             self._asking.add(task)
             task.add_done_callback(self._asking.discard)
             return
+        if event_type == "user_input_returned" and not payload.get("parent_id"):
+            self.connection.notify("_symphony/steer_returned", {
+                "sessionId": self.session_id, "prompt": payload["content"], "runStatus": payload["run_status"]})
+            return
         for update in session_updates(event_type, payload):
             self.connection.notify("session/update", {"sessionId": self.session_id, "update": update})
 

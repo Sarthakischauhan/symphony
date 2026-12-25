@@ -147,6 +147,13 @@ class TurnSurface:
             return
         if message.event_type == "response_interrupted":
             self._show_continuation(payload)
+        if message.event_type == "user_input_returned":
+            return
+        if message.event_type == "message_injected" and payload.get("source") == "user":
+            if self._presenter is not None:
+                self._presenter.flush_stream_to_log()
+            self.show_delivered_input(str(payload["inbox_id"]))
+            return
         if self._presenter is not None:
             self._presenter.handle(message.event_type, payload)
         if message.event_type in {
@@ -206,6 +213,7 @@ class TurnSurface:
             if self._ui_state.detail != "failed" and self._presenter is not None:
                 self._presenter._show_banner("run_failed", {"message": str(exc)})
         finally:
+            self.requeue_returned_inputs()
             if generation != self._run_generation:
                 return
             child_question_pending = bool(

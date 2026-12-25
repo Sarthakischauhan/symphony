@@ -440,6 +440,7 @@ class EventPresenter:
             "paused": self._on_paused,
             "resumed": self._on_resumed,
             "message_injected": self._on_message_injected,
+            "user_input_returned": self._on_user_input_returned,
             "inbox_item_received": self._on_inbox_item_received,
             "inbox_wake_suppressed": self._on_inbox_wake_suppressed,
             "inbox_failed": self._on_inbox_failed,
@@ -1021,6 +1022,9 @@ class EventPresenter:
         role = payload.get("role", "user")
         content = preview_text(payload.get("content", ""))
         self.view.add_notice(f"Injected {role} message · {content}")
+
+    def _on_user_input_returned(self, payload: Mapping[str, Any]) -> None:
+        self.view.add_notice(f"Message not delivered · {preview_text(payload.get('content', ''))}", "warning")
 
     def _on_inbox_item_received(self, payload: Mapping[str, Any]) -> None:
         durable = payload.get("durable") is not False

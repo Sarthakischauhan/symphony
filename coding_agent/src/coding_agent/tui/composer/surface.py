@@ -55,44 +55,81 @@ class ComposerSurface:
             if approval_menu.display and approval_menu.selected_value:
                 await self.answer_question(approval_menu.selected_value)
                 if text:
-                    user_content = build_user_content(text, images)
-                    turn = QueuedTurn(user_content, text, pasted_chunks, images)
-                    if self._busy:
-                        self.queue_turn(turn)
-                    else:
-                        self._start_turn(turn)
+                    turn = QueuedTurn(build_user_content(text, images), text, pasted_chunks, images)
+                    self._submit_turn(turn, steer=event.steer)
                 return
             await self.answer_question(self._submitted_question_answer(text))
             return
         if not text:
             event.input.take_images()
+            self.send_next_queued()
             return
         self.slash_menu().set_commands(())
+        images = event.input.take_images()
         if text.startswith("/"):
-            images = event.input.take_images()
             if self._agent is not None:
                 from coding_agent.addons.skills.invoke import prepare_turn
 
                 invoked = prepare_turn(self._agent, text)
                 if invoked != text:
                     turn = QueuedTurn(build_user_content(invoked, images), text, pasted_chunks, images)
-                    if self._busy:
-                        self.queue_turn(turn)
-                    else:
-                        self._start_turn(turn)
+                    self._submit_turn(turn, steer=event.steer)
                     return
             await self._run_slash_command(text)
             return
-        images = event.input.take_images()
         if self._agent is None:
             self.add_notice(OFFLINE_HINT, "error")
             return
-        user_content = build_user_content(text, images)
-        if self._busy:
-            self.queue_turn(QueuedTurn(user_content, text, pasted_chunks, images))
-            return
+        self._submit_turn(
+            QueuedTurn(build_user_content(text, images), text, pasted_chunks, images), steer=event.steer
+        )
 
-        self._start_turn(QueuedTurn(user_content, text, pasted_chunks, images))
+    def _submit_turn(self, turn: QueuedTurn, *, steer: bool) -> None:
+        if not self._busy:
+            self._start_turn(turn)
+        elif not (steer and self._steer_turn(turn)):
+            self.queue_turn(turn)
+
+    def _steer_turn(self, turn: QueuedTurn) -> bool:
+        from core_harness import UserInput
+
+        op = UserInput(turn.content)
+        if not self.submit_op(op):
+            return False
+        self._steering_turns[op.id] = turn
+        self.refresh_queued_prompt()
+        return True
+
+    def send_next_queued(self) -> None:
+        if not self._queued_turns:
+            return
+        if not self._busy:
+            self._start_turn(self.pop_queued_turn())
+        elif self._steer_turn(self._queued_turns[0]):
+            self.pop_queued_turn()
+        else:
+            self.add_notice("Message remains queued until the current run finishes.")
+
+    def edit_last_queued(self) -> bool:
+        if not self._queued_turns:
+            return False
+        prompt = self.query_one("#prompt", PromptInput)
+        prompt.restore_turn(self.pop_queued_turn(-1))
+        prompt.submit_on_enter = True
+        prompt.disabled = False
+        prompt.focus()
+        return True
+
+    def requeue_returned_inputs(self) -> None:
+        returned = [self._steering_turns.pop(input_id) for input_id in self.sink.take_returned_inputs()]
+        if returned:
+            self._queued_turns[:0] = returned
+            self.refresh_queued_prompt()
+
+    def show_delivered_input(self, input_id: str) -> None:
+        turn = self._steering_turns.pop(input_id)
+        self.refresh_queued_prompt()
+        self._mount_process_item(UserMessage(turn.text, pasted_chunks=turn.pasted_chunks, images=turn.images))
 
     def _start_turn(self, turn: QueuedTurn) -> None:
         self._begin_turn(UserMessage(turn.text, pasted_chunks=turn.pasted_chunks, images=turn.images))
@@ -119,28 +156,13 @@ class ComposerSurface:
         self._set_status("")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"queued-send-now", "queued-edit"} or not self._queued_turns:
-            return
-        prompt = self.query_one("#prompt", PromptInput)
-        if event.button.id == "queued-edit":
-            if prompt.text:
+        if event.button.id == "queued-send-now":
+            self.send_next_queued()
+        elif event.button.id == "queued-edit":
+            if self.query_one("#prompt", PromptInput).text:
                 self.add_notice("Clear the composer before editing a queued message.")
                 return
-            prompt.load_text(self.pop_queued_turn().text)
-            prompt.submit_on_enter = True
-            prompt.disabled = False
-            prompt.focus()
-            return
-        if not self._busy:
-            self._start_turn(self.pop_queued_turn())
-            return
-        turn = self._queued_turns[0]
-        from core_harness import UserInput
-
-        if self.submit_op(UserInput(turn.content)):
-            self.pop_queued_turn()
-        else:
-            self.add_notice("Message remains queued until the current run finishes.")
+            self.edit_last_queued()
 
     def _composer_menu(self) -> SlashMenu:
         approval_menu = self.approval_menu()
@@ -271,7 +293,7 @@ class ComposerSurface:
         if not isinstance(prompt, PromptInput) or prompt.menus is not self:
             return
         if event.key in {"ctrl+enter", "control+enter"}:
-            prompt.action_submit()
+            prompt.action_steer()
             event.prevent_default()
             event.stop()
             return

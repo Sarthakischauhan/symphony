@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from coding_agent.tui.composer.input import PromptInput, QueuedPrompt, QueuedTurn
+from coding_agent.tui.composer.input import PromptInput, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
 
 
@@ -54,7 +54,7 @@ class QuestionSurface:
             prompt.cursor_position = len(prompt.value)
         prompt.focus()
         if self._queued_turns:
-            self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
+            self.refresh_queued_prompt()
 
     def _show_continuation(self, payload: Mapping[str, Any]) -> None:
         message = " ".join(str(payload.get("message") or "").split())
