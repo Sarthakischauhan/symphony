@@ -195,6 +195,12 @@ def test_approval_answer_and_interrupt_through_run_control(web):
     assert status_of(web, queued)["status"] == "cancelled"
     assert request(web, f"/api/runs/{slow}/interrupt", {})[1] == {"interrupted": True}
     assert status_of(web, slow)["status"] == "cancelled"
+    answering = start(web, sid, "slow task")
+    wait_for(web, answering, lambda seen: any(kind == "turn_started" for kind, _ in seen))
+    time.sleep(0.3)
+    assert request(web, f"/api/runs/{answering}/interrupt", {})[1] == {"interrupted": True}
+    stopped = status_of(web, answering)
+    assert (stopped["status"], stopped["error"]) == ("cancelled", None)
     # The session takes the next prompt as usual.
     assert status_of(web, start(web, sid, "again"))["status"] == "completed"
 

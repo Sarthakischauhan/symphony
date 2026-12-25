@@ -9,6 +9,7 @@ import pytest
 from core_ai.types import Message, StreamEvent
 
 from core_harness import (
+    Addon,
     Answer,
     CoreHarness,
     EventSink,
@@ -96,6 +97,22 @@ def test_interrupt_cancels_the_run_and_reports_its_reason() -> None:
     assert [p["reason"] for p in _payloads(sink, "run_cancelled")] == ["user_cancel"]
     assert not _payloads(sink, "run_completed")
     assert harness.submit(Interrupt()) is False
+
+
+def test_interrupt_while_the_run_is_starting_reports_cancelled() -> None:
+    class InterruptAtStart(Addon):
+        name = "interrupt-at-start"
+
+        async def before_run(self, **kwargs: Any) -> None:
+            assert harness.submit(Interrupt("user_cancel")) is True
+            await asyncio.sleep(1)
+
+    harness, sink = _harness(ScriptedRegistry([_text_turn()]))
+    harness.register_addon(InterruptAtStart())
+    with pytest.raises(HarnessCancelled, match="user_cancel"):
+        asyncio.run(harness.run("go"))
+    assert [p["reason"] for p in _payloads(sink, "run_cancelled")] == ["user_cancel"]
+    assert harness.inbox.paused == "cancelled"
 
 
 def test_bare_task_cancel_still_reports_cancelled() -> None:

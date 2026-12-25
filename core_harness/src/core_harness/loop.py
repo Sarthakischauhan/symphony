@@ -370,21 +370,27 @@ class _Run:
             user_input = opening.content
         elif user_input is None and not await self.h.inbox.has_waking(self.session_id):
             return HarnessResult(output_text="", messages=[])
-        await self._begin_run(user_input, conversation, opening)
+        started_at = await self._load(user_input, conversation, opening)
         try:
+            await self._begin_run(user_input, opening, started_at)
             return await self._run_turns()
         except (asyncio.CancelledError, Exception) as exc:
             await self._handle_run_error(exc)
             raise
 
-    async def _begin_run(self, user_input: Optional[Content], conversation: Optional[List[Message]],
-                         opening: Optional[InboxItem]) -> None:
+    async def _load(self, user_input: Optional[Content], conversation: Optional[List[Message]],
+                    opening: Optional[InboxItem]) -> float:
         h = self.h
         await h.inbox.begin_run(self.session_id, automatic=user_input is None)
         h._active_run_id, h._active_session_id = self.run_id, self.session_id
         h._active_run_started_ts, h._event_seq = None, 0
         started_at = time.time()
         self.messages = await h._initial_messages(self.session_id, user_input, conversation, opening)
+        return started_at
+
+    async def _begin_run(self, user_input: Optional[Content], opening: Optional[InboxItem],
+                         started_at: float) -> None:
+        h = self.h
         h.run_prompt = "" if user_input is None else text_from_content(user_input)
         await h.emit("run_started", with_started({
             "model_id": h.model_id, "tool_names": list(h.tools), "prompt": h.run_prompt,

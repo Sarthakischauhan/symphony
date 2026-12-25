@@ -32,7 +32,7 @@ from coding_agent.protocols import commands
 from coding_agent.protocols.requests import session_records, switch_model
 from coding_agent.protocols.stdio import user_content
 from coding_agent.web.stream import SessionSink
-from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessResult, Interrupt
+from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessCancelled, HarnessResult, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,8 @@ class LiveSession:
             self.recap_results[run_id] = await agent.run(
                 user_content(prepare_turn(agent, request.message), attachments)
             )
+        except HarnessCancelled:
+            return
         except Exception as exc:
             raise RunError(f"{type(exc).__name__}: {exc}") from exc
         finally:
