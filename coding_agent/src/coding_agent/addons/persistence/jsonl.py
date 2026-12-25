@@ -38,6 +38,7 @@ from coding_agent.addons.persistence.collection import (
     is_collected,
 )
 from coding_agent.addons.persistence.files import archive, fsync_dir, hydrate, publish, safe_path, snapshot
+from coding_agent.stats import record_usage
 from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
 if TYPE_CHECKING:
@@ -209,9 +210,10 @@ class _Session:
 class JsonlPersistence:
     """The coding agent's ``Persistence``: conversations, checkpoints and the event journal."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, stats_file: Path | None = None) -> None:
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
         self._held: Dict[str, list[int]] = {}
@@ -437,9 +439,19 @@ class JsonlPersistence:
             session.events.append([{"type": event_type, "payload": archive(dict(payload), session.dir)}])
             if not session.dir.joinpath("session.json").exists():
                 self._update_manifest(session_id)
-            if event_type == "usage" and not payload.get("parent_id"):
-                self.record_message_cost(session_id, str(payload.get("model_id") or ""),
-                                         payload.get("session_cost"))  # type: ignore[arg-type]
+            if event_type == "usage":
+                if not payload.get("parent_id"):
+                    self.record_message_cost(session_id, str(payload.get("model_id") or ""),
+                                             payload.get("session_cost"))  # type: ignore[arg-type]
+                if self.stats_file is not None:
+                    raw_tokens = payload.get("total_tokens")
+                    raw_ts = payload.get("ts")
+                    record_usage(
+                        self.stats_file,
+                        tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
+                        session_id="" if payload.get("parent_id") else session_id,
+                        ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
+                    )
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:
                 with self._writing(child):
