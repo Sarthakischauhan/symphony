@@ -272,12 +272,13 @@ class _GeminiStreamParser:
 
     @staticmethod
     def _usage_event(usage: Dict[str, Any]) -> StreamEvent:
+        answer, thoughts = usage.get("candidatesTokenCount"), usage.get("thoughtsTokenCount")
         return StreamEvent(
             type="usage",
             prompt_tokens=usage.get("promptTokenCount"),
             cache_read_tokens=usage.get("cachedContentTokenCount"),
-            completion_tokens=usage.get("candidatesTokenCount"),
-            reasoning_tokens=usage.get("thoughtsTokenCount"),
+            completion_tokens=None if answer is None and thoughts is None else (answer or 0) + (thoughts or 0),
+            reasoning_tokens=thoughts,
             total_tokens=usage.get("totalTokenCount"),
         )
 

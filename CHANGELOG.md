@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Session cost no longer charges thinking twice on OpenAI models. `completion_tokens` now means all billed output on every provider, with `reasoning_tokens` a part of it. Gemini and Grok can report thinking separately, so their output counts now include it. Costs already saved with a session do not change.
+
 ## 0.0.19
 
 Release: `symphony-code` 0.0.19, `symphony-core` 0.0.14, `symphony-harness` 0.0.19, and `symphony-server` 0.0.4.

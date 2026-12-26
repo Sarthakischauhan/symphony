@@ -337,7 +337,6 @@ class StreamedTurn:
         self.budget_tokens = event.prompt_tokens or usage.total_tokens
         cache = {"cache_read_tokens": event.cache_read_tokens, "cache_write_tokens": event.cache_write_tokens}
         cost = turn_cost(model_id, input_tokens=attempt.prompt_tokens, output_tokens=attempt.completion_tokens,
-                         reasoning_tokens=attempt.reasoning_tokens,
                          **{key: value or 0 for key, value in cache.items()})
         await emit("usage", {"turn": turn, **attempt.model_dump(), "cumulative_tokens": usage.total_tokens,
                              "estimated": False, **cache, "model_id": model_id, "session_cost": cost})
