@@ -53,6 +53,17 @@ def context_percent(metrics: RunMetrics) -> Optional[int]:
     return round(max(0.0, min(utilization, 1.0)) * 100)
 
 
+def cache_hit_percent(metrics: RunMetrics) -> Optional[int]:
+    if metrics.cacheable_tokens <= 0:
+        return None
+    return round(min(metrics.cache_read_tokens / metrics.cacheable_tokens, 1.0) * 100)
+
+
+def cache_label(metrics: RunMetrics) -> str:
+    percent = cache_hit_percent(metrics)
+    return f"{percent}% cache" if percent is not None else ""
+
+
 def footer_segments(state: UiRunState, *, hint: str) -> tuple[str, ...]:
     metrics = state.metrics
     percent = context_percent(metrics)
@@ -106,7 +117,7 @@ class ResponsiveFooter:
     ) -> RenderResult:
         yield self._table(max(options.max_width, 1))
 
-    def _usage(self, *, meter: bool, count: bool) -> Text:
+    def _usage(self, *, meter: bool, count: bool, cache: bool) -> Text:
         percent = context_percent(self.state.metrics)
         label = f"{percent}% context" if percent is not None else "context unknown"
         usage = Text(label, style=SYMPHONY_COLORS["foreground"], no_wrap=True)
@@ -116,17 +127,25 @@ class ResponsiveFooter:
         elif count and percent is not None:
             usage.append(" ")
             usage.append(_context_count(self.state.metrics))
+        hit = cache_label(self.state.metrics)
+        if cache and hit:
+            usage.append(SEGMENT_SEPARATOR, style=SYMPHONY_COLORS["edge"])
+            usage.append(hit, style=SYMPHONY_COLORS["foreground"])
         return usage
 
     def _table(self, width: int) -> Table:
-        label = self._usage(meter=False, count=False)
-        counted = self._usage(meter=False, count=True)
-        metered = self._usage(meter=True, count=True)
         gap = 3
         available = max(width - len(self.hint) - gap, 1)
-        usage = metered if len(metered.plain) <= available else counted
-        if len(usage.plain) > available:
-            usage = label
+        candidates = (
+            self._usage(meter=True, count=True, cache=True),
+            self._usage(meter=False, count=True, cache=True),
+            self._usage(meter=False, count=False, cache=True),
+            self._usage(meter=False, count=True, cache=False),
+        )
+        usage = next(
+            (option for option in candidates if len(option.plain) <= available),
+            self._usage(meter=False, count=False, cache=False),
+        )
 
         prefix = Text(no_wrap=True)
         phase = phase_label(self.state)
