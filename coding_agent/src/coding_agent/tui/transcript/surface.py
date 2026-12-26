@@ -228,7 +228,17 @@ class TranscriptSurface:
     def finish_process(
         self, title: str, *, collapse: bool = True, verb: str = "", duration: str = ""
     ) -> None:
+        from coding_agent.tui.widgets.call import LIVE_STATUSES, ToolOutcome
+
         self._close_tool_group()
+        for call_id, tool in list(self._tools.items()):
+            if tool.keep_in_transcript or tool.status not in LIVE_STATUSES:
+                continue
+            tool.set_result("", ToolOutcome(status="cancelled"))
+            group = self._tool_groups.get(call_id)
+            if group is not None and call_id in group.call_ids:
+                group.update_call(tool.snapshot())
+            del self._tools[call_id]
         if self._process is not None:
             self._process.complete(title, collapse=collapse, verb=verb, duration=duration)
             summary = self._process.completed_summary

@@ -335,3 +335,85 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
                 app.show_theme(None)
 
     asyncio.run(run())
+
+
+def test_cancelling_a_run_stops_all_running_widget_animations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert app._presenter is not None
+            app._presenter.handle("run_started", {"run_id": "r-cancel"})
+            await pilot.pause()
+
+            app.add_tool("s1", "search")
+            app.update_tool(
+                "s1",
+                arguments={"query": "CHANGELOG", "activity": {"verb": "Inspecting", "reason": "Check history"}},
+                status="running",
+            )
+            app.add_tool("b1", "bash")
+            app.update_tool("b1", arguments={"command": "sleep 10"}, status="running")
+            app.append_tool_output("b1", "still working\n")
+
+            app.add_tool("r1", "read_file")
+            app.update_tool(
+                "r1",
+                arguments={"path": "README.md", "activity": {"verb": "Reading", "reason": "Read docs"}},
+                status="running",
+            )
+            await pilot.pause()
+
+            groups = list(app.query(ToolCallSummary))
+            assert len(groups) == 2
+            assert all(group.running for group in groups)
+            assert all(group._shimmer_timer is not None for group in groups)
+
+            bash_card = app.query_one(BashToolWidget)
+            assert bash_card.status == "running"
+            assert bash_card._tail.display
+
+            app._presenter.handle("run_cancelled", {"reason": "user_cancel"})
+            await pilot.pause()
+
+            for group in groups:
+                assert not group.running
+                assert group._shimmer_timer is None
+                assert all(call.status == "failed" for call in group.calls)
+                rendered = group.render()
+                assert str(rendered.spans[0].style) == "bold #8ab4cf"
+
+            assert bash_card.status == "failed"
+            assert not bash_card._tail.display
+            assert "s1" not in app._tools
+            assert "r1" not in app._tools
+
+    asyncio.run(run())
+
+
+def test_completed_run_settles_orphaned_live_calls_before_folding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert app._presenter is not None
+            app._presenter.handle("run_started", {"run_id": "r-complete"})
+            app.add_tool("r1", "read_file")
+            app.update_tool("r1", arguments={"path": "README.md"}, status="running")
+            await pilot.pause()
+
+            app._presenter.handle("run_completed", {"output_text": "Done."})
+            await pilot.pause()
+
+            summary = app.query_one(CompletedRunSummary)
+            assert not summary.running
+            assert summary._shimmer_timer is None
+            assert all(call.status == "failed" for call in summary.calls)
+
+    asyncio.run(run())

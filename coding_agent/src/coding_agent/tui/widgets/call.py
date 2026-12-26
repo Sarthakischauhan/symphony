@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from time import monotonic
 from typing import Any, Callable, Mapping, Sequence
@@ -365,10 +365,15 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._refresh_rows(layout=self.is_expanded)
 
     def on_mount(self) -> None:
-        self._sync_shimmer()
+        self._sync_shimmer(mounted=True)
 
-    def _sync_shimmer(self) -> None:
-        if not self.is_mounted:
+    def on_unmount(self) -> None:
+        if self._shimmer_timer is not None:
+            self._shimmer_timer.stop()
+            self._shimmer_timer = None
+
+    def _sync_shimmer(self, *, mounted: bool = False) -> None:
+        if not (mounted or self.is_mounted):
             return
         if self.running and self._shimmer_timer is None:
             self._shimmer_timer = self.set_interval(SHIMMER_SECONDS, self._advance_shimmer)
@@ -380,6 +385,25 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._shimmer_step = (self._shimmer_step + 1) % len(SHIMMER_COLORS)
         self.refresh()
 
+    def settle_running(self, *, status: str = "failed") -> None:
+        changed = False
+        for index, call in enumerate(self.calls):
+            if call.status not in LIVE_STATUSES:
+                continue
+            settled = replace(call, status=status)
+            self.calls[index] = settled
+            self.entries[self.entries.index(call)] = settled
+            self._note_removed(call)
+            self._note_added(settled)
+            changed = True
+        if not changed:
+            self._sync_shimmer()
+            return
+        self.title = self._summary_title()
+        self._mark_failures()
+        self._sync_shimmer()
+        self._refresh_rows(layout=self.is_expanded)
+
     def remove_call(self, call_id: str) -> None:
         index = self.call_ids.index(call_id)
         removed = self.calls.pop(index)
@@ -387,6 +411,7 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._note_removed(removed)
         self.title = self._summary_title()
         self._mark_failures()
+        self._sync_shimmer()
         self.refresh(layout=True)
 
     def add_thought(
