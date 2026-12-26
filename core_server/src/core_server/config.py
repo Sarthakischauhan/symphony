@@ -113,6 +113,9 @@ class ServerConfig:
     def to_harness_config(self) -> HarnessConfig:
         values: dict[str, Any] = {
             "max_turns": self.max_turns,
+            "max_tool_calls": self.max_tool_calls,
+            "max_runtime_seconds": self.max_runtime_seconds,
+            "max_tokens": self.max_tokens,
             "context_warn_threshold": self.context_warn_threshold,
             "context_compact_ratio": self.context_compact_ratio,
             "tool_result_max_chars": self.tool_result_max_chars,

@@ -316,6 +316,37 @@ def test_models_includes_configured_default_outside_catalog() -> None:
     assert "openai:gpt-5.6-luna" in ids
 
 
+def test_to_harness_config_forwards_resource_limits() -> None:
+    from dataclasses import asdict, fields
+
+    from core_harness.types import HarnessConfig
+
+    config = ServerConfig(
+        registry=FakeRegistry(),
+        model_id="openai:test",
+        max_turns=5,
+        max_tool_calls=7,
+        max_runtime_seconds=12.5,
+        max_tokens=99,
+        context_limits={"openai:test": 1234},
+        context_warn_threshold=100,
+        context_compact_ratio=0.5,
+        tool_result_max_chars=2048,
+        context_target_tokens=800,
+        compaction_keep_recent_tools=4,
+        max_spawn_depth=2,
+        spawn_max_turns=3,
+        max_parallel_tool_calls=2,
+    )
+    harness = config.to_harness_config()
+    source = asdict(config)
+    mapped = harness.model_dump()
+    shared = [item.name for item in fields(config) if item.name in HarnessConfig.model_fields]
+    assert {"max_tool_calls", "max_runtime_seconds", "max_tokens"} <= set(shared)
+    for name in shared:
+        assert mapped[name] == source[name], name
+
+
 def test_spawn_max_turns_defaults_to_none() -> None:
     config = ServerConfig(registry=FakeRegistry(), model_id="openai:test")
     assert config.spawn_max_turns is None
