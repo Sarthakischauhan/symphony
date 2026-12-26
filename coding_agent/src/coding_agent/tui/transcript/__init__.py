@@ -18,6 +18,7 @@ from coding_agent.tui.transcript.messages import (
     preview_text,
     render_markdown,
     return_composer_focus,
+    split_notice,
 )
 from coding_agent.tui.transcript.scroll import (
     PAGE_ROWS,
@@ -55,5 +56,6 @@ __all__ = [
     "preview_text",
     "render_markdown",
     "return_composer_focus",
+    "split_notice",
     "themed_markdown",
 ]

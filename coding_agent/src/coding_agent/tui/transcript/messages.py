@@ -207,6 +207,34 @@ def render_markdown(source: str) -> RenderableType:
     return Group(markdown, *diagrams) if diagrams else markdown
 
 
+_NOTICE_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("Background job ", "Background job"),
+    ("Background work ", "Background"),
+    ("Subagent ", "Subagent"),
+    ("auto-approved ", "Approved"),
+    ("Auto-approved ", "Approved"),
+    ("auto-denied ", "Denied"),
+    ("Auto-denied ", "Denied"),
+    ("auto-skipped ", "Skipped"),
+    ("Auto-skipped ", "Skipped"),
+)
+
+
+def split_notice(text: str) -> tuple[str, str]:
+    stripped = text.strip()
+    if "\n" in stripped:
+        return "", text
+    for prefix, label in _NOTICE_PREFIXES:
+        if stripped.startswith(prefix):
+            return label, stripped[len(prefix) :].strip()
+    if " · " in stripped:
+        head, detail = stripped.split(" · ", 1)
+        head = head.strip()
+        if head and len(head) <= 28:
+            return head, detail.strip()
+    return "", text
+
+
 class Notice(Static):
     COLORS = {
         "info": "#707070",
@@ -214,11 +242,45 @@ class Notice(Static):
         "error": "#e06c75",
         "success": "#70a879",
     }
+    TAG_COLORS = {
+        "info": "#8ab4cf",
+        "warning": "#d7a84b",
+        "error": "#d66b73",
+        "success": "#72a57a",
+    }
+    DETAIL_COLORS = {
+        "info": "#a2adb8",
+        "warning": "#c9b88a",
+        "error": "#d66b73",
+        "success": "#a2adb8",
+    }
 
-    def __init__(self, text: str, tone: str = "info") -> None:
+    def __init__(
+        self,
+        text: str,
+        tone: str = "info",
+        *,
+        foldable: bool | None = None,
+    ) -> None:
         self.message_text = text
-        color = self.COLORS.get(tone, self.COLORS["info"])
-        super().__init__(Text(f"  {text}", style=color), classes=f"notice {tone}")
+        self.tone = tone
+        self.foldable = (tone != "error") if foldable is None else foldable
+        super().__init__(self._format_notice(text, tone), classes=f"notice {tone}")
+
+    @classmethod
+    def _format_notice(cls, text: str, tone: str) -> Text:
+        label, detail = split_notice(text)
+        tag_color = cls.TAG_COLORS.get(tone, cls.TAG_COLORS["info"])
+        detail_color = cls.DETAIL_COLORS.get(tone, cls.DETAIL_COLORS["info"])
+        if not label:
+            color = cls.COLORS.get(tone, cls.COLORS["info"])
+            return Text(text, style=color)
+        rendered = Text()
+        rendered.append(label, style=f"bold {tag_color}")
+        if detail:
+            rendered.append(" · ", style="#5f6b75")
+            rendered.append(detail, style=detail_color)
+        return rendered
 
     def archive_text(self) -> str:
         return self.message_text
