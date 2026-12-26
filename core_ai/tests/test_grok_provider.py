@@ -114,7 +114,7 @@ def test_grok_uses_chat_completions_stream() -> None:
     assert events[-1].type == "done"
 
 
-@pytest.mark.parametrize(("completion", "total", "billed"), [(20, 30, 20), (20, 42, 32), (0, 22, 12)])
+@pytest.mark.parametrize(("completion", "total", "billed"), [(20, 30, 20), (20, 42, 32), (0, 22, 12), (20, 530, 20)])
 def test_grok_counts_top_level_reasoning_in_the_output_once(completion: int, total: int, billed: int) -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         body = "\n\n".join(

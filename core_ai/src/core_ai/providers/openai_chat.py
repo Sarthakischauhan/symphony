@@ -238,5 +238,5 @@ def _tool_result_ids(messages: List[Message]) -> set[str]:
 def _billed_output(usage: Dict[str, Any], reasoning_tokens: int) -> Optional[int]:
     completion = usage.get("completion_tokens")
     with_reasoning = (completion or 0) + reasoning_tokens
-    counted_beside = (usage.get("total_tokens") or 0) >= (usage.get("prompt_tokens") or 0) + with_reasoning
+    counted_beside = usage.get("total_tokens") == (usage.get("prompt_tokens") or 0) + with_reasoning
     return with_reasoning if reasoning_tokens and counted_beside else completion
