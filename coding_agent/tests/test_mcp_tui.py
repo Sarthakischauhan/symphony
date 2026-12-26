@@ -16,7 +16,6 @@ from coding_agent.tui.transcript import Notice
 from coding_agent.tui.widgets.call import McpToolWidget, make_tool_widget
 from coding_agent.tui.widgets.modal import ToolCallModal
 
-# Set to a directory to keep SVG screenshots of the cards and the modal.
 SHOTS = os.environ.get("SYMPHONY_TEST_SHOTS", "")
 
 
@@ -225,12 +224,11 @@ def test_mcp_modal_lists_servers_updates_live_and_acts_on_the_selection(
             assert "◐ linear" in text and "NEEDS SIGN-IN" in text and "Press l to sign in" in text
             _shot(app, "mcp-modal.svg")
 
-            for key in ("r", "l", "down", "l", "x"):  # l on a stdio server is refused with a toast
+            for key in ("r", "l", "down", "l", "x"):
                 await pilot.press(key)
                 await pilot.pause(0.15)
             assert manager.actions == [("reconnect", "calculator"), ("login", "linear"), ("logout", "linear"), ("reconnect", "linear")]
 
-            # A status event re-renders the open modal and keeps the selection.
             updated = [dict(SUMMARIES[0]), {**SUMMARIES[1], "state": "connected", "error": "", "tool_count": 0}]
             app._presenter.handle("mcp_status", {"servers": updated})
             await pilot.pause(0.3)

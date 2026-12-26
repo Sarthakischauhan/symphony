@@ -13,7 +13,6 @@ export const metadata = {
   },
 };
 
-// Set the theme before first paint; the toggle uses the same storage key.
 const initializeTheme = `(() => {
   let theme;
   try { theme = localStorage.getItem('symphony.site.theme'); } catch {}

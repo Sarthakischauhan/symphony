@@ -22,12 +22,6 @@ class CountingPool(ConnectionPool):
 
 
 def test_burst_gives_each_request_its_own_connection() -> None:
-    """Two warm idle connections and a burst of ten: each idle connection goes
-    to one request and the other eight open their own, with no retries.
-
-    httpcore runs one assignment pass when a request arrives and one when its
-    response closes, so 2 per request also shows the override is the method
-    httpcore calls."""
 
     async def run() -> None:
         async with SSEServer(FRAMES) as server, CountingPool() as pool:
@@ -47,8 +41,6 @@ def test_burst_gives_each_request_its_own_connection() -> None:
 
 
 def test_next_burst_reuses_every_connection() -> None:
-    """A burst wider than httpx's 20 keep-alive connections finds all of them
-    warm on the next turn."""
 
     async def run() -> None:
         async with SSEServer(FRAMES) as server, httpx.AsyncClient(transport=PooledTransport()) as client:
@@ -73,9 +65,6 @@ async def _close_after_response(reader: asyncio.StreamReader, writer: asyncio.St
 
 
 def test_cancelled_request_does_not_leak_its_new_connection() -> None:
-    """A queued request is given a new connection when the only one closes,
-    then is cancelled before it runs. The never-connected connection is closed,
-    so the single slot is free for the next request instead of a PoolTimeout."""
 
     async def run() -> None:
         server = await asyncio.start_server(_close_after_response, "127.0.0.1", 0)
@@ -100,9 +89,6 @@ def test_cancelled_request_does_not_leak_its_new_connection() -> None:
 
 
 def test_httpcore_internals_the_pool_relies_on() -> None:
-    """`ConnectionPool` replaces one private httpcore method and reads its
-    state; `PooledTransport` sets httpx's only transport attribute. httpcore is
-    pinned below 1.1; this fails if a release moves any of them."""
     assert "_assign_requests_to_connections" in vars(httpcore.AsyncConnectionPool)
     assert "create_connection" in vars(httpcore.AsyncConnectionPool)
     assert {"_requests", "_connections", "_max_connections", "_max_keepalive_connections"} <= vars(

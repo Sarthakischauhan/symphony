@@ -138,8 +138,6 @@ want_diagrams() {
     [ "${diagrams:-}" = 1 ]
 }
 
-# The already-installed tool's extras, from `uv tool list --show-extras`
-# (e.g. "symphony-code v0.0.13 [extras: diagrams]").
 has_diagrams_extra() {
     list=$("$UV" tool list --show-extras 2>/dev/null) || return 1
     line=$(printf '%s\n' "$list" | grep "^$PACKAGE " | head -n 1)

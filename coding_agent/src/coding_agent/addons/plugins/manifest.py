@@ -29,8 +29,6 @@ MANIFEST_PATHS = (
 )
 MAX_MANIFEST_BYTES = 256_000
 PLUGIN_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
-# What a plugin can contribute that Symphony does not load, and why. A key in the
-# manifest or a file or directory in the plugin tree each count as a contribution.
 UNSUPPORTED: dict[str, str] = {
     "agents": "plugin-defined agents are not supported",
     "commands": "plugin slash commands are not supported",
@@ -48,7 +46,6 @@ _TREE_MARKERS = {
 
 
 class SymphonyExtension(BaseModel):
-    """``extensions.symphony``: where the plugin's addons are. Declaring it means the plugin has code."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -64,7 +61,6 @@ class SymphonyExtension(BaseModel):
 
 
 class PluginManifest(BaseModel):
-    """The fields every format shares; the rest is ignored (and reported when unsupported)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -109,7 +105,6 @@ def _unsupported(root: Path, raw: dict[str, Any]) -> tuple[tuple[str, str], ...]
 
 
 def read_manifest(root: Path) -> LoadedManifest:
-    """The first manifest under ``root`` that exists and validates; ``ValueError`` if none does."""
     errors: list[str] = []
     for relative in MANIFEST_PATHS:
         path = root / relative

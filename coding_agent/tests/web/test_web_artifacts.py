@@ -36,10 +36,8 @@ def test_prompt_images_reach_the_agent_as_staged_files(web):
     assert status == 202, accepted
     assert accepted["events_url"] == f"/api/runs/{accepted['run_id']}/events"
     assert status_of(web, accepted["run_id"])["status"] == "completed"
-    # The saved transcript keeps the image with its text, for a refresh to show.
     [turn] = [m for m in request(web, f"/api/sessions/{sid}")[1]["messages"] if m["role"] == "user"]
     assert [part["type"] for part in turn["content"]] == ["text", "image"]
-    # A slash command takes no images.
     status, accepted = request(web, f"/api/sessions/{sid}/runs", {"message": "/status", "attachments": [image]})
     state = status_of(web, accepted["run_id"])
     assert state["status"] == "failed" and "image attachments" in state["error"]

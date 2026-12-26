@@ -19,7 +19,6 @@ from core_harness import CoreHarness
 
 @dataclass(frozen=True)
 class ChildThread:
-    """One subagent of the current session and the actions it allows."""
 
     child_id: str
     session_id: str
@@ -30,26 +29,18 @@ class ChildThread:
 
 
 class ChildFinished(RuntimeError):
-    """A user reply was sent to a child that is no longer running."""
+    pass
 
 
 class ChildRunning(RuntimeError):
-    """A fork was asked for while the child is still running."""
+    pass
 
 
 class UnknownChild(LookupError):
-    """No child with this id belongs to the agent's current session."""
+    pass
 
 
 class ChildThreads:
-    """Subagent queries and user actions, mixed into ``CodingAgent``.
-
-    Children started in this process are read from ``harness.child_tasks``:
-    a child is running while its task is not done. Children of a resumed
-    session come from the session store; one that was running when its
-    process ended reads ``interrupted``. Either way ``can_fork`` comes from
-    the store's fork checkpoints, the same ones ``fork_session`` uses.
-    """
 
     harness: CoreHarness
     session_id: str
@@ -57,7 +48,6 @@ class ChildThreads:
 
     def _live_child(self, child_id: str) -> Optional[ChildTask]:
         record = self.harness.child_tasks.get(child_id)
-        # Background bash jobs share child_tasks but have no child identity.
         if record is None or record.identity is None or record.identity.parent_session_id != self.session_id:
             return None
         return record
@@ -76,7 +66,6 @@ class ChildThreads:
         try:
             return bool(await store.list_fork_checkpoints(session_id))
         except ValueError:
-            # No journal for the child yet, or a session that cannot be resumed.
             return False
 
     async def _thread(self, child_id: str, live: Optional[ChildTask],
@@ -99,7 +88,6 @@ class ChildThreads:
         )
 
     async def child_threads(self) -> list[ChildThread]:
-        """Every child of the current session, in spawn order."""
         stored = await self._stored_children()
         live = [child_id for child_id in self.harness.child_tasks
                 if child_id not in stored and self._live_child(child_id) is not None]
@@ -107,33 +95,21 @@ class ChildThreads:
                 for child_id in [*stored, *live]]
 
     async def child_thread(self, child_id: str) -> ChildThread:
-        """One child of the current session. Raises ``UnknownChild``."""
         live = self._live_child(child_id)
         stored = None if live is not None else (await self._stored_children()).get(child_id)
         return await self._thread(child_id, live, stored)
 
     async def message_child(self, child_id: str, message: Content) -> None:
-        """Send a user reply into a running child's current run.
-
-        A finished child is never restarted (only the model's ``message_agent``
-        may continue one): ``ChildFinished`` tells the client to fork it
-        instead. Raises ``UnknownChild`` for an id outside this session.
-        """
         if not message:
             raise ValueError("message cannot be empty")
         live = self._live_child(child_id)
         if live is None:
-            await self.child_thread(child_id)  # UnknownChild unless it is a stored child
+            await self.child_thread(child_id)
         if live is None or live.task is None or live.task.done() or not live.child.running:
             raise ChildFinished("Subagent has finished; fork it to continue.")
         await live.child.send(message)
 
     async def fork_child(self, child_id: str, checkpoint_id: int | None = None) -> tuple[str, int]:
-        """Copy a finished child's conversation into a new top-level session.
-
-        Returns ``(new_session_id, checkpoint_id)`` from the store's
-        ``fork_session``, the same path ``/fork`` uses for the parent.
-        """
         thread = await self.child_thread(child_id)
         if thread.can_reply:
             raise ChildRunning("Subagent is still running; fork it after it finishes.")

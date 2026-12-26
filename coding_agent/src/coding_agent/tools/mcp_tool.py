@@ -25,7 +25,7 @@ _LIST_DESCRIPTION_CHARS = 160
 
 
 class McpToolError(RuntimeError):
-    """An MCP call failed; the message is what the model reads."""
+    pass
 
 
 class McpArgs(ToolArgsModel):
@@ -77,7 +77,6 @@ class McpTool(WorkspaceTool):
     def __init__(self, workspace: str | Path, *, manager: McpManager, config: Optional[McpConfig] = None) -> None:
         self.manager = manager
         self.config = config or manager.config
-        # Serial: a call can need approval and can change external state.
         super().__init__(workspace)
         names = ", ".join(sorted(manager.names()))
         if names:
@@ -85,7 +84,6 @@ class McpTool(WorkspaceTool):
 
     def prepare_args(self, args: Dict[str, Any]) -> Dict[str, Any]:
         prepared = super().prepare_args(args)
-        # Some models send the arguments object as a JSON string.
         raw = prepared.get("arguments")
         if isinstance(raw, str):
             try:
@@ -97,7 +95,6 @@ class McpTool(WorkspaceTool):
             prepared.pop("arguments", None)
         return prepared
 
-    # -- actions -----------------------------------------------------------
 
     async def run(
         self,

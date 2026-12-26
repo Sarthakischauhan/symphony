@@ -1015,7 +1015,6 @@ def test_events_emitted_after_harness_terminal_event_are_streamed() -> None:
     _, body = run_and_read(app, {"message": "hi"})
     names = [name for name, _ in parse_sse(body)]
     assert "run_completed" in names
-    # Harness emits a stamped run_summary; addons may emit another after it.
     assert names[-1] == "run_summary"
     completed_at = names.index("run_completed")
     assert names[completed_at + 1] == "run_summary"

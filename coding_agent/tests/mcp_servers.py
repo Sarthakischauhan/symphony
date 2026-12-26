@@ -25,7 +25,6 @@ def stdio_server(**extra: object) -> dict:
 
 @contextmanager
 def serving(mode: str, *extra: str) -> Iterator[int]:
-    """Run the fixture over ``sse``, ``http`` or ``oauth`` and yield its port."""
     port = free_port()
     process = subprocess.Popen(
         [sys.executable, str(FIXTURE), mode, str(port), *extra],

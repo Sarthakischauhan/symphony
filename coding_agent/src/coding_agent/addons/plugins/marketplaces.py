@@ -41,7 +41,6 @@ def _install(name: str, staged: Path) -> None:
 
 
 def add_marketplace(text: str, *, cwd: Path) -> tuple[MarketplaceRecord, MarketplaceManifest]:
-    """Stage ``text`` (a path, git URL or owner/repo), read its catalog, and record it."""
     source = parse_source(text, cwd=cwd, marketplaces=False)
     staged, manifest, revision, scratch = _fetch(source)
     with scratch:
@@ -57,7 +56,6 @@ def add_marketplace(text: str, *, cwd: Path) -> tuple[MarketplaceRecord, Marketp
 
 
 def list_marketplaces() -> list[tuple[MarketplaceRecord, MarketplaceManifest | None]]:
-    """Each marketplace with its catalog, or ``None`` when its staged copy cannot be read."""
     listed: list[tuple[MarketplaceRecord, MarketplaceManifest | None]] = []
     for name, record in sorted(load_state().marketplaces.items()):
         try:
@@ -68,7 +66,6 @@ def list_marketplaces() -> list[tuple[MarketplaceRecord, MarketplaceManifest | N
 
 
 def update_marketplaces(name: str | None = None) -> list[tuple[str, str]]:
-    """Re-fetch one or every marketplace; returns ``(name, outcome)`` pairs."""
     state = load_state()
     if name is not None and name not in state.marketplaces:
         raise ValueError(f"no marketplace named {name!r}; see: symphony plugins marketplace list")
@@ -91,7 +88,6 @@ def update_marketplaces(name: str | None = None) -> list[tuple[str, str]]:
 
 
 def remove_marketplace(name: str) -> int:
-    """Forget a marketplace; returns how many installed plugins came from it (they stay installed)."""
     state = load_state()
     if state.marketplaces.pop(name, None) is None:
         raise ValueError(f"no marketplace named {name!r}; see: symphony plugins marketplace list")

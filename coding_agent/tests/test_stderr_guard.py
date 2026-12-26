@@ -149,7 +149,6 @@ APP_SCRIPT = textwrap.dedent(
 
 
 def run_on_pty(mode: str, tmp_path: Path) -> tuple[bytes, dict[str, bool]]:
-    """Run the app with one pty as stdin, stdout and stderr; return its output and report."""
     home, workspace, report = tmp_path / "home", tmp_path / "workspace", tmp_path / "report.json"
     home.mkdir()
     workspace.mkdir()
@@ -199,7 +198,6 @@ def run_on_pty(mode: str, tmp_path: Path) -> tuple[bytes, dict[str, bool]]:
 
 
 def screen_text(output: bytes) -> str:
-    """What the terminal showed just before the app left the alternate screen."""
     screen = pyte.Screen(COLS, ROWS)
     pyte.Stream(screen).feed(output.split(LEAVE_ALT_SCREEN)[0].decode(errors="replace"))
     return "\n".join(screen.display)

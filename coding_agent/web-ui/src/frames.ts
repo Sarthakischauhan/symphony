@@ -20,7 +20,6 @@ export type InputRequestedFrame = {
   default?: string | null;
   kind?: string | null;
   metadata?: Record<string, unknown>;
-  // Protocol 3 approvals: what is touched, the question, the write size.
   target?: string;
   detail?: string;
   bytes?: number | null;
@@ -35,7 +34,6 @@ export type ErrorFrame = {
   request_id?: string;
 };
 
-// Protocol 4 artifacts: what a run kept for the user to open and preview.
 export type ArtifactKind = "html" | "csv" | "json" | "image";
 export type ArtifactManifest = {
   id: string;
@@ -46,36 +44,27 @@ export type ArtifactManifest = {
   version: number;
   tool_call_id: string;
   source: string;
-  // The file to open, relative to the artifact folder (e.g. "v2/index.html").
   entry: string;
   mime: string;
   sha256: string;
   size: number;
 };
-// GET /api/sessions/<id>/artifacts; files are served under `base`.
 export type ArtifactListing = { artifacts: ArtifactManifest[]; base: string };
 
-// Subagent events carry their parent and agent ids on any payload.
 type Routed = { parent_id?: string; agent_id?: string };
 export type ToolArguments = Record<string, unknown> & {
   old_str?: string;
   new_str?: string;
 };
-// Protocol 3 tool summary counts; null where a tool has no such count.
 export type ToolSummary = {
   lines: number | null;
   matches: number | null;
   added: number | null;
   removed: number | null;
-  // Patch only: the 1-based file line where old_str matched.
   start_line: number | null;
 };
-// One search tool result (protocol 3 `search_results`); files mode has no line.
 export type SearchHit = { path: string; line: number | null; text: string };
-// The spawn_agent call a subagent's event belongs to (protocol 3).
 type Spawned = { parent_call_id?: string | null };
-// tool_execution_started carries arguments and started_at (epoch seconds);
-// tool_execution_completed carries status, result and the protocol 3 facts.
 type ToolPayload = Routed & Spawned & {
   tool_call_id: string;
   call_id?: string;
@@ -110,7 +99,6 @@ export type StdioEvent =
       payload: Routed & {
         cumulative_tokens: number;
         estimated?: boolean;
-        // Per model call; reasoning_tokens is absent from estimated usage.
         prompt_tokens?: number;
         completion_tokens?: number;
         reasoning_tokens?: number;
@@ -161,7 +149,6 @@ const FRAME_TYPES = new Set([
 ]);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-// Events this client does not render (e.g. run_completed) are dropped.
 const EVENTS = new Set<string>([
   "run_started",
   "run_summary",
@@ -184,7 +171,6 @@ const EVENTS = new Set<string>([
   "artifact_deleted",
 ]);
 
-/** Narrow one decoded SSE payload to a frame this client renders. */
 export function parseFrame(value: unknown): Frame | null {
   if (!isObject(value) || typeof value.type !== "string") return null;
   if (!FRAME_TYPES.has(value.type)) return null;
@@ -197,7 +183,6 @@ export function parseFrame(value: unknown): Frame | null {
   return value as Frame;
 }
 
-// Replies to the web host's typed requests.
 export type SessionSummary = {
   session_id: string;
   handle: string;
@@ -207,7 +192,6 @@ export type SessionSummary = {
   client: string;
   active: boolean;
 };
-// A persisted assistant tool call; `arguments` is a JSON string.
 export type ToolCall = {
   id: string;
   type: "function";
@@ -231,7 +215,6 @@ export type SlashCommand = {
   inputHint: string | null;
   options: { value: string; label: string; description: string }[];
 };
-// /api/info: the workspace and its git branch.
 export type Workspace = {
   path: string;
   display: string;

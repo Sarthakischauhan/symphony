@@ -34,7 +34,6 @@ RECAP_KIND = "turn_recap"
 
 
 def recap_evidence(result: HarnessResult) -> str:
-    """Use only the last user message and final answer, never full history or tools."""
     task = next(
         (text_from_content(message.content) for message in reversed(result.messages)
          if message.role == "user"), ""
@@ -53,7 +52,6 @@ def _effort(model_id: str) -> str | None:
 
 
 class TurnRecap:
-    """One disposable, tool-free request. Foreground turns always have priority."""
 
     def __init__(self, registry: ModelRegistry) -> None:
         self.registry = registry
@@ -70,7 +68,6 @@ class TurnRecap:
             self._task.cancel()
 
     async def stop(self) -> None:
-        """Join cancellation before starting another foreground provider request."""
         self.cancel()
         if self._task is not None:
             await asyncio.gather(self._task, return_exceptions=True)
@@ -82,7 +79,6 @@ class TurnRecap:
     ) -> None:
         if not result.output_text.strip() or not idle():
             return
-        # Do not replace an outstanding task or schedule the same turn twice.
         if self._scheduled_generation == self._generation or (self._task is not None and not self._task.done()):
             return
         generation = self._scheduled_generation = self._generation
@@ -138,11 +134,9 @@ class TurnRecap:
                             return
             plain = "".join(c for c in "".join(chunks) if unicodedata.category(c) != "Cc" or c.isspace())
             summary = sanitize_text(plain, max_chars=RECAP_MAX_CHARS)
-            # A stopped or superseded response must never reach the transcript.
             if done and summary and current():
                 await emit("run_summary", {"label": RECAP_LABEL, "kind": RECAP_KIND, "summary": summary})
         except asyncio.CancelledError:
             raise
         except Exception:
-            # Recaps are best effort; a provider error must not affect the answer.
             logger.debug("Turn recap unavailable", exc_info=True)

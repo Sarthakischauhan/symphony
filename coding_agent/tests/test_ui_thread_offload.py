@@ -29,7 +29,6 @@ DIFF = (
 
 
 class Blocked:
-    """Stand-in for a slow call: records its thread, waits to be released."""
 
     def __init__(self, result) -> None:  # type: ignore[no-untyped-def]
         self.result = result
@@ -61,7 +60,6 @@ def test_diff_runs_git_in_a_worker_and_paints_a_loading_state(
             app.push_screen(DiffModal(tmp_path))
             await _entered(git)
             await pilot.pause()
-            # git is still running, yet the modal mounted and keeps painting.
             assert isinstance(app.screen, DiffModal)
             assert app.screen.query("#diff-loading")
             assert not app.screen.query(DiffFileCard)
@@ -137,7 +135,6 @@ def test_at_mention_walks_the_workspace_in_a_worker(
             prompt.value = "Review @tur"
             await _entered(walk)
             await pilot.pause()
-            # The walk is blocked; typing still works.
             prompt.value = "Review @turn"
             await pilot.pause()
             assert prompt.value == "Review @turn"
@@ -149,7 +146,7 @@ def test_at_mention_walks_the_workspace_in_a_worker(
             menu = app.query_one("#slash-menu", SlashMenu)
             assert menu.display and menu.is_file_selector
             assert menu.selected_value == "@src/turn.py"
-            assert len(walk.threads) == 1  # one walk, not one per keystroke
+            assert len(walk.threads) == 1
 
     asyncio.run(_run())
 
@@ -175,7 +172,7 @@ def test_stale_index_serves_the_last_walk_while_it_rebuilds(
             await pilot.pause()
 
             (tmp_path / "new.py").write_text("pass\n", encoding="utf-8")
-            app.invalidate_workspace_caches()  # what write_file/patch/bash trigger
+            app.invalidate_workspace_caches()
             walk = Blocked(lambda: real_scan(tmp_path))
             monkeypatch.setattr(file_selector, "_scan_workspace", walk)
             prompt.value = "@"

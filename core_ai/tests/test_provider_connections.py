@@ -31,8 +31,6 @@ def _frames(body: bytes) -> List[bytes]:
     return [frame + b"\n\n" for frame in body.split(b"\n\n")[:-1]]
 
 
-# OpenAI-compatible chat streams end with ``[DONE]``; this one also sends a
-# frame after it, which must be read but not yielded.
 CHAT_BODY = _sse(
     '{"choices":[{"index":0,"delta":{"content":"Hello"}}]}',
     '{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}',
@@ -234,7 +232,6 @@ def test_turn_cost_bills_cached_input_at_the_cache_rates() -> None:
         )
     )
     try:
-        # 1M prompt tokens: 600k read from cache, 100k written, 300k fresh.
         cost = turn_cost(
             "anthropic:priced-cache",
             input_tokens=1_000_000,

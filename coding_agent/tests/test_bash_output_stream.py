@@ -41,7 +41,6 @@ def test_multi_line_output_streams_in_order_and_result_is_unchanged(tmp_path: Pa
 
     streamed, plain = asyncio.run(_run())
     deltas = _deltas(sink)
-    # Coalesced, but live: a 0.7 s command produces several chunks, not one.
     assert 3 <= len(deltas) <= 12
     assert "".join(deltas) == "".join(f"line {i}\n" for i in range(1, 7)) + "oops\n"
     assert all(event.payload["tool_call_id"] == "call-1" for event in sink.events)
@@ -109,7 +108,6 @@ def test_a_burst_sends_only_its_newest_lines(tmp_path: Path) -> None:
     deltas = _deltas(sink)
     assert all(len(delta) <= OUTPUT_EVENT_CHARS + 1 for delta in deltas)
     assert deltas[-1].endswith("row 19999\n")
-    # Every chunk is whole lines, so the live tail never shows a torn row.
     assert all(line.startswith("row ") for delta in deltas for line in delta.splitlines())
     assert streamed == plain
     assert "truncated" in streamed

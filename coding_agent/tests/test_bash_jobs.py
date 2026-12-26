@@ -65,7 +65,7 @@ def test_background_job_outlives_foreground_cap_and_wakes_the_loop_once(tmp_path
     bash_calls = [
         e for e in sink.events if e.event_type == "tool_execution_started" and e.payload["tool_name"] == "bash"
     ]
-    assert len(bash_calls) == 1  # no output/poll calls
+    assert len(bash_calls) == 1
     assert len(registry.calls) == 3
     wakes = [body for body in _bodies(registry.calls[2]) if body.startswith("Background job")]
     assert len(wakes) == 1

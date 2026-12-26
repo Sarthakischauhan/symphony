@@ -23,12 +23,11 @@ except ImportError:
     fcntl = None
 
 PACKAGED = Path(__file__).resolve().with_name("dist")
-# A source checkout keeps the frontend next to the Python package.
 SOURCE = Path(__file__).resolve().parents[3] / "web-ui"
 
 
 class AssetsError(RuntimeError):
-    """No built frontend could be found or built."""
+    pass
 
 
 @contextlib.contextmanager
@@ -50,7 +49,6 @@ def _build_lock(source: Path):
 
 
 def resolve_static(packaged: Path = PACKAGED, source: Path = SOURCE) -> Path:
-    """The directory to serve: the wheel's frontend, else the source checkout's build."""
     if (packaged / "index.html").is_file():
         return packaged
     if (source / "package.json").is_file():

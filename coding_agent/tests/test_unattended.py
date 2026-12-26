@@ -87,8 +87,6 @@ def test_unattended_run_never_prompts_and_denies_in_parent_and_child(tmp_path: P
     assert (tmp_path / "keep").is_dir()
     parent_results = _tool_results(registry, "PARENT")
     assert "parent-ran" in parent_results[0]
-    # The auto-answer is a failed call; the model still reads the hints and the
-    # run goes on to the next tool.
     assert parent_results[1].startswith(
         "[tool:error] AskUserFailed: no human available; pick the safest reasonable option"
     )
@@ -171,4 +169,4 @@ def test_path_deny_rules_match_the_resolved_path(tmp_path: Path) -> None:
     assert gate("write_file", "notes/etc/passwd") is None
     ask = approvals.model_copy(update={"mode": "ask", "require_for_overwrite": True})
     (tmp_path / "a" / "outside.txt").write_text("old", encoding="utf-8")
-    assert addon.policy.prompt_for(ask, "write_file", {"path": "src/../../outside.txt"})  # allow src/* not dodged
+    assert addon.policy.prompt_for(ask, "write_file", {"path": "src/../../outside.txt"})

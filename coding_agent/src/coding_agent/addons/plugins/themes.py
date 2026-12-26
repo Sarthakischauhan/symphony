@@ -30,7 +30,6 @@ Format = Literal["claude", "symphony"]
 
 
 class ClaudeThemeFile(BaseModel):
-    """The Claude theme schema. Unknown override slots are kept: the adapter ignores what it has no use for."""
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -40,7 +39,6 @@ class ClaudeThemeFile(BaseModel):
 
 
 class SymphonyThemeFile(BaseModel):
-    """A ``theme.toml`` as a plugin ships it: just the palette. CSS stays Symphony's."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -51,11 +49,6 @@ class SymphonyThemeFile(BaseModel):
 
 @dataclass(frozen=True)
 class PluginTheme:
-    """One theme file of one plugin.
-
-    ``colors`` is the file's own map: slot overrides for a Claude theme, the
-    ``[colors]`` table for a Symphony one.
-    """
 
     plugin: str
     name: str
@@ -66,12 +59,10 @@ class PluginTheme:
 
     @property
     def qualified_name(self) -> str:
-        """``<plugin>:<Theme Name>``, the name a user picks."""
         return f"{self.plugin}:{self.name}"
 
 
 def discover_plugin_themes(plugin: str, root: Path) -> tuple[tuple[PluginTheme, ...], tuple[Diagnostic, ...]]:
-    """Themes under ``<root>/themes/``, by name. A bad file is a diagnostic; the others still load."""
     directory = root / THEMES_DIRECTORY
     if not directory.is_dir() or directory.is_symlink():
         return (), ()
@@ -94,7 +85,6 @@ def discover_plugin_themes(plugin: str, root: Path) -> tuple[tuple[PluginTheme, 
 
 
 def find_theme(themes: tuple[PluginTheme, ...], query: str) -> PluginTheme:
-    """Match ``plugin:Name`` or a bare ``Name`` (case-insensitive); an ambiguous bare name is an error."""
     needle = query.strip().casefold()
     exact = [item for item in themes if item.qualified_name.casefold() == needle]
     matches = exact or [item for item in themes if item.name.casefold() == needle]

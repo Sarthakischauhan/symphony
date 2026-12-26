@@ -98,7 +98,6 @@ def test_coding_agent_child_stays_autonomous_if_parent_already_allows(tmp_path: 
 
 
 class CapturingRegistry:
-    """Records turn calls; answers compaction summary calls with a fixed narrative."""
 
     def __init__(self) -> None:
         self.calls: list[list[Message]] = []

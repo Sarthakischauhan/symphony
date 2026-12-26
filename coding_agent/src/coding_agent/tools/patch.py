@@ -78,10 +78,6 @@ class PatchTool(WorkspaceTool):
     args_model = PatchArgs
 
     def __init__(self, workspace: str | Path) -> None:
-        # Where each applied patch's (first) old_str matched, as a 1-based line
-        # of the file before the edit, keyed by tool_call_id. EventFields reads
-        # it for the protocol summary's ``start_line``, the way it reads
-        # ``BashTool.exit_codes``.
         self.start_lines: dict[str, int] = {}
         super().__init__(workspace)
 
@@ -133,7 +129,6 @@ class PatchTool(WorkspaceTool):
             used = windows if replace_all else windows[:1]
             updated_base = replace_windows(base, old, new, used)
             replaced = len(used)
-            # Folded matches are line windows; report them 1-based like exact ones.
             starts = [start + 1 for start in used]
 
         updated = bom + from_lf(updated_base, ending)
@@ -150,7 +145,6 @@ class PatchTool(WorkspaceTool):
 
 
 def at_lines(starts: list[int]) -> str:
-    """Where old_str matched, as 1-based lines of the file before the edit."""
     shown = ", ".join(str(n) for n in starts[:8])
     extra = f" (+{len(starts) - 8} more)" if len(starts) > 8 else ""
     return f"at line {shown}" if len(starts) == 1 else f"at lines {shown}{extra}"
@@ -188,11 +182,6 @@ def match_lines(text: str, needle: str) -> list[int]:
 
 
 def relaxed_windows(base: str, old: str) -> list[int]:
-    """0-based starts of folded line windows matching ``old``, without overlaps.
-
-    Like ``match_lines``, a match resumes after the previous one ends, so
-    ``replace_all`` never rewrites a line twice.
-    """
     hay = [line.translate(CHAR_FOLD).rstrip() for line in content_lines(base)]
     ned = [line.translate(CHAR_FOLD).rstrip() for line in content_lines(old)]
     n = len(ned)

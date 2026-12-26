@@ -135,7 +135,6 @@ it("lists the session's artifacts and previews the picked one", async () => {
   const { container } = render(
     <ArtifactsPanel sessionId="s1" revision={0} onClose={() => {}} />,
   );
-  // The newest is shown first.
   await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: /data\.json/ }));
   expect(await screen.findByText("true")).toBeTruthy();

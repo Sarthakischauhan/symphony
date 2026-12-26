@@ -16,7 +16,6 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class AgentUsage:
-    """One sample of a process. ``None`` means the OS did not report it."""
 
     pid: int
     alive: bool
@@ -25,7 +24,6 @@ class AgentUsage:
     disk_bytes: int | None = None
 
     def line(self) -> str:
-        """Single-row summary: ``cpu 12%  ram 48.0 MB  disk 1.2 KB``."""
         return (
             f"cpu {_percent(self.cpu_percent):>4}  "
             f"ram {_bytes(self.rss_bytes):>8}  "
@@ -51,7 +49,6 @@ def _bytes(value: int | None) -> str:
 
 
 def process_alive(pid: int) -> bool:
-    """True when ``pid`` is still a process. ``pid`` 0 and 1 are never ours."""
     if pid <= 1:
         return False
     if sys.platform == "win32":
@@ -70,7 +67,7 @@ def process_alive(pid: int) -> bool:
 def _windows_alive(pid: int) -> bool:
     import ctypes
 
-    process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
     if not process:
         return False
     ctypes.windll.kernel32.CloseHandle(process)
@@ -101,11 +98,6 @@ def sample_usage(
     previous_cpu_seconds: float | None = None,
     previous_at: float | None = None,
 ) -> tuple[AgentUsage, float | None, float]:
-    """Sample one process and return ``(usage, cpu_seconds, sampled_at)``.
-
-    CPU percent needs two samples. The first call returns ``cpu_percent=None``
-    and a ``cpu_seconds`` value the caller should pass back next time.
-    """
     sampled_at = time.monotonic()
     if not process_alive(pid):
         return AgentUsage(pid=pid, alive=False), None, sampled_at
@@ -139,7 +131,6 @@ def _cpu_percent(
 
 
 def directory_size(path: str | Path | None) -> int | None:
-    """Bytes used by ``path``. A file uses its size; a directory is walked."""
     if path is None:
         return None
     target = Path(path)
@@ -184,11 +175,9 @@ def _linux_counters(pid: int) -> tuple[float | None, int | None]:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError:
         return None, None
-    # comm can contain spaces and parentheses; fields after the last ")".
     tail = text.rsplit(")", 1)[-1].split()
     cpu_seconds = None
     if len(tail) >= 13:
-        # utime and stime are fields 14 and 15 of stat, indexes 11 and 12 here.
         ticks = os.sysconf("SC_CLK_TCK") or 100
         cpu_seconds = (int(tail[11]) + int(tail[12])) / ticks
     rss = None
@@ -217,7 +206,6 @@ def _darwin_counters(pid: int) -> tuple[float | None, int | None]:
 
 
 def _parse_ps_time(value: str) -> float | None:
-    """Parse ``ps`` TIME, which is ``[[dd-]hh:]mm:ss``."""
     days = 0
     clock = value
     if "-" in value:

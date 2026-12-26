@@ -82,7 +82,6 @@ def test_search_uses_the_configured_default_and_an_optional_key(tmp_path: Path, 
     assert json.loads(seen[0].content)["params"]["arguments"]["numResults"] == 2
     tool = WebSearchTool(tmp_path, config=config)
     assert tool.parameters["properties"]["max_results"]["default"] == 2
-    # Serial: a parallel batch would raise several approval prompts at once.
     assert tool.parallel is False
 
 
@@ -149,7 +148,6 @@ def test_web_search_prompts_and_matches_only_prefixed_rules(tmp_path: Path) -> N
     assert prompt == "Allow web search once?\n`git rebase docs`"
     assert policy.prompt_for(ApprovalConfig(require_for_web_search=False), "web_search", call) == ""
     assert policy.prompt_for(ApprovalConfig(mode="always_allow"), "web_search", call) == ""
-    # A bash allow rule must not wave a search through. A prefixed rule does.
     assert policy.prompt_for(ApprovalConfig(allow=["git *"]), "web_search", call) == prompt
     assert policy.prompt_for(ApprovalConfig(allow=["web_search:git *"]), "web_search", call) == ""
 

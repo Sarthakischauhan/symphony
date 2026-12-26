@@ -24,7 +24,6 @@ Emit = Callable[[str, dict[str, object]], Awaitable[None]]
 
 
 class Observation(BaseModel):
-    """Extraction cannot grant global scope or mutate existing memory."""
 
     text: str = Field(min_length=1, max_length=600)
     topic: str = Field(min_length=1, max_length=120)
@@ -50,7 +49,6 @@ class Observation(BaseModel):
 
 
 class LearningReview(BaseModel):
-    """Structured capture response; kept exported for import compatibility."""
 
     observations: list[Observation] = Field(default_factory=list, max_length=8)
     transcript_summary: str = Field(default="", max_length=400)
@@ -66,11 +64,6 @@ _THINKING_ORDER = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 def _capture_effort(model_id: str) -> str | None:
-    """Lowest reasoning effort the catalog advertises for ``model_id``.
-
-    Extraction is a small structured task; reasoning only competes with the
-    JSON for output tokens. Unknown models keep the provider default.
-    """
     provider, _, name = model_id.partition(":")
     model = get_model(provider, name)
     levels = dict(model.thinking_level_map) if model is not None else {}
@@ -78,7 +71,6 @@ def _capture_effort(model_id: str) -> str | None:
 
 
 def _capture_messages(messages: list[Message] | list[dict]) -> list[dict]:
-    """Bound and sanitize evidence before it reaches disk or another model."""
     result = []
     remaining = 64000
     for message in messages[-64:]:
@@ -113,11 +105,9 @@ class LearningLoop:
         self._worker: asyncio.Task[None] | None = None
         self._last_capture_job: str | None = None
         self._recaps: dict[str, Emit] = {}
-        # Control-plane emit for capture notices; bound by ``LearningAddon``.
         self.emit: Emit | None = None
 
     def capture(self, task: str, messages: list[Message] | list[dict]) -> str:
-        """Persist synchronously BEFORE spawning; later turns never cancel this job."""
         job_id = self.store.enqueue_capture(
             sanitize_task(task), _capture_messages(messages), self.store.session_id,
         )
@@ -127,12 +117,10 @@ class LearningLoop:
         return job_id
 
     def begin_run(self) -> None:
-        """Allow pending captures to retry on a subsequent run."""
         self._last_capture_job = None
         self.resume()
 
     def resume(self) -> None:
-        """Resume durable pending jobs (also safe outside an event loop)."""
         if self._worker is not None and not self._worker.done():
             return
         try:
@@ -145,14 +133,12 @@ class LearningLoop:
         self, task: str, result: HarnessResult, *, emit: Emit | None = None,
         delay_seconds: float = 0.0,
     ) -> None:
-        """Compatibility wrapper; idle debounce is intentionally no longer used."""
         del delay_seconds
         job_id = self.capture(task, result.messages)
         if emit is not None:
             self._recaps[job_id] = emit
 
     def cancel(self) -> None:
-        """Cancel execution only: all unfinished jobs remain durable."""
         if self._worker is not None:
             self._worker.cancel()
 
@@ -185,8 +171,6 @@ class LearningLoop:
                 except asyncio.CancelledError:
                     raise
                 except ValueError as exc:
-                    # Empty, unparseable, or invalid output: count it so a job
-                    # that keeps producing bad output stops being retried.
                     await self._bad_output(job_id, exc)
                     continue
                 except Exception:
@@ -234,7 +218,6 @@ class LearningLoop:
             reasoning_effort=_capture_effort(self.model_id),
         ):
             if event.type == "retry" and event.retry_resets_stream:
-                # The provider restarts the response; keep only the new attempt.
                 chunks.clear()
                 size = 0
             elif event.type == "text_delta" and event.delta:
@@ -248,7 +231,6 @@ class LearningLoop:
         if payload.startswith("```"):
             payload = payload.strip("`").removeprefix("json").strip()
         decoded = json.loads(payload)
-        # A bare empty list is the preferred no-evidence response.
         if isinstance(decoded, list):
             decoded = {"observations": decoded}
         return LearningReview.model_validate(decoded)

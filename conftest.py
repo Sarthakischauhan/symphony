@@ -67,7 +67,6 @@ PROVIDER_ENV = frozenset(_provider_env_names())
 
 
 def _playwright_browsers() -> str:
-    """Playwright's browser cache under the real home, resolved before HOME is swapped."""
     configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "")
     if configured:
         return configured
@@ -83,18 +82,14 @@ PLAYWRIGHT_BROWSERS = _playwright_browsers()
 
 @pytest.fixture(autouse=True)
 def hermetic_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point HOME and SYMPHONY_HOME at a fresh tmp dir and drop provider env."""
     for name in PROVIDER_ENV:
         monkeypatch.delenv(name, raising=False)
-    # A git hook exports GIT_DIR/GIT_INDEX_FILE. Left in place, a test that runs
-    # `git init && git commit` in its tmp dir writes into the outer repository.
     for name in [key for key in os.environ if key.startswith("GIT_") and key != "GIT_EXEC_PATH"]:
         monkeypatch.delenv(name)
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("SYMPHONY_HOME", str(home / ".symphony"))
-    # Browsers are a download cache, not user config: keep finding them.
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", PLAYWRIGHT_BROWSERS)
     for name in ("XDG_BIN_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(name, str(home / "xdg" / name.removeprefix("XDG_").lower()))
@@ -109,14 +104,11 @@ def _refuse_update(target: str) -> subprocess.CompletedProcess[str]:
     pytest.fail(f"a test tried to install symphony-code {target} for real")
 
 
-# One path of the real install: (inode, mtime_ns, size, symlink target), or
-# None when it does not exist. Only lstat and readlink; nothing is walked.
 Stamp = tuple[int, int, int, str] | None
 INSTALL_BEFORE = pytest.StashKey[dict[Path, Stamp]]()
 
 
 def _uv_tool_dir(*flags: str) -> Path | None:
-    """``uv tool dir`` in the developer's own environment."""
     try:
         found = subprocess.run(["uv", "tool", "dir", *flags], capture_output=True, text=True, check=False, timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -134,17 +126,10 @@ def _stamp(path: Path) -> Stamp:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Record the real install before any test swaps HOME or the uv dirs.
-
-    Exactly three paths: the ``symphony`` executable, the uv tool entry for
-    symphony-code, and the Symphony Web ``current`` link. A live Symphony
-    session writes elsewhere in ``~/.symphony``, which is not watched.
-    """
     if os.environ.get("PYTEST_XDIST_WORKER"):
-        return  # The controlling process guards the whole run.
+        return
     bin_dir = _uv_tool_dir("--bin")
     on_path = shutil.which("symphony")
-    # A `uv run` PATH finds the checkout's own .venv first; that is not the install.
     if bin_dir is not None:
         command = bin_dir / "symphony"
     elif on_path and not Path(on_path).resolve().is_relative_to(REPO):
@@ -157,7 +142,6 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Fail the run if the real symphony or its uv tool entry changed."""
     if INSTALL_BEFORE not in session.stash:
         return
     before = session.stash[INSTALL_BEFORE]

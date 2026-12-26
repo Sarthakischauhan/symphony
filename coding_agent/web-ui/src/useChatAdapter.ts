@@ -12,7 +12,6 @@ import { type State } from "./events";
 import type { Session } from "./Sidebar";
 import { knows, type Catalog } from "./catalog";
 
-// A composer file part as a run's image attachment (a data URL).
 export type Attachment = {
   filename: string;
   media_type: string;
@@ -48,8 +47,6 @@ export function useChatAdapter({
   following: MutableRefObject<boolean>;
   untilEnded: (run: string) => Promise<void>;
 }) {
-  // Start, resume, or continue the selected session with one prompt. The
-  // model and effort picked in the composer apply to this run.
   async function prompt(
     text: string,
     model?: string,
@@ -61,7 +58,6 @@ export function useChatAdapter({
       throw new Error(
         "This session is open in another Symphony process. Close it there to continue here.",
       );
-    // Sending a prompt returns the transcript to the newest output.
     following.current = true;
     const choice = model ? { model } : {};
     type Opened = { session_id: string; model: string };
@@ -74,8 +70,6 @@ export function useChatAdapter({
       ...(model ? { model_id: model } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
     };
-    // A run request has no images; a run with images goes to the session's
-    // own route, which stages them for the agent.
     const run = attachments.length
       ? await api<RunAccepted>(`sessions/${id}/runs`, {
           ...request,
@@ -84,7 +78,6 @@ export function useChatAdapter({
       : await api<RunAccepted>("runs", { ...request, session_id: id });
     if (model) setState((s) => ({ ...s, model }));
     refresh();
-    // Its `done` may already have arrived on the session stream.
     if (!ended.current.has(run.run_id)) active.current.push(run.run_id);
     return { run: run.run_id, ended: untilEnded(run.run_id) };
   }
@@ -97,7 +90,6 @@ export function useChatAdapter({
     () => ({
       async *sendMessage(input) {
         const { message, signal, model } = input;
-        // chat@0.0.1 passes the picked effort; adapter@0.0.1 types omit it.
         const { thinkingLevel } = input as { thinkingLevel?: string };
         const attachments = message.parts.flatMap((part): Attachment[] => {
           if (part.type !== "file" || !("mediaType" in part)) return [];
@@ -120,7 +112,6 @@ export function useChatAdapter({
           .trim();
         let started: { run: string; ended: Promise<void> };
         try {
-          // Ignore the SDK's built-in demo registry if the catalog is missing.
           const known = knows(control.current.catalog, model);
           started = await control.current.prompt(
             text,
@@ -132,7 +123,6 @@ export function useChatAdapter({
           control.current.error(failure);
           throw failure;
         }
-        // The composer's stop button interrupts the Symphony run.
         const stopped = new Promise<void>((resolve) =>
           signal?.addEventListener(
             "abort",

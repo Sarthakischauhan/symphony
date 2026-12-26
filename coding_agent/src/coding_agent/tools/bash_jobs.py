@@ -10,7 +10,6 @@ from coding_agent.tools.bash import decode_capped, stop_process_group
 from core_harness import ChildTask, InboxItem
 
 WAKE_TAIL_BYTES = 2048
-# A distinct status keeps jobs out of the running-subagent concurrency count.
 JOB_STATUS = "background"
 CLOSE_POLICIES = ("notify", "wake")
 
@@ -23,7 +22,6 @@ def log_tail(path: Path, cap: int) -> str:
 
 
 class BashJobs:
-    """Registry of background processes, owned by ``CodingAgent``, bound to its harness."""
 
     def __init__(self, log_dir: Path, *, max_seconds: int) -> None:
         self.log_dir = log_dir
@@ -37,7 +35,6 @@ class BashJobs:
         self.harness = harness
 
     def running(self) -> dict[str, int]:
-        """Live jobs as ``{job_id: pid}``; the pid is also the job's process-group id."""
         return {job_id: proc.pid for job_id, proc in self.procs.items() if proc.returncode is None}
 
     async def start(self, command: str, cwd: Path, *, on_close: str = "notify") -> str:
@@ -67,7 +64,7 @@ class BashJobs:
         wake = on_close == "wake"
         record.task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
         self.harness.child_tasks[job_id] = record
-        await asyncio.sleep(0)  # enter the watcher so a cancel always reaches its cleanup
+        await asyncio.sleep(0)
         delivery = (
             "When it exits, its exit status and output tail are delivered and the session continues automatically."
             if wake

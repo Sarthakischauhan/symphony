@@ -20,12 +20,8 @@ if TYPE_CHECKING:
     from coding_agent.tools.bash_jobs import BashJobs
 
 DEFAULT_BASH_CONFIG = BashConfig()
-# Live output for UIs (the TUI's running Bash card shows its tail). Chunks are
-# coalesced so a chatty command costs at most one event per interval.
 OUTPUT_EVENT = "tool_execution_output"
 OUTPUT_FLUSH_SECONDS = 0.1
-# Most characters sent per event. A UI shows a tail, so when a burst exceeds
-# this only its newest lines are sent; the tool result is not affected.
 OUTPUT_EVENT_CHARS = 4096
 STOP_GRACE_SECONDS = 1.0
 STOP_POLL_SECONDS = 0.02
@@ -33,11 +29,6 @@ Stream: TypeAlias = Literal["stdout", "stderr"]
 
 
 class CommandFailed(RuntimeError):
-    """A command exited non-zero. The harness reports any raised error as ``status="error"``.
-
-    The message keeps the ``exit=N`` line and the output the model reads; hosts take
-    the exit code from :attr:`BashTool.exit_codes`, never from this text.
-    """
 
     def __init__(self, exit_code: int, output: str) -> None:
         self.exit_code = exit_code
@@ -116,8 +107,6 @@ class BashTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self.jobs = jobs
-        # Exit status per finished foreground run, keyed by tool_call_id. Hosts
-        # read (and pop) it when the call's tool_execution_completed arrives.
         self.exit_codes: dict[str, int] = {}
         super().__init__(workspace)
         timeout_schema = self.parameters["properties"]["timeout"]
@@ -210,14 +199,6 @@ def decode_capped(output: bytes, truncated: bool, cap: int) -> str:
 
 
 class OutputStream:
-    """Send a running command's output to the sink as ``tool_execution_output``.
-
-    ``feed`` only buffers; while the context is open a pump task emits the
-    buffer every ``OUTPUT_FLUSH_SECONDS``, and leaving the context normally
-    (exit or timeout) sends what is left. A cancelled command sends nothing
-    more. Payload: ``tool_call_id``, ``tool_name``, the text ``delta`` and its
-    ``stream`` (``stdout`` or ``stderr``); one event per run of same-stream text.
-    """
 
     def __init__(self, sink: EventSink, tool_call_id: str) -> None:
         self.sink = sink
@@ -246,7 +227,6 @@ class OutputStream:
 
     async def send(self, stream: Stream, delta: str) -> None:
         if len(delta) > OUTPUT_EVENT_CHARS:
-            # Keep the newest whole lines; restart the line the UI had open.
             start = len(delta) - OUTPUT_EVENT_CHARS
             newline = delta.find("\n", start)
             delta = delta[newline + 1 :] if 0 <= newline < len(delta) - 1 else delta[start:]
@@ -294,7 +274,6 @@ async def stream_output(
     max_output_bytes: int,
     live: OutputStream | None = None,
 ) -> tuple[bytes, bool, bool]:
-    """Read stdout and stderr as they arrive into one buffer, in arrival order."""
     pipes: tuple[tuple[Stream, asyncio.StreamReader | None], ...] = (("stdout", proc.stdout), ("stderr", proc.stderr))
     readers = [(name, reader) for name, reader in pipes if reader is not None]
     if not readers:

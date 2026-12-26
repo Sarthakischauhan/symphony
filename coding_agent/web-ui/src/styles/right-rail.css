@@ -206,7 +206,6 @@
   color: var(--gray-1000);
 }
 
-/* ── Right Rail ──────────────────────────────────────────────────────────── */
 
 .right-rail {
   display: flex;
@@ -622,7 +621,6 @@
 .rail-activity-item[data-status="failed"] .rail-activity-dot { background: var(--red-900); }
 .rail-activity-item[data-status="running"] .rail-activity-dot { background: var(--blue-600); }
 
-/* ── Full Diff Review Modal ──────────────────────────────────────────────── */
 
 .diff-modal-backdrop {
   position: fixed;
@@ -810,7 +808,6 @@
   font-weight: var(--w-medium);
 }
 
-/* ── Assistant Reply Action Bar & Floating Turn Scrubber ─────────────────── */
 
 .message-footer-bar {
   display: flex;

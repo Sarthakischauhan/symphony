@@ -9,7 +9,6 @@ from core_harness import UsageTotals
 
 
 def test_usage_cost_bills_cached_input_at_the_cache_rates() -> None:
-    """The footer's session_cost prices cache reads and writes at their rates."""
     register_model(
         ModelInfo(
             id="priced-footer",
@@ -25,7 +24,6 @@ def test_usage_cost_bills_cached_input_at_the_cache_rates() -> None:
         async def emit(event_type: str, payload: dict) -> None:
             emitted.append((event_type, payload))
 
-        # 1M prompt tokens: 600k read from cache, 100k written, 300k fresh.
         event = StreamEvent(
             type="usage",
             prompt_tokens=1_000_000,

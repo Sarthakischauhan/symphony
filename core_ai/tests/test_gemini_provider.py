@@ -65,7 +65,6 @@ def test_gemini_streams_reasoning_text_tools_and_usage() -> None:
 
 
 def test_gemini_tool_call_ids_stay_unique_across_requests() -> None:
-    """Gemini often omits functionCall.id; a positional id would repeat every turn."""
     body = _sse(
         '{"candidates":[{"content":{"parts":['
         '{"functionCall":{"name":"bash","args":{"command":"ls"}}},'

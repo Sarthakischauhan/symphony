@@ -20,7 +20,6 @@ def test_a_subagent_failure_after_the_root_finishes_keeps_the_run_completed() ->
         sink = _sink()
         await sink.deliver("run_started", {"agent_id": "root", "parent_id": None})
         await sink.deliver("run_completed", {"agent_id": "root", "parent_id": None})
-        # A background subagent shares the parent's sink and finishes later.
         await sink.deliver("run_failed", {"agent_id": "child", "parent_id": "root", "message": "child died"})
         return sink
 
@@ -45,7 +44,6 @@ def test_only_the_first_unparented_run_started_is_the_root() -> None:
     async def scenario() -> ManagedEventSink:
         sink = _sink()
         await sink.deliver("run_started", {"agent_id": "root", "parent_id": None})
-        # An event with no parent_id from another agent is still not the root's.
         await sink.deliver("run_failed", {"agent_id": "other", "message": "not this run"})
         await sink.deliver("run_completed", {"agent_id": "root"})
         return sink
@@ -56,11 +54,6 @@ def test_only_the_first_unparented_run_started_is_the_root() -> None:
 
 
 def test_an_unstamped_event_before_run_started_does_not_hide_the_root_failure() -> None:
-    """An event with no sender (bash output, a slash command) must not become the root.
-
-    Sanity's re-review case: tool_execution_output arriving first used to lock
-    the root to None, so the real root's run_failed was ignored.
-    """
 
     async def scenario() -> ManagedEventSink:
         sink = _sink()

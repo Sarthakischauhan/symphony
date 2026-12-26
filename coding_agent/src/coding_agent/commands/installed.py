@@ -20,14 +20,12 @@ STATE_LABEL = {"full": "on", "name-only": "name only", "manual": "manual", "off"
 
 
 def saved_config(workspace: Path) -> CodingAgentConfig:
-    """The user's saved config, or the defaults when none is saved yet."""
     if spawn_settings_path(workspace).exists():
         return load_coding_agent_config(workspace)
     return CodingAgentConfig()
 
 
 def discover(workspace: Path, config: CodingAgentConfig | None = None) -> tuple[SkillSet, PluginSet]:
-    """What an agent started in ``workspace`` would load, without starting one."""
     config = config or saved_config(workspace)
     plugins = resolve_plugins(workspace) if config.plugins.enabled else PluginSet()
     return discover_skills(workspace, config.skills, plugins.skill_sources), plugins
@@ -54,7 +52,6 @@ def plugin_state(plugin: ResolvedPlugin) -> str:
 
 
 def plugin_details(plugin: ResolvedPlugin) -> list[str]:
-    """Indented lines under a plugin row: its themes, whether its addon loads, and each skipped contribution."""
     lines = [f"    {plugin.addon_note}"] if plugin.addon_note else []
     if plugin.themes:
         lines.append("    themes: " + ", ".join(theme.qualified_name for theme in plugin.themes))

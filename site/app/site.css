@@ -46,7 +46,6 @@ kbd { font-size: .8em; border: 1px solid var(--line); background: var(--card); b
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; border-radius: 6px; }
 .wrap { width: min(1240px, 100% - 48px); margin-inline: auto; }
 
-/* nav */
 header.wrap > nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 76px; }
 .brand img { width: 160px; max-width: 100%; height: auto; }
 .navlinks { display: flex; flex: none; align-items: center; gap: 26px; font-size: 15px; color: var(--muted); }
@@ -58,7 +57,6 @@ header.wrap > nav { display: flex; align-items: center; justify-content: space-b
 .theme .moon, :root[data-theme="dark"] .theme .sun { display: none; }
 :root[data-theme="dark"] .theme .moon { display: block; }
 
-/* buttons */
 .pill { display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 999px; background: var(--btn); color: var(--btn-fg); font-size: 16px; font-weight: 500; text-decoration: none; }
 .pill:hover { opacity: .9; }
 .pill.sm { padding: 8px 16px; font-size: 14px; }
@@ -72,7 +70,6 @@ header.wrap > nav { display: flex; align-items: center; justify-content: space-b
 .cmd.big { width: 100%; padding: 18px 22px; font-size: 15px; white-space: nowrap; }
 .cmd.big .command-text { overflow-x: auto; }
 
-/* hero introduction */
 .hero { padding: 84px 0 48px; }
 .eyebrow { color: var(--muted); font-size: 14px; margin-bottom: 18px; letter-spacing: .01em; }
 .hero h1 { max-width: 21ch; font-weight: 550; font-size: clamp(36px, 5.2vw, 62px); line-height: 1.07; letter-spacing: -.028em; text-wrap: balance; }
@@ -80,7 +77,6 @@ header.wrap > nav { display: flex; align-items: center; justify-content: space-b
 .sub-hero { margin-top: 22px; max-width: 54ch; color: var(--muted); font-size: 19px; text-wrap: pretty; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 32px; }
 
-/* Shared terminal frame; each section controls its own positioning. */
 .stage {
   position: relative;
   overflow: hidden;
@@ -107,7 +103,6 @@ header.wrap > nav { display: flex; align-items: center; justify-content: space-b
 .chrome .title { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: #9a9a9f; font: 500 13px ui-sans-serif, -apple-system, sans-serif; }
 .caption { margin-top: 14px; color: var(--muted); font-size: 14px; }
 
-/* features: the screenshot window bleeds off the right/bottom edge */
 .features { display: grid; gap: 28px; margin: 128px auto 96px; }
 .feature {
   display: grid;
@@ -138,13 +133,11 @@ header.wrap > nav { display: flex; align-items: center; justify-content: space-b
 .note { margin-top: 22px; color: var(--muted); font-size: 13.5px; }
 .note a { text-underline-offset: 3px; }
 
-/* install */
 .install { text-align: center; padding: 40px 0 24px; max-width: 900px; }
 .install h2, .grid-section h2, .closer h2 { font-weight: 550; font-size: clamp(30px, 3.6vw, 46px); letter-spacing: -.025em; line-height: 1.1; }
 .install .lede { margin: 14px auto 28px; }
 .install .sub { margin-top: 18px; color: var(--muted); font-size: 14.5px; }
 
-/* grid */
 .grid-section { margin: 120px auto 40px; }
 .grid { margin-top: 36px; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .grid div { padding: 22px 24px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
@@ -212,7 +205,6 @@ footer a { text-underline-offset: 3px; }
   .features { margin-top: 48px; }
   .feature .copy { padding: 30px 24px 4px; }
   .feature .stage { padding: 28px 0 0 20px; }
-  /* Keep the window full size and let the stage crop the right edge. */
   .feature .window { --ww: 680px; }
   .feature .screen { aspect-ratio: 2560 / 1570; }
   .grid { grid-template-columns: 1fr; }

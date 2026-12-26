@@ -36,7 +36,6 @@ TEXT_TURN = [StreamEvent(type="text_delta", delta="done"), _usage(), StreamEvent
 
 
 class ChangingMemory(Addon):
-    """Writes a different memory block on every turn, like a refreshed retrieval."""
 
     name = "changing_memory"
 
@@ -69,14 +68,11 @@ def test_system_prefix_is_byte_identical_while_turn_context_changes() -> None:
         assert request[0] == Message(role="system", content="stable system")
         notes = [m for m in request if str(m.content).startswith("memory block")]
         assert [n.content for n in notes] == [f"memory block {index}"]
-    # Within a run the note sits before the task, so tool turns only append.
     assert [m.content for m in registry.calls[0]] == ["stable system", "memory block 1", "task one"]
     assert registry.calls[1][1].content == "memory block 2"
     assert registry.calls[1][2].content == "task one"
-    # The next run puts the fresh note before the new task and drops the old one.
     assert registry.calls[2][-2].content == "memory block 3"
     assert registry.calls[2][-1].content == "task two"
-    # Nothing from the context reaches the conversation that is kept.
     assert all(not str(m.content).startswith("memory block") for m in first.messages)
     assert first.messages[0].content == "stable system"
 

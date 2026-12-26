@@ -26,12 +26,10 @@ def _plain(renderable: Any, *, width: int = 120) -> str:
 
 
 def bars(app: CodingAgentApp) -> tuple[str, str]:
-    """The top bar and footer exactly as drawn."""
     return _plain(app.query_one("#topbar").content), _plain(app.query_one("#status").content)
 
 
 class FakeHarness:
-    """The slice of the harness ``/new`` and the bars use. Cancels tasks like the real one."""
 
     model_id = "openai:gpt-4o-mini"
 
@@ -53,7 +51,6 @@ class FakeHarness:
 
 
 async def fill_session(app: CodingAgentApp, harness: FakeHarness, artifact_dir: Path) -> asyncio.Task[None]:
-    """A turn with usage, cost and an artifact, plus one running background task."""
     presenter = app._presenter
     assert presenter is not None
     presenter.handle("run_started", {"session_id": "old-session"})

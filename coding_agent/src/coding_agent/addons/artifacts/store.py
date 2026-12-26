@@ -24,7 +24,6 @@ SITE_ASSETS = {
 
 @dataclass(frozen=True)
 class Manifest:
-    """One artifact's latest version. ``entry`` is relative to the artifact folder."""
 
     id: str
     kind: ArtifactKind
@@ -87,7 +86,6 @@ def _read_json(path: Path) -> dict[str, object] | None:
 
 
 class ArtifactIndex:
-    """Artifacts of the sessions under one sessions directory."""
 
     def __init__(self, sessions_root: Path, workspace: Path) -> None:
         self.sessions_root = Path(sessions_root).expanduser().resolve()
@@ -99,7 +97,6 @@ class ArtifactIndex:
         return safe_path(self.sessions_root, session_id, "artifacts")
 
     def manifests(self, session_id: str) -> list[Manifest]:
-        """Every artifact of the session in creation order; empty before the first."""
         data = _read_json(safe_path(self.directory(session_id), INDEX))
         rows = data.get("artifacts") if data is not None else []
         if not isinstance(rows, list):

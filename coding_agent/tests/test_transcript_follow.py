@@ -68,7 +68,6 @@ def _read(app: CodingAgentApp, call_id: str, status: str = "done") -> None:
 
 
 def _stream_step(app: CodingAgentApp, step: int) -> None:
-    """One streamed update; a cycle of thinking, tool rows and assistant text."""
     phase = step % 10
     if phase < 3:
         app.set_reasoning(f"Weighing option {step}. " * (phase + 1), new=phase == 0)
@@ -148,7 +147,6 @@ def test_scrolled_up_reader_stays_put_while_rows_append_and_groups_fold(
             assert not group.is_expanded
             assert transcript.scroll_y == 5
 
-            # Back at the end, the anchor re-engages and follows again.
             transcript.scroll_end(animate=False)
             await pilot.pause()
             for index in range(6):
@@ -179,14 +177,11 @@ def test_wheel_over_a_live_thought_scrolls_the_transcript(
 
             ticks = 3
             for _ in range(ticks):
-                # Pilot has no wheel helper; this is how its clicks are posted.
                 await pilot._post_mouse_events([events.MouseScrollUp], inner)
                 thought_text += "Still weighing. " * 20
                 app.set_reasoning(thought_text)
                 await pilot.pause()
 
-            # Every tick reached the transcript, once each, and the live
-            # thought kept following its own newest text.
             assert transcript.scroll_y == start - ticks * app.scroll_sensitivity_y
             assert inner.scroll_y == inner.max_scroll_y
 
@@ -261,7 +256,6 @@ def test_running_to_done_changes_text_without_remounting(
             assert app.query_one(GenerateImageWidget) is card
             assert group.calls[0].status == "done"
             assert card.status == "done"
-            # Only the tense changes once nothing in the run is still going.
             assert (running_text, group.render().plain) == ("Reading 1 file", "Read 1 file")
 
     asyncio.run(_run())
@@ -282,7 +276,6 @@ def test_a_new_turn_starts_fresh_tool_groups(
             await pilot.pause()
             first = app.query_one(ToolCallSummary)
 
-            # Providers may reuse call ids across runs; the new turn gets its own row.
             app._start_turn(QueuedTurn("second", "second", (), ()))
             _read(app, "call-0", status="running")
             await pilot.pause()
@@ -330,10 +323,9 @@ def test_bash_card_identity_is_stable_across_output_and_status(
 
             for line in range(20):
                 _bash_output(app, "bash-1", line)
-                await pilot.pause(0.1)  # Wait for the coalesced output tick.
+                await pilot.pause(0.1)
                 assert app.query_one(BashToolWidget) is card
                 assert card.query_one(".bash-tool-tail", Static) is tail
-                # A fixed window from the first chunk, so chunks never change its height.
                 assert tail.region.height == LIVE_OUTPUT_TAIL_LINES
             assert tail.display
             shown = str(tail.render()).splitlines()
@@ -375,10 +367,9 @@ def test_long_bash_output_lines_are_clipped_to_one_row_each(
             app._presenter.handle(
                 "tool_execution_output", {"tool_call_id": "bash-1", "delta": "\n".join(lines) + "\n"}
             )
-            await pilot.pause(0.1)  # Wait for the coalesced output tick.
+            await pilot.pause(0.1)
             await pilot.pause()
             screen = app.export_screenshot().replace("&#160;", " ")
-            # Each output line keeps one row, clipped with an ellipsis instead of wrapping.
             shown = re.findall(r"line (\d) x+…", screen)
             assert shown == [str(index) for index in range(LIVE_OUTPUT_TAIL_LINES)]
 
@@ -433,7 +424,6 @@ def test_patch_diff_card_updates_in_place(
 
             await pilot.click(card.query_one(".tool-call-header"))
             await pilot.pause()
-            # A live patch stays in the transcript. Its card opens after it finishes.
             assert card.collapsed
             assert not isinstance(app.screen, ToolCallModal)
 
@@ -460,7 +450,6 @@ def test_patch_diff_card_updates_in_place(
             summary = app.query_one(CompletedRunSummary)
             assert summary.call_ids == ["patch-1"]
 
-            # A tool result can arrive after the run has already folded.
             app.update_tool("patch-late", tool_name="patch", status="done", result="patched labels.py")
             await pilot.pause()
             assert list(app.query(ToolCallSummary)) == [summary]
@@ -484,7 +473,6 @@ def test_finished_group_rows_release_their_call_models(
             assert "read-1" not in app._tools
             assert "read-2" in app._tools
 
-            # A late duplicate event for a finished row changes nothing.
             app.update_tool("read-1", tool_name="read_file", status="preparing")
             await pilot.pause()
             assert list(app.query(ToolCallSummary)) == [group]

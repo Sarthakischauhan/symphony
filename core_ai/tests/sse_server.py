@@ -6,7 +6,6 @@ from typing import Dict, List, Tuple
 
 
 class SSEServer:
-    """Serves ``frames[path]`` as a chunked ``text/event-stream`` body, one chunk per frame."""
 
     def __init__(self, frames: Dict[str, List[bytes]]) -> None:
         self.frames = frames

@@ -30,7 +30,6 @@ def catalog(
     workspace: Path | None = None,
     extra: Sequence[SlashCommand] = (),
 ) -> list[dict[str, Any]]:
-    """Built-in commands plus ``extra`` (the live agent's user-addon commands)."""
     choices = {
         "personality": [
             {"value": item.id, "label": item.name, "description": item.description or ""}
@@ -53,10 +52,6 @@ def catalog(
 
 
 def slash_command(agent: Any, prompt: str) -> str | None:
-    """``prompt`` without leading space when it names one of the agent's slash commands, else None.
-
-    Such a prompt runs through :func:`execute` instead of the model.
-    """
     stripped = prompt.lstrip()
     parts = stripped[1:].split(None, 1) if stripped.startswith("/") else []
     name = parts[0].lower() if parts else ""
@@ -65,7 +60,6 @@ def slash_command(agent: Any, prompt: str) -> str | None:
 
 
 def apply_effort(agent: Any, effort: str) -> None:
-    """Set the harness's reasoning effort for the next turn; ``default`` clears it."""
     accepted = supported_effort(agent.harness.model_id, effort)
     if accepted is None and effort != DEFAULT_EFFORT:
         raise ValueError(f"Unsupported reasoning effort: {effort}")
@@ -73,7 +67,6 @@ def apply_effort(agent: Any, effort: str) -> None:
 
 
 def _state_path(agent: Any) -> Path | None:
-    """The session's ``state.json`` (saved effort); ``None`` for a store that keeps nothing on disk."""
     try:
         store = agent.persistence
     except AttributeError:
@@ -113,7 +106,6 @@ def _git_diff(workspace: Path) -> str:
 
 
 async def execute(agent: Any, value: str) -> str:
-    """Execute a command without sending it to a model."""
     parts = value.strip()[1:].split(None, 1)
     command = parts[0].lower() if parts else ""
     argument = parts[1].strip() if len(parts) > 1 else ""
@@ -173,7 +165,6 @@ async def execute(agent: Any, value: str) -> str:
         if store is None:
             from coding_agent.addons.learning.store import LearningStore
 
-            # Lightweight protocol hosts/tests may not expose the agent's store.
             store = LearningStore(agent.workspace)
         return store.to_markdown()
     if command == "mcp":

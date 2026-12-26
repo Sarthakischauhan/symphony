@@ -29,7 +29,6 @@ from coding_agent.tui.theme import SYMPHONY_COLORS
 
 
 def syntax_styles(colors: Mapping[str, str]) -> dict[_TokenType, Style]:
-    """Pygments token -> Rich style for a palette. Added and removed lines use the diff backgrounds."""
     added = colors.get("diff_added", colors["surface"])
     removed = colors.get("diff_removed", colors["overlay"])
     parse = Style.parse
@@ -63,7 +62,6 @@ def syntax_styles(colors: Mapping[str, str]) -> dict[_TokenType, Style]:
 
 
 class PaletteSyntaxTheme(SyntaxTheme):
-    """Rich syntax theme over a palette. ``update`` swaps the palette without replacing the object."""
 
     def __init__(self, colors: Mapping[str, str]) -> None:
         self._styles: dict[_TokenType, Style] = {}
@@ -75,7 +73,6 @@ class PaletteSyntaxTheme(SyntaxTheme):
         self._background = Style.parse("on " + colors["background"])
 
     def get_style_for_token(self, token_type: _TokenType) -> Style:
-        """The style of the closest ancestor token that has one; plain text otherwise."""
         token: _TokenType | None = token_type
         while token is not None:
             style = self._styles.get(token)

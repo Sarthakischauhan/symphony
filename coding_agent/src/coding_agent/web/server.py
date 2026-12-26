@@ -36,8 +36,6 @@ from coding_agent.web.routes import create_web_router
 from core_ai import build_default_registry, default_model_id
 from core_server import RunContext, ServerConfig, create_router, install_middlewares
 
-# uvicorn waits this long for open event streams before it stops the server.
-# The same wait the old per-session worker processes got to exit.
 SHUTDOWN_GRACE_SECONDS = 5
 
 
@@ -49,12 +47,10 @@ def create_app(
     origin: str,
     token: str,
 ) -> FastAPI:
-    """The Symphony Web app for ``workspace``, answering only on ``origin`` with ``token``."""
     backend = CodingAgentBackend(workspace, model)
     registry = build_default_registry()
 
     async def resolve_run_context(request: Request, session_id: str | None) -> RunContext:
-        # Runs go only to sessions this server holds; opening one claims it first.
         del request
         if session_id is None or session_id not in backend.sessions:
             raise HTTPException(status_code=409, detail="Resume session first")
@@ -65,7 +61,6 @@ def create_app(
         model_id=default_model(registry, model or ensure_spawn_settings(workspace).last_model),
         resolve_run_context=resolve_run_context,
     )
-    # Composer images live here until the server stops; the agent reads them by path.
     uploads = Path(tempfile.mkdtemp(prefix="symphony-web-uploads-"))
 
     @asynccontextmanager
@@ -82,7 +77,6 @@ def create_app(
     app.state.backend = backend
     app.state.uploads = uploads
     install_middlewares(app, config, prefix="/api")
-    # Added last, so it runs first.
     app.add_middleware(WebGuard, origin=origin, token=token)
     app.include_router(create_router(config, run_backend=backend, prefix="/api"))
     app.include_router(
@@ -99,7 +93,6 @@ def create_app(
 
 
 def default_model(registry: ModelRegistry, preferred: str | None) -> str:
-    """The model a new session starts with, as ``build_agent`` picks it; empty with no provider."""
     try:
         return default_model_id(registry, preferred or None)
     except RuntimeError:
@@ -107,7 +100,6 @@ def default_model(registry: ModelRegistry, preferred: str | None) -> str:
 
 
 class Server(uvicorn.Server):
-    """uvicorn's server; closes session streams before the graceful wait."""
 
     def __init__(self, config: uvicorn.Config, backend: CodingAgentBackend) -> None:
         super().__init__(config)
@@ -119,11 +111,10 @@ class Server(uvicorn.Server):
 
 
 def stopped(signum: int, frame: FrameType | None) -> None:
-    """The stop signal uvicorn re-raises once it has shut down: the server already stopped."""
+    pass
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """``symphony web``: serve the workspace on a free loopback port until Ctrl-C; the exit status."""
     parser = argparse.ArgumentParser(prog="symphony web", description="Run Symphony in your local browser")
     parser.add_argument("--workspace", default=".")
     parser.add_argument("--model")
@@ -139,12 +130,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_provider_env(workspace)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", args.port))
-    # Listen now, so the browser's first request waits in the backlog until uvicorn starts.
     listener.listen()
     origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
     token = secrets.token_urlsafe(32)
     app = create_app(workspace, args.model, static=static, origin=origin, token=token)
-    # No access log: the event stream URL carries the capability token.
     server = Server(
         uvicorn.Config(
             app,
@@ -156,14 +145,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(f"Symphony Web listening on {origin}", flush=True)
     browser_timer = None
-    # Capability stays in the URL fragment, never in the HTTP request or logs.
     if not args.no_browser:
         browser_timer = threading.Timer(0.2, open_url, args=[f"{origin}/#{token}"])
         browser_timer.start()
     else:
         print(f"Open {origin}/#{token} in a trusted local browser", flush=True)
-    # uvicorn shuts down gracefully on SIGINT/SIGTERM, then re-raises the signal to
-    # the handler it found; Ctrl-C is how this server stops, so that handler is quiet.
     previous = {signum: signal.signal(signum, stopped) for signum in (signal.SIGINT, signal.SIGTERM)}
     try:
         server.run(sockets=[listener])

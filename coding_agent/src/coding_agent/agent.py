@@ -212,7 +212,6 @@ class CodingAgent(SessionRuntime, ChildThreads):
         await self.sink.emit(ControlPlaneEventType.MCP_STATUS, {"servers": servers})
 
     def start_mcp(self) -> None:
-        """Connect to the configured MCP servers in the background (idempotent)."""
         self.mcp.start()
 
     def discover_extensions(self) -> None:

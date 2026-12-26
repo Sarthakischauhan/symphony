@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
 @dataclass
 class SubagentRecord:
-    """Live child-agent transcript, keyed by ``agent_id``."""
 
     agent_id: str
     parent_id: str
@@ -141,17 +140,12 @@ class SubagentRecord:
 
 
 class SubagentScreen(TranscriptSurface, ModalBase[None]):
-    """Full-screen child transcript using the parent session's visual language."""
 
-    # Use the same chrome and transcript surface as the parent app.  This is
-    # intentionally not a second, legacy subagent layout: the child prompt is
-    # the first user message and the child run uses the normal process cards.
     CSS = APP_CSS + """
     SubagentScreen { border: round #484F58; }
     #child-heading { height: 2; padding: 0 $space-gutter; color: #a2adb8; }
     #child-back { height: 1; padding: 0 $space-gutter; color: #737373; }
     """
-    # ``q`` and ``f`` are not priority bindings: typed into the composer they are text.
     BINDINGS = [
         Binding("escape", "close_modal", "Back to parent", show=False, priority=True),
         Binding("q", "close_modal", "Back to parent", show=False),
@@ -191,7 +185,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         yield Static(id="child-heading", markup=False)
         yield TranscriptScroll(id="transcript")
         yield ComposerOverlay()
-        # The main screen's composer, without its slash and question menus.
         yield Composer(id="composer", menus=None)
         yield Static(id="child-back")
         yield Static(id="status")
@@ -214,7 +207,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         await self.refresh_thread()
 
     async def refresh_thread(self) -> None:
-        """Show the composer and the fork key from what the agent reports."""
         agent = self.app._agent
         thread = None
         if agent is not None:
@@ -239,7 +231,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         if can_reply and changed:
             prompt.focus()
         elif not can_reply and prompt.has_focus:
-            # Keys must reach the screen's bindings, not a hidden editor.
             self.set_focus(None)
         if thread is None:
             hint = "Esc back"
@@ -262,7 +253,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         self.app.invalidate_workspace_caches()
 
     def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:
-        """Show compaction on this screen's own banner, above its composer."""
         from coding_agent.tui.chrome import DEFAULT_HINT
 
         self.query_one("#composer-overlay", ComposerOverlay).show(
@@ -291,7 +281,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         ), layout=False)
 
     async def on_prompt_input_submitted(self, event: PromptInput.Submitted) -> None:
-        """Send a reply into the running child; a finished child is never restarted."""
         event.stop()
         prompt = event.input
         text = prompt.expanded_value(prompt.text).strip()
@@ -315,12 +304,10 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         prompt.load_text("")
 
     def action_fork_child(self) -> None:
-        """Fork the finished child and open the copy as a normal conversation, as ``/fork`` does."""
         agent = self.app._agent
         thread = self._thread
         if agent is None or thread is None or not thread.can_fork:
             return
-        # The commands module imports the TUI screens, this one included.
         from coding_agent.tui.commands import fork_into
 
         app = self.app
@@ -331,7 +318,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         await self.app.cancel_subagent(self.child_id)
 
     def refresh_record(self) -> None:
-        """Synchronize live child state into the nested transcript."""
         record = self.record
         if record is None or not self._ready:
             return
@@ -365,10 +351,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
                 self.add_notice("Waiting for an answer in the parent session.")
                 continue
             self._presenter.handle(event_type, payload)
-        # Child events may arrive in a burst while the parent screen is also
-        # being refreshed.  Do not leave the child's final buffered delta
-        # waiting on a scheduler tick; the child view must reflect the record
-        # immediately after its refresh.
         self._presenter.flush_stream_paints()
         if record.status != "running":
             if self._assistant is None and record.output_text:
@@ -383,7 +365,6 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
 
 
 class SubagentWidget(ToolCallWidget):
-    """Clickable parent-transcript row for a child agent."""
 
     keep_in_transcript = True
 
@@ -434,7 +415,7 @@ class SubagentWidget(ToolCallWidget):
         self.open_screen()
 
     def open_detail(self) -> None:
-        """Subagent cards open their transcript instead of a tool-detail modal."""
+        pass
 
     def open_screen(self) -> bool:
         if self.record is None:
@@ -445,7 +426,6 @@ class SubagentWidget(ToolCallWidget):
 
 
 class SubagentSurface:
-    """Child-agent event wiring mixed into CodingAgentApp."""
 
     def _bind_spawn_widget(self, record: SubagentRecord) -> None:
         if record.tool_call_id:
@@ -555,7 +535,6 @@ class SubagentSurface:
         self._refresh_subagent_screen(record)
 
     def _show_child_question(self, payload: Mapping[str, Any]) -> None:
-        """Surface child questions through the parent's interactive composer."""
         if isinstance(self.screen, SubagentScreen):
             from coding_agent.tui.base import dismiss_overlay
 
@@ -565,12 +544,6 @@ class SubagentSurface:
         self._show_question(payload)
 
     def _refresh_subagent_widgets(self, record: SubagentRecord) -> None:
-        """Repaint parent cards only when their visible status changes.
-
-        Child text and tool events can arrive continuously from many agents.
-        Their parent cards show status, not the child transcript, so refreshing
-        them on every event creates avoidable layout work.
-        """
         for widget in record._widgets:
             if isinstance(widget, SubagentWidget) and widget.record is record:
                 status = {"completed": "done", "running": "running"}.get(record.status, "failed")
@@ -627,7 +600,6 @@ class SubagentSurface:
 
 
 class SubagentTasksScreen(ModalBase[None]):
-    """Stable access to child sessions even after parent transcript compaction."""
 
     CSS = """
     SubagentTasksScreen { align: center middle; background: #000000 60%; }

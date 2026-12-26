@@ -44,11 +44,9 @@ def auth_dir() -> Path:
 
 
 class FileTokenStorage:
-    """``TokenStorage`` backed by ``<auth_dir>/<server>.json`` (mode 0600)."""
 
     def __init__(self, server: str, url: str, root: Optional[Path] = None) -> None:
         self.path = (root or auth_dir()) / f"{server}.json"
-        # Tokens belong to one URL; a changed url in config means a new sign-in.
         self.url = url
 
     def _load(self) -> dict:
@@ -97,7 +95,6 @@ class FileTokenStorage:
 
 
 class CallbackServer:
-    """One-shot HTTP listener on 127.0.0.1 that captures ``code`` and ``state``."""
 
     def __init__(self, port: int) -> None:
         self.port = port
@@ -170,7 +167,6 @@ async def open_in_browser(url: str) -> None:
 
 
 class OAuthSession:
-    """Builds the SDK provider for one connect and owns its callback listener."""
 
     def __init__(
         self,

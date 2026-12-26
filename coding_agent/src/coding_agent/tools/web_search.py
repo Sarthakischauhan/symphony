@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 EXA_SEARCH_TOOL = "web_search_exa"
-# Optional. The endpoint answers without a key, at a low shared rate limit.
 EXA_KEY_ENV = "EXA_API_KEY"
 RATE_LIMIT_META = "ai.exa/rateLimited"
 RATE_LIMITED = (
@@ -47,7 +46,6 @@ class WebSearchArgs(ToolArgsModel):
 
 
 def rpc_message(body: str) -> Optional[dict[str, Any]]:
-    """The JSON-RPC reply in ``body``, which is plain JSON or an SSE stream."""
     if body.lstrip().startswith("{"):
         candidates = [body]
     else:
@@ -87,8 +85,6 @@ class WebSearchTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self._transport = transport
-        # Serial on purpose: each search can raise an approval prompt, and a
-        # parallel batch would ask several questions at once.
         super().__init__(workspace)
         self.parameters["properties"]["max_results"]["default"] = config.default_max_results
 
@@ -102,8 +98,6 @@ class WebSearchTool(WorkspaceTool):
         query: str,
         max_results: int = DEFAULT_WEB_SEARCH_CONFIG.default_max_results,
     ) -> str:
-        # ``objective`` is required upstream. It repeats the query so the
-        # approval prompt shows everything that leaves the machine.
         request = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -148,7 +142,6 @@ class WebSearchTool(WorkspaceTool):
             for part in parts
             if isinstance(part, dict) and part.get("type") == "text"
         ).strip()
-        # The free tier reports its limit as a normal result, not as HTTP 429.
         meta = result.get("_meta") or {}
         if meta.get(RATE_LIMIT_META) or ("rate limit" in text.lower() and "URL: " not in text):
             return RATE_LIMITED

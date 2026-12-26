@@ -45,7 +45,6 @@ def _agent(workspace: Path, registry: ScriptedRegistry | None = None) -> CodingA
 
 
 def _read_turn(agent: CodingAgent, registry: ScriptedRegistry, skill: str) -> str:
-    """Run a scripted turn in which the model reads ``skill``'s SKILL.md with read_file; return what it got back."""
     path = next(item.path for item in agent.skill_registry.skills if item.name == skill)
     registry.scripts["use it"] = [[("read_file", {"path": str(path)})]]
     asyncio.run(agent.run("use it"))

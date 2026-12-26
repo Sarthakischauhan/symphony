@@ -25,13 +25,11 @@ def test_security_policy(web):
     ]:
         assert request(web, headers=headers)[0] == 403
         assert request(web, data={}, headers=headers)[0] == 403
-        # core_server's own routes sit behind the same policy.
         assert request(web, "/api/models", headers=headers)[0] == 403
         assert request(web, "/api/runs", {"message": "hi"}, headers=headers)[0] == 403
     assert request(web, data={}, headers={"Content-Type": "text/plain"})[0] == 403
     status, body = request(web, "/api/models", headers={"X-Symphony-Token": ""})
     assert status == 403 and body == {"detail": "Invalid capability"}
-    # The event stream takes the token in its query, as EventSource cannot send headers.
     assert request(web, f"/api/models?token={web.token}", headers={"X-Symphony-Token": ""})[0] == 200
     assert request(web, "/../server.py")[0] == 404
     assert request(web, "/api/nothing")[0] == 404
@@ -46,7 +44,6 @@ def test_security_policy(web):
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert response.headers["Cache-Control"] == "no-store"
     conn.close()
-    # Mutations are bounded: 1 MiB, or the image limit for a run with images.
     conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
     conn.putrequest("POST", "/api/sessions")
     for name, value in {"X-Symphony-Token": web.token, "Content-Type": "application/json",
@@ -67,12 +64,10 @@ def test_runs_stream_replay_and_persist_through_core_server(web):
     assert [event_id for event_id, _, _ in found] == [f"{run}:{n}" for n in range(1, len(found) + 1)]
     assert status_of(web, run)["status"] == "completed"
     assert events(web, run, last_event_id=f"{run}:1")[0][0] == f"{run}:2"
-    # A refresh reads the saved transcript, and follows the session stream from its cursor.
     view = request(web, f"/api/sessions/{sid}")[1]
     assert view["owned"] and view["model"] == "local:web-test" and view["running"] == ""
     assert [m["content"] for m in view["messages"] if m["role"] != "system"] == ["Say hello", "Web task completed"]
     assert view["cursor"] >= len(found)
-    # The agent saved the turn in the web client's store.
     listing = request(web)[1]
     [item] = [item for item in listing if item["session_id"] == sid]
     assert item["owned"] and item["active"] and item["client"] == "web"
@@ -99,7 +94,6 @@ def test_two_sessions_run_side_by_side_in_one_process(web):
     runs = [start(web, first, "slow one"), start(web, second, "slow two")]
     states = [status_of(web, run) for run in runs]
     assert [state["status"] for state in states] == ["completed", "completed"]
-    # Each session's lock is its own: the runs overlapped.
     assert states[1]["started_at"] < states[0]["finished_at"]
     agents = [web.backend.sessions[sid].agent for sid in (first, second)]
     assert agents[0] is not agents[1] and agents[0].session_id == first and agents[1].session_id == second
@@ -118,7 +112,6 @@ def test_workspace_info_and_models(tmp_path, model, static):
         assert info["path"] == str(tmp_path) and info["name"] == tmp_path.name and info["branch"] == "web-branch"
         status, catalog = request(web, "/api/models")
         assert status == 200, catalog
-        # core_server's registry for the chat SDK picker; the server's model is the default.
         assert catalog["defaultProviderId"] == "local"
         local = next(p for p in catalog["providers"] if p["id"] == "local")
         assert local["defaultModel"] == "local:web-test"
@@ -134,7 +127,6 @@ def test_model_and_effort_apply_per_run_and_runs_queue(web):
     assert request(web, f"/api/sessions/{sid}")[1]["model"] == "local:web-test"
     assert request(web, "/api/sessions", {"model": 7})[0] == 422
     assert request(web, "/api/sessions", {"model": "nowhere:model"})[0] == 422
-    # The agent rejects a model its registry does not list; the session stays usable.
     missing = start(web, sid, "hi", model_id="local:missing")
     state = status_of(web, missing)
     assert state["status"] == "failed" and "unknown model" in state["error"]
@@ -150,7 +142,6 @@ def test_model_and_effort_apply_per_run_and_runs_queue(web):
     high = start(web, sid, "hi", reasoning_effort="high")
     assert status_of(web, high)["status"] == "completed"
     assert web.backend.sessions[sid].agent.harness.reasoning_effort == "high"
-    # A prompt sent during a run waits for it, behind the session's lock.
     slow = start(web, sid, "slow hi")
     queued = start(web, sid, "after")
     assert request(web, f"/api/runs/{queued}")[1]["status"] == "queued"
@@ -186,7 +177,6 @@ def test_approval_answer_and_interrupt_through_run_control(web):
     assert (web.workspace / "web-result.txt").read_text() == "Web works\n"
     kinds = [kind for _, kind, _ in events(web, run)]
     assert "tool_execution_completed" in kinds
-    # A finished run has no question and no turn to stop.
     assert request(web, f"/api/runs/{run}/interrupt", {})[1] == {"interrupted": False}
     slow = start(web, sid, "slow task")
     queued = start(web, sid, "queued task")
@@ -201,7 +191,6 @@ def test_approval_answer_and_interrupt_through_run_control(web):
     assert request(web, f"/api/runs/{answering}/interrupt", {})[1] == {"interrupted": True}
     stopped = status_of(web, answering)
     assert (stopped["status"], stopped["error"]) == ("cancelled", None)
-    # The session takes the next prompt as usual.
     assert status_of(web, start(web, sid, "again"))["status"] == "completed"
 
 
@@ -213,7 +202,6 @@ def test_a_session_held_elsewhere_is_not_opened(web):
     store = JsonlPersistence(sessions_dir(client="web"))
     store.client = "web"
     asyncio.run(store.save_conversation(session_id=sid, messages=[Message(role="user", content="Held task")]))
-    # The TUI (here, a lease in this process) holds it: the lock is per lease, not per process.
     lease = claim_session(sid, workspace=web.workspace, kind="tui")
     try:
         status, data = request(web, f"/api/sessions/{sid}/resume", {})
@@ -261,7 +249,6 @@ def test_client_disconnects_are_not_logged(web, capsys):
 
     conn = socket.create_connection(("127.0.0.1", web.port))
     conn.sendall(b"GET /api/sessions HTTP/1.1\r\n")
-    # SO_LINGER 0 makes close() send RST, like a browser dropping a socket.
     conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
     conn.close()
     time.sleep(0.3)

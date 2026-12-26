@@ -14,7 +14,6 @@ function Leaf({ value }: { value: Json }) {
   );
 }
 
-// One key: objects and arrays open and close; the first two levels start open.
 function JsonNode({
   name,
   value,

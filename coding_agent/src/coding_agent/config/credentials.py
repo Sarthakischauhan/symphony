@@ -18,12 +18,10 @@ _ENV_ASSIGN = re.compile(
 )
 _NEEDS_QUOTES = re.compile(r"""[\s#"\\']""")
 _ENV_FILE_MODE = 0o600
-# Track only values this loader owns; inherited process overrides stay authoritative.
 _LOADED_ENV: dict[str, str] = {}
 
 
 def global_env_path() -> Path:
-    """Return `~/.symphony/.env`, expanded and resolved."""
     return (Path.home() / ".symphony" / ".env").expanduser().resolve()
 
 
@@ -32,12 +30,6 @@ def workspace_env_path(workspace: str | Path) -> Path:
 
 
 def load_provider_env(workspace: str | Path, *, reload: bool = False) -> None:
-    """Load provider keys into the process.
-
-    Precedence is process env > workspace `.env` (if present) >
-    `~/.symphony/.env`. Files are merged weakest-first, then applied with
-    `setdefault` so already-set process env always wins.
-    """
     if reload:
         for name, value in tuple(_LOADED_ENV.items()):
             if os.environ.get(name) == value:
@@ -60,7 +52,6 @@ def save_provider_key(provider_id: str, api_key: str) -> ProviderSpec:
 
 
 def save_provider_auth(provider_id: str, auth: str) -> None:
-    """Persist whether a dual-mode provider should use its key or OAuth token."""
     if auth not in {"key", "oauth"}:
         raise ValueError(f"Unknown authentication method: {auth}")
     name = f"SYMPHONY_{provider_id.upper()}_AUTH"
@@ -74,7 +65,6 @@ def save_provider_settings(
     api_key: str = "",
     base_url: str = "",
 ) -> ProviderSpec:
-    """Persist a provider key and/or base URL to `~/.symphony/.env`."""
     spec = get_provider(provider_id)
     key = api_key.strip()
     url = base_url.strip()
@@ -100,7 +90,6 @@ def save_provider_settings(
 
 
 def upsert_dotenv(path: str | Path, updates: Mapping[str, str]) -> None:
-    """Create or update KEY=value lines while preserving comments and other keys."""
     path = Path(path)
     remaining = {name: value for name, value in updates.items() if value}
     lines: list[str] = []

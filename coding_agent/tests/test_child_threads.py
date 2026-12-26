@@ -124,7 +124,6 @@ def test_running_bash_job_is_not_a_child_thread(tmp_path: Path) -> None:
 
 
 def test_finished_live_child_without_a_saved_turn_cannot_fork(tmp_path: Path) -> None:
-    """can_fork has one source for live and stored children: the store's fork checkpoints."""
     from coding_agent.config.config import CodingAgentConfig, LearningConfig
 
     from coding_agent import CodingAgent

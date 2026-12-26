@@ -20,7 +20,6 @@ class AgentProfile:
 
 
 def load_agent_profile(workspace: str | Path, name: str) -> AgentProfile:
-    """Load a project profile before a user profile; reject paths and unknown fields."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         raise ValueError("invalid agent profile name")
     roots = (Path(workspace) / ".symphony" / "agents", symphony_dir() / "agents")

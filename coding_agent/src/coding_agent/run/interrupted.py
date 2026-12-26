@@ -13,7 +13,6 @@ from core_harness import Checkpoint
 
 
 async def interrupted_session(persistence: JsonlPersistence) -> Optional[tuple[SessionSummary, Checkpoint]]:
-    """Return the most recent session if its run was interrupted or failed."""
     sessions = await persistence.list_sessions()
     if not sessions:
         return None
@@ -24,7 +23,6 @@ async def interrupted_session(persistence: JsonlPersistence) -> Optional[tuple[S
 
 
 def detached_run_pid(persistence: JsonlPersistence, session_id: str) -> Optional[int]:
-    """Pid recorded for a detached run, if run.json has one."""
     try:
         path = safe_path(persistence.session_dir(session_id), "run.json")
     except ValueError:
@@ -44,7 +42,6 @@ def detached_run_pid(persistence: JsonlPersistence, session_id: str) -> Optional
 
 
 def stop_orphaned_jobs(jobs: object) -> list[str]:
-    """SIGKILL job process groups (own session, so pgid == pid) that outlived the killed run."""
     stopped = []
     for job_id, pid in jobs.items() if isinstance(jobs, dict) else []:
         if not isinstance(pid, int) or pid <= 1:

@@ -127,7 +127,7 @@ have nothing to do with code. Each layer is published on its own:
 | [`symphony-core`](docs/developer-guide.md#symphony-core) | `core_ai` | Provider adapters and one model-neutral streaming API |
 | [`symphony-harness`](docs/developer-guide.md#symphony-harness) | `core_harness` | The agent runtime: tool calling, subagents, context compaction, session persistence, run limits, add-on hooks, typed events |
 | [`symphony-code`](docs/developer-guide.md#symphony-code) | `coding_agent` | The coding agent, its workspace tools, sessions, and terminal UI |
-| [`core-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE *(source only)* |
+| [`symphony-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE |
 
 A tool-using agent in a few lines:
 
@@ -178,7 +178,7 @@ When you're developing, use `uv run` from the checkout instead of
 `uv tool install -e .`, because an editable tool install makes your global
 `symphony` point at whatever branch you have checked out. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org/). Read
-[AGENTS.md](AGENTS.md) for the full workflow and [plan.md](plan.md) for the roadmap.
+[AGENTS.md](AGENTS.md) for the full workflow.
 
 ## License
 

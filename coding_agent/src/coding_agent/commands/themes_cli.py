@@ -28,12 +28,10 @@ def build_parser(prog: str = "symphony themes") -> Parser:
 
 
 def available_themes(workspace: Path, config: CodingAgentConfig) -> tuple[PluginTheme, ...]:
-    """Themes of the enabled plugins this workspace sees; none when plugins are switched off."""
     return resolve_plugins(workspace).themes if config.plugins.enabled else ()
 
 
 def choose_theme(workspace: Path, query: str) -> CodingAgentConfig:
-    """Save the theme ``query`` names as the user's choice. ``ValueError`` when no available theme matches."""
     config = saved_config(workspace)
     if query.strip().casefold() == DEFAULT_THEME:
         name = DEFAULT_THEME

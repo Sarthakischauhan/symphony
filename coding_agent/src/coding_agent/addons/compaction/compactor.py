@@ -27,18 +27,6 @@ DEFAULT_SUMMARY_MAX_OUTPUT_TOKENS = 700
 
 
 class InferenceCompactor:
-    """``Compactor`` that summarises dropped history with one model call.
-
-    Keep/drop is the harness rule (``plan_keep_drop``): system prompt, pinned
-    first user task, atomic assistant/tool groups, recent window, token target.
-    The dropped slice is rendered to a bounded transcript and sent to the
-    active model exactly once; the reply becomes the single
-    ``COMPACTED_CONTEXT_MARK`` user message that replaces that slice. When the
-    provider fails or returns nothing, the harness template summary is used
-    for the same slice so a compact never leaves the conversation broken.
-
-    ``model_id`` may be a callable so the summary follows ``/model`` switches.
-    """
 
     def __init__(
         self,
@@ -89,7 +77,6 @@ class InferenceCompactor:
         return plan.assemble(summary)
 
     async def summarize(self, plan: KeepDropPlan) -> Message:
-        """One compacted-context message for ``plan.dropped``; template on failure."""
         transcript = render_dropped_turns(plan.dropped, max_chars=self.max_transcript_chars)
         try:
             narrative = await self.narrate(transcript)
@@ -107,7 +94,6 @@ class InferenceCompactor:
         )
 
     async def narrate(self, transcript: str) -> str:
-        """One tool-free model call that returns the summary text."""
         messages = [
             Message(role="system", content=COMPACTION_SYSTEM_PROMPT),
             Message(
