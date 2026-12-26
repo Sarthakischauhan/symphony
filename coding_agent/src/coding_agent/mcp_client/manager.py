@@ -230,6 +230,8 @@ class McpConnection:
         if self._refresh_task is not None:
             self._refresh_task.cancel()
         if task is None:
+            if self.status.state != "disabled":
+                await self._set(state="stopped", error="", tools=[])
             return
         if self._stop is not None:
             self._stop.set()
@@ -342,7 +344,7 @@ class McpConnection:
         except asyncio.CancelledError:
             raise
         except BaseException as exc:  # noqa: BLE001 - every transport failure lands here
-            if self._stop is not None and self._stop.is_set() and self.status.state == "connected":
+            if self._stop is not None and self._stop.is_set():
                 pass
             elif _wants_auth(exc):
                 await self._set(state="needs_auth", error="sign-in required", tools=[])
@@ -355,8 +357,8 @@ class McpConnection:
                 self._oauth = None
             if self._settled is not None:
                 self._settled.set()
-            if self._stop is not None and self._stop.is_set() and self.status.state == "connected":
-                await self._set(state="stopped")
+            if self._stop is not None and self._stop.is_set():
+                await self._set(state="stopped", error="", tools=[])
             elif self.status.state == "connected":
                 # The transport closed on its own (server exited, network dropped).
                 await self._set(state="failed", error="connection closed", tools=[])
@@ -473,7 +475,11 @@ class McpManager:
         self.config = config
         self.workspace = Path(workspace)
         self.on_change = on_change
+        self.opener = opener
+        self.auth_root = auth_root
+        self.logs = logs
         self.started = False
+        self._apply_lock = asyncio.Lock()
         version = _client_version()
         self.connections: Dict[str, McpConnection] = {
             name: McpConnection(
@@ -513,6 +519,61 @@ class McpManager:
         self.started = True
         for connection in self.connections.values():
             connection.start()
+
+    async def apply(self, config: McpConfig) -> list[str]:
+        """Replace the server set from saved settings and connect additions.
+
+        Unchanged servers keep their live connections when MCP stays enabled.
+        Replaced servers release their resources before their replacement starts.
+        """
+        async with self._apply_lock:
+            return await self._apply(config)
+
+    async def _apply(self, config: McpConfig) -> list[str]:
+        if self.config.oauth_callback_port != config.oauth_callback_port:
+            raise ValueError("changing the MCP OAuth callback port requires a restart")
+        previous = self.connections
+        version = _client_version()
+        retained: Dict[str, McpConnection] = {}
+        pending: list[McpConnection] = []
+        for name, server in config.servers.items():
+            current = previous.get(name)
+            if current is not None and current.config == server:
+                retained[name] = current
+                continue
+            pending.append(McpConnection(
+                name,
+                server,
+                workspace=self.workspace,
+                oauth_port=config.oauth_callback_port,
+                on_change=self._changed,
+                opener=self.opener,
+                auth_root=self.auth_root,
+                logs=self.logs,
+                client_version=version,
+            ))
+        removed = [connection for name, connection in previous.items() if retained.get(name) is not connection]
+        was_enabled = self.config.enabled
+        self.connections = {**retained, **{connection.name: connection for connection in pending}}
+        self.config = config
+        if removed:
+            await asyncio.gather(*(connection.stop() for connection in removed), return_exceptions=True)
+        started: list[str] = []
+        if config.enabled and (self.started or not was_enabled or removed or pending):
+            self.started = True
+            for connection in (*retained.values(), *pending):
+                if connection.status.state in {"stopped", "failed"}:
+                    connection.start()
+                    started.append(connection.name)
+        elif not config.enabled:
+            await asyncio.gather(
+                *(connection.stop() for connection in self.connections.values()),
+                return_exceptions=True,
+            )
+            self.started = False
+        if self.on_change is not None:
+            await self.on_change(self.summaries())
+        return started
 
     async def wait_settled(self, timeout: Optional[float] = None) -> None:
         connections = [c for c in self.connections.values() if c.status.state == "connecting"]

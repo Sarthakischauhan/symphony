@@ -32,7 +32,7 @@ from coding_agent.config.config import (
 )
 from coding_agent.mcp_client.auth import FileTokenStorage
 from coding_agent.mcp_client.commands import run_mcp_command
-from coding_agent.mcp_client.manager import McpManager, expand_env
+from coding_agent.mcp_client.manager import McpConnection, McpManager, expand_env
 from coding_agent.mcp_client.report import call_label, count_label, servers_report
 from coding_agent.mcp_client.results import convert_result
 from coding_agent.tools.mcp_tool import McpTool, McpToolError
@@ -335,11 +335,140 @@ def test_tool_allowlist_and_reconnect(tmp_path: Path) -> None:
         assert "local: connected · 1 tools" == await run_mcp_command(mcp, "reconnect local")
         assert mcp.get("local").session is not first
         assert await run_mcp_command(mcp, "reconnect nope") == "No MCP server named 'nope' (servers: local)."
+        calls: list[str] = []
+
+        async def reload() -> str:
+            calls.append("reload")
+            return "MCP configuration reloaded."
+
+        assert await run_mcp_command(mcp, "reload", reload=reload) == "MCP configuration reloaded."
+        assert calls == ["reload"]
+        assert (await run_mcp_command(mcp, "reload extra", reload=reload)).startswith("Usage: /mcp")
         assert (await run_mcp_command(mcp, "bogus")).startswith("Usage: /mcp")
         assert "● local  stdio  connected · 1 tools" in await run_mcp_command(mcp, "")
         await mcp.aclose()
 
     asyncio.run(scenario())
+
+
+def test_apply_adds_changes_and_removes_servers_without_restarting_unchanged(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "local": stdio_server(),
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        mcp.start()
+        await mcp.wait_settled(30)
+        original = mcp.get("local")
+        assert original is not None and original.status.state == "connected"
+        added = McpConfig.model_validate({"servers": {
+            "local": stdio_server(),
+            "renamed": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        }}).servers
+        names = await mcp.apply(mcp.config.model_copy(update={"servers": added}))
+        assert names == ["renamed"]
+        assert mcp.get("local") is original and original.status.state == "connected"
+        assert mcp.get("old") is None and mcp.get("renamed") is not None
+        await mcp.wait_settled(30)
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_disables_and_reenables_without_leaving_servers_stopped(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": stdio_server()})
+        mcp.start()
+        await mcp.wait_settled(30)
+        disabled = mcp.config.model_copy(update={"enabled": False})
+        assert await mcp.apply(disabled) == []
+        assert mcp.get("local").status.state == "stopped"
+        assert not mcp.started
+        held = mcp.config.model_copy(update={
+            "enabled": False,
+            "servers": {**mcp.config.servers, "added": McpServerConfig.model_validate(stdio_server())},
+        })
+        assert await mcp.apply(held) == []
+        assert mcp.get("added").status.state == "stopped"
+        enabled = held.model_copy(update={"enabled": True})
+        assert await mcp.apply(enabled) == ["local", "added"]
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        assert mcp.get("added").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_releases_a_replaced_server_before_starting_it(tmp_path: Path) -> None:
+    marker = tmp_path / "held"
+    script = (
+        "import pathlib, sys, time; "
+        f"path = pathlib.Path({str(marker)!r}); "
+        "path.touch(); "
+        "time.sleep(30)"
+    )
+    replacement = "\n".join((
+        "import pathlib, runpy, time",
+        f"path = pathlib.Path({str(marker)!r})",
+        "while path.exists():",
+        "    time.sleep(0.01)",
+        f"runpy.run_path({str(FIXTURE)!r}, run_name='__main__')",
+    ))
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": {"command": sys.executable, "args": ["-c", script]}})
+        mcp.start()
+        for _ in range(100):
+            if marker.exists():
+                break
+            await asyncio.sleep(0.05)
+        assert marker.exists()
+        changed = McpConfig.model_validate({"servers": {"local": {
+            "command": sys.executable, "args": ["-c", replacement],
+        }}})
+        await mcp.apply(changed)
+        marker.unlink()
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_overlapping_apply_waits_for_the_replaced_server(tmp_path: Path) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original_stop = McpConnection.stop
+
+    async def paused_stop(self: McpConnection) -> None:
+        if self.name == "old":
+            entered.set()
+            await release.wait()
+        await original_stop(self)
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        first = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(31)"]},
+        }})))
+        await entered.wait()
+        second = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(32)"]},
+        }})))
+        await asyncio.sleep(0)
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(31)"]
+        release.set()
+        await first
+        await second
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(32)"]
+        await mcp.aclose()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(McpConnection, "stop", paused_stop)
+        asyncio.run(scenario())
 
 
 @pytest.mark.slow

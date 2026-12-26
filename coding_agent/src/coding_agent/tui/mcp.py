@@ -3,7 +3,8 @@
 The modal renders the summaries carried by ``mcp_status`` events and
 re-renders when a new one arrives, so a server that finishes connecting while
 the modal is open updates in place. Keys act on the selected server:
-``r`` reconnects, ``l`` signs in (opens the browser), ``x`` signs out.
+``r`` reconnects, ``l`` signs in (opens the browser), ``x`` signs out,
+and ``u`` reloads the saved server list.
 """
 
 from __future__ import annotations
@@ -124,6 +125,7 @@ class McpModal(ModalBase[None]):
         Binding("r", "act('reconnect')", "Reconnect", show=False),
         Binding("l", "act('login')", "Sign in", show=False),
         Binding("x", "act('logout')", "Sign out", show=False),
+        Binding("u", "reload_saved", "Reload", show=False),
     ]
 
     def __init__(self, summaries: Sequence[Summary], on_action: Action) -> None:
@@ -158,7 +160,7 @@ class McpModal(ModalBase[None]):
                 for index, summary in enumerate(self.summaries):
                     yield server_card(summary, selected=index == self.selected)
             yield Static(
-                "↑↓ select   ·   r reconnect   ·   l sign in   ·   x sign out   ·   Esc close",
+                "↑↓ select   ·   r reconnect   ·   l sign in   ·   x sign out   ·   u reload   ·   Esc close",
                 classes="modal-footer",
             )
 
@@ -189,6 +191,9 @@ class McpModal(ModalBase[None]):
         name = self.selected_name
         if name:
             self.on_action(action, name)
+
+    def action_reload_saved(self) -> None:
+        self.on_action("reload", "")
 
 
 class McpStatusTracker:
@@ -243,6 +248,9 @@ def run_mcp_action(app: Any, action: str, name: str) -> None:
     if agent is None:
         return
     manager = agent.mcp
+    if action == "reload":
+        app.run_worker(_reload_saved(app), group="mcp-reload", exclusive=True)
+        return
     connection = manager.get(name)
     if connection is None:
         return
@@ -264,3 +272,10 @@ def run_mcp_action(app: Any, action: str, name: str) -> None:
             await manager.reconnect(name)
 
     app.run_worker(work(), group=f"mcp-{name}", exclusive=True)
+
+
+async def _reload_saved(app: Any) -> None:
+    agent = app._agent
+    if agent is None:
+        return
+    app.notify(await agent.reload_mcp())

@@ -190,7 +190,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/effort [level]` | Open the effort slider, or set a level directly, when the model supports it |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
-| `/mcp [login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); with an action, run it on one server |
+| `/mcp [reload \| login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); `reload` fetches MCP servers saved since startup; other actions run on one server |
 | `/installed` | View installed skills (state and token cost) and plugins (enabled state, skipped parts, notices) |
 | `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
@@ -203,7 +203,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/diff` | Inspect the workspace diff |
 | `/new` | Start a fresh conversation |
 | `/fork` | Copy this conversation through its latest completed turn into a new session |
-| `/reload` | Reload provider environment, registry and user addons ([guide](developer-guide.md#user-addons)) |
+| `/reload` | Reload provider environment, skills, plugins, user addons, and MCP servers ([guide](developer-guide.md#user-addons)) |
 | `/addons` | List loaded and failed user addons |
 | `/clear` | Clear the visible transcript |
 | `/help` | Show available commands and invocable skills |

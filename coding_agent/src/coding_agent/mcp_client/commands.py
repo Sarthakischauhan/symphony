@@ -1,16 +1,28 @@
-"""``/mcp [login|logout|reconnect <server>]`` for hosts that answer with text."""
+"""``/mcp [login|logout|reconnect <server>|reload]`` for hosts that answer with text."""
 
 from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
 
 from coding_agent.mcp_client.manager import McpManager
 from coding_agent.mcp_client.report import STATE_LABELS, servers_report
 
-USAGE = "Usage: /mcp [login|logout|reconnect <server>]"
+USAGE = "Usage: /mcp [reload | login|logout|reconnect <server>]"
 
 
-async def run_mcp_command(manager: McpManager, argument: str, *, wait: float = 15.0) -> str:
+async def run_mcp_command(
+    manager: McpManager,
+    argument: str,
+    *,
+    wait: float = 15.0,
+    reload: Callable[[], Awaitable[str]] | None = None,
+) -> str:
     action, _, name = argument.strip().partition(" ")
     action, name = action.lower(), name.strip()
+    if action == "reload":
+        if name or reload is None:
+            return USAGE
+        return await reload()
     if not action:
         manager.start()
         await manager.wait_settled(wait)

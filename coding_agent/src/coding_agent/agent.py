@@ -36,6 +36,7 @@ from coding_agent.session import SessionRuntime
 from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.create_artifact import CreateArtifactTool
+from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
@@ -92,6 +93,8 @@ class CodingAgent(SessionRuntime, ChildThreads):
         tools: Optional[List[Tool]] = None,
         profile: Optional[AgentProfile] = None,
     ) -> None:
+        self._explicit_tools = tools is not None
+        self._explicit_mcp = any(isinstance(tool, McpTool) for tool in tools or ())
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         loaded = None if config is None else resolve_coding_agent_config(config)
@@ -191,7 +194,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
                 tool.owner = self.harness
         self.bash_jobs.bind(self.harness)
         self.user_addons = UserAddonRuntime(
-            builtin_tool_names=tuple(self.harness.tools),
+            builtin_tool_names={*self.harness.tools, "mcp"},
             reserved_names=tuple(addon.name for addon in self.harness.addons),
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
@@ -214,6 +217,18 @@ class CodingAgent(SessionRuntime, ChildThreads):
     def start_mcp(self) -> None:
         """Connect to the configured MCP servers in the background (idempotent)."""
         self.mcp.start()
+
+    async def reload_mcp(self) -> str:
+        """Re-read saved MCP servers and connect additions without restarting."""
+        saved = ensure_spawn_settings(self.workspace)
+        self.config.mcp = saved.mcp
+        names = await self.mcp.apply(saved.mcp)
+        self._sync_mcp_tool()
+        if not saved.mcp.enabled:
+            return "MCP is disabled."
+        if not names:
+            return "MCP configuration reloaded."
+        return "MCP configuration reloaded · connecting " + ", ".join(names) + "."
 
     def discover_extensions(self) -> None:
         self.plugins = (
@@ -240,6 +255,29 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.discover_extensions()
         self.apply_system_prompt()
         return self.reload_user_addons()
+
+    def _sync_mcp_tool(self) -> None:
+        profile_allows = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
+        explicit_allows = not self._explicit_tools or self._explicit_mcp
+        allowed = profile_allows and explicit_allows
+        current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
+        if not allowed or not self.mcp.enabled:
+            if current is not None:
+                self.harness.tools.pop(current.name, None)
+                self.tools[:] = [tool for tool in self.tools if tool is not current]
+            return
+        if current is None:
+            existing = self.harness.tools.get("mcp")
+            if existing is not None:
+                self.harness.tools.pop("mcp", None)
+                self.tools[:] = [tool for tool in self.tools if tool is not existing]
+            current = McpTool(self.workspace, manager=self.mcp)
+            self.harness.register_tool(current)
+            self.tools.append(current)
+            return
+        current.manager = self.mcp
+        current.config = self.mcp.config
+        current.refresh_description()
 
     def _install_addon_tools(self) -> None:
         for tool in self.user_addons.surface.tools:

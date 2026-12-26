@@ -163,7 +163,7 @@ SLASH_COMMANDS = (
     SlashCommand("new", "Start a fresh conversation"),
     SlashCommand("fork", "Copy this conversation through its latest completed turn into a new session"),
     SlashCommand("addon", "Create or improve a Symphony user addon", "[idea]"),
-    SlashCommand("reload", "Reload configuration from .env and user addons"),
+    SlashCommand("reload", "Reload configuration, skills, plugins, user addons, and MCP servers"),
     SlashCommand("addons", "List loaded and failed user addons"),
     SlashCommand("compact", "Keep recent messages and compact saved context"),
     SlashCommand("status", "Show session, model, and context details"),

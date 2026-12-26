@@ -504,7 +504,7 @@ class CommandManager:
                 agent = app._agent
 
                 async def mcp_command() -> None:
-                    app.add_notice(await run_mcp_command(agent.mcp, argument))
+                    app.add_notice(await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp))
 
                 app.run_worker(mcp_command(), group="mcp-command")
         elif command in {"installed", "extensions"} or (command in COMMANDS and not argument):

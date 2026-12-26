@@ -43,7 +43,7 @@ def catalog(
         "clear": "Show how to clear the transcript in Zeron",
         "quit": "Show how to exit Zeron",
         "dashboard": "List active Symphony agents",
-        "reload": "Reload configuration and environment for the live agent",
+        "reload": "Reload configuration, skills, plugins, user addons, and MCP servers",
     }
     return [
         {"name": item.name, "description": descriptions.get(item.name, item.description),
@@ -179,7 +179,7 @@ async def execute(agent: Any, value: str) -> str:
     if command == "mcp":
         from coding_agent.mcp_client.commands import run_mcp_command
 
-        return await run_mcp_command(agent.mcp, argument)
+        return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp)
     if command in {"installed", "extensions"}:
         return installed_report(agent.skills, agent.plugins, agent.config.skills.max_context_tokens)
     if command in COMMANDS:
@@ -198,9 +198,14 @@ async def execute(agent: Any, value: str) -> str:
 
         load_provider_env(agent.workspace, reload=True)
         agent.config = ensure_spawn_settings(agent.workspace)
+        agent.discover_extensions()
         agent.apply_system_prompt()
         addons = agent.reload_user_addons()
-        return f"Reloaded Symphony configuration and environment for this session.\nAddons: {addons}"
+        mcp = await agent.reload_mcp()
+        return (
+            "Reloaded Symphony configuration and environment for this session.\n"
+            f"Addons: {addons}\n{mcp}"
+        )
     if command == "addons":
         return addons_report(agent.user_addons.surface, agent.user_addons.hook_failures)
     if command == "provider":

@@ -627,7 +627,7 @@ symphony plugins marketplace add owner/marketplace-repo
 symphony plugins add plugin-name@marketplace-name
 ```
 
-The same commands work inside Symphony as `/plugins add ...`. After installing or enabling a plugin in a running session, start a new session so the agent reloads it.
+The same commands work inside Symphony as `/plugins add ...`. A change reloads the running session's skills and plugins. `/reload` does the same refresh, and also reloads MCP servers. `/mcp reload` reloads only the saved MCP server list.
 
 ### Where it is stored
 
