@@ -270,7 +270,7 @@ class OpenAIProvider(BaseProvider):
             "Content-Type": "application/json",
         }
         headers.update(self.extra_headers)
-        headers.update(getattr(self, "_request_headers", {}))
+        headers.update(self._request_headers)
         return headers
 
     def _uses_codex_responses(self) -> bool:

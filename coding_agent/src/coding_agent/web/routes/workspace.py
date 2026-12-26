@@ -269,8 +269,8 @@ def _serialize_provider_usage(provider: str, result: QuotaResult) -> dict[str, A
     plan = ""
     email = ""
     if result.details is not None:
-        plan = str(getattr(result.details, "plan", "") or "")
-        email = str(getattr(result.details, "email", "") or "")
+        plan = result.details.plan or ""
+        email = result.details.email or ""
     windows = [
         {
             "label": w.label,

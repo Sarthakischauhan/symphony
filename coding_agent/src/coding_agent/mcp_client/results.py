@@ -23,13 +23,12 @@ def _clip(text: str, limit: int) -> str:
     return text[:limit].rstrip() + f"\n… output truncated ({len(text):,} chars, showing {limit:,})"
 
 
-def _resource_text(resource: Any) -> str:
-    uri = str(getattr(resource, "uri", "") or "")
-    text = getattr(resource, "text", None)
-    if isinstance(text, str):
-        return f"[resource {uri}]\n{text}" if uri else text
-    blob = getattr(resource, "blob", None) or ""
-    mime = getattr(resource, "mime_type", None) or "application/octet-stream"
+def _resource_text(resource: types.TextResourceContents | types.BlobResourceContents) -> str:
+    uri = str(resource.uri or "")
+    if isinstance(resource, types.TextResourceContents):
+        return f"[resource {uri}]\n{resource.text}" if uri else resource.text
+    blob = resource.blob or ""
+    mime = resource.mime_type or "application/octet-stream"
     size = len(base64.b64decode(blob, validate=False)) if blob else 0
     return f"[resource {uri}: {mime}, {size:,} bytes of binary data not shown]"
 

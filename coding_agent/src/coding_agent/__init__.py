@@ -32,5 +32,5 @@ __all__ = sorted(_EXPORTS)
 def __getattr__(name):
     if name not in _EXPORTS:
         raise AttributeError(f"module 'coding_agent' has no attribute {name!r}")
-    value = globals()[name] = getattr(import_module(_EXPORTS[name]), name)
+    value = globals()[name] = import_module(_EXPORTS[name]).__dict__[name]
     return value

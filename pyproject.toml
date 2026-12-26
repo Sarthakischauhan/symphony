@@ -27,6 +27,7 @@ dev = [
 markers = [
     "slow: over ~1s of wall time; CI runs it, the pre-commit hook skips it",
     "browser: drives a real Chromium through Playwright; skipped when none is installed, run by the CI web job",
+    "e2e: instant zero-key end-to-end and architectural regression suite",
 ]
 
 [tool.ruff]

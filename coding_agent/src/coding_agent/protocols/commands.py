@@ -74,7 +74,10 @@ def apply_effort(agent: Any, effort: str) -> None:
 
 def _state_path(agent: Any) -> Path | None:
     """The session's ``state.json`` (saved effort); ``None`` for a store that keeps nothing on disk."""
-    store = getattr(agent, "persistence", None)
+    try:
+        store = agent.persistence
+    except AttributeError:
+        return None
     if not isinstance(store, JsonlPersistence):
         return None
     try:

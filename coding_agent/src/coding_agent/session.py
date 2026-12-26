@@ -105,7 +105,7 @@ class SessionRuntime:
         requested = str(model_id or (child_profile.model if child_profile else "")).strip()
         mid = requested or None
         selected_provider = (mid or self.model_id).partition(":")[0]
-        namespaces = getattr(self.registry, "namespaces", lambda: ())()
+        namespaces = self.registry.namespaces() if isinstance(self.registry, ModelRegistry) else ()
         if namespaces and selected_provider not in namespaces:
             raise ValueError(f"Child provider {selected_provider!r} is not configured; no fallback was used.")
         if child_profile and child_profile.tools is not None:
@@ -242,9 +242,8 @@ class SessionRuntime:
         self.apply_system_prompt()
 
         if not self.goal:
-            goal = getattr(self.persistence, "checkpoint_goal", None)
-            if callable(goal):
-                self.goal = await asyncio.to_thread(goal, session_id or self.session_id)
+            if isinstance(self.persistence, JsonlPersistence):
+                self.goal = await asyncio.to_thread(self.persistence.checkpoint_goal, session_id or self.session_id)
             self.goal = self.goal or task_text
         try:
             result = await self.harness.run(

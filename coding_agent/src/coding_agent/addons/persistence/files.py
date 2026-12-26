@@ -79,9 +79,7 @@ def append_bytes(path: Path, payload: bytes) -> None:
     if path.is_symlink():
         raise ValueError(f"unsafe artifact symlink: {path}")
     created = not path.exists()
-    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.__dict__.get("O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o644)
     try:
         view = payload

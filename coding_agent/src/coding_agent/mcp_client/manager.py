@@ -68,12 +68,14 @@ def root_cause(exc: BaseException) -> BaseException:
 
 
 def describe_error(exc: BaseException) -> str:
+    import httpx
+
     leaf = root_cause(exc)
     if isinstance(leaf, NeedsAuth):
         return str(leaf)
     if isinstance(leaf, (TimeoutError, asyncio.TimeoutError)):
         return "timed out"
-    status = getattr(getattr(leaf, "response", None), "status_code", None)
+    status = leaf.response.status_code if isinstance(leaf, httpx.HTTPStatusError) else None
     text = str(leaf).strip() or type(leaf).__name__
     if status:
         text = f"HTTP {status}: {text}" if str(status) not in text else text

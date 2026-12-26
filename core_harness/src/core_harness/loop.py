@@ -63,6 +63,24 @@ logger = logging.getLogger(__name__)
 AddonT = TypeVar("AddonT", bound=Addon)
 
 
+async def _invoke_addon_hook(addon: Addon, hook: str, payload: dict[str, Any]) -> Any:
+    if hook == "before_run":
+        return await addon.before_run(**payload)
+    if hook == "before_turn":
+        return await addon.before_turn(**payload)
+    if hook == "before_tool":
+        return await addon.before_tool(**payload)
+    if hook == "after_turn":
+        return await addon.after_turn(**payload)
+    if hook == "after_run":
+        return await addon.after_run(**payload)
+    if hook == "on_tool":
+        return await addon.on_tool(**payload)
+    if hook == "on_compact":
+        return await addon.on_compact(**payload)
+    raise ValueError(f"unknown addon hook: {hook!r}")
+
+
 class CoreHarness:
     def __init__(self, *, registry: ModelRegistry, model_id: str, system_prompt: str, config: SettingsSource,
                  reasoning_effort: Optional[str] = None, tools: Optional[List[Tool]] = None,
@@ -129,7 +147,7 @@ class CoreHarness:
         if hook not in HOOKS:
             raise ValueError(f"unknown addon hook: {hook!r}")
         for addon in self.addons:
-            reason = await getattr(addon, hook)(**payload)
+            reason = await _invoke_addon_hook(addon, hook, payload)
             if hook == "before_tool" and reason:
                 return reason
         return None
@@ -508,7 +526,14 @@ class _Run:
                 "source_id": item.source_id, "wake": item.wake, "payload": dict(item.payload), "injected_at": time.time()})
 
     def check_limit(self, name: str, value: float) -> None:
-        maximum = getattr(self.h.limits, name)
+        limits = self.h.limits
+        maximum_by_name: dict[str, float | int | None] = {
+            "max_turns": limits.max_turns,
+            "max_tool_calls": limits.max_tool_calls,
+            "max_runtime_seconds": limits.max_runtime_seconds,
+            "max_tokens": limits.max_tokens,
+        }
+        maximum = maximum_by_name[name]
         if maximum is not None and (value > maximum or (name == "max_runtime_seconds" and value >= maximum)):
             raise HarnessLimitExceeded(name, value, float(maximum), f"Harness exceeded {name}={maximum}")
 

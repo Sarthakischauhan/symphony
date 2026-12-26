@@ -104,8 +104,10 @@ class UsageTotals(BaseModel):
     total_tokens: int = 0
 
     def add(self, other: "UsageTotals", sign: int = 1) -> None:
-        for name in type(self).model_fields:
-            setattr(self, name, getattr(self, name) + sign * getattr(other, name))
+        self.prompt_tokens += sign * other.prompt_tokens
+        self.completion_tokens += sign * other.completion_tokens
+        self.reasoning_tokens += sign * other.reasoning_tokens
+        self.total_tokens += sign * other.total_tokens
 
 
 class RunLimits(BaseModel):

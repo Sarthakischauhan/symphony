@@ -113,7 +113,10 @@ def apply_refreshed_credentials(provider: Any, refreshed: Any) -> bool:
     if not isinstance(refreshed, dict):
         return False
     api_key = str(refreshed.get("api_key") or "")
-    current = str(getattr(provider, "api_key", "") or "")
+    try:
+        current = str(provider.api_key or "")
+    except AttributeError:
+        current = ""
     if not api_key or api_key == current:
         return False
     provider.api_key = api_key
@@ -121,7 +124,7 @@ def apply_refreshed_credentials(provider: Any, refreshed: Any) -> bool:
     if isinstance(headers, dict):
         provider.extra_headers = {str(key): str(value) for key, value in headers.items()}
     base_url = refreshed.get("base_url")
-    if isinstance(base_url, str) and base_url.strip() and hasattr(provider, "base_url"):
+    if isinstance(base_url, str) and base_url.strip() and "base_url" in vars(provider):
         provider.base_url = base_url.rstrip("/")
     return True
 

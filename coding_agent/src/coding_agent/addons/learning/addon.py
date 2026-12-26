@@ -53,6 +53,7 @@ class LearningAddon(Addon):
     ) -> None:
         self.loop = loop
         self.should_review = should_review or (lambda: True)
+        self.task = ""
 
     def attach(self, harness: Any) -> None:
         """Capture notices (bad extraction output) go to this harness's control plane."""
@@ -70,15 +71,15 @@ class LearningAddon(Addon):
 
     async def after_turn(self, **payload: Any) -> None:
         if self.should_review():
-            capture_memory(self.loop, getattr(self, "task", ""), payload.get("messages") or [])
+            capture_memory(self.loop, self.task, payload.get("messages") or [])
 
     async def after_run(self, **payload: Any) -> None:
         if self.should_review() and payload.get("result") is not None:
-            capture_memory(self.loop, getattr(self, "task", ""), payload["result"].messages)
+            capture_memory(self.loop, self.task, payload["result"].messages)
 
     async def on_compact(self, **payload: Any) -> None:
         if self.should_review() and payload.get("messages"):
-            capture_memory(self.loop, getattr(self, "task", ""), payload["messages"])
+            capture_memory(self.loop, self.task, payload["messages"])
 
 
 class SessionMemoryAddon(Addon):
@@ -92,6 +93,7 @@ class SessionMemoryAddon(Addon):
     ) -> None:
         self.store_factory = store_factory
         self.learning_enabled = learning_enabled
+        self.task = ""
 
     def attach(self, harness: Any) -> None:
         from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
@@ -112,4 +114,4 @@ class SessionMemoryAddon(Addon):
 
     async def after_turn(self, **payload: Any) -> None:
         if self.learning_enabled:
-            capture_memory(self.loop, getattr(self, "task", ""), payload.get("messages") or [])
+            capture_memory(self.loop, self.task, payload.get("messages") or [])

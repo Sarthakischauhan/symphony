@@ -54,15 +54,28 @@ def reserved_commands(agent: _SkillHost) -> frozenset[str]:
 
 
 def _skills_config(agent: _SkillHost) -> object | None:
-    config = getattr(getattr(agent, "config", None), "skills", None)
+    try:
+        agent_config = agent.config
+        config = agent_config.skills if agent_config is not None else None
+    except AttributeError:
+        return None
     if config is None or not config.enabled:
         return None
     return config
 
 
 def invocable_registry(agent: _SkillHost) -> SkillRegistry | None:
-    skills = getattr(agent, "skills", None)
-    registry = skills if isinstance(skills, SkillRegistry) else getattr(skills, "registry", None)
+    try:
+        skills = agent.skills
+    except AttributeError:
+        return None
+    if isinstance(skills, SkillRegistry):
+        registry = skills
+    else:
+        try:
+            registry = skills.registry
+        except AttributeError:
+            registry = None
     config = _skills_config(agent)
     if not isinstance(registry, SkillRegistry) or config is None:
         return None

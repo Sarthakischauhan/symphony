@@ -148,7 +148,10 @@ class ReadFileTool(WorkspaceTool):
                     needs_resize = max(image.size) > 2048
                     needs_encoding = size > self.config.max_image_bytes or media_type in ("image/bmp", "image/tiff")
                     if needs_resize or needs_encoding:
-                        animated = getattr(image, "n_frames", 1) > 1
+                        try:
+                            animated = image.n_frames > 1
+                        except AttributeError:
+                            animated = False
                         image.seek(0)
                         frame = ImageOps.exif_transpose(image)
                         frame.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
