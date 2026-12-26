@@ -41,6 +41,8 @@ class RunMetrics:
     priced_model: str = ""
     # Per-model spend, so a click on the total can show where it went.
     model_costs: dict[str, float] = field(default_factory=dict)
+    cache_read_tokens: int = 0
+    cacheable_tokens: int = 0
 
 
 @dataclass
@@ -75,6 +77,8 @@ class UiRunState:
             session_cost=context.session_cost,
             priced_model=context.priced_model,
             model_costs=dict(context.model_costs),
+            cache_read_tokens=context.cache_read_tokens,
+            cacheable_tokens=context.cacheable_tokens,
         )
         self.detail = "starting"
 
@@ -132,6 +136,14 @@ class UiRunState:
             if costs:
                 m.model_costs = costs
                 m.session_cost = sum(costs.values())
+
+    def record_cache(self, payload: Mapping[str, object]) -> None:
+        read = payload.get("cache_read_tokens")
+        if not isinstance(read, int):
+            return
+        m = self.metrics
+        m.cache_read_tokens += read
+        m.cacheable_tokens += int(payload.get("prompt_tokens") or 0) - int(payload.get("cache_write_tokens") or 0)
 
     def set_context_limit(self, limit: Optional[int]) -> None:
         """Apply a model context limit and recalculate all derived metrics."""
@@ -469,6 +481,8 @@ class EventPresenter:
             m.utilization,
             m.estimated,
             m.session_cost,
+            m.cache_read_tokens,
+            m.cacheable_tokens,
         )
 
     def _show_banner(self, event_type: str, payload: Optional[Mapping[str, Any]] = None) -> None:
@@ -975,6 +989,7 @@ class EventPresenter:
         self._usage_estimated |= bool(payload.get("estimated", False))
         stored = self._saved_costs(str(payload.get("session_id") or ""))
         self.state.update_usage({**payload, "model_costs": stored} if stored else payload)
+        self.state.record_cache(payload)
         self._pending_thinking = self._usage_text()
 
     def _on_context(self, payload: Mapping[str, Any]) -> None:

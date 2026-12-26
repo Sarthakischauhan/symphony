@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import pytest
+from coding_agent.tui.chrome import cache_hit_percent
 from coding_agent.tui.events import EventPresenter, UiRunState
 
 
@@ -537,6 +538,21 @@ def test_context_only_schedules_footer_paint() -> None:
     scheduled[0]()
     assert len(chrome) == 1
     assert presenter.state.metrics.tokens_used == 42
+
+
+def test_usage_events_repaint_footer_with_session_cache_rate() -> None:
+    scheduled: list = []
+    presenter, _view, chrome = _presenter(schedule=scheduled)
+    presenter.handle("run_started")
+    chrome.clear()
+    presenter.handle("usage", {"prompt_tokens": 10_000, "cache_read_tokens": 0, "cache_write_tokens": 8_000})
+    scheduled.pop()()
+    presenter.handle("usage", {"prompt_tokens": 10_500, "cache_read_tokens": 8_000, "cache_write_tokens": 2_000})
+    scheduled.pop()()
+    assert len(chrome) == 2
+    assert cache_hit_percent(presenter.state.metrics) == 76
+    presenter.handle("run_completed", {"usage": {"prompt_tokens": 20_500, "cache_read_tokens": 8_000}})
+    assert cache_hit_percent(presenter.state.metrics) == 76
 
 
 def test_usage_burst_coalesces_footer_repaints() -> None:

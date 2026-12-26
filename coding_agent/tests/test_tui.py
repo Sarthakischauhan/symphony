@@ -35,6 +35,7 @@ from coding_agent.tui.chrome import (
     ComposerOverlay,
     SessionChrome,
     TopBar,
+    cache_hit_percent,
     context_percent,
     display_workspace_path,
     footer_hint,
@@ -476,6 +477,37 @@ def test_render_footer_shows_context_meter_and_right_aligned_hint() -> None:
     streaming = _render_plain(render_footer(state, hint="esc cancel"), width=100)
     assert streaming.lstrip().startswith("streaming")
     assert "65% context" in streaming
+
+
+def test_cache_hit_rate_accumulates_like_opencode_and_survives_runs() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 1_000, "cache_read_tokens": None, "cache_write_tokens": None})
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 10_000, "cache_read_tokens": 0, "cache_write_tokens": 8_000})
+    assert cache_hit_percent(state.metrics) == 0
+    state.record_cache({"prompt_tokens": 10_500, "cache_read_tokens": 8_000, "cache_write_tokens": 2_000})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (8_000, 10_500)
+    assert cache_hit_percent(state.metrics) == 76
+    state.reset_for_run(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) == 76
+    state.restore_session(tokens_used=0, context_limit=None, costs={})
+    assert cache_hit_percent(state.metrics) is None
+
+
+def test_usage_event_updates_footer_cache_rate_live() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    state.metrics = RunMetrics(context_limit=200_000, tokens_used=130_000)
+    plain = _render_plain(render_footer(state, hint="esc cancel"), width=120)
+    assert "cache" not in plain
+    state.record_cache({"prompt_tokens": 4_000, "cache_read_tokens": 3_000, "cache_write_tokens": 0})
+    line = _render_plain(render_footer(state, hint="esc cancel"), width=120).rstrip("\n")
+    assert "130,000/200,000   |   75% cache" in line
+    assert line.endswith("$0.00")
+    narrow = _render_plain(render_footer(state, hint="esc cancel"), width=40).rstrip("\n")
+    assert "65% context" in narrow
+    assert "75% cache" in narrow
+    assert narrow.endswith("$0.00")
 
 
 def test_footer_separates_usage_from_hint_with_long_workspace() -> None:
