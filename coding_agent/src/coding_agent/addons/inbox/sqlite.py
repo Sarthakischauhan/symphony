@@ -144,7 +144,7 @@ class SqliteInboxStore:
             return self._connection
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.path.parent, 0o700)
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600))
+        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR | os.__dict__.get("O_NOFOLLOW", 0), 0o600))
         connection = sqlite3.connect(self.path, timeout=LOCK_TIMEOUT_SECONDS, isolation_level=None,
                                      check_same_thread=False)
         try:

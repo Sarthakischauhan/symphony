@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from core_ai.registry import ModelRegistry
@@ -85,16 +85,25 @@ class ServerConfig:
     max_history_chars: int = 500_000
 
     def __post_init__(self) -> None:
-        for name in ("supported_models", "tools", "addon_factories", "cors_origins"):
-            setattr(self, name, list(getattr(self, name) or []))
+        self.supported_models = list(self.supported_models or [])
+        self.tools = list(self.tools or [])
+        self.addon_factories = list(self.addon_factories or [])
+        self.cors_origins = list(self.cors_origins or [])
         slugs = [model.slug for model in self.supported_models]
         if len(slugs) != len(set(slugs)):
             raise ValueError("supported model slugs must be unique")
         if slugs and self.model_id not in slugs:
             raise ValueError("model_id must be present in supported_models")
-        for name in ("max_turns", "compaction_keep_recent_tools", "max_parallel_tool_calls", "max_request_bytes",
-                     "max_message_chars", "max_history_messages", "max_history_chars"):
-            if getattr(self, name) <= 0:
+        for name, value in (
+            ("max_turns", self.max_turns),
+            ("compaction_keep_recent_tools", self.compaction_keep_recent_tools),
+            ("max_parallel_tool_calls", self.max_parallel_tool_calls),
+            ("max_request_bytes", self.max_request_bytes),
+            ("max_message_chars", self.max_message_chars),
+            ("max_history_messages", self.max_history_messages),
+            ("max_history_chars", self.max_history_chars),
+        ):
+            if value <= 0:
                 raise ValueError(f"{name} must be positive")
         if self.spawn_max_turns is not None and self.spawn_max_turns <= 0:
             raise ValueError("spawn_max_turns must be positive")
@@ -102,9 +111,22 @@ class ServerConfig:
             raise ValueError("max_spawn_depth must be non-negative")
 
     def to_harness_config(self) -> HarnessConfig:
-        values = {f.name: getattr(self, f.name) for f in fields(self) if f.name in HarnessConfig.model_fields}
-        if values["context_limits"] is None:
-            del values["context_limits"]
+        values: dict[str, Any] = {
+            "max_turns": self.max_turns,
+            "max_tool_calls": self.max_tool_calls,
+            "max_runtime_seconds": self.max_runtime_seconds,
+            "max_tokens": self.max_tokens,
+            "context_warn_threshold": self.context_warn_threshold,
+            "context_compact_ratio": self.context_compact_ratio,
+            "tool_result_max_chars": self.tool_result_max_chars,
+            "context_target_tokens": self.context_target_tokens,
+            "compaction_keep_recent_tools": self.compaction_keep_recent_tools,
+            "max_spawn_depth": self.max_spawn_depth,
+            "spawn_max_turns": self.spawn_max_turns,
+            "max_parallel_tool_calls": self.max_parallel_tool_calls,
+        }
+        if self.context_limits is not None:
+            values["context_limits"] = self.context_limits
         return HarnessConfig(**values)
 
     def addons_for_run(self, context: RunContext) -> list[Addon]:

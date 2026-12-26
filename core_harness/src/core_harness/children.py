@@ -32,8 +32,21 @@ class ChildConfig:
     is_stallable_tool: Optional[Callable[[str], bool]] = None
 
     def merge(self, override: "ChildConfig") -> "ChildConfig":
-        return replace(self, **{name: getattr(override, name) for name in self.__dataclass_fields__
-                                if getattr(override, name) not in (None, "")})
+        updates: dict[str, Any] = {}
+        pairs = (
+            ("model_id", override.model_id),
+            ("max_turns", override.max_turns),
+            ("sink", override.sink),
+            ("addons", override.addons),
+            ("addon_factory", override.addon_factory),
+            ("system_prompt", override.system_prompt),
+            ("tool_names", override.tool_names),
+            ("is_stallable_tool", override.is_stallable_tool),
+        )
+        for name, value in pairs:
+            if value not in (None, ""):
+                updates[name] = value
+        return replace(self, **updates)
 
 
 @dataclass
@@ -73,7 +86,7 @@ class ChildTask:
         return {
             "child_id": self.child_id, "parent_id": self.parent_id, "session_id": self.session_id,
             "label": self.label, "status": self.status, "output_text": self.output_text,
-            "model_id": getattr(self.child, "model_id", ""), "elapsed_seconds": elapsed,
+            "model_id": self.child.model_id if self.child is not None else "", "elapsed_seconds": elapsed,
             "current_tool": self.current_tool, "stalled": self.stalled,
         }
 

@@ -5,6 +5,7 @@ import uuid
 from typing import TYPE_CHECKING, Callable, List, Optional, Sequence
 
 from core_ai.content import text_from_content
+from core_ai.registry import ModelRegistry
 from core_ai.types import Content
 
 from core_harness.addons import Addon
@@ -130,9 +131,13 @@ class SubagentAddon(Addon):
 
     def make_spawn_tool(self, harness: "CoreHarness") -> Tool:
         registry = harness.registry
-        models = [model.full_id for provider in getattr(registry, "namespaces", lambda: ())()
-                  for model in getattr(registry, "models", lambda _provider: ())(provider)
-                  if not any(token in model.id for token in _NON_CHAT_MODELS)]
+        models = (
+            [model.full_id for provider in registry.namespaces()
+             for model in registry.models(provider)
+             if not any(token in model.id for token in _NON_CHAT_MODELS)]
+            if isinstance(registry, ModelRegistry)
+            else []
+        )
         model_hint = (" Registered models for configured providers (availability depends on your account): "
                       + ", ".join(models) + ".") if models else ""
 

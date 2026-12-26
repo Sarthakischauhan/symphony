@@ -3,8 +3,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 MAX_AGENTS_MD_BYTES = 8000
+BANNED_ATTR_BUILTINS = frozenset({"getattr", "hasattr"})
+TOOL_BASE_NAMES = frozenset({"Tool", "WorkspaceTool"})
 
 FORBIDDEN_IMPORTS: dict[str, frozenset[str]] = {
     "core_ai": frozenset({"core_harness", "coding_agent", "core_server"}),
@@ -35,6 +39,34 @@ def _relative_imports(path: Path) -> list[int]:
     ]
 
 
+def _banned_attr_calls(path: Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    hits: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in BANNED_ATTR_BUILTINS:
+            hits.append((node.lineno, func.id))
+        elif isinstance(func, ast.Attribute) and func.attr in BANNED_ATTR_BUILTINS and isinstance(func.value, ast.Name) and func.value.id == "builtins":
+            hits.append((node.lineno, f"builtins.{func.attr}"))
+    return hits
+
+
+def _tool_subclasses(path: Path) -> list[tuple[int, str, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    hits: list[tuple[int, str, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for base in node.bases:
+            name = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else "")
+            if name in TOOL_BASE_NAMES:
+                hits.append((node.lineno, node.name, name))
+    return hits
+
+
+@pytest.mark.e2e
 def test_package_dependency_direction() -> None:
     violations: list[str] = []
     for package, forbidden in FORBIDDEN_IMPORTS.items():
@@ -49,6 +81,7 @@ def test_package_dependency_direction() -> None:
     assert not violations, "Dependency boundary violation(s):\n" + "\n".join(violations)
 
 
+@pytest.mark.e2e
 def test_no_relative_imports_in_workspace_packages() -> None:
     violations: list[str] = []
     for package in FORBIDDEN_IMPORTS:
@@ -63,6 +96,55 @@ def test_no_relative_imports_in_workspace_packages() -> None:
     assert not violations, "Relative import(s) found:\n" + "\n".join(violations)
 
 
+@pytest.mark.e2e
+def test_no_getattr_or_hasattr_in_workspace_packages() -> None:
+    violations: list[str] = []
+    for package in FORBIDDEN_IMPORTS:
+        src_root = ROOT / package / "src" / package
+        for path in sorted(src_root.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            for lineno, name in _banned_attr_calls(path):
+                rel = path.relative_to(ROOT).as_posix()
+                violations.append(f"{rel}:{lineno}: banned {name}() call")
+    assert not violations, "Banned getattr/hasattr call(s) found:\n" + "\n".join(violations)
+
+
+@pytest.mark.e2e
+def test_tools_live_only_in_tools_package() -> None:
+    violations: list[str] = []
+    coding_src = ROOT / "coding_agent" / "src" / "coding_agent"
+    tools_dir = coding_src / "tools"
+    for path in sorted(coding_src.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        if path.is_relative_to(tools_dir):
+            continue
+        for lineno, cls_name, base_name in _tool_subclasses(path):
+            rel = path.relative_to(ROOT).as_posix()
+            violations.append(f"{rel}:{lineno}: class {cls_name}({base_name}) must live in tools/")
+    assert not violations, "Tool subclass(es) outside tools/:\n" + "\n".join(violations)
+
+
+@pytest.mark.e2e
+def test_addons_never_ship_tools() -> None:
+    violations: list[str] = []
+    addons_dir = ROOT / "coding_agent" / "src" / "coding_agent" / "addons"
+    for path in sorted(addons_dir.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        for lineno, cls_name, base_name in _tool_subclasses(path):
+            rel = path.relative_to(ROOT).as_posix()
+            violations.append(f"{rel}:{lineno}: addon defines tool class {cls_name}({base_name})")
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "coding_agent.tools.base":
+                rel = path.relative_to(ROOT).as_posix()
+                violations.append(f"{rel}:{node.lineno}: addon imports coding_agent.tools.base")
+    assert not violations, "Addon(s) shipping tools:\n" + "\n".join(violations)
+
+
+@pytest.mark.e2e
 def test_root_agents_md_stays_under_loader_cap() -> None:
     agents_md = ROOT / "AGENTS.md"
     size = agents_md.stat().st_size

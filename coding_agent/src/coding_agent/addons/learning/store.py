@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
+from pydantic import BaseModel
+
 from coding_agent.addons.learning.sanitize import sanitize_memory, sanitize_task, sanitize_text
 from coding_agent.addons.persistence.files import append_bytes, fsync_dir, publish, safe_path
 from coding_agent.config.config import LearningConfig
@@ -124,7 +126,7 @@ class LearningStore:
             try:
                 for root in sorted(set(self.roots.values()), key=str):
                     path = safe_path(root, ".lock")
-                    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.__dict__.get("O_NOFOLLOW", 0), 0o600)
                     handles.append(fd)
                     fcntl.flock(fd, fcntl.LOCK_EX)
                 self._lock_depth = 1
@@ -192,7 +194,7 @@ class LearningStore:
         def clean(value):
             if is_dataclass(value):
                 value = asdict(value)
-            elif hasattr(value, "model_dump"):
+            elif isinstance(value, BaseModel):
                 value = value.model_dump(mode="json")
             if isinstance(value, dict):
                 return {str(k): clean(v) for k, v in value.items()}

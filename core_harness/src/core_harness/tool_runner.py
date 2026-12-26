@@ -48,7 +48,7 @@ async def _dispatch(run: _Run, calls: list[ToolCall], state: _ToolBatchState, *,
     h = run.h
     outcomes = []
     slots = asyncio.Semaphore(h.config.max_parallel_tool_calls)
-    for batch in _batches(calls, lambda call: getattr(h.tools.get(call.name), "parallel", False)):
+    for batch in _batches(calls, lambda call: bool((tool := h.tools.get(call.name)) is not None and tool.parallel)):
         if len(batch) == 1:
             results = [await _run_one_tool(run, batch[0], state)]
         else:
@@ -162,7 +162,7 @@ def _bounded(run: _Run, value: Content) -> Content:
 
 
 def _require_activity(call: ToolCall, tool: Any = None) -> Optional[str]:
-    parameters = getattr(tool, "parameters", None)
+    parameters = tool.parameters if tool is not None else None
     if not isinstance(parameters, dict) or "activity" not in parameters.get("required", ()):
         return None
     activity = call.arguments.get("activity")

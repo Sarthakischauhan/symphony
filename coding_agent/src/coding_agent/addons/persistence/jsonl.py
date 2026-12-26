@@ -140,7 +140,7 @@ class _Log:
 def _append(path: Path, payload: bytes) -> None:
     """Append and fsync; the directory is fsynced only when this created the file."""
     created = not path.exists()
-    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.__dict__.get("O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o644)
     try:
         view = memoryview(payload)

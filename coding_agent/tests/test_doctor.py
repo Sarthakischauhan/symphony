@@ -207,7 +207,7 @@ def test_a_crashing_check_is_reported_and_the_rest_still_run(tmp_path: Path) -> 
 
 def _run(argv: list[str], stdin: _Stdin) -> tuple[int, str]:
     out = io.StringIO()
-    code = doctor.main(argv, stdin=stdin, console=Console(file=out, width=120, color_system=None))
+    code = doctor.main(argv, stdin=stdin, console=Console(file=out, width=120, color_system=None, soft_wrap=True))
     return code, out.getvalue()
 
 
