@@ -14,7 +14,6 @@ from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 
 
 def detach(run_argv: list[str], workspace: Path) -> int:
-    """Re-exec ``run`` minus ``--detach`` with a pre-generated session id; write ``<sid>/run.json``."""
     session_id = str(uuid.uuid4())
     root = JsonlPersistence(sessions_dir()).session_dir(session_id)
     root.mkdir(parents=True, exist_ok=True)

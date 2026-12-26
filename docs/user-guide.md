@@ -57,7 +57,7 @@ You also need credentials for a supported model provider. The first launch can g
 
 ### Work from source
 
-Contributors and anyone using the source version of `core-server` clone the workspace:
+Contributors and anyone running `main` from source clone the workspace:
 
 ```sh
 git clone https://github.com/Sarthakischauhan/symphony.git

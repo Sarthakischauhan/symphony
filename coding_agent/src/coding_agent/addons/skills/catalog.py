@@ -23,7 +23,6 @@ EntryState = Literal["full", "name-only", "manual", "off", "omitted"]
 
 @dataclass(frozen=True)
 class CatalogEntry:
-    """One skill's place in the catalog and what that costs in prompt tokens."""
 
     skill: Skill
     state: EntryState
@@ -36,7 +35,6 @@ class CatalogEntry:
 
 @dataclass(frozen=True)
 class SkillCatalog:
-    """Every skill with its state, the prompt block, and notices about trimming."""
 
     entries: tuple[CatalogEntry, ...] = ()
     text: str = ""
@@ -54,7 +52,6 @@ def _line(skill: Skill, state: EntryState) -> str:
 
 
 def effective_mode(skill: Skill, settings: Mapping[str, SkillMode], disabled: frozenset[str]) -> SkillMode:
-    """A disabled skill is off; else an explicit setting; else the skill's own invocation."""
     if skill.name in disabled:
         return "off"
     return settings.get(skill.name) or ("manual" if skill.invocation == "manual" else "on")
@@ -67,12 +64,6 @@ def build_catalog(
     disabled: frozenset[str] = frozenset(),
     max_tokens: int,
 ) -> SkillCatalog:
-    """Fit the listed skills into ``max_tokens``.
-
-    When they do not fit, the skills with the longest lines lose their descriptions
-    first (ties by name); if names and paths alone still do not fit, the last names
-    in alphabetical order are left out. Both are reported as notices.
-    """
     states: dict[str, EntryState] = {}
     for skill in skills:
         mode = effective_mode(skill, settings, disabled)

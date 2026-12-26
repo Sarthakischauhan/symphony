@@ -22,7 +22,7 @@ Dependency direction is strictly `core_ai` → `core_harness` → products (`tes
 
 - **Fix root causes:** Trace failures to the first wrong decision. Never hide an illegal state with a guard, retry, or swallowed error; fix every instance of the pattern.
 - **Prove it works:** Verify against the real artifact (run the test/feature, read actual output, inspect the diff) — never infer from proxies or "it compiles".
-- **No comments or docstrings:** Types, names, tests, and docs carry the contract. If a workaround needs a comment to justify it, fix the code. Do not touch existing comments unless the task changes that line.
+- **Top-of-file comments only:** Only top-of-file module/file header comments (or module docstrings) are allowed. No inline or mid-file comments; types, names, tests, and docs carry the contract.
 
 ## Progressive disclosure
 
@@ -44,4 +44,4 @@ Read `.agents/skills/repo-conventions/SKILL.md`.
 Read `.agents/skills/write-pull-requests/SKILL.md` or `.agents/skills/symphony-tui-e2e/SKILL.md`.
 </important>
 
-Canonical docs: `docs/README.md`, `SECURITY.md`, `plan.md`, `<package>/README.md`.
+Canonical docs: `docs/README.md`, `SECURITY.md`, `<package>/README.md`.

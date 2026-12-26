@@ -15,7 +15,6 @@ from core_harness import CommandSpec, ExtensionSnapshot, Tool
 
 @dataclass(frozen=True)
 class AddonSurface:
-    """What the agent actually exposes from one snapshot."""
 
     snapshot: ExtensionSnapshot
     tools: tuple[Tool, ...]

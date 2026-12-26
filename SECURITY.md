@@ -6,7 +6,7 @@ Do not open a public issue for a security problem. Email **sarthakchauhann@gmail
 
 ## Supported versions
 
-Symphony is pre-1.0. The supported PyPI release is **0.0.1** of `symphony-core`, `symphony-harness`, and `symphony-code`. Security fixes land on `main` and in a later release when one is published. `core-server` (prepared for 0.0.1, not uploaded yet) has no PyPI release; fixes for it are on `main` only.
+Symphony is pre-1.0. Security fixes land on `main` and ship in the next PyPI release of the affected distribution (`symphony-core`, `symphony-harness`, `symphony-code`, or `symphony-server`). Only the latest PyPI release of each package and `main` are supported.
 
 ## Important deployment boundaries
 

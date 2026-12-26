@@ -377,7 +377,6 @@ def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> d
 def _turn_recaps_from_events(
     events: list[tuple[str, dict[str, Any]]],
 ) -> dict[int, tuple[str, str]]:
-    """Restore recaps at their saved transcript index; never guess by answer text."""
     completed = {
         str(payload["run_id"]): str(payload["output_text"])
         for kind, payload in events

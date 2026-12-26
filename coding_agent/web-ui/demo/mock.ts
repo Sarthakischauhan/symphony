@@ -153,8 +153,6 @@ const models = {
   ],
 };
 const sessionModels: Record<string, string> = {};
-// core_server runs, and each held session's stream: every event of its runs
-// in order, and each run's end as `done`; it stays open between runs.
 type Listener = (event: string, payload: object, ordinal: number) => void;
 type Run = {
   session: string;
@@ -177,7 +175,6 @@ const end = (run: string, status: Run["status"]) => {
   runs[run].status = status;
   publish(runs[run].session, "done", { run_id: run, status, error: null });
 };
-// started_at is epoch seconds, as the harness sends it.
 const startedAt = () => Date.now() / 1000;
 let waiting: (() => void) | null = null;
 async function play(id: string, prompt: string) {
@@ -275,7 +272,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       ...(id === "hist" ? history : { messages: [], events: [], children: [] }),
       owned: owned.has(id),
       model: owned.has(id) ? sessionModels[id] || models.providers[0].defaultModel : "",
-      // The mock keeps no transcript: its stream replays from the start.
       cursor: 0,
       hold: "demo",
       running: Object.keys(runs).find((run) => runs[run].session === id && runs[run].status === "running") ?? "",
@@ -283,7 +279,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return json({ detail: "Not found" }, 404);
 };
 
-// The session stream: named events with `id: <session>:<hold>:<n>`, from `after`.
 class MockEventSource {
   static CLOSED = 2;
   readyState = 1;

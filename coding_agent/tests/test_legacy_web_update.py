@@ -2,8 +2,6 @@
 
 
 def test_legacy_updater_can_finish_after_web_bundle_was_inlined(tmp_path, monkeypatch):
-    # This is the post-install sequence in releases that downloaded web assets
-    # separately. The new release includes those assets in its wheel instead.
     monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path))
     from coding_agent.web import bundle
 

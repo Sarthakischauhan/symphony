@@ -7,7 +7,7 @@ Product layer for workspace tools, approvals, persistence, skills/plugins, stdio
 ## How
 
 - Fast check: `uv run pytest coding_agent/tests -n auto`
-- TUI static guard: `uv run pytest coding_agent/tests/test_tui_typed_access.py` (no `getattr`/`hasattr` under `src/coding_agent/tui/`).
+- Static guards: `uv run pytest tests/test_architecture.py coding_agent/tests/test_tui_typed_access.py` (no `getattr`/`hasattr`, tools only in `tools/`, addons never ship tools).
 
 ## Invariants
 

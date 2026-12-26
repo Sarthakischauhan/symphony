@@ -38,7 +38,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session_id: Optional[str] = None, profile_name: Optional[str] = None) -> int:
-    """Headless unattended run with JSONL persistence and the user's ~/.symphony config and rules."""
     load_provider_env(workspace)
     if not has_configured_provider():
         print("error: no provider credentials configured", file=sys.stderr)

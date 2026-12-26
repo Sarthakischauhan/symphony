@@ -56,7 +56,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    """Run the terminal UI. Subcommands are routed by :mod:`coding_agent.cli`."""
     parser = build_parser()
     args = parser.parse_args()
     from coding_agent.updates import run_startup_update_check
@@ -107,7 +106,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # `python -m coding_agent.tui <subcommand>` still routes like `symphony`.
     from coding_agent.cli import main as cli_main
 
     cli_main()

@@ -27,11 +27,9 @@ def redact_secrets(text: str) -> str:
 
 
 def neutralize_injection(text: str) -> str:
-    """Neutralize common prompt-injection phrases in stored/injected text."""
     out = text
     for pattern in _INJECTION_PATTERNS:
         out = pattern.sub("[filtered-instruction]", out)
-    # Neutralize markdown/system-role spoofing
     out = out.replace("```", "` ` `")
     return out
 
@@ -49,7 +47,6 @@ def sanitize_task(task: str) -> str:
 
 
 def sanitize_memory(text: str, *, max_chars: int = 1400) -> str:
-    """Sanitize memory at injection time while preserving Markdown line breaks."""
     cleaned = neutralize_injection(redact_secrets(str(text or "")))
     lines = [" ".join(line.split()) for line in cleaned.splitlines()]
     cleaned = "\n".join(lines).strip()

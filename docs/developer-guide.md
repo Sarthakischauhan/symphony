@@ -41,16 +41,16 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 
 `coding_agent/src/coding_agent/tui/` is grouped by role. Lower rows never import higher ones, and the first paint imports neither `core_harness` nor pydantic.
 
-| Module | Owns |
+| Module / package | Owns |
 | --- | --- |
-| `theme.py`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
-| `base.py`, `images.py`, `tools.py`, `blocks.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, streamed text blocks and the selectable `Static`, the thinking renderer |
-| `transcript.py`, `tool_views.py`, `welcome.py` | Message rows, scrolling, tool-call widgets and drawer, the start card |
+| `theme/`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
+| `base.py`, `images.py`, `tools/`, `blocks.py`, `thinking.py`, `mermaid.py` | Base helpers, image attachments, tool labels and renderers, streamed text blocks, thinking and Mermaid renderers |
+| `transcript/`, `widgets/`, `welcome.py` | Message rows, scrolling, tool-call and modal widgets, the start card |
+| `process.py`, `events.py`, `sink.py`, `mcp.py`, `subagents.py` | Run process block, event presenter and UI state, Textual event sink, MCP and subagent views |
+| `composer/`, `chrome/`, `screens/`, `history.py` | Prompt and menus, top bar and footer, modal/full-screen panels, session history |
+| `runs.py`, `commands.py`, `app.py` | Turn and subagent mixins, slash commands, and the main Textual app |
 
-Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the last blank line outside a code fence is settled: it mounts once as a `Block` of up to about 1,000 characters, which Textual renders and caches. Only the unfinished tail renders again on each paint, so a paint costs the same at the end of a long reply as at its start. Resuming shows a `TranscriptSkeleton` in place of the start card while `history.load_session_history` reads the session; it returns every row, oldest first, without mounting any, and `TranscriptScroll.restore` swaps the skeleton for them inside one `batch_update`, so the restored transcript appears in a single frame. Only the newest `PAGE_ROWS` rows mount. Older rows wait in `TranscriptScroll.earlier`, most as `LazyRow` descriptions that build their widget only when shown, until the reader scrolls near the top; a `BlockStream` creates its blocks on compose, and a mounted row is never unmounted. Tool cards stay real widgets, because a late update finds them through `_tools` and `TranscriptScroll.reveal` mounts them in place.
-| `process.py`, `events.py`, `sink.py` | The run process block, the event presenter and UI state, the Textual event sink |
-| `composer.py`, `chrome.py`, `modals.py`, `panels.py`, `history.py` | Prompt and menus, top bar and footer, dialogs, full-screen panels, history |
-| `runs.py`, `commands.py`, `app.py`, `startup.py` | Turn and subagent mixins, slash commands, the app that wires them, pre-TUI apps |
+Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the last blank line outside a code fence settles once as a cached `Block` (~1,000 chars), so only the unfinished tail repaints. Resuming shows a `TranscriptSkeleton` while `history.load_session_history` reads rows, then `TranscriptScroll.restore` mounts the newest `PAGE_ROWS` in one `batch_update` and defers older rows as `LazyRow` items until scrolled into view.
 
 ## symphony-core
 
@@ -264,7 +264,7 @@ For endpoint details, session ownership, add-ons, and request policy, see the [c
 
 ## Browser build verification
 
-Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
@@ -1392,7 +1392,7 @@ Memory retrieval is explicit: parent and child agents use `memory_search` and `m
 
 Session facts are markdown under `<session_id>/memories/` inside the session bundle (`~/.symphony/tui/sessions/v2/<session_id>/memories/` for the TUI, `~/.symphony/sessions/v2/<session_id>/memories/` otherwise). `MEMORY.md` is that session's record. Global preferences stay in `~/.symphony/memories/global/`, including `USER.md`. Nothing is written under the project's `.symphony/`. `/learning` separates this session's facts from global topics. Explicit tool edits may target global preferences; automatic extraction cannot select global scope or remove curated facts.
 
-See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/modals.py`](../coding_agent/src/coding_agent/tui/modals.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
+See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/screens/modals.py`](../coding_agent/src/coding_agent/tui/screens/modals.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
 
 ## Symphony Web
 
@@ -1520,20 +1520,19 @@ the `#` thread menu, which inserts the `handle` that `GET /api/sessions` returns
 `addons/persistence/threads.py` builds and resolves handles for both interfaces.
 The session sidebar is the shadcn/ui `Sidebar`
 (`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
-browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
-tokens onto one dark theme.
+browser defaults). `src/theme/tokens.css` and `src/style.css` map shadcn variables and `--chat-*`
+tokens for light and dark modes via `prefers-color-scheme`.
 
 Symphony-specific glue stays in this app, not the SDK. `src/events.ts`
 translates protocol frames and journals into SDK message parts: write results use
 the SDK `{ artifact }` tool-output envelope, search hits become search results,
-and usage/context events become `data` parts. A small `ChatAdapter` in
-`src/main.tsx` sends the composer's prompt (creating or resuming the session
+and usage/context events become `data` parts. `src/useChatAdapter.ts` implements the `ChatAdapter` that sends the composer's prompt (creating or resuming the session
 first) and settles when that run ends. The composer's stop button interrupts
 the run.
 
 The Python server lives in `coding_agent/src/coding_agent/web` (`server.py`
 builds the app, `backend.py` runs the sessions' agents as a `core_server`
-`RunBackend`, `routes.py` adds Web's own routes, `guard.py` the HTTP policy);
+`RunBackend`, `routes/` adds Web's own routes, `guard.py` the HTTP policy);
 the frontend source is `coding_agent/web-ui` and its build output is never
 committed. To review the UI without an agent or provider, run `npx vite` in `coding_agent/web-ui` and open `/demo/`; it mocks the
 local API and plays a scripted run. The demo page is not part of the build.
@@ -1567,13 +1566,9 @@ The browser integration test uses Playwright Chromium (system `chromium` when
 available, otherwise `uv run playwright install chromium`); Chromium's sandbox
 must be supported on the test host.
 
-The frontend installs the published chat, protocol, and adapter packages directly
-from npm, pinned in `package.json` and `package-lock.json`. Protocol `0.0.3`
-supplies the artifact/subagent and usage/context helpers that were missing in
-protocol `0.0.1` and `0.0.2`. Chat `0.0.2` depends on adapter `0.0.1`. No Git
-checkout/build install hook or Vite compatibility alias is needed. SDK upgrades
-take effect when this frontend is rebuilt into a published `symphony-code`
-wheel; existing installs do not change merely because a new SDK package is published.
+The frontend installs the published `@sarchauhan/{chat,protocol,adapter}` packages
+from npm, pinned in `package.json` and `package-lock.json`. SDK upgrades take
+effect when the frontend is rebuilt into a published `symphony-code` wheel.
 
 HTTP tests run a local OpenAI-compatible model stub through the real agent,
 so no provider keys or live model requests are required. They cover history,
@@ -1637,33 +1632,25 @@ On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pend
 
 A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
 
-### First release: 0.0.1
+### Releasing
 
-1. Confirm the three pending publishers use their respective workflow filenames from the table and the shared `pypi` environment. The workflow filename differs per package so each pending publisher has a distinct GitHub OIDC identity. Each workflow at `.github/workflows/publish-{core,harness,code}.yml` triggers only when a GitHub Release is **published**.
-2. Merge the reviewed release-preparation changes to `main`. They set all three published package versions to `0.0.1` and keep the source-install instructions clear that PyPI availability begins only after a successful upload.
-3. Confirm CI passes on `main`. CI builds the same distributions that the publish job will upload. You can also build locally from a clean checkout:
+Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, `core_server/pyproject.toml`, and/or `coding_agent/pyproject.toml`, keep dependency constraints consistent, update `CHANGELOG.md`, verify CI passes on `main`, and publish a GitHub Release. PyPI versions are immutable (`skip-existing: true` skips already-uploaded files).
 
-   ```sh
-   uv sync --locked --all-packages --dev
-   uv run ruff check .
-   uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests
-   uv build --package symphony-core -o dist
-   uv build --package symphony-harness -o dist
-   uv build --package symphony-code -o dist  # needs Node.js and npm for the web frontend
-   ```
+Package versions advance independently:
 
-4. Create a GitHub Release for the merged commit with tag `v0.0.1` and publish the release. Do not publish the release until CI has passed and the PyPI publishers and GitHub `pypi` environment are configured. Publishing the release triggers the upload; merely pushing the tag does not.
-5. Monitor the `Upload Python Packages to PyPI` workflow in Actions. It builds all three distributions and uses the `pypi` GitHub environment and OIDC to publish them. `skip-existing: true` skips already-uploaded files; it cannot replace a published version, so use new versions for subsequent releases.
-6. Verify all three `0.0.1` project pages on PyPI. Version 0.0.1 was published from tag `v0.0.1`; the installation guide may advertise only versions that are actually on PyPI.
+- **Core / harness / server only:** publish a GitHub Release with tag `symphony-core-v<version>`, `symphony-harness-v<version>`, or `symphony-server-v<version>`. Do **not** mark these as **Latest** (`install.sh` reads `/releases/latest`). Verify dependency releases on PyPI before releasing `symphony-code`.
+- **Symphony Code:** publish a GitHub Release with tag `v<version>` (marked **Latest**). `publish-code.yml` verifies the version and builds the wheel (including `coding_agent/web-ui` via `npm ci && npm run build`); core and harness publish only if their versions also match the tag.
 
-### Subsequent releases
+To test builds locally before releasing:
 
-Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, and/or `coding_agent/pyproject.toml` as appropriate, keep dependency constraints consistent, update the changelog, pass CI, and publish a GitHub Release. PyPI versions are immutable.
+```sh
+uv sync --locked --all-packages --dev
+uv run ruff check .
+uv run pytest -n auto
+uv build --package symphony-core -o dist
+uv build --package symphony-harness -o dist
+uv build --package symphony-server -o dist
+uv build --package symphony-code -o dist
+```
 
-Package versions advance independently. To publish core or harness alone, use `symphony-core-v<core version>` or `symphony-harness-v<harness version>`; the corresponding publisher accepts its tag and the code publisher skips it. Do not mark these releases Latest. Verify dependency versions on PyPI before publishing code that requires them. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. The `symphony-code` wheel carries Symphony Web's built frontend: its build runs `npm ci` and `npm run build` in `coding_agent/web-ui`, so the code publisher, `publish.yml` and CI set up Node.js first. There is no separate web asset.
-
-`symphony-server` (imported as `core_server`, with CLI `core-server`) releases on its own tag, `symphony-server-v<version>`. The `publish-server.yml` workflow requires the tag to match `core_server/pyproject.toml`; the code publisher skips server tags. Configure its PyPI trusted publisher with workflow `publish-server.yml` and environment `pypi`. To retry an existing published release, dispatch `publish-server.yml` from main with its release tag as the `tag` input; it checks out that tag and verifies the release before publishing. Verify the server release on PyPI before releasing `symphony-code`, which requires `symphony-server>=0.0.1`. Never mark a `symphony-server-v*` release as **Latest**: `install.sh` uses `/releases/latest`.
-
-The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../.github/workflows/publish-harness.yml), [`.github/workflows/publish-code.yml`](../.github/workflows/publish-code.yml), and [`.github/workflows/publish-server.yml`](../.github/workflows/publish-server.yml). [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds all four release distributions for inspection without uploading them. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
-
-}
+Publisher workflows: [`publish-core.yml`](../.github/workflows/publish-core.yml), [`publish-harness.yml`](../.github/workflows/publish-harness.yml), [`publish-server.yml`](../.github/workflows/publish-server.yml), and [`publish-code.yml`](../.github/workflows/publish-code.yml). [`publish.yml`](../.github/workflows/publish.yml) builds all four distributions without uploading.

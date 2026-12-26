@@ -21,8 +21,6 @@ from coding_agent.updates import (
 
 from coding_agent import updates
 
-# The real apply_update; the root conftest swaps the module's for one that
-# fails the test, so only a test that also stubs subprocess.run calls this.
 real_apply_update = updates.apply_update
 
 
@@ -212,7 +210,6 @@ def test_config_defaults_ask_before_updating(tmp_path, monkeypatch) -> None:
 
 
 class FakeDistribution(Distribution):
-    """An installed symphony-code with the given version and direct_url.json."""
 
     def __init__(self, version: str, direct_url: str | None) -> None:
         self.files_text = {"METADATA": f"Metadata-Version: 2.1\nName: symphony-code\nVersion: {version}\n"}
@@ -228,7 +225,6 @@ class FakeDistribution(Distribution):
 
 @pytest.fixture
 def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str | None], str | None]:
-    """Run installed_version as an installed package (no .git above it) with a fake dist."""
     monkeypatch.setattr(updates, "SOURCE_ROOT", tmp_path / "lib")
 
     def use(version: str, direct_url: str | None) -> str | None:
@@ -239,10 +235,9 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str,
 
 
 def test_source_checkout_is_never_an_installed_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # This test itself runs from the checkout, which has a .git at SOURCE_ROOT.
     assert (updates.SOURCE_ROOT / ".git").exists()
     assert installed_version() is None
-    (tmp_path / ".git").write_text("gitdir: elsewhere\n")  # a worktree's .git is a file
+    (tmp_path / ".git").write_text("gitdir: elsewhere\n")
     monkeypatch.setattr(updates, "SOURCE_ROOT", tmp_path)
     monkeypatch.setattr(updates, "distribution", lambda _name: FakeDistribution("0.0.1", None))
     assert installed_version() is None
@@ -253,7 +248,6 @@ def test_file_installs_are_skipped_and_index_installs_are_not(
 ) -> None:
     assert installed("0.0.1", None) == "0.0.1"
     assert installed("0.0.1", '{"url": "https://files.pythonhosted.org/x.whl", "archive_info": {}}') == "0.0.1"
-    # `uv tool install .`, `pip install -e .` and `pip install dist/x.whl` all record a file:// url.
     assert installed("0.0.1", '{"url": "file:///src/symphony/coding_agent", "dir_info": {}}') is None
     assert installed("0.0.1", '{"url": "file:///src/symphony", "dir_info": {"editable": true}}') is None
     assert installed("0.0.1", '{"url": "file:///tmp/dist/symphony_code-0.0.1-py3-none-any.whl"}') is None
@@ -281,10 +275,9 @@ def test_only_this_pypi_uv_tool_counts_as_updatable(monkeypatch: pytest.MonkeyPa
         return pypi_tool_install()
 
     assert listed(" [required: ==0.0.1]")
-    assert listed("")  # `uv tool install symphony-code`, no specifier
+    assert listed("")
     assert not listed(" [required: file:///src/symphony/coding_agent]")
     assert not listed(" [required: git+https://github.com/Sarthakischauhan/symphony]")
-    # A PyPI tool that is not the environment running now is someone else's install.
     assert not listed(" [required: ==0.0.1]", env=tmp_path / "tools" / "symphony-code")
     commands = uv_tool_list(monkeypatch, "No tools installed\n")
     assert not pypi_tool_install()
@@ -320,7 +313,6 @@ def test_a_pypi_tool_install_upgrades_with_uv_and_never_pip(monkeypatch: pytest.
     with pytest.raises(ValueError):
         real_apply_update("0.0.2 --index evil")
     assert commands == [["uv", "tool", "install", "--upgrade", "symphony-code==0.0.2"]]
-    # No pip fallback: the old command builder is gone.
     assert "_update_command" not in vars(updates)
 
 
@@ -330,7 +322,6 @@ def test_tests_cannot_install_or_check_for_real() -> None:
         assert Path(os.environ[name]).is_relative_to(Path(os.environ["HOME"]))
     with pytest.raises(pytest.fail.Exception, match="for real"):
         updates.apply_update("0.0.2")
-    # The default install looks apply_update up at call time, so the guard holds there too.
     with pytest.raises(pytest.fail.Exception, match="for real"):
         startup_update_check(
             {"updates": {"auto": True}},

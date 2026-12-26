@@ -197,12 +197,6 @@ class McpModal(ModalBase[None]):
 
 
 class McpStatusTracker:
-    """What the app knows about MCP servers between ``mcp_status`` events.
-
-    It updates an open :class:`McpModal` and posts a transcript notice when a
-    server newly fails or needs a sign-in, so a broken server is not silent.
-    Successful connects stay quiet.
-    """
 
     def __init__(self, app: Any) -> None:
         self.app = app

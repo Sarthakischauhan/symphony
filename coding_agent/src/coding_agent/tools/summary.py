@@ -14,13 +14,11 @@ from typing import TypedDict
 
 
 class ToolSummary(TypedDict):
-    """The protocol 3 ``summary`` of a finished tool call."""
 
     lines: int | None
     matches: int | None
     added: int | None
     removed: int | None
-    # 1-based file line where a patch's (first) old_str match starts.
     start_line: int | None
 
 
@@ -34,7 +32,6 @@ def _line_count(text: str) -> int:
 
 
 def diff_counts(old: str, new: str) -> tuple[int, int]:
-    """Lines added and removed when ``old`` becomes ``new``."""
     added = removed = 0
     for line in unified_diff(old.splitlines(), new.splitlines(), lineterm=""):
         if line.startswith("+") and not line.startswith("+++"):
@@ -53,12 +50,6 @@ def summarize(
     matches: int | None = None,
     start_line: int | None = None,
 ) -> ToolSummary:
-    """Counts for one finished call.
-
-    ``matches`` is the number of results the search tool recorded and
-    ``start_line`` the line the patch or read_file tool recorded
-    (``PatchTool.start_lines``, ``ReadFileTool.start_lines``).
-    """
     summary = ToolSummary(lines=None, matches=None, added=None, removed=None, start_line=None)
     if tool_name == "bash":
         summary["lines"] = _line_count(result)

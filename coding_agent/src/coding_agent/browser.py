@@ -17,12 +17,10 @@ _SCHEMES = frozenset({"http", "https", "file"})
 
 
 def open_url(url: str) -> bool:
-    """Ask the desktop to open ``url``. False if it is not a web/file URL or no opener started."""
     if urlparse(url).scheme not in _SCHEMES:
         return False
     opener = shutil.which(_opener_name())
     if opener is None:
-        # Windows, or a desktop without a known opener: the stdlib picks one.
         return webbrowser.open(url)
     try:
         subprocess.Popen(

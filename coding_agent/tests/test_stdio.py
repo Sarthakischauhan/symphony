@@ -26,7 +26,6 @@ def test_interactive_input_is_correlated(monkeypatch):
         await asyncio.sleep(0)
         frame = frames.pop()
         assert frame["type"] == "input_requested"
-        # Every host carries the question as the same event; the frame is the alias.
         event = frames.pop()
         assert event["type"] == "event" and event["event"] == "question_asked"
         assert event["payload"]["request_id"] == frame["request_id"]
@@ -245,7 +244,7 @@ def test_removed_plan_commands_are_unknown(command):
 
 
 def _serve(monkeypatch, agent, lines, workspace=Path("."), client="zeron"):
-    agent.tools = vars(agent).get("tools", [])  # serve binds widget fields to the agent's tools
+    agent.tools = vars(agent).get("tools", [])
     frames = []
     seen = {}
     monkeypatch.setattr(stdio, "write_frame", frames.append)
@@ -281,7 +280,6 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
     monkeypatch.setattr(server.sys, "stdout", server.sys.stdout)
     assert server.main(["--session-id", "abc", "--client", "zeron"]) == 0
     assert calls == [("abc", "zeron")]
-    # Symphony Web no longer runs stdio workers; its sessions run in process.
     for client in ("tui", "web"):
         with pytest.raises(SystemExit):
             server.main(["--client", client])
@@ -312,7 +310,6 @@ def test_session_list_and_history_frames(monkeypatch, tmp_path):
     ])
     listing = frames[1]
     assert listing["type"] == "sessions" and listing["request_id"] == "list-1"
-    # Only this client's sessions; Zeron chats in the shared store stay hidden.
     assert [item["session_id"] for item in listing["sessions"]] == ["web-1"]
     assert listing["sessions"][0]["first_message"] == "Web task"
     assert listing["sessions"][0]["active"] is False
@@ -406,7 +403,6 @@ def test_overlapping_run_is_rejected(monkeypatch):
 
 
 def test_tool_execution_started_frame_carries_started_at(monkeypatch):
-    """Capture the real stdout bytes of a harness tool call through StdioSink."""
     import time
     from collections.abc import AsyncGenerator
     from typing import Any, Optional
@@ -467,7 +463,6 @@ def test_tool_execution_started_frame_carries_started_at(monkeypatch):
     started = [f for f in frames if f.get("event") == "tool_execution_started"]
     assert len(started) == 1
     payload = started[0]["payload"]
-    # Epoch seconds (a float), stamped by the harness tool loop.
     assert isinstance(payload["started_at"], float)
     assert before <= payload["started_at"] <= time.time()
     assert payload["call_id"] == "call-1"

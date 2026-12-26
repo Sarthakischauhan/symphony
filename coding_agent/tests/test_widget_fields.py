@@ -39,9 +39,6 @@ class Collect(EventSink):
         self.events.append((event_type, payload))
 
 
-# bash
-
-
 def test_bash_nonzero_exit_raises_and_records_exit_code(tmp_path: Path) -> None:
     bash = BashTool(tmp_path)
     tool = bash.as_harness_tool()
@@ -71,13 +68,9 @@ def test_bash_nonzero_exit_raises_and_records_exit_code(tmp_path: Path) -> None:
     assert streams == {"stdout": "out\n", "stderr": "oops\n"}
 
 
-# summary
-
-
 def test_summary_counts_per_tool() -> None:
     assert summarize("bash", {}, "a\nb\n") == {"lines": 2, "matches": None, "added": None, "removed": None, "start_line": None}
     assert summarize("read_file", {}, "1\n2\n3")["lines"] == 3
-    # Search matches and the patch start line come from what the tool recorded.
     assert summarize("search", {}, "4 content matches\nx", matches=4)["matches"] == 4
     assert summarize("search", {}, "4 content matches\nx")["matches"] is None
     assert summarize("write_file", {"content": "a\nb"}, "ok")["added"] == 2
@@ -86,13 +79,9 @@ def test_summary_counts_per_tool() -> None:
     assert patch["start_line"] is None
     placed = summarize("patch", {"old_str": "a", "new_str": "b"}, "patched a.py at line 42", start_line=42)
     assert placed["start_line"] == 42
-    # Result prose is never parsed for it.
     assert summarize("patch", {"old_str": "a", "new_str": "b"}, "patched a.py at line 42")["start_line"] is None
     assert summarize("read_file", {}, "error: x", failed=True)["lines"] is None
     assert diff_counts("", "") == (0, 0)
-
-
-# approvals
 
 
 def test_approval_metadata_has_target_detail_bytes() -> None:
@@ -103,9 +92,6 @@ def test_approval_metadata_has_target_detail_bytes() -> None:
     assert meta["detail"] == "Write a.txt?"
     assert meta["bytes"] == 6
     assert approval_metadata("bash", {"command": "ls"}, "Run?", "c2")["bytes"] is None
-
-
-# shared enricher
 
 
 def test_event_fields_enrich_tool_events() -> None:
@@ -123,7 +109,7 @@ def test_event_fields_enrich_tool_events() -> None:
     assert done["exit_code"] == 2
     assert done["summary"]["lines"] == 2
     assert done["duration_ms"] == 12
-    assert fields.exit_codes == {"b1": 2}  # read, not popped: the journal reads it too
+    assert fields.exit_codes == {"b1": 2}
 
 
 def test_event_fields_map_subagent_events_to_spawn_call() -> None:
@@ -140,13 +126,9 @@ def test_event_fields_map_subagent_events_to_spawn_call() -> None:
     }
     [(_, child_tool)] = fields.apply("tool_execution_started", {"agent_id": "kid", "parent_id": "root", "tool_call_id": "c"})
     assert child_tool["parent_call_id"] == "spawn-1"
-    # Output chunks carry no agent ids; the started event's mapping supplies it.
     [(_, chunk)] = fields.apply("tool_execution_output", {"tool_call_id": "c", "delta": "x"})
     assert chunk["parent_call_id"] == "spawn-1"
     assert len(fields.apply("turn_started", {"agent_id": "root", "turn": 1})) == 1
-
-
-# stdio
 
 
 def test_stdio_frames_carry_widget_fields(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -189,7 +171,6 @@ def test_stdio_completed_frames_carry_patch_start_line_and_search_results(
     (tmp_path / "a.py").write_text("".join(f"line {n}\n" for n in range(1, 61)), encoding="utf-8")
     patch, search = PatchTool(tmp_path), SearchTool(tmp_path)
     sink = StdioSink()
-    # What EventFields.bind(agent) does with the agent's own tools.
     sink.fields.start_lines, sink.fields.search_hits = patch.start_lines, search.hits
 
     async def call(call_id: str, tool_name: str, arguments: dict[str, Any], run: Any) -> None:
@@ -218,11 +199,9 @@ def test_stdio_completed_frames_carry_patch_start_line_and_search_results(
     assert done["s1"]["summary"]["matches"] == len(hits)
 
 
-
 def test_stdio_ask_user_result_is_the_answer_frame_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The completed ask_user `result` is the value of the host's answer frame."""
     from core_ai.providers.base import BaseProvider
     from core_ai.registry import ModelRegistry
     from core_ai.types import Message, StreamEvent
@@ -264,7 +243,6 @@ def test_stdio_ask_user_result_is_the_answer_frame_value(
 
     def write(frame: Mapping[str, Any]) -> None:
         frames.append(frame)
-        # What the host's `{"type":"answer","request_id",...,"value"}` frame submits.
         if frame.get("type") == "input_requested":
             assert harness[0].submit(Answer(str(frame["request_id"]), "  Metric  "))
 
@@ -284,7 +262,6 @@ def test_stdio_ask_user_result_is_the_answer_frame_value(
     assert asked["metadata"] == {"tool_call_id": "ask-1"}
     done = events["tool_execution_completed"]
     assert (done["tool_call_id"], done["status"], done["result"]) == ("ask-1", "success", "Metric")
-
 
 
 def test_read_file_records_start_line_from_offset(tmp_path: Path) -> None:
@@ -312,7 +289,6 @@ def test_read_file_records_start_line_from_offset(tmp_path: Path) -> None:
 
     results = asyncio.run(run())
     assert results[0] == "  41|line 41\n  42|line 42\n"
-    # Only numbered text reads record a start line; it is the read's offset.
     assert read.start_lines == {"r41": 41, "r1": 1}
 
 
@@ -381,7 +357,6 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
             learning=LearningConfig(enabled=False), unattended=True
         ),
     )
-    # What the stdio server, the TUI and the session store each do.
     sink.fields.bind(agent)
     emitted: list[tuple[str, dict[str, Any]]] = []
     sink.subscribe(lambda name, body: emitted.append((name, dict(body))))
@@ -409,15 +384,11 @@ def test_read_file_start_line_reaches_stdio_frames_and_the_journal(
     assert kept["r41"]["summary"]["start_line"] == 41
 
 
-# TUI
-
-
 def test_tool_outcome_reads_payload_and_ignores_old_events() -> None:
     outcome = ToolOutcome.from_payload({
         "status": "error", "duration_ms": 1500, "exit_code": 2,
         "summary": {"lines": 1, "matches": None, "added": None, "removed": None},
     })
-    # An older summary without start_line reads it as None.
     assert outcome == ToolOutcome(
         "error", 1500, 2, {"lines": 1, "matches": None, "added": None, "removed": None, "start_line": None}
     )
@@ -453,18 +424,13 @@ def test_tui_cards_use_payload_fields() -> None:
                 "ok", ToolOutcome("success", 3, None, {"lines": None, "matches": None, "added": 5, "removed": 4, "start_line": 30})
             )
             assert patch._summary() == "x.py +5 -4"
-            # The card's hunk header uses the file line from summary.start_line.
             assert patch._diff()[0] == "@@ -30 +30 @@"
-            # Without a summary the card does not read the line out of the result text.
             live = PatchDiffWidget("q", "patch")
             live.set_running({"path": "y.py", "old_str": "a", "new_str": "b"})
             live.set_result("patched y.py at line 7 (1 replacement(s), +0 bytes)")
             assert live._diff()[0] == "@@ -1 +1 @@"
 
     asyncio.run(run())
-
-
-# persistence
 
 
 def test_journal_keeps_widget_fields(tmp_path: Path) -> None:

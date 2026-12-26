@@ -32,7 +32,6 @@ APP_CSP = (
 )
 ARTIFACT_ROUTE = "artifacts"
 TOKEN_HEADER = "x-symphony-token"
-# A run with images: at most 8 images of under 20 MiB each, base64 (4/3) plus the prompt.
 MAX_ATTACHMENTS = 8
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 PROMPT_LIMIT = MAX_ATTACHMENTS * (MAX_IMAGE_BYTES * 4 // 3 + 1024) + 1024 * 1024
@@ -41,7 +40,6 @@ IMAGE_RUN = re.compile(r"/api/sessions/[^/]+/runs")
 
 
 class Denied(Exception):
-    """A request the policy refuses, with the HTTP status to answer it with."""
 
     def __init__(self, status: int, detail: str) -> None:
         super().__init__(detail)
@@ -49,7 +47,6 @@ class Denied(Exception):
 
 
 class WebGuard:
-    """ASGI middleware enforcing the policy above for ``origin`` (``http://127.0.0.1:<port>``)."""
 
     def __init__(self, app: ASGIApp, *, origin: str, token: str) -> None:
         self.app = app
@@ -75,7 +72,6 @@ class WebGuard:
         await self.app(scope, receive, secured)
 
     def check(self, scope: Scope) -> None:
-        """Raise ``Denied`` unless the request passes the Host, Origin, Fetch Metadata, body and capability checks."""
         headers = {name.decode("latin-1").lower(): value.decode("latin-1") for name, value in scope["headers"]}
         path: str = scope["path"]
         if headers.get("host") != self.host:
@@ -106,7 +102,6 @@ class WebGuard:
 
 
 def _secure(headers: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
-    """Add the policy headers a route did not set itself (artifact files set a sandbox CSP)."""
     present = {name.lower() for name, _ in headers}
     policy = [
         (b"cache-control", b"no-store"),

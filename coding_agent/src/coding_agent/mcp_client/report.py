@@ -23,7 +23,6 @@ STATE_LABELS = {
 
 
 def call_label(arguments: Mapping[str, Any]) -> str:
-    """``github › create_issue`` for a call, ``describe github/x`` or ``list`` otherwise."""
     action = str(arguments.get("action") or "").strip()
     server = str(arguments.get("server") or "").strip()
     tool = str(arguments.get("tool") or "").strip()
@@ -37,7 +36,6 @@ def call_label(arguments: Mapping[str, Any]) -> str:
 
 
 def count_label(summaries: Iterable[Mapping[str, Any]]) -> str:
-    """``2/3 connected`` for the status line, or ``""`` with no servers."""
     items = [item for item in summaries if item.get("state") != "disabled"]
     if not items:
         return ""

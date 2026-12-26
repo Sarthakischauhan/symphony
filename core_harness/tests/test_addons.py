@@ -276,7 +276,6 @@ def test_custom_addon_does_not_inherit_without_fork() -> None:
 
 
 def test_parallel_children_get_distinct_compaction_addon_instances() -> None:
-    """Two concurrent spawns must not share one CompactionAddon object."""
     parent_compaction = CompactionAddon()
     child_compactions: list[CompactionAddon] = []
     orig_init = CoreHarness.__init__

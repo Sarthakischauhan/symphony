@@ -26,7 +26,6 @@ def refresh_requested(environ: "os._Environ[str] | dict[str, str]" = os.environ)
 
 
 def refresh_catalog(root: Path) -> Path:
-    """Regenerate the snapshot from models.dev. Raises on any failure."""
     try:
         import httpx  # noqa: F401  # only needed for the opt-in refresh
     except ImportError as exc:
@@ -45,7 +44,6 @@ def refresh_catalog(root: Path) -> Path:
 
 
 class CustomBuildHook(BuildHookInterface):
-    """Ship the checked-in catalog; refresh only when explicitly asked."""
 
     def initialize(self, version: str, build_data: dict) -> None:
         if not refresh_requested():

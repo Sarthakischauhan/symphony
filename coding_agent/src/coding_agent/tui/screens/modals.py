@@ -121,7 +121,6 @@ def _reset_label(reset: datetime, now: datetime) -> str:
 
 
 class UsageScreen(ModalBase[None]):
-    """Provider account dashboard. A refresh never runs model inference."""
 
     CSS = """
     UsageScreen { align: center middle; background: $palette-background 65%; }

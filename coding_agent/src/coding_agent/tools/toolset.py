@@ -71,7 +71,6 @@ def build_tools(
         skipped.add(WebSearchTool)
     if thread_store is None:
         skipped.add(ReadThreadTool)
-    # The gateway exists only when there is a server to reach.
     if mcp_manager is None or not mcp_manager.enabled:
         skipped.add(McpTool)
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)

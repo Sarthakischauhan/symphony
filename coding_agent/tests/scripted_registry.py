@@ -25,7 +25,6 @@ def first_user_text(messages: list[Message]) -> str:
 
 
 class ScriptedRegistry:
-    """Keyed by the conversation's first user prompt; each call for a key plays its next turn."""
 
     def __init__(self, scripts: dict[str, list[Turn]], *, delay: float = 0.0) -> None:
         self.scripts = scripts

@@ -156,7 +156,7 @@ symphony stdio --workspace /path/to/project [--session-id ID] \
   [--model PROVIDER:MODEL] [--unattended]
 ```
 
-A host sends JSONL `run` frames and receives `ready`, event, input-request, and `done` frames. Answer requests by id; use `interrupt` to cancel and `steer` to inject user input. The transport owns one active turn at a time. A `model/list` request returns models for configured providers. Run frames may include up to eight absolute image attachments. The [stdio protocol guide](../coding_agent/src/coding_agent/protocols/stdio/README.md) documents the frame contract.
+A host sends JSONL `run` frames and receives `ready`, event, input-request, and `done` frames. Answer requests by id; use `interrupt` to cancel and `steer` to inject user input. The transport owns one active turn at a time. A `model/list` request returns models for configured providers. Run frames may include up to eight absolute image attachments. The [stdio protocol section](#stdio-protocol) documents the frame contract.
 
 #### `symphony acp`
 

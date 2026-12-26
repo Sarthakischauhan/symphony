@@ -10,7 +10,7 @@ from textual.widgets import Static, TabbedContent
 
 
 class Host(PaletteVariables, App[None]):
-    """A bare app that supplies the palette variables modal CSS names."""
+    pass
 
 
 def seed(store, session, text):

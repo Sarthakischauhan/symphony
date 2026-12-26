@@ -45,8 +45,8 @@ from coding_agent.protocols.requests import (
 from coding_agent.widget_fields import EventFields
 from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
-CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
-APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested
+CLIENTS = ("zeron",)
+APPROVAL_FIELDS = ("target", "detail", "bytes")
 _QUESTION_FIELDS = ("request_id", "question", "choices", "default", "kind")
 
 
@@ -55,7 +55,6 @@ def write_frame(frame: Mapping[str, Any]) -> None:
 
 
 def user_content(prompt: str, attachments: Sequence[str]) -> Content:
-    """The prompt plus up to eight staged images (each a regular file under 20 MiB)."""
     if not attachments:
         return prompt
     if len(attachments) > 8:
@@ -74,11 +73,6 @@ def user_content(prompt: str, attachments: Sequence[str]) -> Content:
 
 
 class StdioSink(EventSink):
-    """Each event becomes an ``event`` frame with widget fields added.
-
-    A ``question_asked`` event is followed by an ``input_requested`` frame for
-    protocol-2 hosts; approvals also carry ``target``, ``detail`` and ``bytes``.
-    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -98,7 +92,6 @@ class StdioSink(EventSink):
 
 
 def model_catalog(registry: ModelRegistry, request_id: str) -> Frame:
-    """Configured providers' models, the default first."""
     import core_ai
 
     namespaces = registry.namespaces()
@@ -115,9 +108,6 @@ def model_catalog(registry: ModelRegistry, request_id: str) -> Frame:
             "models": [selected, *[item for item in models if item["id"] != default]]}
 
 
-# --- requests ----------------------------------------------------------------------
-
-
 def _target(command: Mapping[str, Any], kind: str, default: str | None, key: str = "session_id") -> str:
     value = command.get(key, default)
     if not isinstance(value, str) or not value:
@@ -126,7 +116,6 @@ def _target(command: Mapping[str, Any], kind: str, default: str | None, key: str
 
 
 def _request_handlers(agent: CodingAgent, workspace: Path, run: Callable[[], bool]):
-    """Typed requests: each gets one reply frame with its ``request_id`` (or an error frame)."""
 
     def change_model(request_id: str, command: Mapping[str, Any]) -> Frame:
         selected = command.get("model")
@@ -172,11 +161,7 @@ async def _answer_request(handler: Callable[..., Any], kind: str, command: Mappi
         write_frame({"type": "error", "request_id": request_id, "message": f"{type(exc).__name__}: {exc}"})
 
 
-# --- runs ----------------------------------------------------------------------------
-
-
 async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort: str | None) -> None:
-    """A model turn, or a slash command's text as one ``text_delta``; then a ``done`` frame."""
     try:
         if effort is not None:
             commands.apply_effort(agent, effort)
@@ -238,7 +223,6 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
                 write_frame({"type": "error", "request_id": answer_id,
                              "message": "answer rejected: no question is waiting on that id"})
         elif kind == "interrupt":
-            # A slash command runs outside the harness; cancel its task instead.
             if running() and not agent.harness.submit(Interrupt()):
                 run.cancel()
         elif kind == "steer":

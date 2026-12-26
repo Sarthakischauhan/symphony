@@ -20,7 +20,6 @@ def test_usage_line_formats_known_and_unknown() -> None:
 
 def test_cpu_percent_needs_two_samples() -> None:
     assert _cpu_percent(1.0, None, 2.0, None) is None
-    # One core-second over one wall second is 100% of one core.
     assert _cpu_percent(2.0, 1.0, 2.0, 1.0) == 100.0
 
 

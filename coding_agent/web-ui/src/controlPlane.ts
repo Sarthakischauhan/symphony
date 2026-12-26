@@ -13,13 +13,11 @@ export type ControlPlaneEvent = {
 };
 export type RunStatus =
   "queued" | "running" | "completed" | "failed" | "cancelled";
-// GET /api/runs/{id}
 export type RunState = {
   run_id: string;
   status: RunStatus;
   error?: string | null;
 };
-// 202 from POST /api/runs and POST /api/sessions/{id}/runs
 export type RunAccepted = {
   run_id: string;
   session_id: string;
@@ -27,7 +25,6 @@ export type RunAccepted = {
   events_url: string;
 };
 
-// The control-plane events the reducer renders; everything else is dropped.
 export const RENDERED_EVENTS = [
   "run_started",
   "run_summary",
@@ -50,7 +47,6 @@ export const RENDERED_EVENTS = [
   "artifact_deleted",
 ] as const;
 
-// Approval fields lifted from the question onto input_requested, as stdio does.
 const APPROVAL_FIELDS = ["target", "detail", "bytes"];
 const QUESTION_FIELDS = [
   "request_id",
@@ -60,7 +56,6 @@ const QUESTION_FIELDS = [
   "kind",
 ];
 
-/** The frames one control-plane event becomes: the event, and for a question its input_requested. */
 export function fromControlPlane(event: ControlPlaneEvent): Frame[] {
   const frame = parseFrame({
     type: "event",
@@ -93,7 +88,6 @@ const FINISHED: RunStatus[] = ["completed", "failed", "cancelled"];
 const isFinished = (status: unknown): status is RunStatus =>
   FINISHED.some((item) => item === status);
 
-/** A finished run's end: an error for a failure, then `done`. */
 export function finished(run: RunState): Frame[] {
   const status: DoneFrame["status"] =
     run.status === "completed"
@@ -107,7 +101,6 @@ export function finished(run: RunState): Frame[] {
     : [done];
 }
 
-/** The ordinal of an event id `<session>:<hold>:<n>`; 0 when it is not for `streamId`. */
 export function ordinal(eventId: string, streamId: string): number {
   if (!eventId.startsWith(`${streamId}:`)) return 0;
   const value = Number(eventId.slice(eventId.lastIndexOf(":") + 1));
@@ -115,18 +108,13 @@ export function ordinal(eventId: string, streamId: string): number {
 }
 
 export type SessionStreamHandlers = {
-  // False once the page has moved to another session.
   live: () => boolean;
   frame: (frame: Frame) => void;
-  // A run's end, as the frames to apply.
   ended: (run: string, frames: Frame[]) => void;
   connected: (on: boolean) => void;
-  // The server ended the stream for good (it no longer holds the cursor or
-  // the session): read the session afresh.
   lost: () => void;
 };
 
-/** Follow a held session's event stream at `url` from event `cursor`; returns its close. */
 export function followSession(
   sessionId: string,
   cursor: number,
@@ -136,8 +124,6 @@ export function followSession(
   const source = new EventSource(url);
   let seen = cursor;
   source.onopen = () => on.connected(true);
-  // EventSource reconnects a dropped stream with Last-Event-ID by itself; it
-  // closes for good only when the server refuses it.
   source.onerror = () => {
     if (!on.live()) return source.close();
     on.connected(false);

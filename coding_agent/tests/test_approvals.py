@@ -76,7 +76,6 @@ def test_approval_addon_does_not_inherit_onto_children(tmp_path: Path) -> None:
 
 
 def test_always_allow_is_agent_state_for_any_client(tmp_path: Path) -> None:
-    """Promotion lives on the add-on, so it works without the TUI's sink."""
     import asyncio
 
     from core_harness import HumanInteraction
@@ -90,7 +89,6 @@ def test_always_allow_is_agent_state_for_any_client(tmp_path: Path) -> None:
         (asked,) = [e.payload for e in sink.events if e.event_type == "question_asked"]
         sink.interaction.answer(asked["request_id"], ALLOW_ALWAYS)
         assert await first is None
-        # No second question: the mode was promoted on the add-on.
         assert await addon.before_tool(tool_name="bash", arguments={"command": "pwd"}) is None
         return addon, sink
 

@@ -90,7 +90,6 @@ it("searches titles first, then message content with a snippet", () => {
 });
 
 it("opens with Ctrl+K, filters by content, navigates with arrows and opens on Enter", async () => {
-  // jsdom has no layout, so scrolling the highlighted row is a no-op here.
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal(
     "fetch",

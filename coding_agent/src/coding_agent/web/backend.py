@@ -38,28 +38,25 @@ from core_server import RunContext, RunManager, RunRequest, RunSubmission
 logger = logging.getLogger(__name__)
 
 CLIENT = "web"
-# RunContext.metadata key for the image files a run sends with its prompt.
 ATTACHMENTS = "attachments"
 FINISHED = frozenset({"completed", "failed", "cancelled"})
 
 
 class AgentStartError(RuntimeError):
-    """A session's agent could not be built, usually for want of a configured provider."""
+    pass
 
 
 class RunError(RuntimeError):
-    """A run's failure, named ``Type: message`` by the exception that ended it, as stdio named it."""
+    pass
 
 
 class LiveSession:
-    """A session this server holds: its lease, agent and sink, and the history the page starts from."""
 
     def __init__(self, lease: SessionLease, agent: CodingAgent, sink: SessionSink, store: JsonlPersistence) -> None:
         self.lease = lease
         self.agent = agent
         self.sink = sink
         self.store = store
-        # The run in progress, and the saved history and stream cursor when it started.
         self.running = ""
         self.history: dict[str, object] = {}
         self.since = 0
@@ -67,13 +64,6 @@ class LiveSession:
         self.latest_run = ""
 
     async def view(self) -> dict[str, object]:
-        """The history to render and the stream cursor to follow from.
-
-        During a run that is the history when it started and its events since;
-        otherwise the saved history now. The cursor is read first: the saved
-        transcript covers everything through that id, and the live stream
-        serves only later ``<session>:<hold>:<n>`` ones.
-        """
         if self.running:
             return {**self.history, "cursor": self.since, "hold": self.sink.stream.hold, "running": self.running}
         cursor, saved = self.sink.cursor, self.sink.saved
@@ -81,7 +71,6 @@ class LiveSession:
         return {**records, "events": records["events"][:saved], "cursor": cursor, "hold": self.sink.stream.hold, "running": ""}
 
     async def run(self, run_id: str, request: RunRequest, attachments: Sequence[str], target: EventSink) -> None:
-        """One prompt: a slash command without the model, or an agent turn."""
         agent, sink = self.agent, self.sink
         self.since, saved = sink.cursor, sink.saved
         records = await session_records(self.store, self.lease.session_id)
@@ -113,29 +102,19 @@ class LiveSession:
 
 
 class CodingAgentBackend:
-    """``RunBackend`` and ``RunControl`` for the sessions Symphony Web holds."""
 
     def __init__(self, workspace: Path, model: str | None = None, *, manager: RunManager | None = None) -> None:
         self.workspace = workspace
         self.model = model
         self.manager = manager or RunManager()
         self.sessions: dict[str, LiveSession] = {}
-        # The web client's sessions, read for history.
         self.store = JsonlPersistence(sessions_dir(client=CLIENT))
         self.store.client = CLIENT
         self._opening = asyncio.Lock()
         self._closed = False
-        # Tasks that put each run's end on its session stream.
         self._watchers: set[asyncio.Task[None]] = set()
 
     async def open(self, session_id: str | None = None, model: str | None = None) -> LiveSession:
-        """Hold ``session_id`` (a new session when None) with its own agent.
-
-        A session this server already holds is returned as it is; the model a
-        prompt names applies when that run starts. ``RuntimeError`` when
-        another process holds the session, ``AgentStartError`` when its agent
-        cannot start.
-        """
         async with self._opening:
             if self._closed:
                 raise RuntimeError("Web server is shutting down")
@@ -181,7 +160,6 @@ class CodingAgentBackend:
         return record
 
     async def _announce_end(self, live: LiveSession, record: RunRecord) -> None:
-        """Put the run's end on its session stream once its status is final."""
         async with record.condition:
             await record.condition.wait_for(lambda: record.status in FINISHED)
         await live.sink.end_run(record.run_id, record.status, record.error)
@@ -205,32 +183,23 @@ class CodingAgentBackend:
         return next((live for live in self.sessions.values() if live.running == run_id), None)
 
     async def answer(self, run_id: str, request_id: str, value: str) -> bool:
-        """Answer the open question ``request_id`` of a running run; False when none has that id."""
         live = self._running(run_id)
         return live is not None and live.agent.harness.submit(Answer(request_id=request_id, value=value))
 
     async def interrupt(self, run_id: str) -> bool:
-        """Stop the run's turn, or its slash command, or cancel it while queued. False once it has finished."""
         live = self._running(run_id)
         if live is not None and live.agent.harness.submit(Interrupt()):
             return True
         record = await self.manager.get(run_id)
         if record.status not in {"queued", "running"}:
             return False
-        # A slash command runs outside the harness, so its task is cancelled instead.
         return (await self.manager.cancel(run_id)).status == "cancelled"
 
     def close_streams(self) -> None:
-        """End every session stream so uvicorn can stop without waiting on open readers."""
         for live in self.sessions.values():
             live.sink.stream.close()
 
     async def shutdown(self) -> None:
-        """Stop every run, then shut each session's agent down and release its lease.
-
-        One agent failing to shut down is logged and does not keep the others
-        running or their sessions held.
-        """
         self.close_streams()
         async with self._opening:
             self._closed = True
@@ -250,7 +219,6 @@ class CodingAgentBackend:
 
 
 def run_context(session_id: str, attachments: Sequence[str] = ()) -> RunContext:
-    """The context of a run on a session this server holds, with its staged images."""
     return RunContext(session_id=session_id, metadata={ATTACHMENTS: tuple(attachments)} if attachments else {})
 
 

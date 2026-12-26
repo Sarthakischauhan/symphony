@@ -25,7 +25,7 @@ def test_system_prompt_stays_short_and_tool_schemas_stay_cacheable(tmp_path: Pat
     from coding_agent.tools.toolset import build_tools
 
     assert len(SYSTEM_PROMPT.splitlines()) <= 80
-    assert "{" not in SYSTEM_PROMPT  # static text: nothing interpolated per run
+    assert "{" not in SYSTEM_PROMPT
 
     def schemas() -> list:
         return [(t.name, t.description, t.parameters) for t in build_tools(tmp_path, learning_enabled=True)]

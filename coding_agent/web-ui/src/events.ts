@@ -28,12 +28,10 @@ export type SubagentData = {
   task?: string;
   state: "running" | "completed" | "failed";
   messages: Row[];
-  // The spawn_agent call (protocol 3 parent_call_id) and the latest turn.
   label?: string;
   callId?: string;
   step?: number;
 };
-// Protocol 3 completion fields, live or from the session journal.
 export type ToolFacts = {
   status?: string;
   result?: string;
@@ -44,8 +42,6 @@ export type ToolFacts = {
   search_results?: SearchHit[] | null;
 };
 export type TerminalChunk = { stream: "stdout" | "stderr"; text: string };
-// Facts the chat SDK reads off a tool's output object. Absent fields stay unset
-// so an older session does not invent an exit code or a duration.
 type RunMeta = {
   summary?: ToolSummary;
   startedAt?: string;
@@ -55,7 +51,6 @@ type RunMeta = {
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-// The harness stamps started_at as epoch seconds (a float) on the wire.
 const startedAt = (value: number | undefined) =>
   typeof value === "number" ? new Date(value * 1000).toISOString() : undefined;
 
@@ -95,7 +90,6 @@ const metaOf = (output: unknown): RunMeta =>
       }
     : {};
 
-// Settle a tool card from its completion payload.
 function finish(tool: AgentToolPart, p: ToolFacts) {
   const value = p.result;
   const failed = p.status !== undefined && p.status !== "success";
@@ -105,9 +99,6 @@ function finish(tool: AgentToolPart, p: ToolFacts) {
   const meta = { ...metaOf(tool.output), ...runMeta(p) };
   tool.state = failed ? "output-error" : "output-available";
   tool.output = withMeta(rendered, meta);
-  // Bash renders through the terminal widget, which already shows the result
-  // and the exit code. Other tools have no body for a failed call, so the
-  // result stays in errorText.
   if (failed && typeof value === "string" && tool.toolName !== "bash")
     tool.errorText = value;
 }
@@ -115,9 +106,7 @@ const subagentTitle = (data: SubagentData) =>
   data.step ? `${data.label || "Subagent"} · step ${data.step}` : data.label || "Subagent";
 export type UsageData = { total_tokens: number };
 export type ContextData = { current_tokens: number; context_window: number };
-// The latest top-level `context` event: tokens in the window and its size.
 export type ContextGauge = { used: number; limit: number | null };
-// The latest top-level `usage` event. A key is set only when the payload has it.
 export type UsageBreakdown = { input?: number; output?: number; reasoning?: number };
 export type State = {
   widgets?: Record<string, { jpeg?: string; title: string; message: string; detail: string; busy: boolean; warning: boolean }>;
@@ -156,9 +145,6 @@ export function usageOf(payload: Record<string, unknown>): UsageBreakdown {
   if (reasoning !== undefined) out.reasoning = reasoning;
   return out;
 }
-// Copy-on-write editing. A frame shallow-copies only the state, rows and
-// parts it changes, so unchanged rows keep their identity (MessageRow is
-// memoized) and a frame costs O(changed parts), not a transcript deep clone.
 type Draft = WeakSet<object>;
 function own<T extends object>(d: Draft, value: T): T {
   if (d.has(value)) return value;
@@ -166,20 +152,17 @@ function own<T extends object>(d: Draft, value: T): T {
   d.add(copy);
   return copy;
 }
-// Edit a row of an already-owned rows array.
 function editRow(d: Draft, rows: Row[], index: number): Row {
   const row = own(d, rows[index]);
   row.parts = own(d, row.parts);
   rows[index] = row;
   return row;
 }
-// Edit a part of an already-edited row.
 function editPart<T extends AgentPart>(d: Draft, row: Row, index: number): T {
   const part = own(d, row.parts[index]) as T;
   row.parts[index] = part;
   return part;
 }
-// Newest match first: live frames almost always target the last row.
 function locate(
   rows: Row[],
   test: (part: AgentPart) => boolean,
@@ -189,7 +172,6 @@ function locate(
     if (p >= 0) return [r, p];
   }
 }
-// Mark streaming text and reasoning done, copying the row only if needed.
 function settle(d: Draft, rows: Row[], index: number) {
   const parts = rows[index]?.parts;
   if (!parts?.some((part) => streams(part) && part.state !== "done")) return;
@@ -204,7 +186,6 @@ const streams = (part: AgentPart) =>
 type SubagentCard = AgentDataPart & { data: SubagentData };
 const isSubagent = (part: AgentPart): part is SubagentCard =>
   part.type === "data" && part.name === "subagent";
-// The matching subagent card, copied with its own data for editing.
 function editSubagent(
   d: Draft,
   rows: Row[],
@@ -217,8 +198,6 @@ function editSubagent(
   return card;
 }
 const isTool = (part: AgentPart): part is AgentToolPart => part.type === "tool";
-// Replace a usage/context data part with the latest event payload; the SDK
-// renders it below the message.
 function show(
   d: Draft,
   row: Row,
@@ -261,8 +240,6 @@ export function reduce(state: State, frame: Frame, id: number): State {
   }
 }
 
-// `s` is owned by this frame; everything reachable from it is shared until
-// copied with own/editRow/editPart.
 function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   s.rows = own(d, s.rows);
   if (frame.event === "plugin_event") {
@@ -295,7 +272,6 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
     return s;
   }
   if (frame.event === "tool_execution_output") {
-    // Chunks carry no agent ids; parent_call_id names the spawning call.
     const call = frame.payload.parent_call_id;
     if (call) {
       const card = editSubagent(d, s.rows, (data) => data.callId === call);
@@ -319,8 +295,6 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
       const stream = frame.payload.stream === "stderr" ? "stderr" : "stdout";
       const chunks = [...(prior.chunks ?? [])];
       const last = chunks.at(-1);
-      // The terminal widget joins chunk text, so consecutive deltas on one
-      // stream merge; long outputs stay a few chunks instead of thousands.
       if (last?.stream === stream)
         chunks[chunks.length - 1] = {
           stream,
@@ -331,16 +305,11 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
     }
     return s;
   }
-  // A question blocks its own call: an approval is settled by the call's
-  // tool_execution_started (or the completed event of a denied call), an
-  // ask_user question by its call's completion. Other calls, including a
-  // subagent's, leave it open; `done` clears whatever is left.
   if (
     frame.event === "tool_execution_started" ||
     frame.event === "tool_execution_completed"
   )
     s.pending = settleQuestions(s.pending, frame.payload.tool_call_id);
-  // The header gauge follows the parent agent only; subagents have their own window.
   if (frame.event === "context" && !frame.payload.parent_id)
     s.context = contextOf(frame.payload);
   if (frame.event === "usage" && !frame.payload.parent_id)
@@ -376,7 +345,6 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
     }
     return s;
   }
-  // The protocol's run_started event carries the prompt for this turn.
   if (frame.event === "run_started") {
     settle(d, s.rows, s.rows.length - 1);
     s.widgets = undefined;
@@ -505,12 +473,10 @@ function applyEvent(d: Draft, s: State, frame: EventFrame, id: number): State {
   return s;
 }
 
-// Persisted tool_calls carry their arguments as the JSON of an object.
 const parseInput = (raw: string): ToolArguments => {
   const value: unknown = JSON.parse(raw);
   return isRecord(value) ? value : {};
 };
-// Pending questions that are not waiting on `toolCallId`.
 function settleQuestions(
   pending: State["pending"],
   toolCallId: string,
@@ -563,7 +529,6 @@ export function historical(data: SessionHistory): State {
   for (const [i, [event, payload]] of data.events.entries()) {
     if (event === "context" && !payload.parent_id) s.context = contextOf(payload);
     if (event === "usage" && !payload.parent_id) s.usage = usageOf(payload);
-    // Protocol 3 journals duration_ms, exit_code and summary with each call.
     if (event === "tool_execution_completed" && !payload.parent_id) {
       const tool = tools.get(String(payload.tool_call_id));
       if (tool) finish(tool, payload as ToolFacts);
@@ -579,7 +544,6 @@ export function historical(data: SessionHistory): State {
         reduce(s, { type: "event", event, payload } as EventFrame, -i - 1),
       );
   }
-  // Recaps are journal-only display data, anchored by transcript index.
   const completed = new Set(data.events.filter(([event]) => event === "run_completed")
     .map(([, payload]) => payload.run_id).filter(Boolean));
   for (const [event, payload] of data.events) {
@@ -598,11 +562,6 @@ export function historical(data: SessionHistory): State {
   return s;
 }
 
-// Shape a successful result for the SDK widget. Search renders the
-// protocol's search_results (else the plain text); patch keeps its status
-// sentence as `message` so the before/after inputs supply the diff; read_file
-// passes its code as `content` with its start_line; ask_user passes the
-// answer explicitly.
 function widgetOutput(
   tool: AgentToolPart,
   value: unknown,
@@ -619,22 +578,12 @@ function widgetOutput(
     return { answer: value };
   return value;
 }
-// read_file numbers every line (`numbered_text`): the line's number,
-// right-aligned to one width of at least 4, then `|`. The model pages with
-// those numbers, so the result keeps them; the widget draws its own gutter.
-// The tool records the first number per call as `summary.start_line`, so the
-// prefix of every line is known in advance: walk the lines, drop each exact
-// prefix, and stop at the first line without its own (the final newline or the
-// truncation note). With no start_line (an image read, an old session) the
-// text passes through as is.
 type ReadFileOutput = { content: string; startLine?: number };
 function readFileOutput(text: string, startLine: number | null): ReadFileOutput {
   if (startLine === null) return { content: text };
   const lines = text.split("\n");
   const prefix = (index: number, width: number) =>
     `${String(startLine + index).padStart(width)}|`;
-  // The width is that of the last number, which is at most the line count
-  // past start_line; exactly one candidate fits the first line.
   const widest = Math.max(4, String(startLine + lines.length - 1).length);
   let width = Math.max(4, String(startLine).length);
   while (width <= widest && !lines[0].startsWith(prefix(0, width))) width += 1;
@@ -647,8 +596,6 @@ function readFileOutput(text: string, startLine: number | null): ReadFileOutput 
   }
   return { content: code.join("\n"), startLine };
 }
-// Keep protocol 3 facts beside the rendered result. A string result (bash,
-// read) moves under `output` so it is not mistaken for a diff or a summary.
 function withMeta(value: unknown, meta: RunMeta) {
   const present = Object.values(meta).some((item) => item !== undefined);
   if (!present) return value;
