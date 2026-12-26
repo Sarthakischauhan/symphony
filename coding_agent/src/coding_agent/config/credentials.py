@@ -141,6 +141,17 @@ def upsert_dotenv(
     encrypt_secrets: bool = True,
 ) -> None:
     path = Path(path)
+    lock_path = path.with_name(f"{path.name}.lock")
+    with file_lock(lock_path):
+        _upsert_dotenv_locked(path, updates, encrypt_secrets=encrypt_secrets)
+
+
+def _upsert_dotenv_locked(
+    path: Path,
+    updates: Mapping[str, str],
+    *,
+    encrypt_secrets: bool = True,
+) -> None:
     remaining: dict[str, str] = {}
     for name, value in updates.items():
         if not value:
@@ -149,30 +160,28 @@ def upsert_dotenv(
             remaining[name] = encrypt_value(value, aad=_env_aad(name))
         else:
             remaining[name] = value
-    lock_path = path.with_name(f"{path.name}.lock")
-    with file_lock(lock_path):
-        lines: list[str] = []
-        if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if line.lstrip().startswith("#"):
-                    lines.append(line)
-                    continue
-                match = _ENV_ASSIGN.match(line)
-                if match and match.group("name") in remaining:
-                    lines.append(
-                        f"{match.group('prefix')}{match.group('name')}"
-                        f"{match.group('eq')}{_quote_env(remaining.pop(match.group('name')))}"
-                    )
-                else:
-                    lines.append(line)
-        else:
-            lines.extend(["# Symphony provider credentials", ""])
-        if remaining:
-            if lines and lines[-1] != "":
-                lines.append("")
-            for name, value in remaining.items():
-                lines.append(f"{name}={_quote_env(value)}")
-        atomic_write_private(path, "\n".join(lines) + "\n")
+    lines: list[str] = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith("#"):
+                lines.append(line)
+                continue
+            match = _ENV_ASSIGN.match(line)
+            if match and match.group("name") in remaining:
+                lines.append(
+                    f"{match.group('prefix')}{match.group('name')}"
+                    f"{match.group('eq')}{_quote_env(remaining.pop(match.group('name')))}"
+                )
+            else:
+                lines.append(line)
+    else:
+        lines.extend(["# Symphony provider credentials", ""])
+    if remaining:
+        if lines and lines[-1] != "":
+            lines.append("")
+        for name, value in remaining.items():
+            lines.append(f"{name}={_quote_env(value)}")
+    atomic_write_private(path, "\n".join(lines) + "\n")
 
 
 def plaintext_global_env_keys() -> list[str]:
@@ -192,15 +201,19 @@ def migrate_global_env_encryption() -> int:
     path = global_env_path()
     if not path.is_file():
         return 0
-    to_encrypt = {
-        name: value
-        for name, value in dotenv_values(path).items()
-        if name and value and is_secret_env_name(name) and not is_encrypted_value(value)
-    }
-    if not to_encrypt:
-        return 0
-    upsert_dotenv(path, to_encrypt, encrypt_secrets=True)
-    return len(to_encrypt)
+    lock_path = path.with_name(f"{path.name}.lock")
+    with file_lock(lock_path):
+        if not path.is_file():
+            return 0
+        to_encrypt = {
+            name: value
+            for name, value in dotenv_values(path).items()
+            if name and value and is_secret_env_name(name) and not is_encrypted_value(value)
+        }
+        if not to_encrypt:
+            return 0
+        _upsert_dotenv_locked(path, to_encrypt, encrypt_secrets=True)
+        return len(to_encrypt)
 
 
 def _dotenv_entries(path: Path, *, decrypt: bool) -> dict[str, str]:

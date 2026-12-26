@@ -252,3 +252,49 @@ def test_mcp_file_token_storage_encrypts_when_keychain_active(
     loaded = asyncio.run(storage.get_tokens())
     assert loaded is not None
     assert loaded.access_token == "mcp-secret-token"
+
+
+def test_mcp_file_token_storage_refuses_overwrite_when_keychain_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from coding_agent.mcp_client.auth import FileTokenStorage
+    from core_ai.secrets.crypto import SecretDecryptionError
+    from core_ai.secrets.keychain import reset_key_cache, set_keychain_backend_for_testing
+    from mcp.shared.auth import OAuthClientInformationFull
+    from mcp.shared.auth import OAuthToken as McpOAuthToken
+
+    class _ToggleKeychain:
+        name = "toggle"
+        key: bytes | None = None
+        is_available = True
+
+        def available(self) -> bool:
+            return self.is_available
+
+        def get_key(self) -> bytes | None:
+            return self.key
+
+        def set_key(self, key: bytes) -> None:
+            self.key = key
+
+    backend = _ToggleKeychain()
+    monkeypatch.setenv("SYMPHONY_CREDENTIAL_STORE", "auto")
+    set_keychain_backend_for_testing(backend)
+
+    storage = FileTokenStorage("demo", "https://mcp.example.com", root=tmp_path)
+    asyncio.run(storage.set_tokens(McpOAuthToken(access_token="keep-this-token")))
+    original_disk = storage.path.read_text(encoding="utf-8")
+
+    backend.is_available = False
+    reset_key_cache()
+    with pytest.raises(SecretDecryptionError):
+        asyncio.run(storage.set_client_info(OAuthClientInformationFull(client_id="cid")))
+    assert storage.path.read_text(encoding="utf-8") == original_disk
+
+    backend.is_available = True
+    reset_key_cache()
+    loaded = asyncio.run(storage.get_tokens())
+    assert loaded is not None
+    assert loaded.access_token == "keep-this-token"

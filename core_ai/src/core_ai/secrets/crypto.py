@@ -16,7 +16,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from core_ai.secrets.files import atomic_write_private
+from core_ai.secrets.files import atomic_write_private, file_lock
 from core_ai.secrets.keychain import get_master_key
 
 _VALUE_PREFIX = "enc:v1:"
@@ -102,17 +102,18 @@ def decrypt_json(payload: dict[str, Any], *, aad: str) -> dict[str, Any]:
 
 
 def encrypt_json_file(path: Path, *, aad: str) -> bool:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if not isinstance(raw, dict) or is_encrypted_json(raw):
-        return False
-    stored = encrypt_json(raw, aad=aad)
-    if not is_encrypted_json(stored):
-        return False
-    atomic_write_private(path, json.dumps(stored, indent=2) + "\n")
-    return True
+    with file_lock(path.with_suffix(".lock")):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(raw, dict) or is_encrypted_json(raw):
+            return False
+        stored = encrypt_json(raw, aad=aad)
+        if not is_encrypted_json(stored):
+            return False
+        atomic_write_private(path, json.dumps(stored, indent=2) + "\n")
+        return True
 
 
 def _derive_subkeys(master_key: bytes, nonce: bytes) -> tuple[bytes, bytes]:

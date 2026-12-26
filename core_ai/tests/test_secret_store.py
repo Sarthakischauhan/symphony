@@ -161,3 +161,37 @@ def test_oauth_refresh_compare_and_set_skips_double_refresh(monkeypatch: pytest.
     assert called is False
     assert load_valid_token("openai", client=client) is not None
     assert called is False
+
+
+def test_encrypt_json_file_waits_for_lock_and_preserves_concurrent_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    from core_ai.secrets.crypto import encrypt_json_file
+    from core_ai.secrets.files import file_lock
+
+    _enable_memory_keychain(monkeypatch)
+    path = token_path("openai")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"access_token": "old-plain", "refresh_token": "r1"}), encoding="utf-8")
+
+    started = threading.Event()
+    results: list[bool] = []
+
+    def run_migration() -> None:
+        started.set()
+        results.append(encrypt_json_file(path, aad="symphony:oauth:v1:openai"))
+
+    with file_lock(path.with_suffix(".lock")):
+        worker = threading.Thread(target=run_migration)
+        worker.start()
+        started.wait(timeout=2)
+        time.sleep(0.05)
+        save_token("openai", OAuthToken(access_token="fresh-rotated", refresh_token="r2"))
+
+    worker.join(timeout=5)
+    assert results == [False]
+    loaded = load_token("openai")
+    assert loaded is not None
+    assert loaded.access_token == "fresh-rotated"

@@ -56,7 +56,7 @@ class FileTokenStorage:
     def _aad(self) -> str:
         return f"{_MCP_AAD_PREFIX}{self.server}"
 
-    def _load(self) -> dict:
+    def _load(self, *, strict: bool = False) -> dict:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -66,6 +66,8 @@ class FileTokenStorage:
         try:
             data = decrypt_json(raw, aad=self._aad)
         except SecretDecryptionError:
+            if strict:
+                raise
             return {}
         if not isinstance(data, dict) or data.get("url") != self.url:
             return {}
@@ -73,7 +75,7 @@ class FileTokenStorage:
 
     def _save(self, key: str, value: dict) -> None:
         with file_lock(self.path.with_suffix(".lock")):
-            data = self._load()
+            data = self._load(strict=True)
             data["url"] = self.url
             data[key] = value
             stored = encrypt_json(data, aad=self._aad)
