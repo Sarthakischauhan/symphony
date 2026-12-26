@@ -96,6 +96,11 @@ def hermetic_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
     monkeypatch.setenv("UV_TOOL_DIR", str(home / "uv" / "tools"))
     monkeypatch.setenv("UV_TOOL_BIN_DIR", str(home / "uv" / "bin"))
     monkeypatch.setenv("SYMPHONY_NO_UPDATE_CHECK", "1")
+    monkeypatch.setenv("SYMPHONY_CREDENTIAL_STORE", "file")
+    from core_ai.secrets.keychain import reset_key_cache, set_keychain_backend_for_testing
+
+    set_keychain_backend_for_testing(None)
+    reset_key_cache()
     monkeypatch.setattr(updates, "apply_update", _refuse_update)
     return home
 

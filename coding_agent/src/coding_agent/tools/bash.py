@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, TypeAlias
 from pydantic import Field
 
 from coding_agent.config.config import BashConfig
+from coding_agent.config.credentials import scrubbed_subprocess_env
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from core_harness import EventSink, current_tool_call_id
 
@@ -140,6 +141,7 @@ class BashTool(WorkspaceTool):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self.workspace,
+                env=scrubbed_subprocess_env(),
                 start_new_session=True,
             )
         except OSError as exc:

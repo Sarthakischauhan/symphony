@@ -7,7 +7,12 @@ import httpx
 
 from core_ai.oauth.anthropic import OAUTH_BETA
 from core_ai.oauth.openai_codex import CODEX_BASE_URL, codex_request_headers
-from core_ai.oauth.store import load_token, load_valid_token, refresh_stored_token, save_token
+from core_ai.oauth.store import (
+    load_token,
+    load_valid_token,
+    refresh_and_save_token,
+    refresh_stored_token,
+)
 from core_ai.oauth.types import OAuthToken
 from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, grok_cli_request_headers
 
@@ -25,13 +30,13 @@ def refresh_oauth_credentials(provider_id: str) -> dict[str, Any] | None:
     token = load_token(provider_id)
     if token is None or not token.refresh_token:
         return None
-    try:
-        refreshed = refresh_stored_token(provider_id, token)
-    except Exception:
+    refreshed = refresh_and_save_token(
+        provider_id,
+        expected_access_token=token.access_token,
+        refresher=lambda pid, cur, client=None: refresh_stored_token(pid, cur),
+    )
+    if refreshed is None or not refreshed.access_token:
         return None
-    if not refreshed.access_token:
-        return None
-    save_token(provider_id, refreshed)
     if refreshed.access_token == token.access_token:
         return None
     runtime = _runtime_from_token(provider_id, refreshed)

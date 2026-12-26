@@ -286,24 +286,64 @@ def check_providers(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_secret_permissions(ctx: DoctorContext) -> Iterable[Finding]:
+    import json
+
     from core_ai.oauth.store import oauth_dir
+    from core_ai.secrets.crypto import encrypt_json_file, is_encrypted_json
+    from core_ai.secrets.keychain import encryption_status
 
-    from coding_agent.config.credentials import global_env_path
+    from coding_agent.config.credentials import (
+        global_env_path,
+        migrate_global_env_encryption,
+        plaintext_global_env_keys,
+    )
+    from coding_agent.mcp_client.auth import auth_dir as mcp_auth_dir
 
-    files = [global_env_path()]
-    if oauth_dir().is_dir():
-        files += sorted(oauth_dir().glob("*.json"))
+    oauth_files = sorted(oauth_dir().glob("*.json")) if oauth_dir().is_dir() else []
+    mcp_files = sorted(mcp_auth_dir().glob("*.json")) if mcp_auth_dir().is_dir() else []
+    files = [global_env_path(), *oauth_files, *mcp_files]
     loose = [path for path in files if path.is_file() and stat.S_IMODE(path.stat().st_mode) & 0o077]
-    if not loose:
+    if loose:
+        def tighten() -> str:
+            for path in loose:
+                path.chmod(0o600)
+            return f"Restricted {len(loose)} file(s) to your user (600)"
+
+        names = ", ".join(_display(path) for path in loose)
+        yield Finding("Secrets", "warn", f"other users can read {names}", fix=Fix("restrict them to you (chmod 600)", tighten))
+
+    status = encryption_status()
+    if not status.active:
+        return
+    plain_json = [
+        (path, f"{prefix}{path.stem}")
+        for prefix, group in (("symphony:oauth:v1:", oauth_files), ("symphony:mcp-auth:v1:", mcp_files))
+        for path in group
+        if _is_plaintext_json_file(path, json, is_encrypted_json)
+    ]
+    total = len(plaintext_global_env_keys()) + len(plain_json)
+    if not total:
         return
 
-    def tighten() -> str:
-        for path in loose:
-            path.chmod(0o600)
-        return f"Restricted {len(loose)} file(s) to your user (600)"
+    def encrypt_existing() -> str:
+        count = migrate_global_env_encryption()
+        count += sum(1 for path, aad in plain_json if encrypt_json_file(path, aad=aad))
+        return f"Encrypted {count} stored credential(s) using {status.backend}"
 
-    names = ", ".join(_display(path) for path in loose)
-    yield Finding("Secrets", "warn", f"other users can read {names}", fix=Fix("restrict them to you (chmod 600)", tighten))
+    yield Finding(
+        "Secrets",
+        "warn",
+        f"{total} stored credential(s) in ~/.symphony are still plaintext",
+        fix=Fix(f"encrypt them using {status.backend}", encrypt_existing),
+    )
+
+
+def _is_plaintext_json_file(path: Path, json_mod: object, is_encrypted_json: object) -> bool:
+    try:
+        raw = json_mod.loads(path.read_text(encoding="utf-8"))  # type: ignore[attr-defined]
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and not is_encrypted_json(raw)  # type: ignore[operator]
 
 
 def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
