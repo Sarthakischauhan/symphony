@@ -58,6 +58,7 @@ class VercelProvider(OpenAIProvider):
     include_stream_options = True
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
+    replays_reasoning = True
     catalog_provider = "vercel"
 
     def __init__(

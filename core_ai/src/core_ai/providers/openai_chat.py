@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Dict, List, Optional
 
 from core_ai.content import split_text_and_images, to_openai_chat_content
 from core_ai.types import Message, StreamEvent
 
 _MISSING_TOOL_OUTPUT = "No tool output was recorded for this function call."
+_REASONING_TEXT_FIELDS = {"reasoning.text": "text", "reasoning.summary": "summary"}
+
+
+def reasoning_replay_scope(base_url: str, model_name: str) -> str:
+    return hashlib.sha256(json.dumps(["chat", base_url, model_name]).encode()).hexdigest()
 
 
 def chat_payload(
@@ -19,11 +26,12 @@ def chat_payload(
     reasoning_effort: Optional[str] = None,
     cache_key: Optional[str] = None,
     cache_options: Optional[Dict[str, Any]] = None,
+    reasoning_scope: Optional[str] = None,
 ) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "model": model_name,
         "stream": True,
-        "messages": chat_messages(messages),
+        "messages": chat_messages(messages, reasoning_scope),
     }
     if include_stream_options:
         payload["stream_options"] = {"include_usage": True}
@@ -40,7 +48,10 @@ def chat_payload(
     return payload
 
 
-def chat_messages(messages: List[Message]) -> List[Dict[str, Any]]:
+def chat_messages(
+    messages: List[Message],
+    reasoning_scope: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     result_ids = _tool_result_ids(messages)
     pending_images: List[Dict[str, Any]] = []
@@ -63,6 +74,9 @@ def chat_messages(messages: List[Message]) -> List[Dict[str, Any]]:
             formatted["tool_call_id"] = message.tool_call_id
         if message.tool_calls:
             formatted["tool_calls"] = message.tool_calls
+        reasoning_details = _replayed_reasoning(message, reasoning_scope)
+        if reasoning_details:
+            formatted["reasoning_details"] = reasoning_details
         items.append(formatted)
         items.extend(_missing_chat_tool_messages(result_ids, message))
     _flush_chat_images(items, pending_images)
@@ -70,6 +84,10 @@ def chat_messages(messages: List[Message]) -> List[Dict[str, Any]]:
 
 
 class _ChatStreamParser:
+    def __init__(self, reasoning_scope: Optional[str] = None) -> None:
+        self._reasoning_scope = reasoning_scope
+        self._reasoning_details: List[Dict[str, Any]] = []
+
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
         events: List[StreamEvent] = []
         usage = data.get("usage")
@@ -81,7 +99,11 @@ class _ChatStreamParser:
         return events
 
     def finish(self) -> List[StreamEvent]:
-        return [StreamEvent(type="done", content_index=0)]
+        done = StreamEvent(type="done", content_index=0)
+        if self._reasoning_scope is None or not self._reasoning_details:
+            return [done]
+        state = {"scope": self._reasoning_scope, "reasoning_details": self._reasoning_details}
+        return [StreamEvent(type="provider_state", provider_state=state), done]
 
     @staticmethod
     def _usage_event(usage: Dict[str, Any]) -> StreamEvent:
@@ -110,6 +132,8 @@ class _ChatStreamParser:
         events: List[StreamEvent] = []
         delta = choice.get("delta", {})
         index = choice.get("index", 0)
+        for detail in delta.get("reasoning_details") or []:
+            _append_reasoning_detail(self._reasoning_details, detail)
         reasoning = delta.get("reasoning_content")
         if reasoning is None:
             reasoning = delta.get("thinking")
@@ -150,6 +174,28 @@ class _ChatStreamParser:
                 )
             )
         return events
+
+
+def _append_reasoning_detail(details: List[Dict[str, Any]], detail: Dict[str, Any]) -> None:
+    field = _REASONING_TEXT_FIELDS.get(str(detail.get("type")))
+    last = details[-1] if details else {}
+    if field is None or any(last.get(key) != detail.get(key) for key in ("type", "index")):
+        details.append(dict(detail))
+        return
+    text = (last.get(field) or "") + (detail.get(field) or "")
+    last.update({key: value for key, value in detail.items() if value is not None})
+    last[field] = text
+
+
+def _replayed_reasoning(message: Message, scope: Optional[str]) -> Optional[List[Dict[str, Any]]]:
+    state = message.provider_state or {}
+    if (
+        scope is None
+        or state.get("scope") != scope
+        or state.get("assistant_signature") != message.assistant_signature()
+    ):
+        return None
+    return state.get("reasoning_details")
 
 
 def _flush_chat_images(
