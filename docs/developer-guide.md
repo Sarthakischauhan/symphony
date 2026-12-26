@@ -74,6 +74,10 @@ A provider is registered when its credentials are available; local providers are
 
 Codex requests use stateless Responses calls. Symphony saves complete provider output items (including encrypted reasoning and assistant phases) alongside the canonical assistant message. The next request replays those items in the original order only if its account, model, reasoning effort, instructions, tool schemas, preceding input, and assistant content still match. When history changes or state is missing, the adapter falls back to canonical messages. Continuation data is opaque, stays in the local session archive, and is not sent to other providers or the learning extractor.
 
+### Reasoning through model gateways
+
+Vercel AI Gateway and OpenRouter return a turn's reasoning as `reasoning_details`. Symphony saves it with the assistant message and sends it back on later requests to the same gateway and model, because some models reason again from the start, or reject the request, without it. It is left out if the model or the assistant message changed. Like Codex continuation data, it stays in the local session archive.
+
 ### Public building blocks
 
 - `ModelRegistry` selects a provider from `provider:model` identifiers.
