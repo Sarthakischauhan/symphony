@@ -10,6 +10,7 @@
 - Quitting while a run that Symphony started by itself was active could hang the terminal app. It now exits.
 - Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
 - Gemini's `minimal` effort level can now be selected.
+- Models behind Vercel AI Gateway and OpenRouter now receive the reasoning effort a caller sets, and their reasoning text is streamed. Both were dropped. With no effort set, the model's own default still applies.
 - Claude models now receive the reasoning effort you choose. It was accepted by `/effort` and Symphony Web but never sent. A request with an effort allows 64,000 output tokens instead of 8,192, because thinking counts toward that limit.
 - A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
 

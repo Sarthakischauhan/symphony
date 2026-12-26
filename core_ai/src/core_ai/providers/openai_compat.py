@@ -11,3 +11,7 @@ def openai_compat_base_url(value: str, *, default: str = "") -> str:
     if raw.endswith("/v1"):
         return raw
     return f"{raw}/v1"
+
+
+def gateway_effort(requested: str | None) -> str | None:
+    return "none" if requested == "off" else requested

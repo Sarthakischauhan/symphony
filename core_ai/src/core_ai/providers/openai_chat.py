@@ -113,6 +113,8 @@ class _ChatStreamParser:
         reasoning = delta.get("reasoning_content")
         if reasoning is None:
             reasoning = delta.get("thinking")
+        if reasoning is None:
+            reasoning = delta.get("reasoning")
         if reasoning is not None:
             events.append(
                 StreamEvent(type="reasoning_delta", content_index=index, delta=reasoning)
