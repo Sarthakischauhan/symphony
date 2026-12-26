@@ -116,8 +116,10 @@ class TranscriptSurface:
         return tool
 
     def _show_tool(self, tool: ToolCallWidget) -> None:
+        from coding_agent.tui.widgets.call import LIVE_STATUSES
+
         if tool.keep_in_transcript and not (
-            self._process is not None and self._process.completed and tool.status in {"done", "failed"}
+            self._process is not None and self._process.completed and tool.status not in LIVE_STATUSES
         ):
             if tool.parent is None and not self.query_one("#transcript", TranscriptScroll).reveal(tool):
                 self._mount_process_item(tool)
@@ -228,7 +230,17 @@ class TranscriptSurface:
     def finish_process(
         self, title: str, *, collapse: bool = True, verb: str = "", duration: str = ""
     ) -> None:
+        from coding_agent.tui.widgets.call import LIVE_STATUSES
+
         self._close_tool_group()
+        for call_id, tool in list(self._tools.items()):
+            if tool.keep_in_transcript or tool.status not in LIVE_STATUSES:
+                continue
+            tool.cancel()
+            group = self._tool_groups.get(call_id)
+            if group is not None and call_id in group.call_ids:
+                group.update_call(tool.snapshot())
+            del self._tools[call_id]
         if self._process is not None:
             self._process.complete(title, collapse=collapse, verb=verb, duration=duration)
             summary = self._process.completed_summary
@@ -237,7 +249,7 @@ class TranscriptSurface:
                 for call_id in summary.call_ids:
                     self._tool_groups[call_id] = summary
                     tool = self._tools.get(call_id)
-                    if tool is not None and tool not in retained and tool.status in {"done", "failed"}:
+                    if tool is not None and tool not in retained and tool.status not in LIVE_STATUSES:
                         del self._tools[call_id]
 
     def mount_transcript(self, widget: Widget) -> None:
