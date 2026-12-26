@@ -10,7 +10,7 @@ from coding_agent.commands.catalog import effort_label, effort_options_for_model
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.tui import commands as tui_commands
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.chrome import ComposerOverlay, TopBar
+from coding_agent.tui.chrome import ComposerOverlay, TopBar, cache_hit_percent
 from coding_agent.tui.commands import reload_project, resume_session
 from coding_agent.tui.screens.effort import EffortPickerScreen, EffortSlider
 from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
@@ -185,6 +185,25 @@ def test_effort_can_change_while_a_run_is_active(run_app) -> None:
         assert effort(app) == "high"
         assert "applies from the next model call" in app.query_one(ComposerOverlay).title
         app._busy = False
+
+    run_app(body)
+
+
+def test_switching_models_clears_cache_until_selected_model_reports_usage(run_app) -> None:
+    async def body(app: CodingAgentApp, pilot: Pilot) -> None:
+        state = app._ui_state
+        state.record_cache({"model_id": MODEL, "prompt_tokens": 100, "cache_read_tokens": 75})
+        assert cache_hit_percent(state.metrics) == 75
+        await app._run_slash_command(f"/model {MODEL}")
+        assert cache_hit_percent(state.metrics) == 75
+        await app._run_slash_command(f"/model {NARROW_MODEL}")
+        assert cache_hit_percent(state.metrics) is None
+        state.record_cache({"model_id": MODEL, "prompt_tokens": 100, "cache_read_tokens": 75})
+        assert cache_hit_percent(state.metrics) is None
+        state.record_cache({"model_id": NARROW_MODEL, "prompt_tokens": 100, "cache_read_tokens": 0})
+        assert cache_hit_percent(state.metrics) == 0
+        await app._run_slash_command(f"/model {MODEL}")
+        assert cache_hit_percent(state.metrics) is None
 
     run_app(body)
 

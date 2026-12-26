@@ -58,13 +58,19 @@ class UiRunState:
     metrics: RunMetrics = field(default_factory=RunMetrics)
     detail: str = ""
 
+    def set_model(self, model_id: str) -> None:
+        if model_id != self.model_id:
+            self.metrics.cache_read_tokens = 0
+            self.metrics.cacheable_tokens = 0
+            self.model_id = model_id
+
     def reset_for_run(self, *, model_id: str = "") -> None:
         # Context usage describes the active session, not just the next turn.
         # Preserve it while clearing per-run token accounting so the footer
         # does not briefly fall back to an empty/unknown state.
+        self.set_model(model_id or self.model_id)
         context = self.metrics
         self.phase = "thinking"
-        self.model_id = model_id or self.model_id
         self.turn = None
         self.stream_text = ""
         self.reasoning_text = ""
@@ -138,6 +144,9 @@ class UiRunState:
                 m.session_cost = sum(costs.values())
 
     def record_cache(self, payload: Mapping[str, object]) -> None:
+        model = payload.get("model_id")
+        if isinstance(model, str) and model and model != self.model_id:
+            return
         read = payload.get("cache_read_tokens")
         if not isinstance(read, int):
             return

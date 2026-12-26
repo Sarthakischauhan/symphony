@@ -141,7 +141,7 @@ def select_model(app: CodingAgentApp, argument: str) -> None:
     if agent.learning_loop is not None:
         agent.learning_loop.model_id = selected.id
     app.model_id = selected.id
-    app._ui_state.model_id = selected.id
+    app._ui_state.set_model(selected.id)
     app._ui_state.set_context_limit(agent.harness.state.context_limit(selected.id))
     app._set_status("")
     reset = " · effort reset to default" if dropped and model_supports_effort(selected.id) else ""
@@ -274,7 +274,7 @@ async def reload_project(app: CodingAgentApp) -> None:
             previous_agent.learning_loop.cancel()
 
         model_id = reloaded_agent.harness.model_id
-        app._ui_state.model_id = model_id
+        app._ui_state.set_model(model_id)
         context_limit = reloaded_agent.harness.state.context_limit(model_id)
         app._ui_state.set_context_limit(context_limit)
         app._set_status("")
@@ -306,7 +306,7 @@ async def start_new_session(app: CodingAgentApp) -> None:
     store = agent.session_store
     if store is not None:
         store.remember_workspace(session_id, app.workspace)
-    app._ui_state.model_id = agent.harness.model_id
+    app._ui_state.set_model(agent.harness.model_id)
     app.reset_session_chrome(
         SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
     )
@@ -347,7 +347,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     app.session_id = session_id
     agent.bind_session(session_id)
     restore_effort(agent, agent.harness.reasoning_effort)
-    app._ui_state.model_id = agent.harness.model_id
+    app._ui_state.set_model(agent.harness.model_id)
     app.clear_transcript(TranscriptSkeleton())
     app.load_session_history()
     app.query_one("#prompt").focus()
