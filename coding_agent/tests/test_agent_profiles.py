@@ -6,6 +6,8 @@ from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.tools.mcp_tool import McpTool
 from core_ai.registry import ModelRegistry
 
+from core_harness import Tool
+
 
 def test_profile_precedence_and_validation(tmp_path, monkeypatch):
     home = tmp_path / "home"
@@ -118,6 +120,32 @@ def test_mcp_reload_registers_and_respects_profile(tmp_path: Path, monkeypatch):
     asyncio.run(explicit_reload())
     assert "mcp" not in explicit.harness.tools
     explicit.dispose_user_addons()
+
+    supplied = McpTool(tmp_path, manager=explicit.mcp)
+    restored = CodingAgent(
+        registry=ModelRegistry(), model_id="test:model", workspace=tmp_path, tools=[supplied],
+    )
+
+    async def remove_and_restore():
+        config.write_text('{"mcp": {"enabled": false, "servers": {"local": {"command": "server"}}}}')
+        assert "disabled" in await restored.reload_mcp()
+        assert "mcp" not in restored.harness.tools
+        config.write_text('{"mcp": {"servers": {"local": {"command": "server"}}}}')
+        await restored.reload_mcp()
+
+    asyncio.run(remove_and_restore())
+    assert isinstance(restored.harness.tools["mcp"], McpTool)
+    restored.dispose_user_addons()
+
+    config.write_text('{"mcp": {"servers": {}}}')
+    conflicted = CodingAgent(registry=ModelRegistry(), model_id="test:model", workspace=tmp_path)
+    owned = Tool(lambda: "addon", name="mcp")
+    conflicted.harness.tools["mcp"] = owned
+    conflicted.tools.append(owned)
+    config.write_text('{"mcp": {"servers": {"local": {"command": "server"}}}}')
+    asyncio.run(conflicted.reload_mcp())
+    assert isinstance(conflicted.harness.tools["mcp"], McpTool)
+    conflicted.dispose_user_addons()
 
     gateway = McpTool(tmp_path, manager=explicit.mcp, config=explicit.mcp.config.model_copy(update={"max_output_chars": 10}))
     configured = CodingAgent(

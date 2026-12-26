@@ -94,6 +94,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         profile: Optional[AgentProfile] = None,
     ) -> None:
         self._explicit_tools = tools is not None
+        self._explicit_mcp = any(isinstance(tool, McpTool) for tool in tools or ())
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         loaded = None if config is None else resolve_coding_agent_config(config)
@@ -193,7 +194,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
                 tool.owner = self.harness
         self.bash_jobs.bind(self.harness)
         self.user_addons = UserAddonRuntime(
-            builtin_tool_names=tuple(self.harness.tools),
+            builtin_tool_names={*self.harness.tools, "mcp"},
             reserved_names=tuple(addon.name for addon in self.harness.addons),
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
@@ -257,7 +258,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
 
     def _sync_mcp_tool(self) -> None:
         profile_allows = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
-        explicit_allows = not self._explicit_tools or any(isinstance(tool, McpTool) for tool in self.tools)
+        explicit_allows = not self._explicit_tools or self._explicit_mcp
         allowed = profile_allows and explicit_allows
         current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
         if not allowed or not self.mcp.enabled:
@@ -266,6 +267,10 @@ class CodingAgent(SessionRuntime, ChildThreads):
                 self.tools[:] = [tool for tool in self.tools if tool is not current]
             return
         if current is None:
+            existing = self.harness.tools.get("mcp")
+            if existing is not None:
+                self.harness.tools.pop("mcp", None)
+                self.tools[:] = [tool for tool in self.tools if tool is not existing]
             current = McpTool(self.workspace, manager=self.mcp)
             self.harness.register_tool(current)
             self.tools.append(current)
