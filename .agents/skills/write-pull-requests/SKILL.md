@@ -9,6 +9,8 @@ Use this skill when creating a pull request or writing or revising its descripti
 
 ## Plan and gather evidence
 
+- Always check that the PR has no merge conflicts with its base branch.
+
 1. Identify the base branch and inspect the full PR diff, commit history, and relevant code. Include staged and unstaged changes only when they are actually intended for the PR. Do not describe unrelated local work.
 2. Identify the problem, affected users or systems, and the observable change. Find the motivation in the issue, request, or code; do not invent one.
 3. Trace the important implementation and design decisions, including compatibility, migrations, operational impact, and trade-offs where relevant. Link the issue and relevant code or documentation when useful.

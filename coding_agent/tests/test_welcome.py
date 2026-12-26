@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from coding_agent.tui.chrome import SessionChrome
+from coding_agent.tui.events import UiRunState
 from coding_agent.tui.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
 from textual.app import App, ComposeResult
 
@@ -124,6 +126,7 @@ def test_dashboard_art_still_replaces_the_logo(tmp_path: Path) -> None:
 class _Harness:
     model_id = "openai:test"
     reasoning_effort: str | None = None
+    state = SimpleNamespace(context_limit=lambda _model: 100_000)
 
     def __init__(self) -> None:
         self.shut_down = False
@@ -154,7 +157,7 @@ class _App:
         self._busy = busy
         self.workspace = workspace
         self.session_id = "current"
-        self._ui_state = SimpleNamespace(model_id="")
+        self._ui_state = UiRunState()
         self.notices: list[tuple[str, str]] = []
         self.calls: list[str] = []
         self.prompt = SimpleNamespace(focus=lambda: self.calls.append("focus"))
@@ -166,6 +169,10 @@ class _App:
         if self.refuse:
             raise RuntimeError("owned elsewhere")
         self.claimed.append(session_id)
+
+    def reset_session_chrome(self, session: SessionChrome) -> None:
+        self._ui_state.restore_session(tokens_used=session.tokens_used, context_limit=session.context_limit, costs=session.costs)
+        self.calls.append("reset_chrome")
 
     def clear_transcript(self, placeholder: object) -> None:
         self.calls.append(f"clear:{type(placeholder).__name__}")
@@ -182,12 +189,17 @@ def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
     from coding_agent.tui.commands import resume_session
 
     app = _App(tmp_path)
+    app._ui_state.set_model("openai:test")
+    app._ui_state.record_cache({"model_id": "openai:test", "prompt_tokens": 100, "cache_read_tokens": 75})
     asyncio.run(resume_session(app, "older"))
 
+    assert app._ui_state.metrics.cacheable_tokens == 0
+    assert app._ui_state.metrics.cache_read_tokens == 0
     assert app.claimed == ["older"]
     assert app._agent.harness.shut_down
     assert app.session_id == app._agent.session_id == "older"
-    assert app.calls == ["clear:TranscriptSkeleton", "history:older", "focus"]
+    assert app._ui_state.model_id == "openai:test"
+    assert app.calls == ["reset_chrome", "clear:TranscriptSkeleton", "history:older", "focus"]
     assert app.notices == []
 
 

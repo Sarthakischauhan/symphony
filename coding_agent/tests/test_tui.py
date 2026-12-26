@@ -508,6 +508,10 @@ def test_usage_event_updates_footer_cache_rate_live() -> None:
     assert "65% context" in narrow
     assert "75% cache" in narrow
     assert narrow.endswith("$0.00")
+    state.set_model("openai:other")
+    assert "cache" not in _render_plain(render_footer(state, hint="esc cancel"), width=120)
+    state.record_cache({"model_id": "openai:other", "prompt_tokens": 4_000, "cache_read_tokens": 0})
+    assert "0% cache" in _render_plain(render_footer(state, hint="esc cancel"), width=120)
 
 
 def test_footer_separates_usage_from_hint_with_long_workspace() -> None:
