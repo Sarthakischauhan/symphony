@@ -484,3 +484,33 @@ def test_a_message_sent_as_a_fork_begins_moves_to_the_fork(running) -> None:
         await _wait_for(pilot, lambda: _queued(app) == ["typed early"])
 
     running(scenario)
+
+
+def test_quitting_while_history_loads_is_clean(running, monkeypatch: pytest.MonkeyPatch) -> None:
+    released = asyncio.Event()
+
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+        store = app._agent.persistence
+        load_resume, reading = store.load_resume, asyncio.Event()
+
+        async def slow(**kwargs):
+            loaded = await load_resume(**kwargs)
+            reading.set()
+            await released.wait()
+            return loaded
+
+        close_all = app._close_all
+
+        async def closing() -> None:
+            await close_all()
+            released.set()
+            await asyncio.sleep(0.05)
+
+        monkeypatch.setattr(store, "load_resume", slow)
+        monkeypatch.setattr(app, "_close_all", closing)
+        app.load_session_history()
+        await reading.wait()
+
+    running(scenario)

@@ -946,6 +946,7 @@ def test_history_loader_returns_every_row_without_mounting() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -990,6 +991,7 @@ def test_uncollected_foreground_bash_stays_mountable() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1030,6 +1032,7 @@ def test_history_hides_compaction_summary() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1087,6 +1090,7 @@ def test_history_uses_compacted_projection_for_context_metrics() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             self.metrics = (session.tokens_used, session.context_limit)
@@ -1144,6 +1148,7 @@ def test_history_resume_folds_tools_into_explored() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1227,6 +1232,7 @@ def test_history_resume_splits_explored_on_interleaved_assistant_text() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1358,6 +1364,7 @@ def test_history_resume_honours_collected_mid_run_events() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1468,6 +1475,7 @@ def test_history_resume_uses_persisted_protocol_arguments() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1535,6 +1543,7 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass

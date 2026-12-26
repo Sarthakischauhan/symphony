@@ -89,6 +89,8 @@ class TurnSurface:
         from coding_agent.tui.history import load_session_history
 
         rows = await load_session_history(self._agent, self)
+        if rows is None:
+            return
         resumed = Notice(f"Resumed session · {self._agent.session_id}")
         await self.query_one("#transcript", TranscriptScroll).restore([*rows, resumed])
         await self.restore_subagents()
