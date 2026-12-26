@@ -1563,7 +1563,6 @@ name = "symphony-core"
 version = "0.0.13"
 source = { editable = "core_ai" }
 dependencies = [
-    { name = "cryptography" },
     { name = "dotenv" },
     { name = "httpcore" },
     { name = "httpx" },
@@ -1579,7 +1578,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=42.0" },
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "httpcore", specifier = ">=1.0.9,<1.1" },
     { name = "httpx", specifier = ">=0.28.1" },
