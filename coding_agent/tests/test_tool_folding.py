@@ -340,6 +340,8 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
 def test_cancelling_a_run_stops_all_running_widget_animations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from coding_agent.tui.widgets.image import GenerateImageWidget
+
     app = _app(monkeypatch, tmp_path)
 
     async def run() -> None:
@@ -359,6 +361,9 @@ def test_cancelling_a_run_stops_all_running_widget_animations(
             app.update_tool("b1", arguments={"command": "sleep 10"}, status="running")
             app.append_tool_output("b1", "still working\n")
 
+            app.add_tool("img1", "generate_image")
+            app.update_tool("img1", arguments={"path": "out.png", "prompt": "a cat"}, status="running")
+
             app.add_tool("r1", "read_file")
             app.update_tool(
                 "r1",
@@ -376,20 +381,38 @@ def test_cancelling_a_run_stops_all_running_widget_animations(
             assert bash_card.status == "running"
             assert bash_card._tail.display
 
+            image_card = app.query_one(GenerateImageWidget)
+            assert image_card.status == "running"
+            assert image_card.collapsed
+
             app._presenter.handle("run_cancelled", {"reason": "user_cancel"})
             await pilot.pause()
 
             for group in groups:
                 assert not group.running
                 assert group._shimmer_timer is None
-                assert all(call.status == "failed" for call in group.calls)
+                assert all(call.status == "cancelled" for call in group.calls)
+                assert not group.has_class("has-failures")
                 rendered = group.render()
+                assert "failed" not in rendered.plain
                 assert str(rendered.spans[0].style) == "bold #8ab4cf"
 
-            assert bash_card.status == "failed"
+            assert bash_card.status == "cancelled"
+            assert bash_card.has_class("status-cancelled")
+            assert not bash_card.has_class("status-failed")
             assert not bash_card._tail.display
+
+            assert image_card.status == "cancelled"
+            assert image_card.collapsed
+            assert not image_card.open_preview()
+
             assert "s1" not in app._tools
             assert "r1" not in app._tools
+
+            bash_card.open_detail()
+            await pilot.pause()
+            assert isinstance(app.screen, ToolCallModal)
+            assert str(app.screen.query_one("#content-title").render()).startswith(" CANCELLED   Bash")
 
     asyncio.run(run())
 
@@ -406,6 +429,8 @@ def test_completed_run_settles_orphaned_live_calls_before_folding(
             app._presenter.handle("run_started", {"run_id": "r-complete"})
             app.add_tool("r1", "read_file")
             app.update_tool("r1", arguments={"path": "README.md"}, status="running")
+            app.add_tool("b1", "bash")
+            app.update_tool("b1", arguments={"command": "sleep 5"}, status="running")
             await pilot.pause()
 
             app._presenter.handle("run_completed", {"output_text": "Done."})
@@ -414,6 +439,10 @@ def test_completed_run_settles_orphaned_live_calls_before_folding(
             summary = app.query_one(CompletedRunSummary)
             assert not summary.running
             assert summary._shimmer_timer is None
-            assert all(call.status == "failed" for call in summary.calls)
+            assert summary.call_ids == ["r1", "b1"]
+            assert all(call.status == "cancelled" for call in summary.calls)
+            assert not summary.has_class("has-failures")
+            assert "r1" not in app._tools
+            assert "b1" not in app._tools
 
     asyncio.run(run())

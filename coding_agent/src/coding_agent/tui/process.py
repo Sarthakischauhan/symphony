@@ -302,7 +302,6 @@ class RunProcess(Container):
             LIVE_STATUSES,
             ToolCallSummary,
             ToolCallWidget,
-            ToolOutcome,
         )
 
         folds: list[RunFold] = []
@@ -313,7 +312,7 @@ class RunProcess(Container):
                 if isinstance(item, SubagentWidget) and item.record is not None:
                     continue
                 if item.status in LIVE_STATUSES:
-                    item.set_result("", ToolOutcome(status="cancelled"))
+                    item.cancel()
             elif isinstance(item, RunFold):
                 folds.append(item)
         for fold in folds:

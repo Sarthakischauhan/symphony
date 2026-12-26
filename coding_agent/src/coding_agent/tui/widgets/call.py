@@ -105,7 +105,7 @@ class ToolCallSnapshot:
         )
 
     def as_text(self) -> str:
-        marker = "×" if self.status == "failed" else "✓"
+        marker = "×" if self.status == "failed" else "–" if self.status == "cancelled" else "✓"
         line = f"{marker}  {self.label}"
         if self.detail:
             line = f"{line}  {self.detail}"
@@ -385,7 +385,7 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._shimmer_step = (self._shimmer_step + 1) % len(SHIMMER_COLORS)
         self.refresh()
 
-    def settle_running(self, *, status: str = "failed") -> None:
+    def settle_running(self, *, status: str = "cancelled") -> None:
         changed = False
         for index, call in enumerate(self.calls):
             if call.status not in LIVE_STATUSES:
@@ -720,6 +720,15 @@ class ToolCallWidget(Collapsible):
         else:
             self.status = "failed" if str(result).startswith("error:") else "done"
         self.result = str(result or "")
+        self._body_dirty = True
+        self.refresh_content()
+
+    def cancel(self) -> None:
+        if self.status not in LIVE_STATUSES:
+            return
+        if self._duration is None:
+            self._duration = max(0.0, monotonic() - self._started_at)
+        self.status = "cancelled"
         self._body_dirty = True
         self.refresh_content()
 
