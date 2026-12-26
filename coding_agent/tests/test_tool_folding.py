@@ -15,9 +15,11 @@ import pytest
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.process import RunFold
 from coding_agent.tui.tools import VISIBLE_ROWS, ToolCallRecord
+from coding_agent.tui.transcript import Notice, split_notice
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import (
     CompletedRunSummary,
+    NoticeSnapshot,
     ToolCallSummary,
     ToolCallWidget,
     snapshot_from_call,
@@ -333,6 +335,101 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
                 assert string_colour_in(card)
             finally:
                 app.show_theme(None)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_label", "expected_detail", "glyph"),
+    [
+        ("Approvals · always allow", "Approvals", "always allow", "◈"),
+        (
+            "Background job j1 exited 0 · continuing automatically",
+            "Background job",
+            "j1 exited 0 · continuing automatically",
+            "↻",
+        ),
+        (
+            "Subagent Explorer completed · Ctrl+G to inspect",
+            "Subagent",
+            "Explorer completed · Ctrl+G to inspect",
+            "↳",
+        ),
+        ("MCP · linear connected · 3 tools", "MCP", "linear connected · 3 tools", "◇"),
+        ("auto-approved bash · always allow", "Approved", "bash · always allow", "✓"),
+        ("Plain status line", "", "Plain status line", "·"),
+    ],
+)
+def test_notice_renders_category_glyph_tag_and_detail(
+    text: str, expected_label: str, expected_detail: str, glyph: str
+) -> None:
+    assert split_notice(text) == (expected_label, expected_detail)
+    notice = Notice(text)
+    rendered = Notice._format_notice(text, "info")
+    assert notice.message_text == text
+    assert notice.archive_text() == text
+    assert rendered.plain.startswith(glyph)
+    if expected_label:
+        assert expected_label in rendered.plain
+        assert expected_detail in rendered.plain
+
+
+def test_run_notices_fold_into_completed_run_summary_while_errors_remain(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = _app(monkeypatch, tmp_path)
+
+    async def run() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert app._presenter is not None
+            app._busy = True
+            app._presenter.handle("run_started", {"run_id": "r-notices"})
+            _read(app, "r1", "src/app.py")
+            app._presenter.handle("config_changed", {"approvals": {"mode": "always_allow"}})
+            app._presenter.handle(
+                "inbox_item_received",
+                {
+                    "kind": "job",
+                    "source_id": "job-42",
+                    "wake": True,
+                    "durable": True,
+                    "payload": {"status": "exit", "exit_code": 0},
+                },
+            )
+            app.add_notice("Subagent Explorer completed · Ctrl+G to inspect")
+            app.add_notice("MCP · linear connected · 3 tools")
+            app.add_notice("MCP · gh failed: HTTP 500", "warning")
+            app.add_notice("Inbox claim failed · schema mismatch", "error")
+            await pilot.pause()
+
+            assert app._process is not None
+            assert len(list(app._process.query(Notice))) == 6
+
+            app._presenter.handle("run_completed", {"output_text": "All done."})
+            await pilot.pause()
+
+            remaining = [notice.message_text for notice in app._process.query(Notice)]
+            assert remaining == ["Inbox claim failed · schema mismatch"]
+
+            summary = app.query_one(CompletedRunSummary)
+            notice_entries = [entry for entry in summary.entries if isinstance(entry, NoticeSnapshot)]
+            assert [entry.text for entry in notice_entries] == [
+                "Approvals · always allow",
+                "Background job job-42 exited 0 · continuing automatically",
+                "Subagent Explorer completed · Ctrl+G to inspect",
+                "MCP · linear connected · 3 tools",
+                "MCP · gh failed: HTTP 500",
+            ]
+
+            summary.toggle()
+            await pilot.pause()
+            expanded = summary.render().plain
+            assert "Approvals always allow" in expanded
+            assert "Background job job-42 exited 0 · continuing automatically" in expanded
+            assert "Subagent Explorer completed · Ctrl+G to inspect" in expanded
+            assert "MCP linear connected · 3 tools" in expanded
+            assert "MCP gh failed: HTTP 500" in expanded
 
     asyncio.run(run())
 

@@ -336,6 +336,7 @@ class RunProcess(Container):
         from coding_agent.tui.widgets.bash import BashToolWidget
         from coding_agent.tui.widgets.call import (
             CompletedRunSummary,
+            NoticeSnapshot,
             ThoughtSnapshot,
             ToolCallSummary,
             ToolCallWidget,
@@ -360,6 +361,8 @@ class RunProcess(Container):
                 or isinstance(item, BashToolWidget) and item.arguments.get("background")
             ):
                 snapshots.append(item.snapshot())
+            elif isinstance(item, Notice) and item.foldable:
+                snapshots.append(NoticeSnapshot(item.message_text, tone=item.tone))
             elif isinstance(item, RunFold):
                 pass
             elif not (isinstance(item, AssistantMessage) and item is not final_assistant):

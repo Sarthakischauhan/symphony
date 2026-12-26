@@ -17,6 +17,7 @@ from coding_agent.tui.tools import choose_completion_verb
 from coding_agent.tui.transcript import LazyRow, Notice, RunSummary, UserMessage
 from coding_agent.tui.widgets.call import (
     CompletedRunSummary,
+    NoticeSnapshot,
     ThoughtSnapshot,
     ToolCallSnapshot,
     ToolCallSummary,
@@ -453,7 +454,7 @@ def _fold_collected_run(
 ) -> list[Any]:
     from coding_agent.tui.transcript import AssistantMessage
 
-    entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
+    entries: list[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] = []
     assistants: list[Any] = []
     cards: list[Any] = []
     for item in items:
@@ -462,6 +463,12 @@ def _fold_collected_run(
             assistants.append(item)
         elif kind is ToolCallSummary:
             entries.extend(item.args[0])
+        elif kind is Notice and item.args:
+            tone = str(item.args[1]) if len(item.args) > 1 else str(item.kwargs.get("tone") or "info")
+            if tone != "error":
+                entries.append(NoticeSnapshot(str(item.args[0]), tone=tone))
+            else:
+                cards.append(item)
         elif isinstance(item, ToolCallSnapshot):
             entries.append(item)
         elif _folds_on_completion(item):

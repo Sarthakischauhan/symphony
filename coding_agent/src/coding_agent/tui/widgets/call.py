@@ -38,7 +38,7 @@ from coding_agent.tui.tools import (
     tool_header_text,
     tool_label,
 )
-from coding_agent.tui.transcript import clip_text, compact_json, return_composer_focus
+from coding_agent.tui.transcript import clip_text, compact_json, return_composer_focus, split_notice
 
 LIVE_STATUSES = frozenset({"preparing", "running"})
 
@@ -79,6 +79,12 @@ HOVER_STYLE = Style(bgcolor="#262626")
 class ThoughtSnapshot:
     title: str
     content: str = ""
+
+
+@dataclass(frozen=True)
+class NoticeSnapshot:
+    text: str
+    tone: str = "info"
 
 
 @dataclass(frozen=True)
@@ -212,12 +218,12 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
 
     def __init__(
         self,
-        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot] | None = None,
+        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] | None = None,
         *,
         expanded: bool = False,
     ) -> None:
         self.calls: list[ToolCallSnapshot] = []
-        self.entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
+        self.entries: list[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] = []
         self.is_expanded = expanded
         self.user_expanded = False
         self._hover: int | None = None
@@ -231,6 +237,8 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
             if isinstance(call, ThoughtSnapshot):
                 self.entries.append(call)
                 self._thoughts += 1
+            elif isinstance(call, NoticeSnapshot):
+                self.entries.append(call)
             elif call.call_id not in seen:
                 seen.add(call.call_id)
                 self.calls.append(call)
@@ -325,6 +333,17 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
                 append_nested_row(text, styles, guide, "done", title, "")
                 if entry.content:
                     append_continuation(text, styles, continuation, entry.content)
+                continue
+            if isinstance(entry, NoticeSnapshot):
+                label, detail = split_notice(entry.text)
+                status = (
+                    "failed"
+                    if entry.tone == "error"
+                    else "running"
+                    if entry.tone == "warning"
+                    else "done"
+                )
+                append_nested_row(text, styles, guide, status, label or entry.text, detail)
                 continue
             opens = entry.record is not None
             row = Style(meta={ROW_META: index}) if opens else None
@@ -478,16 +497,21 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         return "\n\n".join(call.as_text() for call in self.calls)
 
     def archive_text(self) -> str:
-        return "\n".join(
-            entry.title if isinstance(entry, ThoughtSnapshot) else entry.label
-            for entry in self.entries
-        )
+        lines: list[str] = []
+        for entry in self.entries:
+            if isinstance(entry, ThoughtSnapshot):
+                lines.append(entry.title)
+            elif isinstance(entry, NoticeSnapshot):
+                lines.append(entry.text)
+            else:
+                lines.append(entry.label)
+        return "\n".join(lines)
 
 
 class CompletedRunSummary(ToolCallSummary):
     def __init__(
         self,
-        calls: Sequence[ToolCallSnapshot] | None = None,
+        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] | None = None,
         *,
         verb: str = "",
         duration: str = "",
