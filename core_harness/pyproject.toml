@@ -1,6 +1,6 @@
 [project]
 name = "symphony-harness"
-version = "0.0.18"
+version = "0.0.19"
 description = "Symphony Harness: an async Python agent runtime with tool calling, subagents, context compaction and typed streaming events"
 keywords = ["agent harness", "AI agents", "tool calling", "subagents", "asyncio"]
 readme = "README.md"
@@ -11,7 +11,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "symphony-core>=0.0.13",
+    "symphony-core>=0.0.14",
     "pydantic>=2.0.0",
 ]
 
