@@ -28,8 +28,6 @@ SESSION_CLASSES = {
     "vercel": VercelVoiceSession,
     "sarvam": SarvamVoiceSession,
 }
-# The session configuration frame each WebSocket client sends first (Live sends ``setup``).
-# Sarvam configures in the URL query, so its first frame is the audio the test sends.
 FIRST_FRAME_TYPES = {"grok": "session.update", "openai": "session.update", "vercel": "session-update"}
 
 
@@ -56,7 +54,6 @@ def _expected_path(model: VoiceModelSpec) -> str:
 
 
 def _opened_model(model: VoiceModelSpec, first: dict[str, Any]) -> str:
-    """The model id the client's first frame configures (Live names it in ``setup``)."""
     if model.provider == "gemini":
         return first["setup"]["model"].removeprefix("models/")
     return model.id
@@ -90,7 +87,6 @@ def test_catalog_entry_opens_on_its_provider_client(model: VoiceModelSpec, monke
         async with serve(handler, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
             if model.provider == "sarvam":
-                # Realtime STT: no voice, and the model's own input format.
                 config = VoiceConfig(voice="", audio=model.audio_input[0])
             else:
                 config = VoiceConfig(voice=model.voices[0].id)

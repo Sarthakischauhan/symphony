@@ -5,7 +5,6 @@ if (location.hash) {
   sessionStorage.setItem("symphony-token", token);
   history.replaceState(null, "", location.pathname);
 }
-// FastAPI's `detail`: a message, or a list of validation errors.
 function reason(value: unknown): string | null {
   if (!value || typeof value !== "object" || !("detail" in value)) return null;
   const { detail } = value;
@@ -28,7 +27,6 @@ export async function api<T>(path: string, data?: object): Promise<T> {
     },
     body: data ? JSON.stringify(data) : undefined,
   });
-  // An answer is accepted with 204 and no body.
   const value: unknown = r.status === 204 ? null : await r.json();
   if (!r.ok) throw new Error(reason(value) ?? r.statusText);
   return value as T;

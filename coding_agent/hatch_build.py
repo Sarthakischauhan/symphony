@@ -18,7 +18,6 @@ PACKAGE_PATH = "coding_agent/web/dist"
 
 
 def build_frontend(web_ui: Path) -> Path:
-    """Install the locked npm dependencies and build; return the built dist. Raises on any failure."""
     npm = shutil.which("npm")
     if npm is None:
         raise RuntimeError("building the symphony-code wheel needs npm (Node.js) to build the Symphony Web frontend")
@@ -31,10 +30,8 @@ def build_frontend(web_ui: Path) -> Path:
 
 
 class CustomBuildHook(BuildHookInterface):
-    """Build the frontend into a standard wheel."""
 
     def initialize(self, version: str, build_data: dict) -> None:
-        """For a standard wheel, build the frontend and include it as ``coding_agent/web/dist``."""
         if self.target_name != "wheel" or version != "standard":
             return
         dist = build_frontend(Path(self.root) / "web-ui")

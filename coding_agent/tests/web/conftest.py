@@ -30,7 +30,6 @@ def model(monkeypatch):
             if "slow" in str(prompt):
                 time.sleep(1)
             if "delegate" in str(prompt) and messages[-1]["role"] != "tool":
-                # A background subagent that outlives this run: its own prompt is slow.
                 delta = {
                     "tool_calls": [
                         {
@@ -103,7 +102,6 @@ def model(monkeypatch):
 
 @pytest.fixture(scope="session")
 def static():
-    # The source checkout's web-ui is built (or reused).
     return resolve_static()
 
 

@@ -41,12 +41,9 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
 
 TOOL_KINDS = {"read_file": "read", "read_thread": "read", "write_file": "edit", "patch": "edit", "bash": "execute", "search": "search",
               "web_search": "fetch", "spawn_agent": "think"}
-# How an answer choice reads to a client that only knows ACP option kinds.
 OPTION_KINDS = {"allow once": "allow_once", "allow": "allow_once", "always allow": "allow_always",
                 "deny": "reject_once", "decline": "reject_once"}
 STOP_FOR_LIMIT = {"max_turns": "max_turn_requests", "max_tokens": "max_tokens"}
-
-# --- translation (pure) ---------------------------------------------------------------
 
 
 def _text(text: Any) -> Dict[str, Any]:
@@ -54,7 +51,6 @@ def _text(text: Any) -> Dict[str, Any]:
 
 
 def _raw_input(arguments: Any) -> Dict[str, Any] | None:
-    """Tool arguments as an object; providers send them as a JSON string."""
     if isinstance(arguments, str):
         try:
             arguments = json.loads(arguments)
@@ -64,7 +60,6 @@ def _raw_input(arguments: Any) -> Dict[str, Any] | None:
 
 
 def session_updates(event_type: str, payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """The ``session/update`` bodies for one event. Only the root agent is narrated."""
     if payload.get("parent_id"):
         return []
     if event_type in {"text_delta", "reasoning_delta"}:
@@ -99,7 +94,6 @@ def session_updates(event_type: str, payload: Mapping[str, Any]) -> List[Dict[st
 
 
 def permission_request(session_id: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
-    """``session/request_permission`` params; option ids are choice positions."""
     choices = [str(choice) for choice in payload.get("choices") or []]
     return {
         "sessionId": session_id,
@@ -111,7 +105,6 @@ def permission_request(session_id: str, payload: Mapping[str, Any]) -> Dict[str,
 
 
 def permission_answer(outcome: Any, payload: Mapping[str, Any]) -> str:
-    """The chosen answer; a cancelled or unreadable outcome denies an approval, else takes the default."""
     choices = [str(choice) for choice in payload.get("choices") or []]
     fallback = "Deny" if payload.get("kind") == "approval" else str(payload.get("default") or "")
     if not isinstance(outcome, Mapping) or outcome.get("outcome") != "selected":
@@ -123,7 +116,6 @@ def permission_answer(outcome: Any, payload: Mapping[str, Any]) -> str:
 
 
 def prompt_text(blocks: Sequence[Any]) -> str:
-    """Flatten ACP content blocks (text, resource links, embedded text resources)."""
     parts: List[str] = []
     for block in blocks:
         if not isinstance(block, Mapping):
@@ -143,15 +135,11 @@ def stop_reason_for_limit(error: HarnessLimitExceeded) -> str:
     return STOP_FOR_LIMIT.get(str(error.limit), "end_turn")
 
 
-# --- transport -------------------------------------------------------------------------
-
-
 def write_message(message: Mapping[str, Any]) -> None:
     write_json_line(message, stream=sys.__stdout__)
 
 
 class Connection:
-    """Messages to the client, and replies to the requests we send it."""
 
     def __init__(self) -> None:
         self._next_id = 0
@@ -167,7 +155,6 @@ class Connection:
         write_message({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}})
 
     async def request(self, method: str, params: Mapping[str, Any]) -> Any:
-        """Ask the client and wait for its result (``None`` if it errored)."""
         self._next_id += 1
         request_id = self._next_id
         reply = self._waiting[request_id] = asyncio.get_running_loop().create_future()
@@ -183,11 +170,7 @@ class Connection:
             reply.set_result(message.get("result"))
 
 
-# --- server ------------------------------------------------------------------------------
-
-
 class AcpSink(EventSink):
-    """Events become ``session/update``; a question becomes a permission request answered as an op."""
 
     def __init__(self, connection: Connection) -> None:
         super().__init__()
@@ -208,7 +191,7 @@ class AcpSink(EventSink):
 
     async def _ask(self, payload: Mapping[str, Any]) -> None:
         outcome: Any = None
-        if payload.get("choices"):  # A free-text question has no options to offer; it takes its default.
+        if payload.get("choices"):
             reply = await self.connection.request("session/request_permission",
                                                   permission_request(self.session_id, payload))
             outcome = reply.get("outcome") if isinstance(reply, Mapping) else None
@@ -233,7 +216,6 @@ class Server:
         self.model, self.unattended = model, unattended
 
     async def handle(self, message: Mapping[str, Any]) -> None:
-        """Dispatch one client message: a reply to our request, or a method call."""
         method = message.get("method")
         if method is None:
             self.connection.resolve(message)
@@ -315,7 +297,6 @@ class Server:
         session.run = asyncio.create_task(self._run(session, text, request_id))
 
     async def _run(self, session: Session, text: str, request_id: Any) -> None:
-        """Run one prompt turn and answer the request with its stop reason."""
         try:
             await session.agent.run(prepare_turn(session.agent, text))
             stop = "end_turn"

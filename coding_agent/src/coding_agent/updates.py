@@ -27,9 +27,6 @@ from typing import Callable, Mapping
 PACKAGE = "symphony-code"
 PYPI_URL = f"https://pypi.org/pypi/{PACKAGE}/json"
 TIMEOUT_SECONDS = 3.0
-# The repository root when this module runs from a source checkout
-# (``coding_agent/src/coding_agent/updates.py``). In an installed package it is
-# a directory of the environment (``lib``), which has no ``.git``.
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 
 Prompt = Callable[[str, str], bool]
@@ -37,7 +34,6 @@ Prompt = Callable[[str, str], bool]
 
 @dataclass(frozen=True)
 class UpdateDecision:
-    """What startup should do after comparing versions."""
 
     action: str
     current: str | None = None
@@ -46,12 +42,6 @@ class UpdateDecision:
 
 
 def installed_version() -> str | None:
-    """Return the installed release, or None when there is none to update.
-
-    None for a run from a source checkout, for a local install (its
-    ``direct_url.json`` names a ``file://`` url: a directory, editable or not,
-    or a wheel file), and when the release cannot be identified.
-    """
     if (SOURCE_ROOT / ".git").exists():
         return None
     try:
@@ -74,12 +64,6 @@ def installed_version() -> str | None:
 
 
 def pypi_tool_install() -> bool:
-    """Whether ``uv tool list`` shows this running symphony-code as a PyPI install.
-
-    Its line must name no url requirement (``file://`` or ``git+https://``),
-    only a version specifier or none, and its tool environment must be the one
-    running now, so the upgrade replaces this install and nothing else.
-    """
     command = ["uv", "tool", "list", "--show-version-specifiers", "--show-paths"]
     try:
         listed = subprocess.run(command, check=False, text=True, capture_output=True, timeout=10)
@@ -101,7 +85,6 @@ def latest_version(
     *,
     timeout: float = TIMEOUT_SECONDS,
 ) -> str | None:
-    """Return the newest PyPI version, or None when PyPI cannot be reached."""
     request = urllib.request.Request(PYPI_URL, headers={"Accept": "application/json"})
     if opener is None:
         from coding_agent.tls import https_context
@@ -120,11 +103,6 @@ def latest_version(
 
 
 def is_newer(latest: str, current: str) -> bool:
-    """Return whether the published release is strictly newer.
-
-    An older or equal installed release is a deliberate client choice. It must
-    not be offered again on every startup. Build metadata does not count.
-    """
     return _release(latest) > _release(current)
 
 
@@ -148,7 +126,6 @@ def check_for_update(
     auto: bool,
     enabled: bool = True,
 ) -> UpdateDecision:
-    """Decide whether startup should ask, update, or continue."""
     if not enabled or current is None or latest is None or not is_newer(latest, current):
         return UpdateDecision("continue", current, latest)
     if auto:
@@ -167,10 +144,6 @@ def check_for_update(
 
 
 def apply_update(target: str) -> subprocess.CompletedProcess[str]:
-    """Install one exact symphony-code release as the uv tool it already is.
-
-    Only called once :func:`pypi_tool_install` holds; there is no pip path.
-    """
     if not target or any(character.isspace() for character in target):
         raise ValueError(f"invalid release version: {target!r}")
     command = ["uv", "tool", "install", "--upgrade", f"{PACKAGE}=={target}"]
@@ -178,7 +151,6 @@ def apply_update(target: str) -> subprocess.CompletedProcess[str]:
 
 
 def update_main(argv: list[str] | None = None) -> int:
-    """Explicitly update a PyPI uv tool without loading the user config."""
     import argparse
 
     argparse.ArgumentParser(description="Update the installed Symphony uv tool from PyPI").parse_args(argv)
@@ -207,11 +179,6 @@ def _screen_prompt(current: str, latest: str) -> bool:
 
 
 def run_startup_update_check(*, unattended: bool = False) -> str:
-    """Check the user config, then compare the installed package with PyPI.
-
-    Unattended runs never prompt. They update only when automatic updates are
-    already enabled and otherwise continue with the installed version.
-    """
     from coding_agent.config.config import ensure_spawn_settings
     from coding_agent.config.paths import symphony_dir
 
@@ -232,13 +199,6 @@ def startup_update_check(
     enabled: bool | None = None,
     pypi_install: Callable[[], bool] = pypi_tool_install,
 ) -> UpdateDecision:
-    """Run the pre-start check described by ``updates`` in the user config.
-
-    Symphony Web ships inside the symphony-code wheel, so it updates with
-    the package. A newer release is offered only when
-    ``pypi_install`` confirms a uv tool install from PyPI; ``install``
-    defaults to :func:`apply_update`, looked up at call time.
-    """
     settings = config.get("updates") if isinstance(config.get("updates"), Mapping) else {}
     if enabled is None:
         enabled = os.environ.get("SYMPHONY_NO_UPDATE_CHECK", "").strip().lower() not in {"1", "true", "yes"}
@@ -254,10 +214,8 @@ def startup_update_check(
         return decision
     target = decision.latest
     if target is None:
-        # check_for_update names the version for every action except continue.
         return UpdateDecision("continue", decision.current)
     if not pypi_install():
-        # A pip, git or local install, or another tool environment: not ours to replace.
         return UpdateDecision("continue", decision.current, decision.latest)
     accepted = decision.action == "update"
     if decision.action == "ask":

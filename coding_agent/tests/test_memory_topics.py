@@ -97,8 +97,6 @@ def test_legacy_files_are_never_read_and_lessons_still_work(tmp_path):
 
 
 def test_system_ancestor_symlinks_are_allowed(tmp_path, monkeypatch):
-    # /var is a symlink on macOS. Temporary homes there must still be usable,
-    # while a symlink at the configured home or memory root remains rejected.
     home = tmp_path / "real-home"
     home.mkdir()
     linked_parent = tmp_path / "linked-parent"

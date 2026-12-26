@@ -13,7 +13,6 @@ import pytest
 from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.run.cli import build_parser, main
 
-# Loaded by the detached child through PYTHONPATH: swaps in a slow scripted provider.
 FAKE_PROVIDER = textwrap.dedent("""
     import core_ai
     from scripted_registry import ScriptedRegistry
@@ -66,7 +65,7 @@ def test_detach_returns_fast_and_child_keeps_running(
     try:
         assert f"pid {pid}" in out and info["session_id"] == session_id
         assert "--detach" not in info["argv"] and info["argv"][-2:] == ["--session-id", session_id]
-        os.kill(pid, 0)  # alive
+        os.kill(pid, 0)
         session = sessions_dir() / session_id / "events.jsonl"
         assert _wait_for(session.exists), Path(info["log"]).read_text(encoding="utf-8")
         size = session.stat().st_size

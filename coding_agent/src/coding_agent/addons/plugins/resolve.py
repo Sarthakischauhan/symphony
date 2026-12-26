@@ -26,7 +26,6 @@ _DEFAULT_SKILLS = "./skills/"
 
 @dataclass(frozen=True)
 class ResolvedPlugin:
-    """One plugin as the agent will treat it."""
 
     key: str
     name: str
@@ -60,28 +59,23 @@ class ResolvedPlugin:
 
 @dataclass(frozen=True)
 class PluginSet:
-    """Every plugin found, plus what went wrong finding them."""
 
     plugins: tuple[ResolvedPlugin, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @property
     def skill_sources(self) -> tuple[SkillSource, ...]:
-        """Skill directories of enabled plugins, handed to ``addons/skills``."""
         return tuple(source for plugin in self.plugins if plugin.enabled for source in plugin.skill_sources)
 
     @property
     def themes(self) -> tuple[PluginTheme, ...]:
-        """Themes of enabled plugins, offered by ``/theme`` and ``symphony themes``."""
         return tuple(theme for plugin in self.plugins if plugin.enabled for theme in plugin.themes)
 
     @property
     def addon_roots(self) -> tuple[Path, ...]:
-        """Addon directories of enabled plugins, handed to the addon loader."""
         return tuple(plugin.addon_root for plugin in self.plugins if plugin.runs_addon and plugin.addon_root)
 
     def find(self, reference: str) -> ResolvedPlugin:
-        """Look up by ``name``, ``name@marketplace`` or key; an ambiguous bare name is an error."""
         matches = [item for item in self.plugins if reference in {item.key, item.name}]
         if not matches:
             raise ValueError(f"no plugin named {reference!r}; see: symphony plugins list")
@@ -125,7 +119,6 @@ def _skill_dirs(loaded: LoadedManifest, diagnostics: list[Diagnostic]) -> tuple[
 
 
 def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> PluginSet:
-    """Resolve plugins for ``workspace``. A broken plugin is a diagnostic, never an exception."""
     workspace = Path(workspace).expanduser().resolve()
     diagnostics: list[Diagnostic] = []
     if state is None:

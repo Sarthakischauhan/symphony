@@ -17,11 +17,6 @@ DIST_INFO_SUFFIX = ".dist-info"
 
 
 def dist_info_version() -> str:
-    """symphony-code's version, read from its ``.dist-info`` folder name.
-
-    ``importlib.metadata`` imports the ``email`` package to parse metadata
-    files; that import alone costs more than the rest of ``--version``.
-    """
     for entry in sys.path:
         try:
             names = os.listdir(entry or ".")
@@ -46,8 +41,6 @@ def main() -> None:
     from setproctitle import setproctitle
 
     setproctitle("symphony")
-    # Library imports no longer read .env; the command loads the same file
-    # importing a provider used to (core_ai/.env in a checkout).
     from core_ai.env_files import load_checkout_env
 
     load_checkout_env()

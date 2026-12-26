@@ -42,7 +42,6 @@ class PersonalityOption:
 
 
 def model_options(providers: Iterable[str] | None = None) -> tuple[ModelOption, ...]:
-    """Build TUI choices from the core_ai catalog, optionally by provider."""
     source = list_models() if providers is None else tuple(
         model for provider in providers for model in list_models(provider)
     )
@@ -109,7 +108,6 @@ def effort_matches(
 
 
 def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
-    """Return only effort levels advertised by the active model."""
     model = model_info(model_id)
     if model is None or not model.thinking_level_map:
         return ()
@@ -188,7 +186,6 @@ def command_matches(
     include_effort: bool = True,
     extra: Iterable[SlashCommand] = (),
 ) -> tuple[SlashCommand, ...]:
-    """Match built-in commands, then ``extra`` (addon commands and skill triggers)."""
     if not value.startswith("/") or " " in value:
         return ()
     prefix = value[1:].lower()

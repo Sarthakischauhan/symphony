@@ -141,7 +141,6 @@ class FakeRegistry:
 
 
 class TwoToolLoopRegistry:
-    """Deterministic registry: call_tool_a → call_tool_b → answer 15."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -281,7 +280,6 @@ def bulky_result() -> str:
 
 
 class RepeatToolRegistry:
-    """Call bulky_result n times, then finish."""
 
     def __init__(self, n_calls: int = 8) -> None:
         self.n_calls = n_calls
@@ -461,8 +459,6 @@ def test_truncated_tool_results_are_not_spilled_to_disk(tmp_path: Path) -> None:
     assert not list(tmp_path.rglob("*.txt"))
 
 
-
-
 def test_core_harness_runs_tool_loop_with_usage_and_context() -> None:
     registry, sink, result = call_fake_harness(prompt_tokens=10, context_limit=100)
 
@@ -543,7 +539,6 @@ def test_compaction_ratio_uses_current_model_context_limit() -> None:
 
 
 def test_should_compact_takes_estimate_then_limit_positionally() -> None:
-    # context_left was never read, so it is no longer the first parameter.
     state = HarnessState(
         compactor=KeepSystemRecentCompactor(),
         context_compact_ratio=0.8,
@@ -730,7 +725,6 @@ def test_tool_protocol_normalization_matches_stringified_tool_ids() -> None:
                 }
             ],
         ),
-        # JSON persistence can contain a numeric id in legacy transcripts.
         Message.model_construct(role="tool", content="contents", tool_call_id=1),
         Message(role="tool", content="contents", tool_call_id="1"),
     ]
@@ -892,7 +886,6 @@ def test_plan_keep_drop_pins_leading_and_enforces_token_target() -> None:
     assert plan.leading == messages[:2]
     kept = [message for group in plan.kept for message in group]
     assert kept[-1] == messages[-1]
-    # Target enforcement dropped more than keep_recent alone would have.
     assert len(kept) < 6
     assert plan.dropped_messages == messages[2 : len(messages) - len(kept)]
     assert plan.dropped_tokens > 0
@@ -992,7 +985,6 @@ def test_state_compact_marks_manual_and_reports_context_limit() -> None:
 
 def test_harness_turn_path_summarises_one_user_tool_loop() -> None:
     class CountingLoopRegistry:
-        """One user prompt, many tool calls, then a final answer."""
 
         def __init__(self, n_calls: int = 16) -> None:
             self.n_calls = n_calls
@@ -1305,7 +1297,6 @@ def test_connection_drop_before_output_still_fails_the_run() -> None:
 
 
 def test_e2e_two_tool_loop_answers_three_times_five() -> None:
-    """Full loop: call_tool_a → call_tool_b → answer 3 * 5 as a number only."""
     registry = TwoToolLoopRegistry()
     sink = EventSink()
     harness = CoreHarness(

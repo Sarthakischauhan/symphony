@@ -22,7 +22,6 @@ class Reloadable(Protocol):
 
 
 async def run_extension_slash(command: str, argument: str, workspace: Path, agent: Reloadable | None) -> Outcome:
-    """Run ``/skills ...`` or ``/plugins ...``; an empty argument lists."""
     runner = skills_cli.run if command == "skills" else plugins_cli.run
     try:
         argv = shlex.split(argument) or ["list"]

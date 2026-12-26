@@ -26,15 +26,10 @@ DEFAULT_SKIP_DIRS = {
     ".tox",
 }
 
-Rule = tuple[re.Pattern, bool, bool]  # (regex, dir_only, negated)
+Rule = tuple[re.Pattern, bool, bool]
 
 
 def glob_to_regex(pattern: str) -> str:
-    """Convert a gitignore-style glob into a regex fragment.
-
-    ``*`` matches within a path segment, ``**`` crosses segments, and
-    ``?`` matches one non-slash character.
-    """
     i = 0
     n = len(pattern)
     out: list[str] = []
@@ -57,12 +52,6 @@ def glob_to_regex(pattern: str) -> str:
 
 
 def parse_line(line: str) -> Rule | None:
-    """Parse one gitignore line into a rule, or None to skip it.
-
-    Supports the common subset: blank lines, ``#`` comments, ``!``
-    negation, trailing ``/`` for directory-only rules, and ``/``-anchored
-    patterns. Last matching rule wins.
-    """
     line = line.strip()
     if not line or line.startswith("#"):
         return None
@@ -85,7 +74,6 @@ def parse_line(line: str) -> Rule | None:
 
 
 def is_matched(rules: tuple[Rule, ...], rel_path: str, is_dir: bool) -> bool | None:
-    """Last matching rule's ignore status, or None if no rule matched."""
     result = None
     for regex, dir_only, negated in rules:
         if dir_only and not is_dir:
@@ -96,7 +84,6 @@ def is_matched(rules: tuple[Rule, ...], rel_path: str, is_dir: bool) -> bool | N
 
 
 def rel_ignored(rules: tuple[Rule, ...], rel_path: str) -> bool:
-    """Whether ``rel_path`` (posix) is ignored, checking each ancestor dir."""
     if rel_path in (".", ""):
         return False
     parts = rel_path.split("/")
@@ -115,7 +102,6 @@ def rel_ignored(rules: tuple[Rule, ...], rel_path: str) -> bool:
 def load_rules(
     workspace: Path,
 ) -> tuple[tuple[Path, tuple[Rule, ...]], ...]:
-    """Parse every .gitignore under the workspace, keyed by its parent dir."""
     matchers: list[tuple[Path, tuple[Rule, ...]]] = []
     if not workspace.exists():
         return tuple(matchers)
@@ -135,7 +121,6 @@ def load_rules(
 
 
 def is_ignored(path: Path, workspace: Path) -> bool:
-    """Whether ``path`` is matched by a .gitignore under ``workspace``."""
     for base, rules in load_rules(workspace):
         if path.is_relative_to(base) and rel_ignored(rules, path.relative_to(base).as_posix()):
             return True

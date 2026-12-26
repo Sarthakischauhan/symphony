@@ -188,7 +188,6 @@ def test_theme_signature_detects_same_size_rewrite_in_the_same_tick(tmp_path: Pa
     edited = original.replace("#", "%", 1)
     assert edited != original and len(edited) == len(original)
     theme.write_text(edited, encoding="utf-8")
-    # Pin the timestamps back so mtime and size both match the original write.
     os.utime(theme, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     assert theme.stat().st_mtime_ns == stat.st_mtime_ns
     assert theme.stat().st_size == stat.st_size

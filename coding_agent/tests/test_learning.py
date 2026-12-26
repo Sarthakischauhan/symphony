@@ -50,7 +50,6 @@ def _agent_turn_events(text: str = "fixed and tests passed") -> list[StreamEvent
 
 
 class SplitRegistry:
-    """Fast agent turns; learning calls (max_output_tokens set) use ``review``."""
 
     def __init__(self, review: object | None = None) -> None:
         self.review = review or ReviewRegistry()
@@ -201,7 +200,6 @@ def test_after_run_hook_emits_summary_on_the_control_plane(
     summaries = [event for event in events if event.event_type == "run_summary"]
     assert result.output_text == "fixed and tests passed"
     assert summaries
-    # Harness emits a stamped baseline summary; learning may follow with text.
     assert lessons
     assert "focused tests" in lessons[0]["text"]
 
@@ -309,7 +307,6 @@ def test_session_archive_does_not_fork_live_memory(tmp_path: Path) -> None:
     first.memory_operation("add", target="user", text="Prefer concise responses")
     assert first.memory_path == first_dir / "memories" / "MEMORY.md"
     assert "pytest" in first.query("Python tests")
-    # Session facts stay in that session. They are not copied into another one.
     assert "pytest" not in second.query("Python tests")
     assert "concise" in second.query("concise")
     assert "pytest" in (first_dir / "memories" / "MEMORY.md").read_text(encoding="utf-8")

@@ -43,7 +43,6 @@ class RecordingPersistence(NullPersistence):
 
 
 class ScriptedRegistry:
-    """Yield a scripted sequence of stream events per model call."""
 
     def __init__(self, turns: list[list[StreamEvent]]) -> None:
         self.turns = turns

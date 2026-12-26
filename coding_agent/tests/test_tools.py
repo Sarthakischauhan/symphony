@@ -183,7 +183,6 @@ def test_generate_image_widget_summarizes_and_opens_preview(tmp_path: Path) -> N
     assert "[Image 1]" in chip.plain
 
 
-
 def test_generate_image_overwrite_asks_for_approval(tmp_path: Path) -> None:
     from coding_agent.addons.approvals import ApprovalPolicy
 
@@ -198,7 +197,6 @@ def test_generate_image_overwrite_asks_for_approval(tmp_path: Path) -> None:
         approvals, "generate_image", {"path": "new.png", "prompt": "a cat"}
     )
     assert fresh == ""
-
 
 
 def test_search_content_literal_regex_and_glob(tmp_path: Path) -> None:
@@ -243,7 +241,6 @@ def test_search_skips_ignored_dirs_and_sniffs_a_prefix(tmp_path: Path, monkeypat
             handle.read = limited_read  # type: ignore[method-assign]
         return handle
 
-    # The prefix sniff belongs to the Python walker; ripgrep does its own.
     monkeypatch.setattr("coding_agent.tools.search.find_rg", lambda: None)
     monkeypatch.setattr(Path, "open", tracking_open)
     result = SearchTool(tmp_path).run(query="needle")

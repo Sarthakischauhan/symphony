@@ -29,15 +29,12 @@ from typing import Callable, Iterable, Literal, Sequence
 
 Status = Literal["ok", "info", "warn", "fail"]
 
-# Leftover atomic-write temp files are only removed once nobody can still be writing them.
 STALE_TEMP_SECONDS = 3600
-# A few lock files are normal; the doctor offers to tidy them once they pile up.
 UNUSED_LOCKS_WORTH_CLEANING = 50
 
 
 @dataclass(frozen=True)
 class Fix:
-    """A repair the doctor can make. ``apply`` returns one line saying what it did."""
 
     summary: str
     apply: Callable[[], str]
@@ -57,7 +54,6 @@ class DoctorContext:
     workspace: Path
     home: Path
     online: bool = True
-    # Replaceable so tests never touch the network or the real uv.
     fetch_latest: Callable[[], str] | None = None
     findings: list[Finding] = field(default_factory=list)
 
@@ -77,9 +73,6 @@ def _display(path: Path) -> str:
         return f"~/{path.resolve().relative_to(Path.home().resolve()).as_posix()}"
     except ValueError:
         return str(path)
-
-
-# --- checks -----------------------------------------------------------------
 
 
 def check_install(ctx: DoctorContext) -> Iterable[Finding]:
@@ -128,7 +121,6 @@ def check_install(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def _fetch_latest() -> str:
-    """Latest PyPI release. Unlike ``updates.latest_version`` it raises, so TLS failures can be named."""
     from coding_agent.tls import https_context
     from coding_agent.updates import PYPI_URL
 
@@ -147,8 +139,6 @@ def _fetch_latest() -> str:
 
 
 def check_model_discovery(ctx: DoctorContext) -> Iterable[Finding]:
-    # This is imported lazily by the TUI worker, so checking provider setup alone
-    # does not reveal an incomplete or incompatible core_ai installation.
     try:
         from core_ai.models.discovery import refresh_models  # noqa: F401
     except ImportError as exc:
@@ -230,7 +220,6 @@ def check_user_theme(ctx: DoctorContext) -> Iterable[Finding]:
     if not path.is_file():
         return
     try:
-        # The theme parser lives in the TUI package; import it only when there is a file to check.
         from coding_agent.tui.theme import load_theme
 
         load_theme(path)
@@ -316,14 +305,13 @@ def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
     old_temps = _old_temps(directory, "*.tmp")
     if dead or old_temps:
         def clean() -> str:
-            list_active()  # drops registry files whose process exited
+            list_active()
             for path in old_temps:
                 path.unlink(missing_ok=True)
             return f"Removed {len(dead) + len(old_temps)} record(s) left by crashed sessions"
 
         yield Finding("Sessions", "warn", f"{len(dead) + len(old_temps)} record(s) left by sessions that crashed",
                       fix=Fix("remove them", clean))
-    # Every session leaves a lock file, even after a clean exit. They are harmless; this only tidies up.
     unused = [path for path in directory.glob("*.lock") if not _lock_held(path)]
     if len(unused) >= UNUSED_LOCKS_WORTH_CLEANING:
         def remove_locks() -> str:
@@ -439,7 +427,6 @@ CHECKS: tuple[Callable[[DoctorContext], Iterable[Finding]], ...] = (
 
 
 def run_checks(ctx: DoctorContext, checks: Sequence[Callable[[DoctorContext], Iterable[Finding]]] = CHECKS) -> list[Finding]:
-    """Run every check. A check that crashes is itself a finding, so one bug cannot hide the rest."""
     findings: list[Finding] = []
     for check in checks:
         try:
@@ -470,8 +457,6 @@ def _first_line(exc: BaseException) -> str:
     text = str(exc).strip() or type(exc).__name__
     return text.splitlines()[0]
 
-
-# --- command line -------------------------------------------------------------
 
 _MARKS = {"ok": ("✓", "green"), "info": ("·", "dim"), "warn": ("!", "yellow"), "fail": ("✗", "red")}
 

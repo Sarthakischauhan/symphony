@@ -16,7 +16,6 @@
   white-space: pre-wrap;
 }
 
-/* Welcome: one line, sitting just above the composer. */
 .chat-messages-inner:has(> .welcome) {
   display: flex;
   min-height: 100%;
@@ -100,7 +99,6 @@
   color: var(--gray-1000);
 }
 
-/* Conversation rhythm: remove SDK's floating-composer dead space and tighten tool stacks. */
 .workspace .chat-messages {
   padding: var(--space-5) var(--space-4) var(--space-4);
 }
@@ -114,9 +112,6 @@
   margin-top: calc(var(--sym-turn-gap) * -1 + 4px);
 }
 
-/* Messages — Cursor-inspired quiet hierarchy: borderless tonal user card,
-   whisper-quiet grouped work summaries, crisp prose, inline code pills, and
-   structured markdown tables. */
 .workspace .chat-message-bubble {
   position: relative;
   border: 0;
@@ -167,7 +162,6 @@
   color: var(--sym-ink-primary);
 }
 
-/* Grouped agent work summary ("Explored 5 files, 4 searches, 1 command") */
 .workspace .work-group {
   display: flex;
   flex-direction: column;
@@ -318,24 +312,13 @@
   font-family: var(--sym-font-code);
   font-size: 0.85em;
 }
-/* Code blocks scroll inside their own box; parents never clip them.
-   The SDK sets border, radius and background with !important inside
-   @layer components; a more specific selector sets the variables those
-   rules read, so we do not need !important of our own. --code-font is
-   what @sarchauhan/code-markdown uses (it otherwise falls back to
-   JetBrains Mono). */
 .workspace.chat-root .chat-code-markdown {
-  /* CodeMarkdown sets --code-font inline from its default font prop
-     (JetBrains Mono). !important is required to override that inline
-     custom property so the computed family is the bundled Geist Mono. */
   --code-font: var(--font-mono) !important;
   font-family: var(--font-mono);
   --chat-bg-elevated: var(--gray-100);
   font-size: var(--text-label-13);
   line-height: var(--leading-copy-14);
 }
-/* Language tag: plain 12px text, no border or pill. Copy stays a
-   control at 6px. */
 .workspace.chat-root .code-markdown__language,
 .workspace.chat-root .code-markdown__copy {
   border-radius: var(--radius-control);
@@ -350,8 +333,6 @@
   letter-spacing: normal;
   color: var(--gray-900);
 }
-/* Tool widget: 6px on the summary (a control), 8px on the expanded body
-   (a surface). The terminal Copy control is 6px. Status dots stay round. */
 .workspace .chat-tool-widget > summary {
   border-radius: var(--radius-control);
 }
@@ -361,8 +342,6 @@
 .workspace .chat-terminal-footer button {
   border-radius: var(--radius-control);
 }
-/* Diff rows: the same neutral fill for added and removed, in both
-   themes. The +/- prefix and the header counts stay as the cue. */
 .workspace .chat-diff [data-kind="add"],
 .workspace .chat-diff [data-kind="remove"] {
   background: var(--gray-100);
@@ -372,7 +351,6 @@
   min-width: 0;
 }
 
-/* Tool, question and artifact rows: flat, one hairline, sans state text. */
 .chat-root .agent-tool,
 .chat-root .chat-question,
 .chat-root .chat-artifact {
@@ -381,8 +359,6 @@
   background: var(--bg-1);
   box-shadow: none;
 }
-/* chat@0.0.1 adds a 12px margin inside widget wrappers; consecutive tool
-   calls read as one 8px stack instead. */
 .chat-root .chat-widget > .chat-tool-widget {
   margin-block: 0;
 }
@@ -477,16 +453,11 @@
   stroke-linecap: round;
 }
 
-/* Run status: "Working" plus the target and timer carry the state; no
-   animated indicator. The SDK's LoadingState supplies verb and timer;
-   display: contents lets the app's target sit between them. */
 .chat-root .chat-pixel-grid,
 .chat-root .chat-pixel-grid > span {
   display: none;
   animation: none;
 }
-/* The SDK's opacity pulses (thinking sparkle, running tool label, code
-   loading). Motion that only decorates state is off; rotating spinners stay. */
 .chat-root .md-thinking-sparkle {
   display: none;
 }
@@ -538,7 +509,6 @@
   color: var(--gray-900);
 }
 
-/* Approval: one bordered surface, a real interaction. */
 .approval-card {
   display: grid;
   gap: var(--space-3);

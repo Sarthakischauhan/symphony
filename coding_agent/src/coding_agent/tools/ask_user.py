@@ -13,11 +13,7 @@ NO_HUMAN_ANSWER = "no human available; pick the safest reasonable option and con
 
 
 class AskUserFailed(RuntimeError):
-    """No human answered. The harness reports any raised error as ``status="error"``.
-
-    The message is what the model reads: for an unattended run it carries the
-    default and choices so the model picks one and keeps going.
-    """
+    pass
 
 
 class QuestionOption(BaseModel):
@@ -128,7 +124,6 @@ class AskUserTool(WorkspaceTool):
             raise AskUserFailed("question must be a non-empty string")
 
         if self.unattended:
-            # ApprovalAddon records the auto_decision; never block on a human here.
             hints = [f"default: {default}"] if default else []
             hints += [f"choices: {', '.join(choices)}"] if choices else []
             raise AskUserFailed("\n".join([NO_HUMAN_ANSWER, *hints]))
@@ -136,8 +131,6 @@ class AskUserTool(WorkspaceTool):
         if sink is None:
             raise AskUserFailed("interactive user questions require an interactive control plane")
 
-        # The call id lets a host match the question to this call's
-        # tool_execution_completed, like an approval's metadata.
         call_id = current_tool_call_id.get()
         answer = await sink.interaction.request_user_input(
             question=question,

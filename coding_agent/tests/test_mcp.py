@@ -50,9 +50,6 @@ def manager(tmp_path: Path, servers: dict[str, dict], **kwargs: Any) -> McpManag
     return McpManager(config, workspace=tmp_path, logs=tmp_path / "logs", auth_root=tmp_path / "auth", **kwargs)
 
 
-# -- config -------------------------------------------------------------------
-
-
 def test_server_transport_is_inferred_and_aliases_normalize() -> None:
     assert McpServerConfig(command="npx").transport == "stdio"
     assert McpServerConfig(url="https://x/mcp").transport == "http"
@@ -128,9 +125,6 @@ def test_the_sdk_loads_only_when_a_server_connects() -> None:
     assert done.stdout.strip() == "False"
 
 
-# -- results --------------------------------------------------------------------
-
-
 def test_results_convert_text_images_resources_and_structured() -> None:
     result = types.CallToolResult(content=[
         types.TextContent(type="text", text="hello"),
@@ -150,9 +144,6 @@ def test_results_convert_text_images_resources_and_structured() -> None:
     assert is_error and text.startswith("xxxxxxxxxx\n… output truncated (50 chars")
 
 
-# -- approvals ------------------------------------------------------------------
-
-
 def test_only_calls_need_approval_and_rules_match_server_slash_tool(tmp_path: Path) -> None:
     policy = ApprovalPolicy(tmp_path)
     config = ApprovalConfig()
@@ -163,14 +154,10 @@ def test_only_calls_need_approval_and_rules_match_server_slash_tool(tmp_path: Pa
     assert rule_subjects("mcp", call, tmp_path) == {"mcp:github/create_issue"}
     assert matching_rule(["mcp:github/*"], "mcp", call, tmp_path) == "mcp:github/*"
     assert matching_rule(["mcp:linear/*"], "mcp", call, tmp_path) is None
-    # A bash rule cannot allow an MCP call.
     assert matching_rule(["*"], "mcp", {"action": "list"}, tmp_path) is None
     allowed = ApprovalConfig(allow=["mcp:github/create_*"])
     assert policy.prompt_for(allowed, "mcp", call) == ""
     assert policy.prompt_for(ApprovalConfig(require_for_mcp=False), "mcp", call) == ""
-
-
-# -- reports --------------------------------------------------------------------
 
 
 def test_reports_label_calls_and_counts() -> None:
@@ -186,9 +173,6 @@ def test_reports_label_calls_and_counts() -> None:
     report = servers_report(summaries)
     assert "● a  stdio  connected · 2 tools" in report and "◐ b  http  needs sign-in · sign-in required" in report
     assert "No MCP servers configured" in servers_report([])
-
-
-# -- live servers ---------------------------------------------------------------
 
 
 @pytest.mark.slow
@@ -234,7 +218,6 @@ def test_stdio_server_lists_calls_and_follows_list_changes(tmp_path: Path, capfd
     states = [[server["state"] for server in change] for change in changes]
     assert states[0] == ["connecting"] and ["connected"] in states and states[-1] == ["stopped"]
     assert changes[-2][0]["tool_count"] == 7
-    # Server stderr goes to its log file, never through to the terminal.
     assert "noisy wrote this" not in capfd.readouterr().err
     assert "noisy wrote this" in (tmp_path / "logs" / "local.log").read_text()
 
@@ -492,19 +475,13 @@ def test_stopping_the_manager_ends_the_server_process(tmp_path: Path) -> None:
         os.kill(pid, 0)
 
 
-# -- OAuth ----------------------------------------------------------------------
-
-
 @pytest.mark.slow
 def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
-    """Discovery, dynamic registration, PKCE and the browser redirect, for real."""
     from mcp_servers import free_port
 
     opened: list[str] = []
 
     async def browser(url: str) -> None:
-        # Stands in for the user's browser: the fixture approves at once and
-        # redirects to Symphony's local callback.
         opened.append(url)
         async with httpx.AsyncClient(follow_redirects=True) as client:
             response = await client.get(url)
@@ -516,7 +493,6 @@ def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
         mcp = manager(tmp_path, servers, opener=browser, config=config)
         mcp.start()
         await mcp.wait_settled(30)
-        # A background connect never opens a browser on its own.
         assert mcp.get("secure").status.state == "needs_auth" and opened == []
 
         status = await mcp.login("secure", timeout=30)
@@ -530,7 +506,6 @@ def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
         saved = json.loads(token_file.read_text())
         assert saved["url"] == f"http://127.0.0.1:{port}/mcp" and saved["tokens"]["access_token"]
 
-        # The next start reuses the saved token without a browser.
         again = manager(tmp_path, servers, opener=browser, config=config)
         again.start()
         await again.wait_settled(30)
@@ -554,9 +529,6 @@ def test_token_storage_is_bound_to_the_url(tmp_path: Path) -> None:
         assert await FileTokenStorage("s", "https://b/mcp", tmp_path).get_tokens() is None
 
     asyncio.run(scenario())
-
-
-# -- CLI ------------------------------------------------------------------------
 
 
 def test_cli_adds_lists_toggles_and_removes(tmp_path: Path) -> None:
@@ -598,9 +570,6 @@ def test_cli_list_connects_and_reports(tmp_path: Path) -> None:
     assert outcome.ok
     assert "MCP servers · 1/1 connected" in outcome.text
     assert "echo, add, pixel, explode, noisy, grow" in outcome.text
-
-
-# -- the agent, end to end --------------------------------------------------------
 
 
 @pytest.mark.slow
@@ -660,7 +629,6 @@ int(total) + 1
 
     assert [q["metadata"]["target"] for q in questions] == ["local/add", "local/echo"]
     assert questions[0]["question"] == 'Allow MCP tool call once?\nlocal/add\n{"a": 20, "b": 22}'
-    # The model saw the result of the approved call.
     last_messages = registry.calls[-1]
     if codemode:
         assert [m.content for m in last_messages if m.role == "tool"] == ["43"]

@@ -11,8 +11,6 @@ from core_ai.content import image_part
 
 ToolOutput = Union[str, List[dict[str, Any]]]
 
-# Images larger than this are described instead of sent; providers reject
-# huge inline images and they cost a lot of context.
 MAX_IMAGE_BYTES = 5_000_000
 _IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 
@@ -34,12 +32,6 @@ def _resource_text(resource: types.TextResourceContents | types.BlobResourceCont
 
 
 def convert_result(result: types.CallToolResult, *, max_chars: int) -> tuple[ToolOutput, bool]:
-    """Return ``(content, is_error)``.
-
-    Text parts join into one string. Images become image parts, so the result
-    is multimodal only when the server sent an image. ``structured_content``
-    is used when the server sent no text.
-    """
     texts: List[str] = []
     images: List[dict[str, Any]] = []
     for part in result.content or []:

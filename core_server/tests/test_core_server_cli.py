@@ -23,7 +23,7 @@ def test_cli_version_prints_the_package_version(capsys: pytest.CaptureFixture[st
 def test_cli_cors_flags_allow_only_the_named_origins(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    monkeypatch.chdir(tmp_path)  # no stray .env
+    monkeypatch.chdir(tmp_path)
     served: dict[str, Any] = {}
 
     def capture(app: Any, *, host: str, port: int) -> None:

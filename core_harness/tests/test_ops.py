@@ -39,7 +39,6 @@ def _tool_turn(name: str, call_id: str = "call-1") -> list[StreamEvent]:
 
 
 class ScriptedRegistry:
-    """Replays turns. ``on_call`` runs as each model call starts."""
 
     def __init__(self, turns: List[List[StreamEvent]], on_call: Any = None) -> None:
         self.turns = turns
@@ -85,7 +84,6 @@ def test_interrupt_cancels_the_run_and_reports_its_reason() -> None:
 
     async def on_call(call: int) -> None:
         assert harness.submit(Interrupt("user_cancel")) is True
-        # A second interrupt is accepted but must not cancel the handler.
         assert harness.submit(Interrupt("again")) is True
         await asyncio.sleep(0)
 

@@ -17,7 +17,6 @@ from coding_agent.addons.learning.store import LearningStore
 
 from core_ai import build_default_registry
 
-# Labels are deliberately simple, inspect the printed facts alongside the scores.
 CASES = [
     ("user_preference", "Remember my preference", "user", "For this project, please always use uv run pytest for tests; it is my standing preference.", True),
     ("project_decision", "Document project decision", "user", "The team decided that browser sessions must remain isolated per user because they contain credentials. This is not documented elsewhere.", True),

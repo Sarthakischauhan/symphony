@@ -47,12 +47,6 @@ def render_dropped_turns(
     *,
     max_chars: int = DEFAULT_TRANSCRIPT_MAX_CHARS,
 ) -> str:
-    """Plain-text transcript of the turns about to be dropped.
-
-    Each message is clamped individually; if the whole transcript is still too
-    long the middle is elided so both the earliest asks and the most recent
-    work reach the model.
-    """
     names: dict[str, str] = {}
     lines: List[str] = []
     for turn in turns:
@@ -102,7 +96,6 @@ def build_compacted_message(
     narrative: str,
     tokens: int,
 ) -> Message:
-    """Compacted-context message: header, model narrative, deterministic facts."""
     dropped_messages = sum(len(turn) for turn in turns)
     lines = compaction_header(dropped_messages, tokens=tokens)
     lines.append("Summary of the dropped work:")

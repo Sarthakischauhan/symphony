@@ -255,7 +255,6 @@ def test_recap_uses_light_and_terminal_palettes(workspace: Path, base: str) -> N
         await pilot.pause()
         assert app.ansi_color == base.endswith("-ansi")
         assert_recap_palette(recap)
-        # New cards also use the active palette.
         app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
         await pilot.pause()
         assert len(app.query(RunSummary)) == 1
@@ -281,7 +280,6 @@ def test_recap_keeps_theme_overrides_and_supports_older_theme_files(workspace: P
         assert_recap_palette(recap)
         assert recap.styles.margin.left == 5
         assert recap.styles.padding.left == 4
-        # Simulate a pre-recap user theme reloaded during the same session.
         older = re.sub(r"\.turn-recap \{[^}]*\}", "", custom).replace("#ff00ff", "#ffa500")
         theme_file.write_text(older, encoding="utf-8")
         app._reload_theme_if_changed()

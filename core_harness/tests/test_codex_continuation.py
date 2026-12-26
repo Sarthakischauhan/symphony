@@ -47,10 +47,8 @@ def test_codex_replays_exact_output_and_rejects_stale_prefix():
                               config=HarnessConfig(max_turns=4), tools=[Tool(ping)])
         result = await harness.run("inspect")
         assert result.output_text == "done"
-        # Round-trip through the serialized canonical history as on resume.
         history = [Message.model_validate_json(message.model_dump_json()) for message in result.messages]
         await harness.run("next", conversation=history)
-        # Changed input, changed assistant text, and changed model invalidate replay.
         for changed, model in (([history[0], Message(role="user", content="summary"), *history[2:]], "gpt-6.2-sol"),
                                ([*history[:2], history[2].model_copy(update={"content": "shortened"}), *history[3:]], "gpt-6.2-sol"),
                                (history, "gpt-6.1-sol")):

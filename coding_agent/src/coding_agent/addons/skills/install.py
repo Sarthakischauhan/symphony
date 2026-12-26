@@ -28,7 +28,6 @@ PROVENANCE = ".symphony-source.json"
 
 
 class SkillProvenance(BaseModel):
-    """Where an installed skill came from: the exact directory to fetch again."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -56,7 +55,6 @@ def skills_directory(workspace: Path, *, project: bool) -> Path:
 
 
 def _managed(workspace: Path) -> list[tuple[str, Path]]:
-    """Skills ``skills add`` installed: ``(scope, directory)`` for user then project."""
     found: list[tuple[str, Path]] = []
     for scope, project in (("user", False), ("project", True)):
         base = skills_directory(workspace, project=project)
@@ -74,7 +72,6 @@ def _relative(staged: Path, directory: Path) -> str:
 
 
 def add_skills(text: str, *, workspace: Path, cwd: Path, project: bool = False, subdir: str = "") -> list[InstalledSkill]:
-    """Install every skill found at ``text`` (a path, git URL[@ref] or owner/repo)."""
     source = parse_source(text, cwd=cwd, subdir=subdir, marketplaces=False)
     base = skills_directory(workspace, project=project)
     with tempfile.TemporaryDirectory(prefix="symphony-skills-") as scratch:
@@ -108,7 +105,6 @@ def add_skills(text: str, *, workspace: Path, cwd: Path, project: bool = False, 
 
 
 def update_skills(name: str | None, *, workspace: Path) -> list[SkillUpdate]:
-    """Fetch installed skills again from where they came from."""
     managed = [(scope, path) for scope, path in _managed(workspace) if name in {None, path.name}]
     if name is not None and not managed:
         raise ValueError(f"no skill named {name!r} was installed by 'symphony skills add'")
@@ -131,7 +127,6 @@ def update_skills(name: str | None, *, workspace: Path) -> list[SkillUpdate]:
 
 
 def remove_skill(name: str, *, workspace: Path) -> Path:
-    """Delete a skill that ``skills add`` installed. Hand-made skills are never deleted."""
     for _, directory in _managed(workspace):
         if directory.name == name:
             shutil.rmtree(directory)
@@ -146,14 +141,12 @@ def _write(workspace: Path, change: dict[str, object]) -> CodingAgentConfig:
 
 
 def set_skill_enabled(name: str, enabled: bool, *, workspace: Path) -> None:
-    """Disabled skills are not loaded. Saved in ``skills.disabled`` of the Symphony config."""
     disabled = set(ensure_spawn_settings(workspace).skills.disabled)
     disabled = disabled | {name} if not enabled else disabled - {name}
     _write(workspace, {"disabled": sorted(disabled)})
 
 
 def set_skill_mode(name: str, mode: SkillSetting | None, *, workspace: Path) -> None:
-    """Set how the catalog lists one skill (``None`` goes back to its own default)."""
     settings = dict(ensure_spawn_settings(workspace).skills.settings)
     if mode is None:
         settings.pop(name, None)

@@ -10,7 +10,6 @@ SCRIPT = Path(__file__).resolve().parents[2] / "install.sh"
 
 
 def _fake_uv(list_output: str) -> str:
-    # The installer calls: tool dir --bin, tool list --show-extras, then tool install.
     return (
         "#!/bin/sh\n"
         'if [ "$1 $2 $3" = "tool dir --bin" ]; then\n'
@@ -48,7 +47,6 @@ def _run(
         "LOG": str(log),
         "SYMPHONY_VERSION": "0.0.1",
     }
-    # A real SYMPHONY_DIAGRAMS in the agent environment must not leak into these tests.
     full_env.pop("SYMPHONY_DIAGRAMS", None)
     if env:
         full_env.update(env)

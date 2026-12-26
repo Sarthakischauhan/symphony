@@ -31,19 +31,15 @@ if TYPE_CHECKING:
 
     from coding_agent.mcp_client.auth import OAuthSession
 
-# The SDK costs ~400 ms to import, so it loads on the first connect, never at
-# agent import: a session with no MCP servers configured never pays for it.
 Opener = Callable[[str], Awaitable[None]]
 
 
 class NeedsAuth(Exception):
-    """The server wants an OAuth sign-in and this connect may not start one."""
+    pass
 
 State = Literal["disabled", "connecting", "connected", "needs_auth", "failed", "stopped"]
 ChangeHandler = Callable[["McpServerStatus"], Awaitable[None]]
 
-# The SDK logs OAuth and transport failures with tracebacks. Symphony reports
-# them as server status instead, and a stray stderr write would tear the TUI.
 logging.getLogger("mcp").addHandler(logging.NullHandler())
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
@@ -51,7 +47,6 @@ _STDERR_TAIL = 2000
 
 
 def expand_env(value: str, environ: Optional[Dict[str, str]] = None) -> str:
-    """Expand ``${VAR}`` and ``${VAR:-default}``. Unset variables become ``""``."""
     env = os.environ if environ is None else environ
     return _ENV_REF.sub(lambda m: env.get(m.group(1)) or (m.group(2) or ""), value)
 
@@ -61,7 +56,6 @@ def log_dir() -> Path:
 
 
 def root_cause(exc: BaseException) -> BaseException:
-    """The first leaf of an exception group, else the exception itself."""
     while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
         exc = exc.exceptions[0]
     return exc
@@ -132,7 +126,6 @@ class McpServerStatus:
     authorize_url: str = ""
 
     def summary(self) -> Dict[str, Any]:
-        """The JSON shape clients see in ``mcp_status`` events."""
         return {
             "name": self.name,
             "transport": self.transport,
@@ -148,7 +141,6 @@ class McpServerStatus:
 
 
 class McpConnection:
-    """One server: connect, list tools, call tools, stop."""
 
     def __init__(
         self,
@@ -187,11 +179,8 @@ class McpConnection:
         self._settled: Optional[asyncio.Event] = None
         self._refresh_task: Optional[asyncio.Task[None]] = None
         self._oauth: Optional["OAuthSession"] = None
-        # The streamable HTTP transport reports any HTTP error as a generic
-        # JSON-RPC error, so the status comes from a response hook instead.
         self._http_status: Optional[int] = None
 
-    # -- lifecycle -----------------------------------------------------------
 
     @property
     def stderr_path(self) -> Path:
@@ -207,7 +196,6 @@ class McpConnection:
                 pass
 
     def start(self, *, interactive: bool = False) -> None:
-        """Begin connecting in the background. A no-op while a connect is live."""
         if not self.config.enabled:
             return
         if self._task is not None and not self._task.done():
@@ -219,7 +207,6 @@ class McpConnection:
         self._task = asyncio.create_task(self._run(interactive), name=f"mcp:{self.name}")
 
     async def wait_settled(self, timeout: Optional[float] = None) -> McpServerStatus:
-        """Wait until the current connect attempt has succeeded or failed."""
         if self._settled is not None and self.status.state == "connecting":
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._settled.wait(), timeout)
@@ -314,7 +301,6 @@ class McpConnection:
             )
         self._http_status = None
         await self._set(state="connecting", error="", authorize_url="")
-        # A sign-in waits on the browser, so it gets the login timeout instead.
         budget = None if interactive else config.connect_timeout_seconds
         try:
             async with contextlib.AsyncExitStack() as stack:
@@ -360,7 +346,6 @@ class McpConnection:
             if self._stop is not None and self._stop.is_set():
                 await self._set(state="stopped", error="", tools=[])
             elif self.status.state == "connected":
-                # The transport closed on its own (server exited, network dropped).
                 await self._set(state="failed", error="connection closed", tools=[])
 
     def _error_text(self, exc: BaseException) -> str:
@@ -415,8 +400,6 @@ class McpConnection:
         import mcp_types as types
 
         if isinstance(message, types.ToolListChangedNotification):
-            # Not from inside the handler: a request here would wait on the
-            # very receive loop that is delivering this notification.
             self._refresh_task = asyncio.create_task(self.refresh_tools())
 
     async def refresh_tools(self) -> None:
@@ -429,7 +412,6 @@ class McpConnection:
             return
         await self._set(tools=tools)
 
-    # -- calls ---------------------------------------------------------------
 
     def tool(self, name: str) -> Optional[McpToolInfo]:
         return next((tool for tool in self.status.tools if tool.name == name), None)
@@ -460,7 +442,6 @@ async def _owning_client(inner: Any, client: Any):  # type: ignore[no-untyped-de
 
 
 class McpManager:
-    """All configured servers. ``start`` is idempotent and never blocks on a connect."""
 
     def __init__(
         self,
@@ -581,7 +562,6 @@ class McpManager:
             await asyncio.gather(*(c.wait_settled(timeout) for c in connections))
 
     async def ready(self, name: str) -> McpConnection:
-        """The named connection, once its current connect attempt has settled."""
         connection = self.connections.get(name)
         if connection is None:
             known = ", ".join(sorted(self.connections)) or "none configured"
@@ -597,7 +577,6 @@ class McpManager:
         return connection.status
 
     async def login(self, name: str, *, timeout: float = 300.0) -> McpServerStatus:
-        """Reconnect with the browser sign-in allowed, and wait for the outcome."""
         connection = self.connections[name]
         if connection.config.transport == "stdio":
             raise ValueError(f"{name} is a stdio server; it has no sign-in")

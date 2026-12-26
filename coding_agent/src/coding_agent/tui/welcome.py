@@ -42,11 +42,9 @@ LOGO = (
 RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
-# The recent column needs this many cells before it sits beside the logo.
 RECENT_MIN_WIDTH = 36
 TIP_SECONDS = 12.0
 
-# (key, rest). Every key names something that exists in the TUI or CLI today.
 TIPS: tuple[tuple[str, str], ...] = (
     ("/context", "shows exactly what the model sees"),
     ("@", "suggests workspace paths as you type"),
@@ -71,7 +69,6 @@ class RecentSession:
 
 @dataclass(frozen=True)
 class WelcomeSummary:
-    """What the running agent loaded, recorded by the app once the agent is built."""
 
     skills: int
     plugins: int
@@ -81,7 +78,6 @@ class WelcomeSummary:
 
 @dataclass(frozen=True)
 class WelcomeFacts:
-    """What the card shows. ``None`` means not known yet (the agent is still starting)."""
 
     version: str = ""
     agents_md: bool | None = None
@@ -92,10 +88,7 @@ class WelcomeFacts:
 
 
 class Welcome(Static):
-    """Start screen. Removed by the transcript as soon as anything else mounts."""
 
-    # The card picks what to show from the height it is given, so it must not size itself
-    # from its own content. theme.toml sets the same; this holds for themes that omit it.
     DEFAULT_CSS = """
     Welcome {
         height: 1fr;
@@ -103,7 +96,6 @@ class Welcome(Static):
     """
 
     class ResumeRequested(Message):
-        """A recent conversation was clicked."""
 
         def __init__(self, session_id: str) -> None:
             self.session_id = session_id
@@ -123,10 +115,8 @@ class Welcome(Static):
     def on_resize(self) -> None:
         self.refresh()
 
-    # ---- data ------------------------------------------------------------
 
     def refresh_facts(self) -> None:
-        """Show what the agent loaded and reload recent sessions. Nothing until the agent is built."""
         from coding_agent.tui.app import CodingAgentApp
 
         app = self.app
@@ -168,10 +158,8 @@ class Welcome(Static):
         if 0 <= index < len(self.facts.recent):
             self.post_message(self.ResumeRequested(self.facts.recent[index].session_id))
 
-    # ---- tips ------------------------------------------------------------
 
     def tips(self) -> list[tuple[str, str]]:
-        """Advice about this workspace first, then the general rotation."""
         found: list[tuple[str, str]] = []
         if self.facts.agents_md is False:
             found.append(("AGENTS.md", "in the project root gives Symphony standing instructions"))
@@ -187,7 +175,6 @@ class Welcome(Static):
         self._tip_index += 1
         self.refresh()
 
-    # ---- rendering -------------------------------------------------------
 
     def render(self) -> RenderableType:
         width = max(24, self.size.width)
@@ -211,7 +198,7 @@ class Welcome(Static):
     def _card(self, width: int, recent_rows: int, pad: int) -> Panel:
         c = SYMPHONY_COLORS
         art_width = max((cell_len(line) for line in self.art), default=0)
-        inner = width - 6  # border and horizontal padding
+        inner = width - 6
         side_by_side = recent_rows > 0 and inner - art_width - 3 >= RECENT_MIN_WIDTH
 
         identity: list[RenderableType] = list(self._logo())
@@ -260,7 +247,6 @@ class Welcome(Static):
         return lines
 
     def _context_lines(self, width: int) -> list[Text]:
-        """Loaded-context chips, wrapped to ``width``. A filled dot is present, a hollow one missing."""
         c = SYMPHONY_COLORS
         f = self.facts
         chips: list[tuple[str, bool | None]] = [
@@ -301,7 +287,6 @@ class Welcome(Static):
 
 
 def gradient(lines: Sequence[str]) -> list[Text]:
-    """Color non-space cells left to right across the rainbow."""
     width = max((len(line) for line in lines), default=1)
     out = []
     for line in lines:
@@ -316,7 +301,6 @@ def gradient(lines: Sequence[str]) -> list[Text]:
 
 
 def load_art(workspace: Path) -> list[str]:
-    """``art`` from ``.symphony/dashboard.toml`` or ``dashboard.toml``, else the Symphony logo."""
     for config in (workspace / ".symphony" / "dashboard.toml", workspace / "dashboard.toml"):
         try:
             with config.open("rb") as stream:
@@ -325,7 +309,6 @@ def load_art(workspace: Path) -> list[str]:
             continue
         if art is None:
             break
-        # An explicit but malformed art setting shows no logo, as before.
         return art if isinstance(art, list) and all(isinstance(line, str) for line in art) else []
     return list(LOGO)
 

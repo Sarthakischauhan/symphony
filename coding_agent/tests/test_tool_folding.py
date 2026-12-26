@@ -65,9 +65,7 @@ def test_reads_fold_under_one_counted_header_and_actions_keep_cards(
             await pilot.pause()
 
             groups = list(app.query(ToolCallSummary))
-            # The edit ends the first run of reads; the read after it starts a new one.
             assert [group.call_ids for group in groups] == [["r1", "r2", "r3"], ["r4"]]
-            # Two distinct files, and folded from the start.
             assert groups[0].render().plain == "Read 2 files"
             assert not groups[0].is_expanded
             assert [card.call_id for card in app.query(PatchDiffWidget)] == ["e1"]
@@ -92,11 +90,8 @@ def test_a_long_run_folds_its_older_rows_behind_a_counted_header(
             fold = app.query_one(RunFold)
             cards = list(app.query(ToolCallWidget))
             hidden = [card.call_id for card in cards if not card.display]
-            # Twelve rows, ten shown: the two oldest fold behind the header.
             assert hidden == ["c0", "e0"]
-            # Like a group header, the fold does not list what it hides.
             assert fold.render().plain == "2 earlier steps  show"
-            # The header sits above the rows it hides.
             assert fold.region.y < cards[0].region.y or not cards[0].display
 
             fold.toggle()
@@ -106,7 +101,6 @@ def test_a_long_run_folds_its_older_rows_behind_a_counted_header(
 
             app.set_assistant("Done.", new=True)
             await pilot.pause()
-            # Anything other than a tool ends the run, so the next row starts a new count.
             _edit(app, "after", "src/z.py")
             await pilot.pause()
             assert len(app.query(RunFold)) == 1
@@ -179,7 +173,7 @@ def test_a_folded_row_reopens_its_details_from_its_record(monkeypatch: pytest.Mo
             group = ToolCallSummary((snapshot, running), expanded=True)
             app.mount_transcript(group)
             await pilot.pause()
-            assert group.open_call(1) is False  # nothing to open while it runs
+            assert group.open_call(1) is False
             assert group.open_call(0)
             await pilot.pause()
             assert isinstance(app.screen, ToolCallModal)
@@ -204,7 +198,6 @@ def test_details_show_the_request_once_with_status_facts(monkeypatch: pytest.Mon
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, ToolCallModal)
-            # A status badge leads the title; the facts line carries the rest.
             assert str(screen.query_one("#content-title").render()).startswith(" FAILED   Bash")
             assert "timeout 60s" in str(screen.query_one("#tool-meta").render())
             assert str(screen.query_one("#tool-command").render()) == "$ uv run ruff check src"
@@ -213,10 +206,8 @@ def test_details_show_the_request_once_with_status_facts(monkeypatch: pytest.Mon
                 detail = screen.query_one("#tool-detail")
                 return "\n".join(detail.render_line(y).text for y in range(detail.size.height))
 
-            # The first view is the output only: the command is not repeated.
             assert screen.view_name == "Output"
             assert "Found 1 error." in body() and "ruff check" not in body()
-            # Tab and number keys switch views; the arguments are the model's JSON.
             await pilot.press("tab")
             await pilot.pause()
             assert screen.view_name == "Command"
@@ -224,7 +215,6 @@ def test_details_show_the_request_once_with_status_facts(monkeypatch: pytest.Mon
             await pilot.pause()
             assert screen.view_name == "Arguments"
             assert '"timeout": 60' in body()
-            # A click on a view's name opens it.
             tabs = screen.query_one("#detail-tabs")
             line = tabs.render_line(0).text
             await pilot.click(tabs, offset=(line.index("Output") + 1, 0))
@@ -269,7 +259,6 @@ def test_read_numbers_come_off_so_the_gutter_is_the_only_count() -> None:
         "import os\nx = 1|2",
         "<output truncated at 9 bytes; read again with offset=42 to continue>",
     )
-    # Anything not numbered by read_file comes back whole.
     assert strip_line_numbers("plain text") == (1, "plain text", "")
     assert lexer_for_path("src/run/cli.py") == "python"
     assert lexer_for_path("Makefile") == "make"
@@ -285,7 +274,6 @@ def test_a_read_drawer_numbers_lines_once_from_the_offset(monkeypatch: pytest.Mo
     async def run() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            # Finished reads fold into a group; its row rebuilds the card from a record.
             record = ToolCallRecord(
                 call_id="r1",
                 tool_name="read_file",
@@ -337,7 +325,6 @@ def test_the_drawer_takes_its_colours_from_the_theme_and_follows_a_switch(
             await pilot.pause()
             pane = app.screen.query_one("#content-pane")
             assert pane.styles.background == Color.parse(SYMPHONY_COLORS["background"])
-            # The diff's code is highlighted: the string literal takes the theme's string colour.
             assert string_colour_in(card)
             try:
                 app.show_theme(light)

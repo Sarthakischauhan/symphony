@@ -20,7 +20,6 @@ from core_ai.content import IMAGE_MIME_BY_SUFFIX, normalize_content
 
 
 def safe_path(root: Path, *parts: str) -> Path:
-    """Reject symlinks, including links that happen to point inside the root."""
     path = root
     if root.is_symlink():
         raise ValueError(f"unsafe artifact directory: {root}")
@@ -38,7 +37,6 @@ def safe_path(root: Path, *parts: str) -> Path:
 
 
 def fsync_dir(directory: Path) -> None:
-    """Make a rename or create durable. The file fsync alone does not."""
     fd = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -47,7 +45,6 @@ def fsync_dir(directory: Path) -> None:
 
 
 def publish(path: Path, payload: bytes) -> None:
-    """Publish a complete file using a unique sibling temporary file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise ValueError(f"unsafe artifact symlink: {path}")
@@ -67,12 +64,6 @@ def publish(path: Path, payload: bytes) -> None:
 
 
 def append_bytes(path: Path, payload: bytes) -> None:
-    """Append one durable record. The line is fsynced before this returns.
-
-    The directory is fsynced only when this call created the file: appending
-    to an existing file adds no directory entry, and the file fsync already
-    makes the new length durable.
-    """
     if not payload:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -102,16 +93,12 @@ def _snapshot_bytes(payload: dict[str, Any]) -> bytes:
 def snapshot(path: Path, payload: dict[str, Any]) -> None:
     publish(path, _snapshot_bytes(payload))
 
-# --- images -------------------------------------------------------------------
-
 
 _IMAGE_TYPES = {"image", "image_url", "input_image"}
-# Inline image parts only. A local path is read when the user attached it.
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 def archive(value: Any, directory: Path) -> Any:
-    """Copy embedded image parts to disk without mutating caller data."""
     if isinstance(value, list):
         return [archive(item, directory) for item in value]
     if not isinstance(value, dict):
@@ -145,7 +132,6 @@ def archive(value: Any, directory: Path) -> Any:
 
 
 def hydrate(value: Any, directory: Path) -> Any:
-    """Restore image bytes. A bad or missing blob does not fail the caller."""
     if isinstance(value, list):
         return [hydrate(item, directory) for item in value]
     if not isinstance(value, dict):
@@ -187,7 +173,6 @@ def _payload(value: dict[str, Any], part: dict[str, Any]) -> bytes | None:
 
 
 def _attached_file(value: dict[str, Any]) -> bytes | None:
-    """Read only a path the user attached. Arbitrary file URLs stay untouched."""
     if value.get("user_attached") is not True:
         return None
     raw = value.get("attached_path")

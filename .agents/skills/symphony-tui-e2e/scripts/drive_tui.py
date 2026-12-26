@@ -42,7 +42,6 @@ DYNAMIC_TARGETS = (
 
 
 def encode_mp4(frames_dir: Path, video_path: Path, *, framerate: int = 5) -> Path:
-    """Encode captured PNG frames as H.264 MP4 only; reject GIF or other formats."""
     if video_path.suffix.lower() != ".mp4":
         raise ValueError(f"Only .mp4 video output is supported (got {video_path.name!r}); GIF is not supported.")
     if not shutil_which_ffmpeg():
@@ -85,7 +84,6 @@ def publish_html_player(
     subtitle: str,
     artifact_name: str,
 ) -> tuple[Path, int]:
-    """Package an MP4 inside an HTML <video> player folder and version it (no GIFs)."""
     if video.suffix.lower() != ".mp4":
         raise ValueError(f"HTML video player only accepts .mp4 recordings (got {video.name!r}).")
     player = output / ".symphony/artifacts" / artifact_name
@@ -114,7 +112,6 @@ def publish_html_player(
 
 
 def child_subagent(workspace: Path, log: Path) -> None:
-    """Launch the unmodified TUI and inject only a deterministic provider."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -234,7 +231,6 @@ def child_recap(workspace: Path, log: Path) -> None:
         return agent
 
     tui_app.build_agent = agent_module.build_agent = build_agent
-    # Expose startup errors from the injected provider rather than the generic login hint.
     tui_app.has_configured_provider = lambda: True
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
@@ -253,8 +249,6 @@ def child_usage(workspace: Path, log: Path) -> None:
     today = now.date().isoformat()
     daily = [{"start_date": (now.date() - timedelta(days=offset)).isoformat(), "tokens": 450000 if offset == 0 else 220000}
              for offset in range(31)]
-    # Only fake the network and credentials; exercise the actual quota service
-    # and all the real TUI controls. No inference or provider access.
     quota.load_token = quota.load_valid_token = lambda provider: OAuthToken(
         access_token=f"test-{provider}", account_id=f"test-{provider}-account")
     quota.provider_auth_preference = lambda _: "oauth"
@@ -295,7 +289,6 @@ def child_usage(workspace: Path, log: Path) -> None:
 
     modals.quota_service = quota.QuotaService(transport=httpx.MockTransport(answer))
     CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
-
 
 
 def child_wake(workspace: Path, log: Path) -> None:
@@ -395,7 +388,6 @@ def child_steer(workspace: Path, log: Path) -> None:
 
 
 def child_mcp(workspace: Path, log: Path) -> None:
-    """The unmodified TUI with real MCP servers from config.json and a scripted model."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -437,7 +429,6 @@ def child_mcp(workspace: Path, log: Path) -> None:
 
 
 def child_dynamic_models(workspace: Path, log: Path) -> None:
-    """Launch the unmodified TUI with real live models.dev background discovery."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import get_model, list_models, unregister_model
@@ -446,8 +437,6 @@ def child_dynamic_models(workspace: Path, log: Path) -> None:
     from coding_agent import CodingAgent
     from coding_agent import agent as agent_module
 
-    # Remove target latest models before launch so the run proves live
-    # https://models.dev/api.json discovery registers them at runtime.
     for provider, model_id in DYNAMIC_TARGETS:
         unregister_model(provider, model_id)
         assert get_model(provider, model_id) is None
@@ -929,7 +918,6 @@ def _run_usage(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
     return 0
 
 
-
 def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-wake-") as tmp:
         root = Path(tmp)
@@ -1026,7 +1014,6 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
 
 
 def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
-    """Real stdio and SSE MCP servers, an approval, the MCP widgets and the /mcp modal."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from mcp_servers import FIXTURE, serving
 
@@ -1118,7 +1105,6 @@ def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> in
             else:
                 raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
             requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-            # The idle turn recap sends its own request, without tool results, after the turn.
             results = [request["tool_results"] for request in requests if request["tool_results"]][-1]
             assert results[0].startswith("calculator (stdio) — connected, 6 tools"), results
             assert results[1].startswith("calculator/add"), results
@@ -1202,7 +1188,6 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
                     if "gpt-6.2-astra" in text:
                         astra_menu_seen = True
                         if now - last_action > 1.2:
-                            # Clear the prompt line before typing an unambiguous filter.
                             os.write(master, b"\x15")
                             state, last_action = "type_astra_exact", now
                     elif now - last_nudge > 1.0:

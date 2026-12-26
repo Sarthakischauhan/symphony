@@ -94,7 +94,6 @@ class FakeHarness:
 
 
 class FakeAgent:
-    """Emits a short run and asks one approval through the sink."""
 
     session_id = "session-acp"
 

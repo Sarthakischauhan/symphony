@@ -19,7 +19,6 @@ from pathlib import Path
 
 
 class LocalModels(BaseHTTPRequestHandler):
-    """A local OpenAI-compatible provider, so a session's agent can start."""
 
     def log_message(self, *args):
         pass
@@ -79,7 +78,6 @@ def main():
                 request = urllib.request.Request(url + "api/sessions", headers={"X-Symphony-Token": token})
                 with urllib.request.urlopen(request, timeout=60) as response:
                     assert response.status == 200 and json.load(response) == []
-                # core_server's routes, from the core-server dependency.
                 request = urllib.request.Request(url + "api/models", headers={"X-Symphony-Token": token})
                 with urllib.request.urlopen(request, timeout=60) as response:
                     assert response.status == 200 and "providers" in json.load(response)

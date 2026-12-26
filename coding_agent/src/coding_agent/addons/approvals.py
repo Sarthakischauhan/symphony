@@ -31,7 +31,6 @@ RULE_SUBJECTS = {
 
 
 def mcp_target(arguments: Dict[str, Any]) -> str:
-    """``<server>/<tool>`` for an ``mcp`` call, else ``""`` (list and describe change nothing)."""
     if str(arguments.get("action") or "").strip() != "call":
         return ""
     server = str(arguments.get("server") or "").strip()
@@ -40,7 +39,6 @@ def mcp_target(arguments: Dict[str, Any]) -> str:
 
 
 def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) -> set[str]:
-    """The bash command, ``web_search:<query>``, ``mcp:<server>/<tool>``, or a path normalized so ``../`` and symlinks cannot dodge a rule."""
     if tool_name == "mcp":
         target = mcp_target(arguments)
         return {f"mcp:{target}"} if target else set()
@@ -53,7 +51,6 @@ def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) ->
     if not raw or field == "command":
         return {raw} if raw else set()
     if field == "query":
-        # Prefixed so a bash rule such as ``git *`` cannot allow a search.
         return {f"{tool_name}:{raw}"}
     joined = os.path.join(workspace, os.path.expanduser(raw))
     absolute, resolved = os.path.normpath(joined), str(Path(joined).resolve())
@@ -63,13 +60,11 @@ def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) ->
 def matching_rule(
     patterns: Sequence[str], tool_name: str, arguments: Dict[str, Any], workspace: Path
 ) -> Optional[str]:
-    """First pattern matching the bash command, the prefixed query, or any normalized form of the path."""
     subjects = rule_subjects(tool_name, arguments, workspace)
     return next((p for p in patterns if any(fnmatchcase(s, p) for s in subjects)), None)
 
 
 def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, call_id: str) -> Dict[str, Any]:
-    """What an approval card shows: the subject, the question and the size of the write."""
     field = RULE_SUBJECTS.get(tool_name)
     target = str(arguments.get(field) or "").strip() if field else ""
     if tool_name == "mcp":
@@ -89,7 +84,6 @@ def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, 
 
 
 class ApprovalPolicy:
-    """Path-aware rules. Callers pass the current ``ApprovalConfig``."""
 
     def __init__(self, workspace: Union[str, Path]) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
@@ -100,10 +94,6 @@ class ApprovalPolicy:
         tool_name: str,
         arguments: Dict[str, Any],
     ) -> str:
-        """Return the question to ask, or ``""`` if the call is allowed.
-
-        Deny rules are not a prompt; ``ApprovalAddon`` checks them first.
-        """
         if config.mode == "always_allow" or matching_rule(config.allow, tool_name, arguments, self.workspace):
             return ""
         if tool_name == "bash" and config.require_for_bash:
@@ -142,7 +132,6 @@ class ApprovalPolicy:
         config: ApprovalConfig,
         answer: str,
     ) -> tuple[bool, bool]:
-        """Map a UI answer to ``(allowed, promote_to_always_allow)``."""
         if config.mode == "always_allow":
             return True, False
         normalized = answer.strip().lower()
@@ -164,15 +153,6 @@ class ApprovalPolicy:
 
 
 class ApprovalAddon(Addon):
-    """Gate tools through deny rules, then :class:`ApprovalPolicy` prompts.
-
-    The live approval state is ``approvals`` on this add-on, the same for
-    every client. ``set_mode`` changes it and reports ``config_changed``.
-
-    Deny rules apply in every mode. ``fork_for_child`` returns ``None`` so
-    spawned children skip this gate, except in unattended runs where children
-    get a deny-only fork. That is product policy, documented in ``SECURITY.md``.
-    """
 
     name = "approval"
 
@@ -235,7 +215,6 @@ class ApprovalAddon(Addon):
             default=ALLOW_ONCE,
             kind="approval",
             metadata=approval_metadata(tool_name, arguments, prompt, tool_call.id if tool_call is not None else ""),
-            # The harness emit journals the question, so history keeps target, detail and bytes.
             emit=emit,
         )
         allowed, promote = self.policy.interpret(approvals, answer)
@@ -246,10 +225,6 @@ class ApprovalAddon(Addon):
         return None
 
     async def set_mode(self, mode: str, *, persist: bool = False, emit: Any = None) -> None:
-        """Change the approval mode for this agent and tell every client.
-
-        ``persist`` also writes it to the workspace settings.
-        """
         current = self.approvals or ApprovalConfig()
         self.approvals = ApprovalConfig.model_validate({**current.model_dump(), "mode": mode})
         if persist:

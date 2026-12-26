@@ -84,7 +84,6 @@ def run_and_read_with(client: TestClient, payload: dict[str, Any]) -> tuple[dict
 
 
 class AdoptingRunManager(RunManager):
-    """Osmo's ``_AdoptingRunManager``: schedules a record it did not create, as ``recover()`` does."""
 
     async def adopt(self, record: RunRecord, run: Any) -> RunRecord:
         async with self._lock:
@@ -135,7 +134,7 @@ def test_shutdown_right_after_recover_finishes_adopted_runs() -> None:
         ]
         for record in resumed:
             await manager.adopt(record, _never_called)
-        await manager.shutdown()  # same step as recover(): no task has started
+        await manager.shutdown()
         assert [record.status for record in resumed] == ["cancelled"] * 3
         assert manager._session_locks == {}
         for record in resumed:

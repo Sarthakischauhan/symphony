@@ -800,7 +800,6 @@ class ToolCallWidget(Collapsible):
 
 
 class McpToolWidget(ToolCallWidget):
-    """One ``mcp`` gateway call: ``server › tool`` with its arguments and result."""
 
     PREVIEW_LINES = 6
 

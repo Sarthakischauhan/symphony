@@ -3,7 +3,6 @@ import type { ArtifactManifest } from "../frames";
 import { parseCsv } from "./csv";
 import { JsonTree } from "./JsonTree";
 
-// Larger tables are cut; the full file stays one click away.
 const MAX_ROWS = 500;
 
 function useText(url: string) {
@@ -78,7 +77,6 @@ function ImageViewer({ url, title }: { url: string; title: string }) {
   );
 }
 
-/** The latest version of one artifact, by kind. */
 export function ArtifactPreview({
   artifact,
   base,
@@ -89,8 +87,6 @@ export function ArtifactPreview({
   const url = `${base}/${artifact.id}/${artifact.entry}`;
   switch (artifact.kind) {
     case "html":
-      // Scripts run, but without allow-same-origin the page is an opaque
-      // origin: no app cookies, storage or API. The server's CSP sandboxes it too.
       return (
         <iframe
           className="html-frame"

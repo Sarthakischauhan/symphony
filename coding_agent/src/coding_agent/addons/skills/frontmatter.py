@@ -21,21 +21,14 @@ _MAX_FRONT_MATTER_BYTES = 4096
 
 
 class _NoAliasLoader(yaml.SafeLoader):
-    """SafeLoader that rejects YAML aliases (``*name``)."""
 
     def compose_node(self, parent, index):
-        # WHY: aliases expand exponentially ("billion laughs"); 353 bytes of
-        # front matter took 50s at startup. Skills never need them.
         if self.check_event(yaml.AliasEvent):
             raise ValueError("YAML aliases are not allowed in front matter")
         return super().compose_node(parent, index)
 
 
 class _SkillFrontMatter(BaseModel):
-    """The keys the catalog reads; other standard keys such as allowed-tools are ignored.
-
-    ``invocation: manual`` keeps the skill out of the prompt until the user asks for it.
-    """
 
     model_config = ConfigDict(extra="ignore")
 
@@ -46,7 +39,6 @@ class _SkillFrontMatter(BaseModel):
 
 
 def read_front_matter(text: str) -> _SkillFrontMatter:
-    """Validate the leading ``---`` block of a SKILL.md."""
     match = _FRONT_MATTER.match(text)
     if match is None:
         raise ValueError("SKILL.md must start with a closed YAML front matter block")

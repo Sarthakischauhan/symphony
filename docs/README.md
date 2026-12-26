@@ -1,6 +1,6 @@
 # Documentation
 
-Symphony is a Python workspace for building and running AI agents. `symphony-core`, `symphony-harness` and `symphony-code` are on PyPI; the server distribution is `symphony-server` (import `core_server`).
+Symphony is a Python workspace for building and running AI agents. `symphony-core`, `symphony-harness`, `symphony-code`, and `symphony-server` (import `core_server`) are published on PyPI.
 
 | Guide | What it covers |
 | --- | --- |
@@ -9,4 +9,4 @@ Symphony is a Python workspace for building and running AI agents. `symphony-cor
 | [Reference](reference.md) | [CLI](reference.md#command-line-reference), [slash commands](reference.md#slash-commands), [environment variables](reference.md#environment-variables), the [stdio protocol](reference.md#stdio-protocol) and the [ACP host](reference.md#agent-client-protocol-host) |
 | [Developer guide](developer-guide.md) | [Architecture](developer-guide.md#architecture), each package, [extending the harness](developer-guide.md#extend-the-harness), [user addons](developer-guide.md#user-addons), the [event catalog](developer-guide.md#harness-events), [Symphony Web](developer-guide.md#symphony-web) and [publishing](developer-guide.md#publishing-packages-to-pypi) |
 
-Contributors start at [AGENTS.md](../AGENTS.md). Security reports and the trust model are in [SECURITY.md](../SECURITY.md); release history is in [CHANGELOG.md](../CHANGELOG.md) and the roadmap in [plan.md](../plan.md).
+Contributors start at [AGENTS.md](../AGENTS.md). Security reports and the trust model are in [SECURITY.md](../SECURITY.md); release history is in [CHANGELOG.md](../CHANGELOG.md).

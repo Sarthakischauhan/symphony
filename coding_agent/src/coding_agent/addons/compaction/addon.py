@@ -14,20 +14,6 @@ from core_harness import Addon, HarnessConfig
 
 
 class AiCompactionAddon(Addon):
-    """Mount an ``InferenceCompactor`` on ``harness.state.compactor``.
-
-    Compaction is a before-model hook: the harness runs the mounted compactor
-    from ``maybe_compact`` ahead of each model turn and from ``/compact`` on
-    demand, then fires ``on_compact`` for the other add-ons. This add-on only
-    decides *which* compactor is mounted. It binds the compactor to the
-    harness registry and its *current* ``model_id`` so the summary follows
-    ``/model`` switches.
-
-    It occupies the ``compaction`` add-on slot, so it replaces the harness
-    ``CompactionAddon`` rather than sitting beside it. Children fork a fresh
-    add-on with the same settings; the child then binds to its own registry
-    and model on attach.
-    """
 
     name = "compaction"
 
@@ -59,7 +45,6 @@ class AiCompactionAddon(Addon):
         harness.state.compactor = self.compactor
 
     def fork_for_child(self, parent_harness: Any) -> AiCompactionAddon:
-        """Fresh add-on with the same settings; binds to the child on attach."""
         del parent_harness
         return AiCompactionAddon(
             keep_recent_tools=self.keep_recent_tools,
@@ -74,7 +59,6 @@ def ai_compaction_from_config(
     harness_config: HarnessConfig,
     compaction: CompactionConfig,
 ) -> AiCompactionAddon:
-    """Build the add-on from harness keep/drop limits plus summary settings."""
     return AiCompactionAddon(
         keep_recent_tools=harness_config.compaction_keep_recent_tools,
         target_tokens=harness_config.context_target_tokens,

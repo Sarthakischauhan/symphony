@@ -157,7 +157,6 @@ def load_hatch_build():
 
 
 def _hook(hatch_build, root: Path):
-    """Build a hook without hatchling's constructor; only ``root`` and ``app`` are used."""
 
     class TestHook(hatch_build.CustomBuildHook):
         @property
@@ -175,7 +174,6 @@ def test_hatch_build_hook_is_wired_in_pyproject() -> None:
     pyproject = (CORE_AI / "pyproject.toml").read_text()
     assert 'path = "hatch_build.py"' in pyproject
     assert 'build-backend = "hatchling.build"' in pyproject
-    # Default builds must not need network clients in the build environment.
     assert "httpx" not in pyproject.split("[build-system]")[1].split("[tool.hatch")[0]
 
 

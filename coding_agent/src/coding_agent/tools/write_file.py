@@ -8,7 +8,6 @@ from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool
 
 
 class WriteFileArgs(ToolArgsModel):
-    """File content is whitespace-significant; only the path is normalized."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 

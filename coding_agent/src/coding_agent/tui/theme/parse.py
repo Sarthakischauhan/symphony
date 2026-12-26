@@ -254,7 +254,6 @@ def load_theme(path: Path | None = None, *, palette: Mapping[str, str] | None = 
     modal_css = {name: _css_string(modal, name, source=source, label=f"css.modal.{name}") for name in MODAL_SECTIONS}
     chrome = textual_variable_block(colors, variables) + spacing_variable_block(spacing) + sections["chrome"]
     if ".turn-recap" not in sections["chrome"]:
-        # Pre-recap user themes still need a card, including themes without a spacing scale.
         block = spacing.get("block", 1)
         gutter = spacing.get("gutter", 3)
         inset = spacing.get("inset-wide", 2)

@@ -7,7 +7,6 @@ from pathlib import Path
 
 
 class ArtifactKind(StrEnum):
-    """What an artifact holds. Hosts pick a preview from this."""
 
     HTML = "html"
     CSV = "csv"
@@ -37,12 +36,10 @@ SUFFIX_KINDS = {
 
 
 def kind_of(path: Path) -> ArtifactKind | None:
-    """The kind associated with ``path``, or ``None`` for other files."""
     return SUFFIX_KINDS.get(path.suffix.lower())
 
 
 def mime_of(kind: ArtifactKind, entry: Path) -> str:
-    """The entry file's media type. An image without a known suffix is generic."""
     if kind is ArtifactKind.IMAGE:
         return IMAGE_MIME_TYPES.get(entry.suffix.lower(), "application/octet-stream")
     return TEXT_MIME_TYPES[kind]

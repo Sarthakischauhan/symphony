@@ -133,7 +133,6 @@ def test_completed_metrics_use_run_usage_and_unique_call_counts() -> None:
     presenter.handle("run_started", {"ts": 100.0})
     for turn in range(44):
         presenter.handle("turn_started", {"turn": turn})
-    # Replayed starts and streaming fragments must not inflate the counters.
     presenter.handle("turn_started", {"turn": 43})
     for index in range(56):
         call = {"tool_call_id": str(index), "tool_name": "read_file"}
@@ -151,7 +150,6 @@ def test_completed_metrics_use_run_usage_and_unique_call_counts() -> None:
     assert view.finished_process[-1] == (
         "3m 12s (↑1.62M ↓7.03k) · 44 model calls · 56 tool calls"
     )
-    # Exact values remain available to context/status consumers.
     assert presenter.state.metrics.prompt_tokens == 1620916
     assert presenter.state.metrics.reasoning_tokens == 2137
     assert presenter.state.metrics.tokens_used == 42030
@@ -171,7 +169,6 @@ def test_completed_metrics_reset_and_use_monotonic_time_without_timestamps(monke
     presenter.handle("run_started", {})
     presenter.handle("turn_started", {"turn": 0})
     presenter.handle("model_retry_scheduled", {"attempt": 2, "retry_after": 1})
-    # Logical model calls count turns; retries do not count as extra turns.
     presenter.handle("run_completed", {
         "usage": {"prompt_tokens": 1, "completion_tokens": 53, "total_tokens": 54},
     })
@@ -276,11 +273,6 @@ def test_reasoning_deltas_coalesce_to_one_scheduled_paint() -> None:
 
 
 def test_gemini_thought_parts_stay_visible_when_index_repeats() -> None:
-    """Gemini reports every thought part at summary index 0.
-
-    A later part must not replace an unpainted earlier one, or the transcript
-    shows only the last fragment and looks like the model never reasoned.
-    """
     scheduled: list = []
     presenter, view, _chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "gemini:gemini-3.8-flash"})
@@ -364,7 +356,6 @@ def test_tool_argument_snapshots_replace_deltas_without_notices(prefix) -> None:
     if prefix is not None:
         presenter.handle("tool_call_delta", {**call, "delta": prefix})
     raw = '{"command":"git diff --stat"}'
-    # OpenAI emits both function_call_arguments.done and output_item.done.
     for _ in range(2):
         presenter.handle("tool_call_arguments", {**call, "arguments": raw})
     assert view.notices == []
@@ -379,8 +370,6 @@ def test_tool_argument_snapshots_replace_deltas_without_notices(prefix) -> None:
 
 
 def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
-    # A scheduler is required to observe buffering: without one the presenter
-    # paints deltas immediately (the intended fallback for non-Textual hosts).
     scheduled: list = []
     presenter, view, _chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "openai:test"})
@@ -399,7 +388,6 @@ def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
     assert view.tools == []
     assert view.finished_reasoning == 0
 
-    # The deferred paint is now a no-op: the buffer was drained before add_tool.
     scheduled[0]()
     assert view.assistant == [("Hello world", True)]
 

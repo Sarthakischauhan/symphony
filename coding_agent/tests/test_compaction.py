@@ -29,7 +29,6 @@ from core_harness import (
 
 
 class StubRegistry:
-    """Returns one narrative per call and records what it was asked."""
 
     def __init__(self, narrative: str = "- fixed the retry helper\n- tests pass") -> None:
         self.narrative = narrative
@@ -151,8 +150,6 @@ def test_inference_compactor_keeps_tool_groups_atomic_at_window_edge() -> None:
 
     compacted = _compact(compactor, messages)
 
-    # The latest tool group stays intact with its trailing assistant reply.
-    # Earlier assistant text is summarised instead of splitting the group.
     assert [m.role for m in compacted] == [
         "system",
         "user",
@@ -168,7 +165,6 @@ def test_inference_compactor_keeps_tool_groups_atomic_at_window_edge() -> None:
 
 
 def test_inference_compactor_shares_keep_drop_plan_with_harness_compactor() -> None:
-    """Same rule as KeepSystemRecentCompactor; only the summary message differs."""
     registry = StubRegistry()
     messages = _conversation()
     ai = _compact(
