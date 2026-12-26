@@ -32,11 +32,18 @@ if TYPE_CHECKING:
 class HistoryView(Protocol):
     _tools: dict[str, ToolCallWidget]
 
+    @property
+    def is_running(self) -> bool: ...
+
     def reset_session_chrome(self, session: SessionChrome) -> None: ...
 
 
-async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any]:
+async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any] | None:
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
+    store = agent.session_store
+    events = await store.load_events(session_id=agent.session_id) if store is not None else []
+    if not view.is_running:
+        return None
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)
     view.reset_session_chrome(
         SessionChrome(
@@ -46,9 +53,6 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
             artifacts=session_artifacts(agent),
         )
     )
-
-    store = agent.session_store
-    events = await store.load_events(session_id=agent.session_id) if store is not None else []
     restored = _history_widgets(messages, events)
     view._tools.update((widget.call_id, widget) for widget in restored if isinstance(widget, ToolCallWidget))
     return restored

@@ -8,6 +8,7 @@
 - Editing a queued message keeps its images and pasted text.
 - Stopping a run in Symphony Web now shows it as cancelled instead of failed. Every client now also reports a run stopped in its first moments as cancelled.
 - Quitting while a run that Symphony started by itself was active could hang the terminal app. It now exits.
+- Quitting right after resuming or forking a session no longer reports a crash while its history is still loading.
 - Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
 - Gemini's `minimal` effort level can now be selected.
 - Models behind Vercel AI Gateway and OpenRouter now receive the reasoning effort a caller sets, and their reasoning text is streamed. Both were dropped. With no effort set, the model's own default still applies.
