@@ -375,6 +375,67 @@ def test_apply_adds_changes_and_removes_servers_without_restarting_unchanged(tmp
     asyncio.run(scenario())
 
 
+def test_apply_disables_and_reenables_without_leaving_servers_stopped(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": stdio_server()})
+        mcp.start()
+        await mcp.wait_settled(30)
+        disabled = mcp.config.model_copy(update={"enabled": False})
+        assert await mcp.apply(disabled) == []
+        assert mcp.get("local").status.state == "stopped"
+        assert not mcp.started
+        held = mcp.config.model_copy(update={
+            "enabled": False,
+            "servers": {**mcp.config.servers, "added": McpServerConfig.model_validate(stdio_server())},
+        })
+        assert await mcp.apply(held) == []
+        assert mcp.get("added").status.state == "stopped"
+        enabled = held.model_copy(update={"enabled": True})
+        assert await mcp.apply(enabled) == ["local", "added"]
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        assert mcp.get("added").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_releases_a_replaced_server_before_starting_it(tmp_path: Path) -> None:
+    marker = tmp_path / "held"
+    script = (
+        "import pathlib, sys, time; "
+        f"path = pathlib.Path({str(marker)!r}); "
+        "path.touch(); "
+        "time.sleep(30)"
+    )
+    replacement = "\n".join((
+        "import pathlib, runpy, time",
+        f"path = pathlib.Path({str(marker)!r})",
+        "while path.exists():",
+        "    time.sleep(0.01)",
+        f"runpy.run_path({str(FIXTURE)!r}, run_name='__main__')",
+    ))
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": {"command": sys.executable, "args": ["-c", script]}})
+        mcp.start()
+        for _ in range(100):
+            if marker.exists():
+                break
+            await asyncio.sleep(0.05)
+        assert marker.exists()
+        changed = McpConfig.model_validate({"servers": {"local": {
+            "command": sys.executable, "args": ["-c", replacement],
+        }}})
+        await mcp.apply(changed)
+        marker.unlink()
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.slow
 def test_stopping_the_manager_ends_the_server_process(tmp_path: Path) -> None:
     pid_file = tmp_path / "pid"

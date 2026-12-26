@@ -76,6 +76,38 @@ def test_subscription_inherits_parent_or_uses_selected_model(tmp_path: Path):
     agent.dispose_user_addons()
 
 
+def test_mcp_reload_registers_and_respects_profile(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("SYMPHONY_HOME", str(home))
+    config = home / "config.json"
+    config.parent.mkdir()
+    config.write_text('{"mcp": {"servers": {}}}')
+    agent = CodingAgent(registry=ModelRegistry(), model_id="test:model", workspace=tmp_path)
+    assert "mcp" not in agent.harness.tools
+    config.write_text('{"mcp": {"servers": {"local": {"command": "server"}}}}')
+
+    async def scenario():
+        assert "connecting local" in await agent.reload_mcp()
+
+    import asyncio
+    asyncio.run(scenario())
+    assert "mcp" in agent.harness.tools
+    assert "local" in agent.harness.tools["mcp"].description
+    agent.dispose_user_addons()
+
+    restricted = CodingAgent(
+        registry=ModelRegistry(), model_id="test:model", workspace=tmp_path,
+        profile=AgentProfile("reviewer", tools=("read_file",)),
+    )
+
+    async def restricted_reload():
+        await restricted.reload_mcp()
+
+    asyncio.run(restricted_reload())
+    assert "mcp" not in restricted.harness.tools
+    restricted.dispose_user_addons()
+
+
 def test_unknown_profile_tool_fails(tmp_path: Path):
     with pytest.raises(ValueError, match="unknown profile tools: missing"):
         CodingAgent(registry=ModelRegistry(), model_id="test:model", workspace=tmp_path,

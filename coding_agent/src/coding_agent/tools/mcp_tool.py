@@ -79,9 +79,12 @@ class McpTool(WorkspaceTool):
         self.config = config or manager.config
         # Serial: a call can need approval and can change external state.
         super().__init__(workspace)
-        names = ", ".join(sorted(manager.names()))
-        if names:
-            self.description = f"{type(self).description} Configured servers: {names}."
+        self.refresh_description()
+
+    def refresh_description(self) -> None:
+        names = ", ".join(sorted(self.manager.names()))
+        base = type(self).description
+        self.description = f"{base} Configured servers: {names}." if names else base
 
     def prepare_args(self, args: Dict[str, Any]) -> Dict[str, Any]:
         prepared = super().prepare_args(args)

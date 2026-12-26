@@ -36,6 +36,7 @@ from coding_agent.session import SessionRuntime
 from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.create_artifact import CreateArtifactTool
+from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
@@ -220,6 +221,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         saved = ensure_spawn_settings(self.workspace)
         self.config.mcp = saved.mcp
         names = await self.mcp.apply(saved.mcp)
+        self._sync_mcp_tool()
         if not saved.mcp.enabled:
             return "MCP is disabled."
         if not names:
@@ -251,6 +253,21 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.discover_extensions()
         self.apply_system_prompt()
         return self.reload_user_addons()
+
+    def _sync_mcp_tool(self) -> None:
+        allowed = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
+        current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
+        if not allowed or not self.mcp.enabled:
+            if current is not None:
+                self.harness.tools.pop(current.name, None)
+                self.tools[:] = [tool for tool in self.tools if tool is not current]
+            return
+        if current is None:
+            current = McpTool(self.workspace, manager=self.mcp)
+            self.harness.register_tool(current)
+            self.tools.append(current)
+            return
+        current.refresh_description()
 
     def _install_addon_tools(self) -> None:
         for tool in self.user_addons.surface.tools:
