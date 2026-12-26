@@ -348,6 +348,9 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     agent.bind_session(session_id)
     restore_effort(agent, agent.harness.reasoning_effort)
     app._ui_state.set_model(agent.harness.model_id)
+    app.reset_session_chrome(
+        SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
+    )
     app.clear_transcript(TranscriptSkeleton())
     app.load_session_history()
     app.query_one("#prompt").focus()
