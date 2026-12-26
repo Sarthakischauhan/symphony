@@ -93,6 +93,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         tools: Optional[List[Tool]] = None,
         profile: Optional[AgentProfile] = None,
     ) -> None:
+        self._explicit_tools = tools is not None
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         loaded = None if config is None else resolve_coding_agent_config(config)
@@ -255,7 +256,9 @@ class CodingAgent(SessionRuntime, ChildThreads):
         return self.reload_user_addons()
 
     def _sync_mcp_tool(self) -> None:
-        allowed = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
+        profile_allows = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
+        explicit_allows = not self._explicit_tools or any(isinstance(tool, McpTool) for tool in self.tools)
+        allowed = profile_allows and explicit_allows
         current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
         if not allowed or not self.mcp.enabled:
             if current is not None:
@@ -267,6 +270,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             self.harness.register_tool(current)
             self.tools.append(current)
             return
+        current.config = self.mcp.config
         current.refresh_description()
 
     def _install_addon_tools(self) -> None:

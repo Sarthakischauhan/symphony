@@ -477,6 +477,7 @@ class McpManager:
         self.auth_root = auth_root
         self.logs = logs
         self.started = False
+        self._apply_lock = asyncio.Lock()
         version = _client_version()
         self.connections: Dict[str, McpConnection] = {
             name: McpConnection(
@@ -523,6 +524,10 @@ class McpManager:
         Unchanged servers keep their live connections when MCP stays enabled.
         Replaced servers release their resources before their replacement starts.
         """
+        async with self._apply_lock:
+            return await self._apply(config)
+
+    async def _apply(self, config: McpConfig) -> list[str]:
         if self.config.oauth_callback_port != config.oauth_callback_port:
             raise ValueError("changing the MCP OAuth callback port requires a restart")
         previous = self.connections

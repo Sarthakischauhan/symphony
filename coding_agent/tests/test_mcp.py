@@ -32,7 +32,7 @@ from coding_agent.config.config import (
 )
 from coding_agent.mcp_client.auth import FileTokenStorage
 from coding_agent.mcp_client.commands import run_mcp_command
-from coding_agent.mcp_client.manager import McpManager, expand_env
+from coding_agent.mcp_client.manager import McpConnection, McpManager, expand_env
 from coding_agent.mcp_client.report import call_label, count_label, servers_report
 from coding_agent.mcp_client.results import convert_result
 from coding_agent.tools.mcp_tool import McpTool, McpToolError
@@ -434,6 +434,41 @@ def test_apply_releases_a_replaced_server_before_starting_it(tmp_path: Path) -> 
         await mcp.aclose()
 
     asyncio.run(scenario())
+
+
+def test_overlapping_apply_waits_for_the_replaced_server(tmp_path: Path) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original_stop = McpConnection.stop
+
+    async def paused_stop(self: McpConnection) -> None:
+        if self.name == "old":
+            entered.set()
+            await release.wait()
+        await original_stop(self)
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        first = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(31)"]},
+        }})))
+        await entered.wait()
+        second = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(32)"]},
+        }})))
+        await asyncio.sleep(0)
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(31)"]
+        release.set()
+        await first
+        await second
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(32)"]
+        await mcp.aclose()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(McpConnection, "stop", paused_stop)
+        asyncio.run(scenario())
 
 
 @pytest.mark.slow
