@@ -123,7 +123,7 @@ class _ChatStreamParser:
             prompt_tokens=usage.get("prompt_tokens"),
             cache_read_tokens=cache_read,
             cache_write_tokens=prompt_details.get("cache_write_tokens"),
-            completion_tokens=usage.get("completion_tokens"),
+            completion_tokens=_billed_output(usage, reasoning_tokens or 0),
             reasoning_tokens=reasoning_tokens,
             total_tokens=usage.get("total_tokens"),
         )
@@ -233,3 +233,10 @@ def _tool_result_ids(messages: List[Message]) -> set[str]:
         for message in messages
         if message.role == "tool" and message.tool_call_id is not None
     }
+
+
+def _billed_output(usage: Dict[str, Any], reasoning_tokens: int) -> Optional[int]:
+    completion = usage.get("completion_tokens")
+    with_reasoning = (completion or 0) + reasoning_tokens
+    counted_beside = (usage.get("total_tokens") or 0) >= (usage.get("prompt_tokens") or 0) + with_reasoning
+    return with_reasoning if reasoning_tokens and counted_beside else completion

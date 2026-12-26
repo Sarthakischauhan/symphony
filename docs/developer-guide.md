@@ -578,6 +578,8 @@ the same snapshot more than once, or emit a snapshot without prior deltas.
 }
 ```
 
+`completion_tokens` is everything billed as output on every provider. `reasoning_tokens` is the part of it spent on thinking, so do not add the two.
+
 ### `turn_completed`
 
 ```json

@@ -114,12 +114,13 @@ def test_grok_uses_chat_completions_stream() -> None:
     assert events[-1].type == "done"
 
 
-def test_grok_reports_xai_top_level_reasoning_tokens() -> None:
+@pytest.mark.parametrize(("completion", "total", "billed"), [(20, 30, 20), (20, 42, 32), (0, 22, 12)])
+def test_grok_counts_top_level_reasoning_in_the_output_once(completion: int, total: int, billed: int) -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         body = "\n\n".join(
             (
                 'data: {"choices":[{"index":0,"delta":{"reasoning_content":"Think"}}]}',
-                'data: {"usage":{"prompt_tokens":10,"completion_tokens":20,"reasoning_tokens":12,"total_tokens":30}}',
+                f'data: {{"usage":{{"prompt_tokens":10,"completion_tokens":{completion},"reasoning_tokens":12,"total_tokens":{total}}}}}',
                 "data: [DONE]",
             )
         )
@@ -138,8 +139,7 @@ def test_grok_reports_xai_top_level_reasoning_tokens() -> None:
     assert events[0].type == "reasoning_delta"
     assert events[0].delta == "Think"
     usage = next(event for event in events if event.type == "usage")
-    assert usage.reasoning_tokens == 12
-    assert usage.total_tokens == 30
+    assert (usage.completion_tokens, usage.reasoning_tokens, usage.total_tokens) == (billed, 12, total)
 
 
 def test_grok_skips_reasoning_effort_for_non_reasoning_models() -> None:

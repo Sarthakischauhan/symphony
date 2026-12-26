@@ -1,3 +1,9 @@
+"""What a model turn costs at catalog prices.
+
+``output_tokens`` is everything billed as output, thinking included, as provider adapters report it in ``completion_tokens``.
+``reasoning_tokens`` is accepted for symphony-harness 0.0.19 and older, which pass it, and is never charged on top.
+"""
+
 from __future__ import annotations
 
 from core_ai.models.registry import get_model
@@ -36,7 +42,6 @@ def turn_cost(
     return (
         fresh * price.input
         + max(output_tokens, 0) * price.output
-        + max(reasoning_tokens, 0) * price.output
         + cached * read_rate
         + written * write_rate
     ) / MILLION

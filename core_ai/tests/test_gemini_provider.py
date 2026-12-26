@@ -61,7 +61,7 @@ def test_gemini_streams_reasoning_text_tools_and_usage() -> None:
     assert events[2].tool_call_metadata == {"thought_signature": "sig-1"}
     assert events[3].delta == '{"path":"a.py"}'
     assert events[4].total_tokens == 15
-    assert events[4].reasoning_tokens == 2
+    assert (events[4].completion_tokens, events[4].reasoning_tokens) == (6, 2)
 
 
 def test_gemini_tool_call_ids_stay_unique_across_requests() -> None:

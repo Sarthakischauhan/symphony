@@ -34,7 +34,7 @@ def test_shipped_catalog_includes_openai_anthropic_gemini_and_grok() -> None:
     assert get_model("grok", "grok-4.6") is not None
 
 
-def test_turn_cost_bills_reasoning_tokens_at_the_output_rate() -> None:
+def test_turn_cost_never_charges_reasoning_on_top_of_output() -> None:
     register_model(
         ModelInfo(
             id="priced-thinker",
@@ -47,9 +47,9 @@ def test_turn_cost_bills_reasoning_tokens_at_the_output_rate() -> None:
         assert turn_cost(
             "gemini:priced-thinker",
             input_tokens=1_000_000,
-            output_tokens=1_000_000,
+            output_tokens=3_000_000,
             reasoning_tokens=2_000_000,
-        ) == 1.0 + 4.0 + 8.0
+        ) == 1.0 + 12.0
         assert turn_cost(
             "gemini:priced-thinker",
             input_tokens=0,
