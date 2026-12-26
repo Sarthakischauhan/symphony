@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.0.19
+
+Release: `symphony-code` 0.0.19, `symphony-core` 0.0.14, `symphony-harness` 0.0.19, and `symphony-server` 0.0.4.
+
+- MCP servers can be reloaded in a running session, preserving explicitly configured tools and gateways.
+- The `/stats` screen shows yearly usage, a heatmap, and most-used models; usage is reconciled from session journals. The footer shows session prompt-cache hit rate and resets it on model changes.
+- The bundled `create-artifact` skill presents workspace files and supports website assets, linked pages, and archived snapshots.
+- Invoke skills from the composer; the bundled `create-profile` skill creates agent profiles. ACP terminal authentication connects to the provider wizard.
+- Doctor checks inbox database integrity and schema without moving databases from newer versions. Server configuration now forwards resource limits and handles subscription usage without a missing email.
+- Turn recaps are delayed and replaced correctly, including after later runs; stopping a run settles unfinished tool widgets as cancelled and stops their animations.
+- Removed retained session state and the harness shim. Codebase invariant checks and an instant end-to-end test suite were added.
+
 - Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes back the message you sent last for editing. The composer lists the queue and shows a steering message until the model has it.
 - Steering and queued messages now use the session inbox that already delivers background results and wakes the agent. They are saved with the session, survive a restart, and are no longer lost when a run is cancelled or is just finishing. After a failed run the queue now pauses instead of continuing.
 - **Breaking (SDK):** `UserInput` is replaced by `await harness.send(content, delivery="steer" | "queue")`. `InboxStore` implementations need `claim_item`, `redirect`, `withdraw` and `transfer`. The inbox database moves to schema 2, which older Symphony versions refuse to open.

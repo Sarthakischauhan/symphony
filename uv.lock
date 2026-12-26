@@ -1510,7 +1510,7 @@ dev = [
 
 [[package]]
 name = "symphony-code"
-version = "0.0.18"
+version = "0.0.19"
 source = { editable = "coding_agent" }
 dependencies = [
     { name = "certifi" },
@@ -1560,7 +1560,7 @@ dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "symphony-core"
-version = "0.0.13"
+version = "0.0.14"
 source = { editable = "core_ai" }
 dependencies = [
     { name = "dotenv" },
@@ -1593,7 +1593,7 @@ dev = [
 
 [[package]]
 name = "symphony-harness"
-version = "0.0.18"
+version = "0.0.19"
 source = { editable = "core_harness" }
 dependencies = [
     { name = "pydantic" },
@@ -1616,7 +1616,7 @@ dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "symphony-server"
-version = "0.0.3"
+version = "0.0.4"
 source = { editable = "core_server" }
 dependencies = [
     { name = "dotenv" },
