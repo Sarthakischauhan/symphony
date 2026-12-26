@@ -134,8 +134,11 @@ class UiRunState:
 
     def record_cache(self, payload: Mapping[str, object]) -> None:
         model = payload.get("model_id")
-        if isinstance(model, str) and model and model != self.model_id:
-            return
+        if isinstance(model, str) and model:
+            if self.model_id and model != self.model_id:
+                return
+            if not self.model_id:
+                self.set_model(model)
         read = payload.get("cache_read_tokens")
         if not isinstance(read, int):
             return

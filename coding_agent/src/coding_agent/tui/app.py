@@ -354,7 +354,7 @@ class CodingAgentApp(
             self.query_one("#prompt", PromptInput).focus()
             return
 
-        self._ui_state.model_id = self._agent.harness.model_id
+        self._ui_state.set_model(self._agent.harness.model_id)
         self._model_options = model_options(self._agent.registry.namespaces())
         self.run_worker(self._refresh_model_catalog(), exclusive=True, group="model-catalog")
         self._ui_state.metrics.context_limit = self._agent.harness.state.context_limit(

@@ -543,6 +543,18 @@ def test_usage_events_repaint_footer_with_session_cache_rate() -> None:
     assert cache_hit_percent(presenter.state.metrics) == 76
 
 
+def test_cache_usage_identifies_model_when_not_yet_selected() -> None:
+    presenter, _view, _chrome = _presenter()
+    presenter.handle("run_started")
+    presenter.handle("usage", {"model_id": "anthropic:claude", "prompt_tokens": 100, "cache_read_tokens": 75})
+    assert presenter.state.model_id == "anthropic:claude"
+    assert cache_hit_percent(presenter.state.metrics) == 75
+    presenter.handle("usage", {"model_id": "openai:gpt", "prompt_tokens": 100, "cache_read_tokens": 0})
+    assert cache_hit_percent(presenter.state.metrics) == 75
+    presenter.state.set_model("openai:gpt")
+    assert cache_hit_percent(presenter.state.metrics) is None
+
+
 def test_usage_burst_coalesces_footer_repaints() -> None:
     scheduled: list = []
     presenter, _view, chrome = _presenter(schedule=scheduled)
