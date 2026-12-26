@@ -121,7 +121,10 @@ def test_mcp_reload_registers_and_respects_profile(tmp_path: Path, monkeypatch):
     assert "mcp" not in explicit.harness.tools
     explicit.dispose_user_addons()
 
-    supplied = McpTool(tmp_path, manager=explicit.mcp)
+    from coding_agent.mcp_client.manager import McpManager
+
+    separate = McpManager(explicit.mcp.config, workspace=tmp_path)
+    supplied = McpTool(tmp_path, manager=separate)
     restored = CodingAgent(
         registry=ModelRegistry(), model_id="test:model", workspace=tmp_path, tools=[supplied],
     )
@@ -134,6 +137,7 @@ def test_mcp_reload_registers_and_respects_profile(tmp_path: Path, monkeypatch):
         await restored.reload_mcp()
 
     asyncio.run(remove_and_restore())
+    assert restored.harness.tools["mcp"].manager is restored.mcp
     assert isinstance(restored.harness.tools["mcp"], McpTool)
     restored.dispose_user_addons()
 

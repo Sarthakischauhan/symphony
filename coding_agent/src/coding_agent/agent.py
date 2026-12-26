@@ -275,6 +275,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             self.harness.register_tool(current)
             self.tools.append(current)
             return
+        current.manager = self.mcp
         current.config = self.mcp.config
         current.refresh_description()
 
