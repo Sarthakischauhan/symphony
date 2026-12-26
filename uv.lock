@@ -72,7 +72,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "(python_full_version < '3.14' and implementation_name != 'PyPy') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy')" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -1489,6 +1489,7 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "pillow" },
+    { name = "playwright" },
     { name = "pyte" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -1501,6 +1502,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pillow", specifier = ">=12.3.0" },
+    { name = "playwright", specifier = ">=1.63.0" },
     { name = "pyte", specifier = ">=0.8.2" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
@@ -1516,7 +1518,6 @@ dependencies = [
     { name = "certifi" },
     { name = "mcp" },
     { name = "pillow" },
-    { name = "playwright" },
     { name = "pydantic" },
     { name = "pydantic-monty" },
     { name = "pyyaml" },
@@ -1528,6 +1529,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+browser = [
+    { name = "playwright" },
+]
 diagrams = [
     { name = "termaid" },
 ]
@@ -1542,7 +1546,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2024.2.2" },
     { name = "mcp", specifier = ">=1.20" },
     { name = "pillow", specifier = ">=10.0.0" },
-    { name = "playwright", specifier = ">=1.63.0" },
+    { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.63.0" },
     { name = "pydantic", specifier = ">=2.12.0" },
     { name = "pydantic-monty", specifier = ">=1.7.0,<2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
@@ -1553,7 +1557,7 @@ requires-dist = [
     { name = "termaid", marker = "extra == 'diagrams'", specifier = ">=0.9.0" },
     { name = "textual", specifier = ">=8.2.8" },
 ]
-provides-extras = ["diagrams"]
+provides-extras = ["browser", "diagrams"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.1.1" }]

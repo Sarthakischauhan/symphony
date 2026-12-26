@@ -51,6 +51,11 @@ def main() -> None:
     from core_ai.env_files import load_checkout_env
 
     load_checkout_env()
+    if sys.argv[1:] in (["browser", "install"], ["browser", "check"]):
+        from coding_agent.browser_setup import setup_browser
+
+        setup_browser(sys.argv[2] == "install")
+        return
     if command == "update":
         from coding_agent.updates import update_main
 

@@ -76,6 +76,8 @@ going while an agent works in the background.
 
 ### 1. Install
 
+For a standalone installation without Python or uv, see [release binaries](docs/user-guide.md#standalone-cli). The installer below uses uv.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh
 ```
