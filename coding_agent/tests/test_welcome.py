@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from coding_agent.tui.events import UiRunState
 from coding_agent.tui.welcome import LOGO, TIPS, RecentSession, Welcome, load_art
 from textual.app import App, ComposeResult
 
@@ -154,7 +155,7 @@ class _App:
         self._busy = busy
         self.workspace = workspace
         self.session_id = "current"
-        self._ui_state = SimpleNamespace(model_id="")
+        self._ui_state = UiRunState()
         self.notices: list[tuple[str, str]] = []
         self.calls: list[str] = []
         self.prompt = SimpleNamespace(focus=lambda: self.calls.append("focus"))
@@ -187,6 +188,7 @@ def test_resume_binds_the_session_and_loads_its_history(tmp_path: Path) -> None:
     assert app.claimed == ["older"]
     assert app._agent.harness.shut_down
     assert app.session_id == app._agent.session_id == "older"
+    assert app._ui_state.model_id == "openai:test"
     assert app.calls == ["clear:TranscriptSkeleton", "history:older", "focus"]
     assert app.notices == []
 
