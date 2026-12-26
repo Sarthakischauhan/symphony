@@ -219,18 +219,6 @@ _NOTICE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("Auto-skipped ", "Skipped"),
 )
 
-_NOTICE_GLYPHS: dict[str, str] = {
-    "Approvals": "◈",
-    "Approved": "✓",
-    "Denied": "×",
-    "Skipped": "·",
-    "Background job": "↻",
-    "Background": "↻",
-    "Subagent": "↳",
-    "MCP": "◇",
-    "Question": "?",
-}
-
 
 def split_notice(text: str) -> tuple[str, str]:
     stripped = text.strip()
@@ -286,10 +274,8 @@ class Notice(Static):
         detail_color = cls.DETAIL_COLORS.get(tone, cls.DETAIL_COLORS["info"])
         if not label:
             color = cls.COLORS.get(tone, cls.COLORS["info"])
-            return Text(f"· {text}", style=color)
-        glyph = _NOTICE_GLYPHS.get(label, "·")
+            return Text(text, style=color)
         rendered = Text()
-        rendered.append(f"{glyph} ", style=tag_color)
         rendered.append(label, style=f"bold {tag_color}")
         if detail:
             rendered.append(" · ", style="#5f6b75")
