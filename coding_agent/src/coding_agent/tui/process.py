@@ -296,12 +296,37 @@ class RunProcess(Container):
     def completed(self) -> bool:
         return self._completed
 
+    def _settle_live_items(self) -> None:
+        from coding_agent.tui.subagents import SubagentWidget
+        from coding_agent.tui.widgets.call import (
+            LIVE_STATUSES,
+            ToolCallSummary,
+            ToolCallWidget,
+            ToolOutcome,
+        )
+
+        folds: list[RunFold] = []
+        for item in self._items:
+            if isinstance(item, ToolCallSummary):
+                item.settle_running()
+            elif isinstance(item, ToolCallWidget):
+                if isinstance(item, SubagentWidget) and item.record is not None:
+                    continue
+                if item.status in LIVE_STATUSES:
+                    item.set_result("", ToolOutcome(status="cancelled"))
+            elif isinstance(item, RunFold):
+                folds.append(item)
+        for fold in folds:
+            if fold.is_mounted:
+                fold.refresh()
+
     def complete(
         self, title: str, *, collapse: bool = False, verb: str = "", duration: str = ""
     ) -> None:
         if self._completed:
             return
         self._completed = True
+        self._settle_live_items()
         self._thinking.set_visible(False)
         if collapse:
             self.fold_into_summary(verb=verb, duration=duration)
