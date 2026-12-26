@@ -144,8 +144,23 @@ def test_addons_never_ship_tools() -> None:
     assert not violations, "Addon(s) shipping tools:\n" + "\n".join(violations)
 
 
+MAX_AGENTS_MD_LINES = 60
+
+
 @pytest.mark.e2e
 def test_root_agents_md_stays_under_loader_cap() -> None:
     agents_md = ROOT / "AGENTS.md"
+    assert agents_md.is_file(), "AGENTS.md must exist at repo root"
     size = agents_md.stat().st_size
     assert size <= MAX_AGENTS_MD_BYTES, f"AGENTS.md is {size} bytes (cap is {MAX_AGENTS_MD_BYTES})"
+    lines = agents_md.read_text(encoding="utf-8").splitlines()
+    assert len(lines) <= MAX_AGENTS_MD_LINES, f"AGENTS.md is {len(lines)} lines (cap is {MAX_AGENTS_MD_LINES})"
+    ignored = {".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "out"}
+    extra = [
+        path.relative_to(ROOT).as_posix()
+        for name in ("AGENTS.md", "CLAUDE.md")
+        for path in sorted(ROOT.rglob(name))
+        if not any(part in ignored for part in path.parts)
+        and path.relative_to(ROOT).as_posix() != "AGENTS.md"
+    ]
+    assert extra == [], f"Only a single root AGENTS.md is allowed; found: {extra}"
