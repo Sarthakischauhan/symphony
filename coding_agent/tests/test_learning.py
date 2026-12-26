@@ -356,7 +356,7 @@ def test_learning_does_not_import_loop_internals() -> None:
 
     import coding_agent.addons.learning as learning_pkg
 
-    banned = {"core_harness.harness"}
+    banned = {"core_harness.loop", "core_harness.tool_runner"}
     root = Path(learning_pkg.__file__).resolve().parent
     offenders: list[str] = []
     for path in root.rglob("*.py"):

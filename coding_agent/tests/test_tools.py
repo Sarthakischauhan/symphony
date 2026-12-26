@@ -299,7 +299,7 @@ def test_a_tool_call_without_verb_and_reason_is_rejected(tmp_path: Path) -> None
     assert "activity" in schema["required"]
     assert schema["properties"]["activity"]["required"] == ["verb", "reason"]
 
-    from core_harness.harness import _require_activity
+    from core_harness.tool_runner import _require_activity
 
     from core_harness import ToolCall
 

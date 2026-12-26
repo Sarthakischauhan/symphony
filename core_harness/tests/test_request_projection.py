@@ -6,7 +6,7 @@ import httpx
 import pytest
 from core_ai.providers.http import RequestTooLargeError
 from core_ai.types import Message, StreamEvent
-from core_harness.harness import _Run
+from core_harness.loop import _Run
 from core_harness.request_projection import project_images, reduce_request
 
 

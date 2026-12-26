@@ -22,9 +22,6 @@ from core_ai.providers.openai_chat import (
     chat_messages,
     chat_payload,
 )
-from core_ai.providers.openai_compat import (
-    openai_compat_base_url as openai_compat_base_url,
-)
 from core_ai.providers.openai_responses import (
     _ResponsesStreamParser,
     replay_scope,
