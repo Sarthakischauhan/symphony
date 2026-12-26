@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 import shutil
+import sqlite3
 import ssl
 import stat
 import sys
@@ -65,6 +66,17 @@ def _stamp() -> str:
 def _move_aside(path: Path) -> Path:
     target = path.with_name(f"{path.name}.broken-{_stamp()}")
     path.rename(target)
+    return target
+
+
+def _move_sqlite_aside(path: Path) -> Path:
+    stamp = _stamp()
+    target = path.with_name(f"{path.name}.broken-{stamp}")
+    path.rename(target)
+    for suffix in ("-wal", "-shm"):
+        sidecar = path.with_name(f"{path.name}{suffix}")
+        if sidecar.exists():
+            sidecar.rename(path.with_name(f"{path.name}.broken-{stamp}{suffix}"))
     return target
 
 
@@ -365,6 +377,54 @@ def check_session_store(ctx: DoctorContext) -> Iterable[Finding]:
         yield Finding("Sessions", "warn", f"{len(temps)} unfinished write(s) left by a crash", fix=Fix("remove them", clean))
 
 
+def check_inbox(ctx: DoctorContext) -> Iterable[Finding]:
+    from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
+
+    path = ctx.home / "inbox" / "inbox.sqlite3"
+    if not path.exists():
+        return
+    if not path.is_file():
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} is not a file",
+            hint="Move that entry away so Symphony can create the inbox database.",
+        )
+        return
+
+    def move() -> str:
+        moved = _move_sqlite_aside(path)
+        return f"Moved {path.name} aside to {moved.name}; Symphony will create a fresh inbox"
+
+    connection: sqlite3.Connection | None = None
+    try:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1.0)
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        integrity = str(connection.execute("PRAGMA quick_check").fetchone()[0])
+    except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} is unreadable: {_first_line(exc)}",
+            fix=Fix(f"move {path.name} aside so Symphony creates a fresh inbox", move),
+        )
+        return
+    finally:
+        if connection is not None:
+            connection.close()
+
+    if integrity.casefold() != "ok":
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} failed integrity check ({integrity})",
+            fix=Fix(f"move {path.name} aside so Symphony creates a fresh inbox", move),
+        )
+        return
+    if version > SCHEMA_VERSION:
+        yield Finding(
+            "Inbox", "fail",
+            f"{_display(path)} uses schema {version}, newer than this Symphony supports ({SCHEMA_VERSION})",
+            hint="Upgrade Symphony. Moving this database aside discards queued inbox messages.",
+        )
+        return
+    yield Finding("Inbox", "ok", f"{_display(path)} (schema {version})")
+
+
 def check_tools(ctx: DoctorContext) -> Iterable[Finding]:
     if not shutil.which("git"):
         yield Finding("git", "warn", "not on PATH", hint="Install git; the branch, /diff and checkpoints use it.")
@@ -420,6 +480,7 @@ CHECKS: tuple[Callable[[DoctorContext], Iterable[Finding]], ...] = (
     check_secret_permissions,
     check_active_sessions,
     check_session_store,
+    check_inbox,
     check_extensions,
     check_tools,
     check_terminal,
