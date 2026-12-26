@@ -215,6 +215,17 @@ class CodingAgent(SessionRuntime, ChildThreads):
         """Connect to the configured MCP servers in the background (idempotent)."""
         self.mcp.start()
 
+    async def reload_mcp(self) -> str:
+        """Re-read saved MCP servers and connect additions without restarting."""
+        saved = ensure_spawn_settings(self.workspace)
+        self.config.mcp = saved.mcp
+        names = await self.mcp.apply(saved.mcp)
+        if not saved.mcp.enabled:
+            return "MCP is disabled."
+        if not names:
+            return "MCP configuration reloaded."
+        return "MCP configuration reloaded · connecting " + ", ".join(names) + "."
+
     def discover_extensions(self) -> None:
         self.plugins = (
             resolve_plugins(self.workspace) if self.config.plugins.enabled else PluginSet()

@@ -189,14 +189,21 @@ def test_reload_refreshes_live_agent_configuration(monkeypatch, tmp_path):
     monkeypatch.setattr(credentials, "load_provider_env", lambda workspace, **kwargs: called.append("env"))
     config = SimpleNamespace(personality="warm")
     monkeypatch.setattr(commands, "ensure_spawn_settings", lambda workspace: config)
+    async def reload_mcp() -> str:
+        called.append("mcp")
+        return "MCP configuration reloaded."
+
     agent = SimpleNamespace(workspace=tmp_path, config=None, mode="plan",
+                            discover_extensions=lambda: called.append("extensions"),
                             apply_system_prompt=lambda: called.append("prompt"),
-                            reload_user_addons=lambda: called.append("addons") or "no tool changes")
+                            reload_user_addons=lambda: called.append("addons") or "no tool changes",
+                            reload_mcp=reload_mcp)
     reply = asyncio.run(commands.execute(agent, "/reload"))
     assert "Reloaded" in reply and "Addons: no tool changes" in reply
+    assert "MCP configuration reloaded." in reply
     assert agent.config is config
     assert agent.mode == "plan"
-    assert called == ["env", "prompt", "addons"]
+    assert called == ["env", "extensions", "prompt", "addons", "mcp"]
 
 
 @pytest.mark.parametrize("running", [True, False])

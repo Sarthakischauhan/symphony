@@ -471,6 +471,9 @@ class McpManager:
         self.config = config
         self.workspace = Path(workspace)
         self.on_change = on_change
+        self.opener = opener
+        self.auth_root = auth_root
+        self.logs = logs
         self.started = False
         version = _client_version()
         self.connections: Dict[str, McpConnection] = {
@@ -511,6 +514,47 @@ class McpManager:
         self.started = True
         for connection in self.connections.values():
             connection.start()
+
+    async def apply(self, config: McpConfig) -> list[str]:
+        """Replace the server set from saved settings and connect additions.
+
+        Unchanged servers keep their live connections. Removed servers stop,
+        and added or edited servers connect in the background.
+        """
+        if self.config.oauth_callback_port != config.oauth_callback_port:
+            raise ValueError("changing the MCP OAuth callback port requires a restart")
+        previous = self.connections
+        version = _client_version()
+        retained: Dict[str, McpConnection] = {}
+        started: list[McpConnection] = []
+        for name, server in config.servers.items():
+            current = previous.get(name)
+            if current is not None and current.config == server:
+                retained[name] = current
+                continue
+            connection = McpConnection(
+                name,
+                server,
+                workspace=self.workspace,
+                oauth_port=config.oauth_callback_port,
+                on_change=self._changed,
+                opener=self.opener,
+                auth_root=self.auth_root,
+                logs=self.logs,
+                client_version=version,
+            )
+            retained[name] = connection
+            if self.started and config.enabled:
+                connection.start()
+                started.append(connection)
+        removed = [connection for name, connection in previous.items() if retained.get(name) is not connection]
+        self.config = config
+        self.connections = retained
+        if removed:
+            await asyncio.gather(*(connection.stop() for connection in removed), return_exceptions=True)
+        if self.on_change is not None:
+            await self.on_change(self.summaries())
+        return [connection.name for connection in started]
 
     async def wait_settled(self, timeout: Optional[float] = None) -> None:
         connections = [c for c in self.connections.values() if c.status.state == "connecting"]

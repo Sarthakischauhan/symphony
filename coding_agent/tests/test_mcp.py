@@ -335,8 +335,41 @@ def test_tool_allowlist_and_reconnect(tmp_path: Path) -> None:
         assert "local: connected · 1 tools" == await run_mcp_command(mcp, "reconnect local")
         assert mcp.get("local").session is not first
         assert await run_mcp_command(mcp, "reconnect nope") == "No MCP server named 'nope' (servers: local)."
+        calls: list[str] = []
+
+        async def reload() -> str:
+            calls.append("reload")
+            return "MCP configuration reloaded."
+
+        assert await run_mcp_command(mcp, "reload", reload=reload) == "MCP configuration reloaded."
+        assert calls == ["reload"]
+        assert (await run_mcp_command(mcp, "reload extra", reload=reload)).startswith("Usage: /mcp")
         assert (await run_mcp_command(mcp, "bogus")).startswith("Usage: /mcp")
         assert "● local  stdio  connected · 1 tools" in await run_mcp_command(mcp, "")
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_adds_changes_and_removes_servers_without_restarting_unchanged(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "local": stdio_server(),
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        mcp.start()
+        await mcp.wait_settled(30)
+        original = mcp.get("local")
+        assert original is not None and original.status.state == "connected"
+        added = McpConfig.model_validate({"servers": {
+            "local": stdio_server(),
+            "renamed": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        }}).servers
+        names = await mcp.apply(mcp.config.model_copy(update={"servers": added}))
+        assert names == ["renamed"]
+        assert mcp.get("local") is original and original.status.state == "connected"
+        assert mcp.get("old") is None and mcp.get("renamed") is not None
+        await mcp.wait_settled(30)
         await mcp.aclose()
 
     asyncio.run(scenario())
