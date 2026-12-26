@@ -123,6 +123,7 @@ def test_dashboard_art_still_replaces_the_logo(tmp_path: Path) -> None:
 
 class _Harness:
     model_id = "openai:test"
+    reasoning_effort: str | None = None
 
     def __init__(self) -> None:
         self.shut_down = False

@@ -16,6 +16,7 @@ from coding_agent.commands.catalog import (
     SlashCommand,
 )
 from coding_agent.tui.screens.files import FileOption
+from coding_agent.tui.screens.threads import ThreadOption
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 APPROVAL_TOOLS: dict[str, tuple[str, str, str]] = {
@@ -49,6 +50,7 @@ class SlashMenu(OptionList):
         self._personalities: tuple[PersonalityOption, ...] = ()
         self._efforts: tuple[EffortOption, ...] = ()
         self._files: tuple[FileOption, ...] = ()
+        self._threads: tuple[ThreadOption, ...] = ()
         self._questions: tuple[str, ...] = ()
         self._question_text = ""
         self._question_kind = ""
@@ -64,6 +66,8 @@ class SlashMenu(OptionList):
     def selected_value(self) -> str:
         if self._files:
             return f"@{self._files[self.selected_index].path}"
+        if self._threads:
+            return f"#{self._threads[self.selected_index].handle}"
         if self._models:
             return f"/model {self._models[self.selected_index].id}"
         if self._personalities:
@@ -81,9 +85,14 @@ class SlashMenu(OptionList):
         return bool(self._files)
 
     @property
+    def is_thread_selector(self) -> bool:
+        return bool(self._threads)
+
+    @property
     def _choice_count(self) -> int:
         return (
             len(self._files)
+            or len(self._threads)
             or len(self._models)
             or len(self._personalities)
             or len(self._efforts)
@@ -141,6 +150,7 @@ class SlashMenu(OptionList):
         personalities: tuple[PersonalityOption, ...] = (),
         efforts: tuple[EffortOption, ...] = (),
         files: tuple[FileOption, ...] = (),
+        threads: tuple[ThreadOption, ...] = (),
         questions: tuple[str, ...] = (),
         question_text: str = "",
         question_kind: str = "",
@@ -151,13 +161,14 @@ class SlashMenu(OptionList):
         self._personalities = personalities
         self._efforts = efforts
         self._files = files
+        self._threads = threads
         self._questions = questions
         self._question_text = question_text
         self._question_kind = question_kind
         self.selected_index = selected_index
         self.set_class(question_kind == "approval", "permission-menu")
         self.border_title = self.approval_label() if question_kind == "approval" else None
-        self.set_class(bool(files), "file-menu")
+        self.set_class(bool(files or threads), "file-menu")
 
         if self._choice_count or question_text:
             self._render_options()
@@ -201,6 +212,9 @@ class SlashMenu(OptionList):
             self._files_cache = files
         self._replace_choices(files=files)
 
+    def set_threads(self, threads: tuple[ThreadOption, ...]) -> None:
+        self._replace_choices(threads=threads)
+
     def set_question(
         self,
         question: str,
@@ -236,6 +250,13 @@ class SlashMenu(OptionList):
                 rows,
                 headers=[Text("  FILES", style="#666666")],
                 hint="  ↑↓ select   Tab insert   Enter choose",
+            )
+            return
+        if self._threads:
+            self._set_rendered_options(
+                rows,
+                headers=[Text("  THREADS", style="#666666")],
+                hint="  ↑↓ select   Tab link   Enter link",
             )
             return
         self._set_rendered_options(
@@ -275,6 +296,8 @@ class SlashMenu(OptionList):
     def _choice_rows(self) -> list[Text]:
         if self._files:
             return [self._file_row(file) for file in self._files]
+        if self._threads:
+            return [self._thread_row(thread) for thread in self._threads]
         if self._models:
             return [self._model_row(model) for model in self._models]
         if self._personalities:
@@ -326,6 +349,15 @@ class SlashMenu(OptionList):
         occupied = 5 + len(parent) + len(path.name)
         row.append(" " * max(3, 58 - occupied))
         row.append(file.description, style="#5f5f5f")
+        return row
+
+    @staticmethod
+    def _thread_row(thread: ThreadOption) -> Text:
+        title = Text(thread.title, style="#d0d0d0", no_wrap=True)
+        title.truncate(50, overflow="ellipsis", pad=True)
+        row = Text("  #  ", style="#7085ba")
+        row.append_text(title)
+        row.append(f"   {thread.description}", style="#5f5f5f")
         return row
 
     def _set_rendered_options(

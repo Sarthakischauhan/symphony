@@ -86,7 +86,8 @@ class BashJobs:
         if job_id not in self.procs:
             return f"error: unknown background job {job_id!r}"
         self.stopped.add(job_id)
-        await stop_process_group(self.procs[job_id])
+        if self.procs[job_id].returncode is None:
+            await stop_process_group(self.procs[job_id])
         return f"stopped background job {job_id}"
 
     async def _watch(

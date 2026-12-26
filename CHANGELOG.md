@@ -2,7 +2,31 @@
 
 ## Unreleased
 
+- Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes back the message you sent last for editing. The composer lists the queue and shows a steering message until the model has it.
+- Steering and queued messages now use the session inbox that already delivers background results and wakes the agent. They are saved with the session, survive a restart, and are no longer lost when a run is cancelled or is just finishing. After a failed run the queue now pauses instead of continuing.
+- **Breaking (SDK):** `UserInput` is replaced by `await harness.send(content, delivery="steer" | "queue")`. `InboxStore` implementations need `claim_item`, `redirect`, `withdraw` and `transfer`. The inbox database moves to schema 2, which older Symphony versions refuse to open.
+- Editing a queued message keeps its images and pasted text.
+- Stopping a run in Symphony Web now shows it as cancelled instead of failed. Every client now also reports a run stopped in its first moments as cancelled.
+- Quitting while a run that Symphony started by itself was active could hang the terminal app. It now exits.
+- Quitting right after resuming or forking a session no longer reports a crash while its history is still loading.
+- Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
+- Gemini's `minimal` effort level can now be selected.
+- Models behind Vercel AI Gateway and OpenRouter now receive the reasoning effort a caller sets, and their reasoning text is streamed. Both were dropped. With no effort set, the model's own default still applies.
+- Models behind Vercel AI Gateway and OpenRouter now get their own earlier reasoning back on each turn. It was thrown away, although DeepSeek requires it with tools and Reflection Beam rejects a second turn without it.
+- Claude models now receive the reasoning effort you choose. It was accepted by `/effort` and Symphony Web but never sent. A request with an effort allows 64,000 output tokens instead of 8,192, because thinking counts toward that limit.
+- A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
+
+## 0.0.18
+
+Release: `symphony-code` and `symphony-harness` 0.0.18. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.
+
+- Checkpoint named agent workflow steps and review waits so workflows can recover after interruption.
+- Enabled plugins can emit scoped events for the terminal and web interfaces.
+
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
+- Invoke a loaded skill from the composer with `/<skill>` or `/<plugin>:<skill>`. The turn must read that `SKILL.md` before acting. Up to six skills can lead one message. Built-in commands keep their names. A bundled `create-profile` skill writes a Symphony agent profile.
+- Link another thread from the composer: type `#` in the TUI or Symphony Web, pick a thread, and the agent reads it with the new `read_thread` tool. `session/list` rows carry each thread's `handle`.
+- Symphony Web no longer drops typed characters when a prompt wraps onto a second line.
 
 ## 0.0.17
 

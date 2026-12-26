@@ -21,9 +21,7 @@ from core_ai.providers.openai_chat import (
     _ChatStreamParser,
     chat_messages,
     chat_payload,
-)
-from core_ai.providers.openai_compat import (
-    openai_compat_base_url as openai_compat_base_url,
+    reasoning_replay_scope,
 )
 from core_ai.providers.openai_responses import (
     _ResponsesStreamParser,
@@ -43,6 +41,7 @@ class OpenAIProvider(BaseProvider):
     include_stream_options = True
     max_tokens_field = "max_completion_tokens"
     sends_prompt_cache_key = True
+    replays_reasoning = False
     catalog_provider = "openai"
 
     def __init__(
@@ -157,6 +156,9 @@ class OpenAIProvider(BaseProvider):
             return False
         return apply_refreshed_credentials(self, refreshed)
 
+    def _reasoning_scope(self, model_name: str) -> Optional[str]:
+        return reasoning_replay_scope(self.base_url, model_name) if self.replays_reasoning else None
+
     def _chat_cache_options(self, model_name: str) -> Dict[str, Any]:
         return {}
 
@@ -188,6 +190,7 @@ class OpenAIProvider(BaseProvider):
             reasoning_effort=effort,
             cache_key=cache_key,
             cache_options=self._chat_cache_options(model_name),
+            reasoning_scope=self._reasoning_scope(model_name),
         )
 
     async def _stream_chat(
@@ -201,7 +204,7 @@ class OpenAIProvider(BaseProvider):
         payload = self._chat_payload(
             model_name, messages, tools, max_output_tokens, reasoning_effort
         )
-        parser = _ChatStreamParser()
+        parser = _ChatStreamParser(self._reasoning_scope(model_name))
         async with self._client.stream(
             "POST",
             f"{self.base_url}/chat/completions",

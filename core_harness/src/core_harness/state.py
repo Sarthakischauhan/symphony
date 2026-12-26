@@ -25,8 +25,8 @@ class HarnessState:
         self.compactor = compactor
         self.context_target_tokens = context_target_tokens
 
-    def add_user_message(self, messages: List[Message], content: Content) -> None:
-        messages.append(Message(role="user", content=content))
+    def add_user_message(self, messages: List[Message], content: Content, *, message_id: Optional[str] = None) -> None:
+        messages.append(Message(role="user", content=content, id=message_id))
 
     def add_assistant_message(self, messages: List[Message], content: str,
                               tool_calls: Optional[List[ToolCall]] = None, *,

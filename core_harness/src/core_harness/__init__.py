@@ -85,7 +85,6 @@ from core_harness.types import (
                                      ToolCall,
                                      ToolResult,
                                      UsageTotals,
-                                     UserInput,
                                      load_harness_config,
                                      resolve_harness_config,
 )
@@ -100,7 +99,7 @@ __all__ = [
     "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "MemoryInboxStore",
     "NullPersistence", "Op", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "Tool", "ToolCall",
-    "ToolResult", "UsageTotals", "UserInput", "bound_tool_result", "build_context_report", "compaction_from_config",
+    "ToolResult", "UsageTotals", "bound_tool_result", "build_context_report", "compaction_from_config",
     "compaction_header", "compaction_target", "current_tool_call_id", "delivered_ids", "dispatch_event",
     "dispose_addons", "dropped_turn_facts", "duration_human", "duration_ms", "estimate_message_tokens",
     "estimate_prompt_tokens", "estimate_text_tokens", "load_addons", "load_harness_config", "normalize_tool_protocol",

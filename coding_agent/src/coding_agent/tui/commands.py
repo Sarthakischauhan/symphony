@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -14,17 +15,20 @@ from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.sessions import session_images
+from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
 from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.commands.catalog import (
+    DEFAULT_EFFORT,
     SLASH_COMMANDS,
+    effort_label,
     effort_options_for_model,
     find_model,
     find_personality,
-    model_info,
     model_options,
     model_supports_effort,
     personality_options,
+    supported_effort,
 )
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.commands.installed import discover, saved_config
@@ -32,10 +36,12 @@ from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
+from coding_agent.protocols.commands import load_state, save_state
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.images import ImageAttachment, image_summary
 from coding_agent.tui.screens.diff import DiffModal
+from coding_agent.tui.screens.effort import EffortPickerScreen
 from coding_agent.tui.screens.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
 from coding_agent.tui.screens.onboard import ProviderOnboardScreen
 from coding_agent.tui.theme import CONTENT_MODAL_CSS, ThemePalette, palette_for, selected_palette
@@ -44,6 +50,7 @@ from core_ai import find_provider, get_provider
 from core_harness import estimate_text_tokens
 
 if TYPE_CHECKING:
+    from coding_agent.agent import CodingAgent
     from coding_agent.tui.app import CodingAgentApp
 
 
@@ -126,16 +133,19 @@ def select_model(app: CodingAgentApp, argument: str) -> None:
         config=app.config,
         overrides={"last_model": selected.id},
     )
-    if not model_supports_effort(selected.id):
-        agent.harness.reasoning_effort = None
+    previous_effort = agent.harness.reasoning_effort
+    agent.harness.reasoning_effort = supported_effort(selected.id, previous_effort)
+    dropped = previous_effort is not None and agent.harness.reasoning_effort is None
+    if dropped:
+        save_state(agent, effort=DEFAULT_EFFORT)
     if agent.learning_loop is not None:
         agent.learning_loop.model_id = selected.id
     app.model_id = selected.id
     app._ui_state.model_id = selected.id
     app._ui_state.set_context_limit(agent.harness.state.context_limit(selected.id))
-    app.query_one("#topbar").set_context(app.workspace, selected.id)
     app._set_status("")
-    app.add_update(f"Model switched to {selected.label} · {selected.id}")
+    reset = " · effort reset to default" if dropped and model_supports_effort(selected.id) else ""
+    app.add_update(f"Model switched to {selected.label} · {selected.id}{reset}")
 
 
 def show_model_picker(app: CodingAgentApp) -> None:
@@ -171,28 +181,48 @@ def show_personality_picker(app: CodingAgentApp) -> None:
 
 
 def select_effort(app: CodingAgentApp, argument: str) -> None:
+    agent = app._agent
+    assert agent is not None
     value = argument.strip().lower()
-    efforts = effort_options_for_model(app._agent.harness.model_id)
-    supported = {option.id for option in efforts}
-    if value not in supported:
+    efforts = effort_options_for_model(agent.harness.model_id)
+    chosen = next((option for option in efforts if option.id == value), None)
+    if chosen is None:
         choices = ", ".join(option.id for option in efforts)
         app.add_notice(f"Unknown effort: {argument}. Choose: {choices}", "warning")
         return
-    app._agent.harness.reasoning_effort = None if value == "default" else value
-    label = next(option.label for option in efforts if option.id == value)
-    app.add_update(f"Reasoning effort set to {label}")
+    agent.harness.reasoning_effort = None if value == DEFAULT_EFFORT else value
+    save_state(agent, effort=value)
+    app.config = ensure_spawn_settings(
+        app.workspace, config=app.config, overrides={"last_effort": agent.harness.reasoning_effort}
+    )
+    app._set_status("")
+    timing = " · applies from the next model call" if app._busy else ""
+    app.add_update(f"Reasoning effort set to {chosen.label}{timing}")
 
 
-def show_effort_picker(app: CodingAgentApp) -> None:
-    efforts = effort_options_for_model(app._agent.harness.model_id)
+def restore_effort(agent: CodingAgent, fallback: str | None) -> None:
+    agent.harness.reasoning_effort = fallback
+    load_state(agent)
+    agent.harness.reasoning_effort = supported_effort(agent.harness.model_id, agent.harness.reasoning_effort)
+
+
+def open_effort_picker(app: CodingAgentApp) -> None:
+    agent = app._agent
+    if agent is None:
+        app.add_notice(OFFLINE_HINT, "error")
+        return
+    model_id = agent.harness.model_id
+    efforts = effort_options_for_model(model_id)
     if not efforts:
         app.add_notice("The active model does not support effort settings.", "warning")
         return
-    prompt = app.query_one("#prompt")
-    prompt.value = "/effort "
-    prompt.cursor_position = len(prompt.value)
-    current = app._agent.harness.reasoning_effort or "default"
-    app.query_one("#slash-menu").set_efforts(efforts, current)
+
+    def chosen(value: str | None) -> None:
+        if value is not None:
+            select_effort(app, value)
+
+    current = effort_label(model_id, agent.harness.reasoning_effort)
+    app.push_screen(EffortPickerScreen(efforts, current, model_id.split(":", 1)[-1]), chosen)
 
 
 def show_installed(app: CodingAgentApp) -> None:
@@ -209,7 +239,6 @@ def show_installed(app: CodingAgentApp) -> None:
 
 async def reload_project(app: CodingAgentApp) -> None:
     previous_agent = app._agent
-    previous_effort = previous_agent.harness.reasoning_effort if previous_agent is not None else None
     session_id = previous_agent.session_id if previous_agent is not None else app.session_id
     try:
         load_provider_env(app.workspace)
@@ -225,16 +254,12 @@ async def reload_project(app: CodingAgentApp) -> None:
             client="tui",
             profile_name=app.profile_name,
         )
-        from coding_agent.protocols.commands import load_state
-
-        load_state(reloaded_agent)
-        reloaded_model = reloaded_agent.harness.model_id
-        reloaded_info = model_info(reloaded_model)
-        reloaded_agent.harness.reasoning_effort = (
-            None
-            if reloaded_info is not None and not model_supports_effort(reloaded_model)
-            else previous_effort
-        )
+        if previous_agent is None:
+            restore_effort(reloaded_agent, reloaded_config.last_effort)
+        else:
+            reloaded_agent.harness.reasoning_effort = supported_effort(
+                reloaded_agent.harness.model_id, previous_agent.harness.reasoning_effort
+            )
         if previous_agent is not None:
             previous_addons = previous_agent.user_addons.surface.tool_names
             previous_agent.dispose_user_addons()
@@ -252,7 +277,6 @@ async def reload_project(app: CodingAgentApp) -> None:
         app._ui_state.model_id = model_id
         context_limit = reloaded_agent.harness.state.context_limit(model_id)
         app._ui_state.set_context_limit(context_limit)
-        app.query_one("#topbar").set_context(app.workspace, model_id)
         app._set_status("")
         app.invalidate_workspace_caches()
         if previous_agent is not None:
@@ -322,6 +346,7 @@ async def resume_session(app: CodingAgentApp, session_id: str) -> None:
     await agent.harness.shutdown_children()
     app.session_id = session_id
     agent.bind_session(session_id)
+    restore_effort(agent, agent.harness.reasoning_effort)
     app._ui_state.model_id = agent.harness.model_id
     app.clear_transcript(TranscriptSkeleton())
     app.load_session_history()
@@ -409,7 +434,11 @@ class CommandManager:
         elif command == "help":
             commands = SLASH_COMMANDS
             if app._agent is not None:
-                commands = (*commands, *app._agent.user_addons.surface.slash_commands)
+                commands = (
+                    *commands,
+                    *app._agent.user_addons.surface.slash_commands,
+                    *skill_slash_commands(app._agent),
+                )
             if app._agent is not None and not model_supports_effort(
                 app._agent.harness.model_id
             ):
@@ -425,6 +454,20 @@ class CommandManager:
                 app.add_notice(app._presenter.performance.report(app._agent.session_id))
         elif command == "dashboard":
             app.action_dashboard()
+        elif command == "stats":
+            from coding_agent.tui.screens.stats import StatsModal
+
+            selected_year: int | None = None
+            if argument:
+                try:
+                    selected_year = int(argument)
+                except ValueError:
+                    app.add_notice(f"Invalid year: {argument}. Use /stats or /stats 2026.", "warning")
+                    return
+                if not 1970 <= selected_year <= 9999:
+                    app.add_notice(f"Invalid year: {argument}. Use a four-digit year.", "warning")
+                    return
+            app.push_screen(StatsModal(year=selected_year))
         elif command == "usage":
             from coding_agent.tui.screens.modals import UsageScreen
 
@@ -467,16 +510,10 @@ class CommandManager:
         elif command in {"installed", "extensions"} or (command in COMMANDS and not argument):
             show_installed(app)
         elif command == "effort":
-            if app._busy:
-                app.add_notice("/effort is unavailable while a turn is running.", "warning")
-            elif app._agent is None:
-                app.add_notice(OFFLINE_HINT, "error")
-            elif not model_supports_effort(app._agent.harness.model_id):
-                app.add_notice("The active model does not support effort settings.", "warning")
-            elif argument:
+            if argument and app._agent is not None and model_supports_effort(app._agent.harness.model_id):
                 select_effort(app, argument)
             else:
-                show_effort_picker(app)
+                open_effort_picker(app)
         elif command == "addons":
             if app._agent is None:
                 app.add_notice(OFFLINE_HINT, "error")
@@ -559,7 +596,7 @@ async def reload_after_provider(app: CodingAgentApp) -> None:
     app.add_update(f"Providers ready · {labels}. Use /model to switch.")
 
 
-QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Send now or Edit it above the composer"
+QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Enter sends it, ↑ edits it"
 
 
 async def fork_session(app: CodingAgentApp) -> None:
@@ -592,8 +629,11 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
     if app._busy:
         app.add_notice(BUSY_SWITCH_NOTICE, "warning")
         return
-    queued_before = len(app._queued_turns)
+    agent = app._agent
+    assert agent is not None
+    source, inbox = app.session_id, agent.harness.inbox
     app._busy = app._forking = True
+    started = time.time()
     try:
         new_id = await _write_fork(app, fork)
     finally:
@@ -602,5 +642,10 @@ async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str,
         await resume_session(app, new_id)
         if app.session_id == new_id:
             app.add_notice(f"Forked · {new_id[:8]}", "success")
-    if len(app._queued_turns) > queued_before:
+    typed = [item.id for item in await inbox.user_items(source) if item.created_at >= started]
+    if app.session_id != source:
+        for item_id in typed:
+            await inbox.transfer(item_id, app.session_id, session_id=source)
+    if typed:
+        await app.refresh_inputs()
         app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")

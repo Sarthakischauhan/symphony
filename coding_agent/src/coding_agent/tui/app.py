@@ -26,7 +26,6 @@ from coding_agent.tui.composer import (
     PromptInput,
     QuestionSurface,
     QueuedPrompt,
-    QueuedTurn,
     SlashMenu,
 )
 from coding_agent.tui.events import UiRunState
@@ -34,6 +33,7 @@ from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
+from coding_agent.tui.screens.threads import ThreadOption
 from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
 from coding_agent.tui.theme import (
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.theme import ThemeDocument, ThemePalette
     from coding_agent.tui.widgets.call import ToolCallSummary, ToolCallWidget
-    from core_harness import Op
+    from core_harness import InboxItem, Op
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -158,6 +158,7 @@ class CodingAgentApp(
     BINDINGS = [
         Binding("ctrl+g", "subagents", "Subagents", show=False),
         Binding("ctrl+b", "dashboard", "Agents", show=False),
+        Binding("ctrl+t", "effort", "Effort", show=False),
         Binding("ctrl+d", "quit", "Quit", show=False),
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+l", "clear_transcript", "Clear", show=False),
@@ -199,17 +200,11 @@ class CodingAgentApp(
         self.welcome_summary: WelcomeSummary | None = None
         self._escape_confirm_until = 0.0
         self._reload_queued = False
-        self._queued_turns: list[QueuedTurn] = []
+        self._pending_inputs: list[InboxItem] = []
+        self._inputs_read = 0
+        self._opening = False
+        self._editing_input = False
         self._init_runtime_state()
-
-    def queue_turn(self, turn: QueuedTurn) -> None:
-        self._queued_turns.append(turn)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-
-    def pop_queued_turn(self) -> QueuedTurn:
-        turn = self._queued_turns.pop(0)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-        return turn
 
     def _init_runtime_state(self) -> None:
         self._ui_state = UiRunState()
@@ -225,6 +220,7 @@ class CodingAgentApp(
         self._subagents: dict[str, SubagentRecord] = {}
         self._session_artifacts: dict[Path, tuple[str, str, Path]] = {}
         self._file_index = WorkspaceFileIndex(self.workspace)
+        self._thread_options: tuple[ThreadOption, ...] | None = None
         self._pending_question_id: str | None = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
@@ -233,7 +229,7 @@ class CodingAgentApp(
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
         self._run_generation = 0
-        self._topbar_model: Optional[str] = None
+        self._topbar_shown: tuple[str, str] | None = None
         self._theme_signature = theme_signature()
         self._theme_timer = None
         self._palette: ThemePalette | None = None
@@ -318,7 +314,6 @@ class CodingAgentApp(
         self.call_after_refresh(self._start_agent)
 
     def _start_agent(self) -> None:
-        topbar = self.query_one("#topbar", TopBar)
         from coding_agent.addons.persistence.jsonl import JsonlPersistence
         from coding_agent.agent import build_agent
         from coding_agent.tui.events import EventPresenter
@@ -343,9 +338,9 @@ class CodingAgentApp(
                 client="tui",
                 profile_name=self.profile_name,
             )
-            from coding_agent.protocols.commands import load_state
+            from coding_agent.tui.commands import restore_effort
 
-            load_state(self._agent)
+            restore_effort(self._agent, config.last_effort)
             self.sink.fields.bind(self._agent)
         except Exception as exc:
             self._agent = None
@@ -376,8 +371,8 @@ class CodingAgentApp(
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
         self._agent.harness.inbox.serve(self)
+        self.schedule_inputs_refresh()
         self._agent.start_mcp()
-        topbar.set_context(self.workspace, self._ui_state.model_id)
         self._presenter.refresh_chrome()
         agent = self._agent
         self.welcome_summary = WelcomeSummary(
@@ -392,6 +387,7 @@ class CodingAgentApp(
         if self.session_id and self._resumed:
             self.load_session_history()
         self.query_one("#prompt", PromptInput).focus()
+        self.show_active_thread_mention()
 
     def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None:
         if self._mcp_tracker is None:
@@ -446,6 +442,11 @@ class CodingAgentApp(
             return
         show_model_picker(self)
 
+    def action_effort(self) -> None:
+        from coding_agent.tui.commands import open_effort_picker
+
+        open_effort_picker(self)
+
     def submit_op(self, op: Op) -> bool:
         if self._agent is not None:
             return bool(self._agent.harness.submit(op))
@@ -497,7 +498,7 @@ class CodingAgentApp(
                 self.add_update(*banner)
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
-        prompt.disabled = False
+        prompt.disabled = self._editing_input
         self._update_composer_hint()
         prompt.focus()
 

@@ -32,11 +32,18 @@ if TYPE_CHECKING:
 class HistoryView(Protocol):
     _tools: dict[str, ToolCallWidget]
 
+    @property
+    def is_running(self) -> bool: ...
+
     def reset_session_chrome(self, session: SessionChrome) -> None: ...
 
 
-async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any]:
+async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any] | None:
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
+    store = agent.session_store
+    events = await store.load_events(session_id=agent.session_id) if store is not None else []
+    if not view.is_running:
+        return None
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)
     view.reset_session_chrome(
         SessionChrome(
@@ -46,9 +53,6 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
             artifacts=session_artifacts(agent),
         )
     )
-
-    store = agent.session_store
-    events = await store.load_events(session_id=agent.session_id) if store is not None else []
     restored = _history_widgets(messages, events)
     view._tools.update((widget.call_id, widget) for widget in restored if isinstance(widget, ToolCallWidget))
     return restored
@@ -57,7 +61,7 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
 def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
     if agent.artifacts is None:
         return {}
-    store = agent.artifacts.store
+    store = agent.artifacts
     from coding_agent.protocols.requests import artifact_list
 
     reply = artifact_list(agent, "tui-resume", agent.session_id)
@@ -68,7 +72,10 @@ def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
             continue
         manifest = Manifest.from_json(row)
         detail = f"{manifest.kind.value} · v{manifest.version}"
-        path = store.folder(agent.session_id, manifest.id) / manifest.entry
+        try:
+            path = store.file(agent.session_id, manifest.id, manifest.entry)
+        except (KeyError, ValueError, OSError):
+            continue
         found[artifact_key(path)] = (manifest.title, detail, path)
     return found
 
@@ -86,6 +93,7 @@ def _history_widgets(
     ]
     notifications, job_results = _completion_notifications(messages, events)
     restored: list[Any] = []
+    previous_recap: LazyRow | None = None
     pending: dict[str, dict[str, Any]] = {}
     batch: list[ToolCallSnapshot | ThoughtSnapshot] = []
     thoughts = _thoughts_from_events(events or [])
@@ -202,9 +210,12 @@ def _history_widgets(
                 answer, recap = recaps[index]
                 if answer == content:
                     flush_run()
-                    restored.append(LazyRow(RunSummary, (recap,), {
+                    if previous_recap is not None:
+                        restored.remove(previous_recap)
+                    previous_recap = LazyRow(RunSummary, (recap,), {
                         "label": "Turn recap", "event_type": "turn_recap",
-                    }))
+                    })
+                    restored.append(previous_recap)
         elif message.role == "tool":
             call_id = str(message.tool_call_id or "")
             fields = pending.pop(call_id, None) or event_calls.pop(call_id, None) or {

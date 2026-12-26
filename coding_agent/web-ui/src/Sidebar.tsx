@@ -22,6 +22,7 @@ import type { Workspace } from "./frames";
 
 export type Session = {
   session_id: string;
+  handle: string;
   first_message: string;
   updated_at: string;
   message_count: number;

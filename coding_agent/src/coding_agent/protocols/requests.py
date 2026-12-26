@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING
 
 from core_ai.models import ModelInfo
 
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.threads import thread_handle
 from coding_agent.config.config import ensure_spawn_settings
 
 if TYPE_CHECKING:
@@ -72,7 +73,11 @@ async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
     """Parent sessions of the store's client, newest first, each marked ``active`` while a process holds it."""
     active = active_session_ids()
     return [
-        {**asdict(item), "active": item.session_id in active}
+        {
+            **asdict(item),
+            "handle": thread_handle(item.session_id, item.first_message),
+            "active": item.session_id in active,
+        }
         for item in await store.list_sessions()
         if item.client == store.client
     ]
@@ -119,10 +124,10 @@ async def session_history(agent: CodingAgent, request_id: str, session_id: str) 
     }
 
 
-def _artifacts(agent: CodingAgent) -> ArtifactStore:
+def _artifacts(agent: CodingAgent) -> ArtifactIndex:
     if agent.artifacts is None:
         raise ValueError("this session store does not keep artifacts")
-    return agent.artifacts.store
+    return agent.artifacts
 
 
 def artifact_list(agent: CodingAgent, request_id: str, session_id: str) -> Frame:
@@ -139,14 +144,14 @@ def artifact_get(agent: CodingAgent, request_id: str, session_id: str, artifact_
     """One artifact's manifest, its folder on disk and its latest version's files."""
     store = _artifacts(agent)
     manifest = store.get(session_id, artifact_id)
-    folder = store.folder(session_id, artifact_id)
+    entry = store.file(session_id, artifact_id, manifest.entry)
     return {
         "type": "artifact",
         "request_id": request_id,
         "session_id": session_id,
         "artifact": manifest.to_json(),
-        "path": str(folder / manifest.entry),
-        "files": store.files(session_id, manifest),
+        "path": str(entry),
+        "files": store.files(manifest, entry),
     }
 
 

@@ -30,6 +30,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ModelSync, defaultOf, preloadCatalogLogos } from "./catalog";
 import { ChatRoot, MessageList } from "./MessageList";
 import { RightRail, type RailSection } from "./RightRail";
+import { ThreadMentions } from "./ThreadMentions";
 import { Topbar } from "./Topbar";
 import { TurnScrubber } from "./TurnScrubber";
 import { useSessions } from "./useSessions";
@@ -211,18 +212,37 @@ export function App() {
         setComposerMultiline(hasAttach);
         return;
       }
-      const hasText = ta.value.length > 0;
-      const multi =
-        hasAttach ||
-        (hasText && (ta.value.includes("\n") || ta.scrollHeight > 52));
-      setComposerMultiline(multi);
+      const text = ta.value;
+      if (hasAttach) {
+        setComposerMultiline(true);
+        return;
+      }
+      if (!text.length) {
+        setComposerMultiline(false);
+        return;
+      }
+      if (text.includes("\n")) {
+        setComposerMultiline(true);
+        return;
+      }
+      setComposerMultiline((prev) => {
+        if (prev) {
+          return text.length >= 40 || ta.scrollHeight > 44;
+        }
+        return ta.scrollHeight > 52;
+      });
     };
+    const scheduleSync = () => window.requestAnimationFrame(sync);
     const observer = new MutationObserver(sync);
-    observer.observe(wrap, { childList: true, subtree: true, attributes: true });
-    wrap.addEventListener("input", sync, true);
+    observer.observe(wrap, { childList: true, subtree: true });
+    wrap.addEventListener("input", scheduleSync, true);
+    wrap.addEventListener("keydown", scheduleSync, true);
+    wrap.addEventListener("click", scheduleSync, true);
     return () => {
       observer.disconnect();
-      wrap.removeEventListener("input", sync, true);
+      wrap.removeEventListener("input", scheduleSync, true);
+      wrap.removeEventListener("keydown", scheduleSync, true);
+      wrap.removeEventListener("click", scheduleSync, true);
     };
   }, [selected]);
   useEffect(() => {
@@ -413,17 +433,23 @@ export function App() {
                       registryUrl={withToken("/api/models")}
                     >
                       <ModelSync model={state.model} catalog={catalog} />
-                      <ChatComposer
-                        showModelSelector={!!catalog}
-                        collapsedVariant="circle"
-                        attachmentAccept={IMAGE_TYPES}
-                        inputLabel="Coding task"
-                        placeholder={
-                          selected
-                            ? "Send follow-up…"
-                            : "Ask Symphony to build, fix bugs, explore…"
-                        }
-                      />
+                      <ThreadMentions
+                        sessions={sessions}
+                        selected={selected}
+                        onOpen={refresh}
+                      >
+                        <ChatComposer
+                          showModelSelector={!!catalog}
+                          collapsedVariant="circle"
+                          attachmentAccept={IMAGE_TYPES}
+                          inputLabel="Coding task"
+                          placeholder={
+                            selected
+                              ? "Send follow-up…"
+                              : "Ask Symphony to build, fix bugs, explore…"
+                          }
+                        />
+                      </ThreadMentions>
                     </ChatContextProvider>
                     {(workspace || state.context?.limit) && (
                       <div className="composer-status-line">

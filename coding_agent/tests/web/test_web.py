@@ -10,6 +10,7 @@ import uuid
 import pytest
 from coding_agent.addons.persistence.active import active_session_ids, claim_session
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from core_ai.models import ModelInfo, register_model, unregister_model
 from web_harness import Web, events, open_session, request, start, status_of, wait_for
 
 
@@ -138,8 +139,13 @@ def test_model_and_effort_apply_per_run_and_runs_queue(web):
     state = status_of(web, missing)
     assert state["status"] == "failed" and "unknown model" in state["error"]
     assert request(web, "/api/runs", {"message": "hi", "session_id": sid, "reasoning_effort": "huge"})[0] == 422
-    minimal = start(web, sid, "hi", reasoning_effort="minimal")
-    state = status_of(web, minimal)
+    register_model(ModelInfo(
+        id="web-test", provider="local", api="chat_completions", reasoning=True, thinking_level_map=(("high", "high"),)
+    ))
+    try:
+        state = status_of(web, start(web, sid, "hi", reasoning_effort="minimal"))
+    finally:
+        unregister_model("local", "web-test")
     assert state["status"] == "failed" and "Unsupported reasoning effort" in state["error"]
     high = start(web, sid, "hi", reasoning_effort="high")
     assert status_of(web, high)["status"] == "completed"
@@ -189,6 +195,12 @@ def test_approval_answer_and_interrupt_through_run_control(web):
     assert status_of(web, queued)["status"] == "cancelled"
     assert request(web, f"/api/runs/{slow}/interrupt", {})[1] == {"interrupted": True}
     assert status_of(web, slow)["status"] == "cancelled"
+    answering = start(web, sid, "slow task")
+    wait_for(web, answering, lambda seen: any(kind == "turn_started" for kind, _ in seen))
+    time.sleep(0.3)
+    assert request(web, f"/api/runs/{answering}/interrupt", {})[1] == {"interrupted": True}
+    stopped = status_of(web, answering)
+    assert (stopped["status"], stopped["error"]) == ("cancelled", None)
     # The session takes the next prompt as usual.
     assert status_of(web, start(web, sid, "again"))["status"] == "completed"
 

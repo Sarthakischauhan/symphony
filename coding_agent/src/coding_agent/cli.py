@@ -1,7 +1,8 @@
 """The ``symphony`` command: route subcommands, else open the TUI.
 
 Each subcommand is imported only when chosen, so ``web``, ``stdio``, ``acp``,
-``bench``, ``run``, ``skills``, ``plugins``, ``mcp`` and ``themes`` never load Textual or ``coding_agent.tui``.
+``bench``, ``run``, ``skills``, ``plugins``, ``mcp`` and ``themes`` skip the TUI on their normal paths.
+``acp --setup`` loads the provider wizard in a separate terminal process.
 ``doctor`` loads the theme parser only when ``~/.symphony/theme.toml`` exists.
 ``--version`` and ``--help`` import neither Textual nor the agent.
 """

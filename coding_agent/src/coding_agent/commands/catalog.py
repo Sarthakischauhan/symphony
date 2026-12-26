@@ -80,14 +80,16 @@ def model_matches(
     return tuple(model for model in models if not needle or needle in model.id.lower() or needle in model.label.lower())
 
 
+DEFAULT_EFFORT = "default"
 EFFORT_CATALOG = (
-    EffortOption("default", "Default", "Use Symphony's balanced default"),
+    EffortOption(DEFAULT_EFFORT, "Default", "Use the model's own default"),
     EffortOption("none", "None", "Fastest · no deliberate reasoning"),
+    EffortOption("minimal", "Minimal", "Very fast · barely any reasoning"),
     EffortOption("low", "Low", "Fast · lightweight reasoning"),
     EffortOption("medium", "Medium", "Balanced speed and depth"),
     EffortOption("high", "High", "Deeper reasoning"),
     EffortOption("xhigh", "Extra high", "Extended reasoning"),
-    EffortOption("max", "Maximum", "Deepest reasoning · GPT-5.6"),
+    EffortOption("max", "Maximum", "Deepest reasoning · slowest"),
 )
 EFFORTS = tuple(option.id for option in EFFORT_CATALOG)
 
@@ -120,7 +122,7 @@ def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
     return tuple(
         option
         for option in EFFORT_CATALOG
-        if option.id == "default" or option.id in supported
+        if option.id == DEFAULT_EFFORT or option.id in supported
     )
 
 
@@ -135,6 +137,20 @@ def model_supports_effort(model_id: str) -> bool:
     return bool(effort_options_for_model(model_id))
 
 
+def supported_effort(model_id: str, effort: str | None) -> str | None:
+    if effort not in EFFORTS or effort == DEFAULT_EFFORT:
+        return None
+    if model_info(model_id) is None:
+        return effort
+    return effort if effort in {option.id for option in effort_options_for_model(model_id)} else None
+
+
+def effort_label(model_id: str, effort: str | None) -> str:
+    if not model_supports_effort(model_id):
+        return ""
+    return supported_effort(model_id, effort) or DEFAULT_EFFORT
+
+
 SLASH_COMMANDS = (
     SlashCommand("model", "View or switch the active model", "[model]"),
     SlashCommand("personality", "View or switch the agent personality", "[id]"),
@@ -142,6 +158,7 @@ SLASH_COMMANDS = (
     SlashCommand("effort", "Set model reasoning effort", "[level]"),
     SlashCommand("login", "Sign in or add a model provider", "[name]"),
     SlashCommand("perf", "View latest run latency and prompt-cache usage"),
+    SlashCommand("stats", "View yearly token usage, activity heatmap, and streaks", "[year]"),
     SlashCommand("usage", "View provider subscription usage"),
     SlashCommand("new", "Start a fresh conversation"),
     SlashCommand("fork", "Copy this conversation through its latest completed turn into a new session"),
@@ -171,14 +188,14 @@ def command_matches(
     include_effort: bool = True,
     extra: Iterable[SlashCommand] = (),
 ) -> tuple[SlashCommand, ...]:
-    """Match built-in commands, then ``extra`` (user-addon commands)."""
+    """Match built-in commands, then ``extra`` (addon commands and skill triggers)."""
     if not value.startswith("/") or " " in value:
         return ()
     prefix = value[1:].lower()
     return tuple(
         command
         for command in (*SLASH_COMMANDS, *extra)
-        if command.name.startswith(prefix)
+        if command.name.lower().startswith(prefix)
         and (include_effort or command.name != "effort")
     )
 

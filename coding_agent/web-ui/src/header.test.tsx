@@ -61,6 +61,7 @@ it("hides the gauge without a limit and shows reasoning only when reported", () 
 
 const session = (id: string, first: string): Session => ({
   session_id: id,
+  handle: `thread-${id}`,
   first_message: first,
   updated_at: "2026-10-17T10:00:00Z",
   message_count: 2,

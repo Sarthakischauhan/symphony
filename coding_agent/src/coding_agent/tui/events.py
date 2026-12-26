@@ -41,6 +41,8 @@ class RunMetrics:
     priced_model: str = ""
     # Per-model spend, so a click on the total can show where it went.
     model_costs: dict[str, float] = field(default_factory=dict)
+    cache_read_tokens: int = 0
+    cacheable_tokens: int = 0
 
 
 @dataclass
@@ -75,6 +77,8 @@ class UiRunState:
             session_cost=context.session_cost,
             priced_model=context.priced_model,
             model_costs=dict(context.model_costs),
+            cache_read_tokens=context.cache_read_tokens,
+            cacheable_tokens=context.cacheable_tokens,
         )
         self.detail = "starting"
 
@@ -132,6 +136,14 @@ class UiRunState:
             if costs:
                 m.model_costs = costs
                 m.session_cost = sum(costs.values())
+
+    def record_cache(self, payload: Mapping[str, object]) -> None:
+        read = payload.get("cache_read_tokens")
+        if not isinstance(read, int):
+            return
+        m = self.metrics
+        m.cache_read_tokens += read
+        m.cacheable_tokens += int(payload.get("prompt_tokens") or 0) - int(payload.get("cache_write_tokens") or 0)
 
     def set_context_limit(self, limit: Optional[int]) -> None:
         """Apply a model context limit and recalculate all derived metrics."""
@@ -398,7 +410,7 @@ class EventPresenter:
         self._stream_generation = 0
         self._last_chrome: Optional[ChromeSnapshot] = None
         self._started_at: Optional[float] = None
-        self._completed_run_id = ""
+        self._completed_run_ids: set[str] = set()
         self._recapped_run_id = ""
         self._started_ts: Optional[float] = None
         self._elapsed_seconds: Optional[float] = None
@@ -469,6 +481,8 @@ class EventPresenter:
             m.utilization,
             m.estimated,
             m.session_cost,
+            m.cache_read_tokens,
+            m.cacheable_tokens,
         )
 
     def _show_banner(self, event_type: str, payload: Optional[Mapping[str, Any]] = None) -> None:
@@ -648,7 +662,7 @@ class EventPresenter:
 
     # Run lifecycle
     def _on_run_started(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = ""
+        self._completed_run_ids.clear()
         self.state.reset_for_run(model_id=str(payload.get("model_id") or self.state.model_id))
         self._started_at = time.monotonic()
         self._started_ts = payload.get("ts")
@@ -673,7 +687,7 @@ class EventPresenter:
         self.view.set_thinking("Thinking…")
 
     def _on_run_completed(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = str(payload.get("run_id") or "")
+        self._completed_run_ids.add(str(payload.get("run_id") or ""))
         self._finish_reasoning()
         stored = payload.get("elapsed_seconds")
         if isinstance(stored, (int, float)):
@@ -723,7 +737,7 @@ class EventPresenter:
         kind = "turn_recap" if payload.get("kind") == "turn_recap" else "run_summary"
         if kind == "turn_recap":
             run_id = str(payload.get("run_id") or "")
-            if (not run_id or run_id != self._completed_run_id
+            if (not run_id or run_id not in self._completed_run_ids
                     or run_id == self._recapped_run_id or self.state.phase != "idle"):
                 return
             self._recapped_run_id = run_id
@@ -975,6 +989,7 @@ class EventPresenter:
         self._usage_estimated |= bool(payload.get("estimated", False))
         stored = self._saved_costs(str(payload.get("session_id") or ""))
         self.state.update_usage({**payload, "model_costs": stored} if stored else payload)
+        self.state.record_cache(payload)
         self._pending_thinking = self._usage_text()
 
     def _on_context(self, payload: Mapping[str, Any]) -> None:
@@ -1023,6 +1038,8 @@ class EventPresenter:
         self.view.add_notice(f"Injected {role} message · {content}")
 
     def _on_inbox_item_received(self, payload: Mapping[str, Any]) -> None:
+        if payload.get("origin") == "user":
+            return
         durable = payload.get("durable") is not False
         if payload.get("kind") == "subagent" and durable:
             return
@@ -1044,7 +1061,9 @@ class EventPresenter:
         self.view.add_notice(f"Inbox {operation} failed · {message}", "error")
 
     def _on_inbox_wake_suppressed(self, payload: Mapping[str, Any]) -> None:
-        pending = int(payload.get("pending") or 0)
+        pending = int(payload.get("pending") or 0) - int(payload.get("inputs") or 0)
+        if not pending:
+            return
         noun = "result is" if pending == 1 else "results are"
         reason = str(payload.get("reason") or "")
         if reason == "budget":

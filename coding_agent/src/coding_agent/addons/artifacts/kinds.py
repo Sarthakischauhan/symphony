@@ -37,7 +37,7 @@ SUFFIX_KINDS = {
 
 
 def kind_of(path: Path) -> ArtifactKind | None:
-    """The kind auto-capture assigns to ``path``, or ``None`` for other files."""
+    """The kind associated with ``path``, or ``None`` for other files."""
     return SUFFIX_KINDS.get(path.suffix.lower())
 
 

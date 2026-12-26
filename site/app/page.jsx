@@ -31,6 +31,7 @@ export default function Page() {
             <img src={`${basePath}/symphony-logo.svg`} width="1686" height="268" alt="Symphony" />
           </a>
           <div className="navlinks">
+            <a href={`${basePath}/docs/`}>Docs</a>
             <GitHubLink href={repo} />
             <ThemeToggle />
           </div>

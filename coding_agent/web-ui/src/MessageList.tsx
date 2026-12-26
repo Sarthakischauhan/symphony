@@ -31,6 +31,7 @@ function isToolOnlyRow(row: Row) {
 
 function summarizeWorkRows(rows: Row[]): string {
   let reads = 0;
+  let threads = 0;
   let searches = 0;
   let commands = 0;
   let edits = 0;
@@ -45,7 +46,9 @@ function summarizeWorkRows(rows: Row[]): string {
       }
       if (!isToolPart(part)) continue;
       const name = part.toolName.toLowerCase();
-      if (name.includes("read") || name.includes("view") || name.includes("open")) {
+      if (name === "read_thread") {
+        threads += 1;
+      } else if (name.includes("read") || name.includes("view") || name.includes("open")) {
         reads += 1;
       } else if (
         name.includes("search") ||
@@ -75,6 +78,7 @@ function summarizeWorkRows(rows: Row[]): string {
   }
 
   const pieces: string[] = [];
+  if (threads) pieces.push(`${threads} ${threads === 1 ? "thread" : "threads"}`);
   if (reads) pieces.push(`${reads} ${reads === 1 ? "file" : "files"}`);
   if (searches) pieces.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
   if (commands) pieces.push(`${commands} ${commands === 1 ? "command" : "commands"}`);
@@ -82,7 +86,7 @@ function summarizeWorkRows(rows: Row[]): string {
   if (other) pieces.push(`${other} ${other === 1 ? "tool" : "tools"}`);
 
   if (pieces.length) {
-    const verb = edits ? "Updated" : reads || searches ? "Explored" : "Ran";
+    const verb = edits ? "Updated" : reads || searches || threads ? "Explored" : "Ran";
     return `${verb} ${pieces.join(", ")}`;
   }
   if (thoughts) {
@@ -232,6 +236,14 @@ const MessageRow = memo(function MessageRow({
   showUsage: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+
+  if (row.recap)
+    return (
+      <section className="turn-recap" aria-label={row.recap.label}>
+        <div className="turn-recap-heading">{row.recap.label}</div>
+        <div className="turn-recap-content">{row.recap.summary}</div>
+      </section>
+    );
 
   if (row.role === "user")
     return (

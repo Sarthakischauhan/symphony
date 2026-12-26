@@ -83,9 +83,51 @@ def test_vercel_stream_uses_chat_completions() -> None:
     assert payload["providerOptions"] == {"gateway": {"caching": "auto"}}
     assert payload["max_tokens"] == 128
     assert "max_completion_tokens" not in payload
-    assert "reasoning_effort" not in payload
+    assert payload["reasoning_effort"] == "high"
     assert events[0].delta == "Hi"
     assert events[-1].type == "done"
+
+
+@pytest.mark.parametrize(("requested", "sent"), [(None, None), ("off", "none"), ("none", "none"), ("low", "low")])
+def test_vercel_sends_only_the_requested_effort(requested: str | None, sent: str | None) -> None:
+    payload = VercelProvider(api_key="gw-key")._chat_payload(
+        "deepseek/deepseek-v4.1-flash-1214",
+        [Message(role="user", content="Hi")],
+        reasoning_effort=requested,
+    )
+    assert payload.get("reasoning_effort") == sent
+
+
+def test_vercel_streams_reasoning_text_and_tokens() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = "\n\n".join(
+            (
+                'data: {"choices":[{"index":0,"delta":{"reasoning":"Check the "}}]}',
+                'data: {"choices":[{"index":0,"delta":{"reasoning":"caller."}}]}',
+                'data: {"choices":[{"index":0,"delta":{"content":"Done"}}]}',
+                'data: {"usage":{"prompt_tokens":10,"completion_tokens":20,'
+                '"completion_tokens_details":{"reasoning_tokens":12},"total_tokens":30}}',
+                "data: [DONE]",
+            )
+        )
+        return httpx.Response(200, text=body)
+
+    async def collect() -> list[StreamEvent]:
+        provider = VercelProvider(api_key="gw-key", transport=httpx.MockTransport(handler))
+        return [
+            event
+            async for event in provider.stream(
+                "deepseek/deepseek-v4.1-flash-1214", [Message(role="user", content="Hi")]
+            )
+        ]
+
+    events = asyncio.run(collect())
+    assert [(event.type, event.delta) for event in events if event.delta] == [
+        ("reasoning_delta", "Check the "),
+        ("reasoning_delta", "caller."),
+        ("text_delta", "Done"),
+    ]
+    assert next(event for event in events if event.type == "usage").reasoning_tokens == 12
 
 
 def test_discover_vercel_models_lists_ids() -> None:

@@ -5,14 +5,13 @@ from typing import Any, Optional
 
 import httpx
 
-from core_ai.models import get_model
 from core_ai.providers.listing import (
     ListedModel,
     openai_compatible_model_ids,
     with_context_limits,
 )
 from core_ai.providers.openai import OpenAIProvider
-from core_ai.providers.openai_compat import openai_compat_base_url
+from core_ai.providers.openai_compat import gateway_effort, openai_compat_base_url
 
 OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_DOCS_URL = "https://github.com/Sarthakischauhan/symphony"
@@ -23,6 +22,7 @@ class OpenRouterProvider(OpenAIProvider):
     include_stream_options = True
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
+    replays_reasoning = True
     catalog_provider = "openrouter"
 
     def __init__(
@@ -54,8 +54,10 @@ class OpenRouterProvider(OpenAIProvider):
 
     @staticmethod
     def _is_reasoning_model(model_name: str) -> bool:
-        model = get_model("openrouter", model_name)
-        return bool(model is not None and model.reasoning)
+        return True
+
+    def _effort_value(self, model_name: str, requested: Optional[str]) -> Optional[str]:
+        return gateway_effort(requested)
 
     async def generate_image(
         self,

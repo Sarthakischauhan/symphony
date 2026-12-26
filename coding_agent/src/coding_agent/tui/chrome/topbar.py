@@ -22,6 +22,8 @@ CLUSTER_GAP = " " * 4
 
 BRANCH_ICON = "⎇"
 
+EFFORT_SEPARATOR = " · "
+
 
 def display_workspace_path(workspace: Path, home: Optional[Path] = None) -> str:
     home = (home or Path.home()).resolve()
@@ -90,6 +92,7 @@ class TopBar(Static):
         self._branch = ""
         self._dirty = False
         self._model = ""
+        self._effort = ""
         self._tasks = 0
         self._artifacts = 0
         self._label = ""
@@ -161,6 +164,7 @@ class TopBar(Static):
         workspace: Path,
         model: str = "",
         *,
+        effort: str = "",
         label: str = "",
         auth: str = "",
     ) -> None:
@@ -170,12 +174,14 @@ class TopBar(Static):
         if (
             branch == self._branch
             and model == self._model
+            and effort == self._effort
             and label == self._label
             and auth == self._auth
         ):
             return
         self._branch = branch
         self._model = model
+        self._effort = effort
         self._label = label
         self._auth = auth
         self.update(self._render_row(max(self.content_size.width, 1)))
@@ -231,7 +237,11 @@ class TopBar(Static):
             if right.plain:
                 right.append(CLUSTER_GAP)
             right.append(model, style=f"bold {SYMPHONY_COLORS['accent']}")
+            right.append(self._effort_suffix(width), style=SYMPHONY_COLORS["muted"])
         return right
+
+    def _effort_suffix(self, width: int) -> str:
+        return f"{EFFORT_SEPARATOR}{self._effort}" if self._effort and width >= 60 else ""
 
     def on_click(self, event: events.Click) -> None:
         width = self.content_size.width
@@ -252,9 +262,15 @@ class TopBar(Static):
                 event.stop()
                 self.app.show_artifacts()
                 return
-        if not self._model or event.x < width - cell_len(short_model_name(self._model)):
+        if self.screen is not self.app.screen_stack[0]:
+            return
+        effort_start = width - cell_len(self._effort_suffix(width))
+        if not self._model or event.x < effort_start - cell_len(short_model_name(self._model)):
             return
         event.stop()
+        if event.x >= effort_start:
+            self.app.action_effort()
+            return
         self.app.show_model_picker()
 
     def _render_row(self, width: int) -> Table:

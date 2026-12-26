@@ -5,9 +5,7 @@ from typing import Any, Optional
 import httpx
 
 from core_ai.providers.listing import is_embedding_model as _is_embedding
-from core_ai.providers.listing import (
-    openai_compatible_model_ids as openai_compatible_model_ids,
-)
+from core_ai.providers.listing import openai_compatible_model_ids
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.providers.openai_compat import openai_compat_base_url
 

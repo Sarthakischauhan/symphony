@@ -56,7 +56,7 @@ Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the
 
 Provider integrations and shared model-stream types for Symphony agents. The package imports as `core_ai`. It does not run an agent by itself.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
+Install from PyPI with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
 
 ### Use a configured provider
 
@@ -74,6 +74,10 @@ A provider is registered when its credentials are available; local providers are
 
 Codex requests use stateless Responses calls. Symphony saves complete provider output items (including encrypted reasoning and assistant phases) alongside the canonical assistant message. The next request replays those items in the original order only if its account, model, reasoning effort, instructions, tool schemas, preceding input, and assistant content still match. When history changes or state is missing, the adapter falls back to canonical messages. Continuation data is opaque, stays in the local session archive, and is not sent to other providers or the learning extractor.
 
+### Reasoning through model gateways
+
+Vercel AI Gateway and OpenRouter return a turn's reasoning as `reasoning_details`. Symphony saves it with the assistant message and sends it back on later requests to the same gateway and model, because some models reason again from the start, or reject the request, without it. It is left out if the model or the assistant message changed. Like Codex continuation data, it stays in the local session archive.
+
 ### Public building blocks
 
 - `ModelRegistry` selects a provider from `provider:model` identifiers.
@@ -89,7 +93,7 @@ To add tools and a model-driven run loop, continue to [symphony-harness](#sympho
 
 A product-agnostic async agent loop for Python. The harness sends conversation turns to a model, runs registered tools, and emits typed events. It does not provide workspace-specific tools, a terminal UI, or a default approval policy.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a tool-enabled agent
 
@@ -139,31 +143,37 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 
 The ready-to-run coding product built on `symphony-harness`. It combines workspace tools, approval prompts, persistent sessions, and a Textual terminal UI. The Python import is `coding_agent`; the TUI command is `symphony`.
 
-**Availability:** published on PyPI as version 0.0.3; version 0.0.4 is in preparation. Install with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a task
 
 ```sh
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
 
-If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
+From a source checkout, use `uv run --package symphony-code symphony --workspace /path/to/project` instead. If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
 
 ### Use as a library
 
 From the repository workspace:
 
 ```python
+import asyncio
+
 from core_ai import build_default_registry, default_model_id
 from coding_agent import CodingAgent
 
-registry = build_default_registry()
-agent = CodingAgent(
-    registry=registry,
-    model_id=default_model_id(registry),
-    workspace=".")
-result = await agent.run("Fix the failing test")
-print(result.output_text)
+async def main() -> None:
+    registry = build_default_registry()
+    agent = CodingAgent(
+        registry=registry,
+        model_id=default_model_id(registry),
+        workspace=".",
+    )
+    result = await agent.run("Fix the failing test")
+    print(result.output_text)
+
+asyncio.run(main())
 ```
 
 The application manages provider setup, workspace tools, approval behavior, sessions, and UI. The reusable agent accepts a registry, model, and workspace; build other products directly on [symphony-harness](#symphony-harness).
@@ -216,7 +226,10 @@ A FastAPI service for creating agent runs and delivering harness events over Ser
 
 ### Start locally
 
+From a Symphony source checkout, run:
+
 ```sh
+uv sync
 uv run --package symphony-server core-server
 ```
 
@@ -242,7 +255,7 @@ Configure server model and request policy through the documented environment and
 
 The built-in in-process backend is also a `RunControl`, which adds two routes for a live run:
 
-- `POST /runs/{id}/answer` with `{"request_id", "value"}` answers the `question_asked` event with that `request_id`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
+- `POST /runs/{id}/answer` answers a `question_asked` event. Use the event's `request_id` in a JSON body such as `{"request_id": "REQUEST_ID", "value": "approved"}`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
 - `POST /runs/{id}/interrupt` stops the active turn through the harness `Interrupt` op, which ends the run with `run_cancelled`. A run still queued behind its session is cancelled instead. It returns `{"interrupted": false}` once the run has finished.
 
 A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).
@@ -251,7 +264,7 @@ For endpoint details, session ownership, add-ons, and request policy, see the [c
 
 ## Browser build verification
 
-Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can publish with `create_artifact` before closing.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
@@ -435,7 +448,9 @@ The coding agent emits `artifact_created` and `artifact_updated` with the artifa
 ```
 
 `origin` is `"automated"`, with an empty `prompt`, when the run was started
-without user input to deliver waking [inbox](#session-inbox) items.
+without user input to deliver waking [inbox](#session-inbox) items. A run
+opened by a waiting user message keeps `"origin": "user"` and adds
+`"input": {"inbox_id", "content", "payload"}`.
 
 ### `turn_started`
 
@@ -726,7 +741,7 @@ Surfaces can re-derive `tokens_used` / `context_left` from
 
 One event per [inbox](#session-inbox) item delivered at the start of a model
 turn. `content` is the item's text; the model receives it wrapped in an
-`<inbox-item>` envelope. A `UserInput` op sent through `CoreHarness.submit`
+`<inbox-item>` envelope. A user message sent with `CoreHarness.send`
 produces the same event with `"source": "user"`, `"kind": "user_input"` and
 `"origin": "user"`, and reaches the model unwrapped.
 
@@ -741,6 +756,7 @@ produces the same event with `"source": "user"`, `"kind": "user_input"` and
     "origin": "automated",
     "source_id": "3f2a1c9b7d10",
     "wake": true,
+    "delivery": "steer",
     "durable": true,
     "payload": {"status": "exit", "exit_code": 0, "elapsed_seconds": 41.2, "log_path": "/…/3f2a1c9b7d10.log"},
     "preview": "Background job 3f2a1c9b7d10 exit=0 after 41.2s. Last output: …",
@@ -762,6 +778,7 @@ precedes it. `preview` holds at most 300 characters.
   "payload": {
     "reason": "budget",
     "pending": 2,
+    "inputs": 0,
     "inbox_ids": ["5be0…", "9a7c…"],
     "automatic_runs": 5,
     "wake_budget": 5
@@ -772,8 +789,9 @@ precedes it. `preview` holds at most 300 characters.
 Waking items are pending on an idle session, but the dispatcher will not start
 an automatic run. `reason` is `"budget"` after `inbox_wake_budget` consecutive
 automatic runs, or the status of the last run when it did not complete
-(`"cancelled"`, `"failed"`, `"limit_exceeded"`). Emitted once until a
-user-started run resets the state.
+(`"cancelled"`, `"failed"`, `"limit_exceeded"`). `inputs` counts the user
+messages in `pending`; they are never held back by the budget. Emitted once
+until a user-started run or `inbox.resume()` resets the state.
 
 ### `inbox_failed` (conditional)
 
@@ -789,8 +807,8 @@ user-started run resets the state.
 }
 ```
 
-An inbox store operation (`put`, `claim`, `acknowledge`, `release`, `stats`)
-raised. The run continues: a failed `put` keeps the item in memory, a failed
+An inbox store operation (`put`, `claim`, `recover`, `items`, `redirect`,
+`withdraw`, `transfer`, `acknowledge`, `release`, `stats`) raised. The run continues: a failed `put` keeps the item in memory, a failed
 `claim` or `stats` delivers nothing that turn, and a failed `acknowledge`
 leaves rows claimed until the next process reconciles them against the
 transcript.
@@ -1109,7 +1127,7 @@ wakeups.
 
 **Items.** An `InboxItem` has a `session_id`, a `kind` (`"subagent"`, `"job"`,
 or a product's own), `content`, an `origin` (`"user"` or `"automated"`), a
-`wake` flag, a producer `key` used for deduplication within the session,
+`wake` flag, a `delivery`, a producer `key` used for deduplication within the session,
 `source_id` and a JSON `payload`. Automated text is bounded to
 `tool_result_max_chars` and reaches the model as
 
@@ -1122,15 +1140,46 @@ Background job 3f2a1c9b7d10 exit=0 after 41.2s. …
 with the closing tag escaped inside the body. `parse_envelope` and
 `delivered_ids` read these records back.
 
-**Delivery.** At the start of every model turn the run claims a batch: user
-steering first, then FIFO by store sequence, at most `inbox_batch_items` items
+**User messages.** `await harness.send(content, delivery="steer")` posts a user
+message to the same store, dispatcher and lifecycle as a background result.
+`delivery` says which run receives it:
+
+- `"steer"` (the default, and what background results use) joins the active
+  run before its next model call.
+- `"queue"` waits until the session is idle, then opens a run of its own.
+
+A user message can open a run the way a typed prompt does: steers first, then
+queued messages, one per run. `run_started` then has `"origin": "user"`, the
+message as `prompt`, and an `input` object with its `inbox_id`, `content` and
+`payload`; a message that joins a run is reported by `message_injected`
+instead. Runs opened by the user do not count against `inbox_wake_budget`.
+
+While a message is pending, `inbox.user_items()` lists it,
+`inbox.redirect(id, "steer")` changes its delivery and `inbox.withdraw(id)`
+removes and returns it. Redirecting a message to `"steer"` also releases it.
+`inbox.transfer(id, session_id)` moves it to another session, where it waits for
+`inbox.resume()`. `redirect` returns `False` and `withdraw` returns
+`None` once a run has claimed it. After a run that did not complete, pending
+messages stay where they are and wakeups pause until the user sends a new
+message or `inbox.resume()` is called.
+
+Some messages are held: those sent with `wake=False`, moved from another
+session, or left by an earlier process. They open a run only after
+`inbox.resume()`, and an automated run never delivers them. A waiting steer,
+held or not, also joins the next run the user starts.
+
+The saved transcript records the inbox id as `Message.id`, so a message
+claimed before a crash is not delivered twice.
+
+**Delivery.** At the start of every model turn the run claims a batch of
+`"steer"` items: user messages first, then FIFO by store sequence, at most `inbox_batch_items` items
 and about `inbox_batch_chars` characters. A run that would otherwise finish
 continues while a waking item is pending; non-waking items ride along with the
 next turn that happens anyway. Claimed items are acknowledged only after the
 conversation that contains them has been saved, and released for redelivery if
 the run ends first. The first time a process touches a session, claims left by
 an earlier process are reconciled against the saved transcript: items whose
-envelope is there are marked delivered, the rest return to pending. Delivery is
+id is there are marked delivered, the rest return to pending. Delivery is
 at least once, never silently dropped; a replayed item can repeat a side effect.
 
 **Run gate and wakeups.** One harness runs one parent run at a time;
@@ -1150,7 +1199,7 @@ item that this process accepted is still pending. Items left from an earlier
 process do not start a run on open. The host returns `False` to decline (for
 example while it is busy) and calls `harness.inbox.poke()` once it can accept
 again; the items stay pending meanwhile. After `inbox_wake_budget` consecutive
-automatic runs, or a run that did not complete, the dispatcher emits
+automatic runs with no user message waiting, or a run that did not complete, the dispatcher emits
 `inbox_wake_suppressed` and waits for a user-started run. `await
 harness.inbox.close()` stops wakeups; posts are still recorded.
 
@@ -1159,9 +1208,12 @@ harness.inbox.close()` stops wakeups; posts are still recorded.
 `InboxError`. Children do not inherit it: each child harness keeps its own
 memory store, and its reports go to the parent's inbox. A store implements
 `InboxStore`: `put` (idempotent per `(session_id, key)`, `InboxConflict` for a
-reused key with different content), `claim`, `acknowledge` and `release`
+reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw`, `transfer`, `acknowledge` and `release`
 (owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
-and `items`. coding_agent supplies `SqliteInboxStore`, a shared
+and `items`. `claim` takes only automated items; the inbox claims each user
+message by id with `claim_item` once it is released, and tries a failed claim
+again after a short delay. With `delivery` set, `claim_item` must return `None` if
+the message has been redirected since it was listed. coding_agent supplies `SqliteInboxStore`, a shared
 `~/.symphony/inbox/inbox.sqlite3` with session-scoped rows, WAL, versioned
 schema and a private directory; the TUI is the only host that serves the inbox,
 and its session lease keeps one owner per session across processes.
@@ -1222,10 +1274,12 @@ Plugin skills are namespaced `plugin:skill`. Descriptions are cut at 160 charact
 
 | Mode | In the prompt | How the model finds it |
 | --- | --- | --- |
-| `on` | name, description, path | the catalog line |
-| `name-only` | name and path | the catalog line |
-| `manual` | nothing | you point the model at the `SKILL.md` path yourself |
+| `on` | name, description, path | the catalog line, or you invoke it |
+| `name-only` | name and path | the catalog line, or you invoke it |
+| `manual` | nothing | you invoke it; the model is not offered it |
 | off (`disable`) | nothing; not loaded | not available |
+
+**Invoking a skill.** In the composer, `/<skill>` or `/<plugin>:<skill>` starts a turn that must read that `SKILL.md` and follow it. Text after the name is the request (`/create-profile a reviewer`). Up to six triggers can lead one message (`/orient-first /create-profile ...`). A trigger is recognized only at the start; later in the message it is ordinary text. Built-in and addon commands win, so `/skills` stays the manager. The same rewrite runs for the TUI, stdio, ACP, and Symphony Web. Typing `/` lists loaded skills next to commands. The skill body is not pasted into the prompt; the turn tells the model to `read_file` it. Disabled skills are absent. `manual` skills are invocable and stay out of the catalog.
 
 A skill without a setting is `manual` if its front matter says `invocation: manual`, else `on`.
 
@@ -1461,7 +1515,10 @@ the published `@sarchauhan/chat@0.0.2` package with
 `@sarchauhan/protocol@0.0.3` and `@sarchauhan/adapter@0.0.1`: the composer (`ChatComposer` inside
 `ChatContextProvider`), message rendering (`MessageContent`, `MessageUsage`),
 `LoadingState`, the model picker, and the read, patch, search, terminal,
-artifact, and subagent widgets. The session sidebar is the shadcn/ui `Sidebar`
+artifact, and subagent widgets. `src/ThreadMentions.tsx` wraps the composer with
+the `#` thread menu, which inserts the `handle` that `GET /api/sessions` returns;
+`addons/persistence/threads.py` builds and resolves handles for both interfaces.
+The session sidebar is the shadcn/ui `Sidebar`
 (`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
 browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
 tokens onto one dark theme.

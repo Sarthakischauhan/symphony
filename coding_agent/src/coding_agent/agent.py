@@ -7,8 +7,7 @@ from typing import Any, Callable, Collection, List, Optional, Union
 from core_ai.registry import ModelRegistry
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.artifacts.addon import ArtifactsAddon
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.compaction.addon import ai_compaction_from_config
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 from coding_agent.addons.learning.addon import LearningAddon
@@ -29,11 +28,14 @@ from coding_agent.config.config import (
     ensure_spawn_settings,
     resolve_coding_agent_config,
 )
+from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.mcp_client.manager import McpManager
 from coding_agent.session import SessionRuntime
+from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.create_artifact import CreateArtifactTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
@@ -98,7 +100,11 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.registry = registry
         self.model_id = model_id
         self.session_id = session_id or str(uuid.uuid4())
-        self.persistence = persistence or JsonlPersistence(sessions_dir())
+        self.persistence = persistence or JsonlPersistence(
+            sessions_dir(),
+            stats_file=stats_path(),
+            stats_roots=default_session_roots(),
+        )
         self.goal = ""
         if isinstance(self.persistence, JsonlPersistence):
             self.persistence.checkpoint_metadata = self._checkpoint_metadata
@@ -141,6 +147,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
             mcp_manager=self.mcp,
+            thread_store=self.session_store,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -158,21 +165,15 @@ class CodingAgent(SessionRuntime, ChildThreads):
             self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended
         )
         addons.append(self.approval)
-        self.artifacts: Optional[ArtifactsAddon] = (
-            ArtifactsAddon(ArtifactStore(self.persistence.root), self.workspace)
+        self.artifacts = (
+            ArtifactIndex(self.persistence.root, self.workspace)
             if isinstance(self.persistence, JsonlPersistence) else None
         )
-        if self.artifacts is not None:
-            addons.append(self.artifacts)
         self.inbox_store: Optional[SqliteInboxStore] = (
             SqliteInboxStore(inbox_path()) if isinstance(self.persistence, JsonlPersistence) else None
         )
         if self.inbox_store is not None:
             addons.append(InboxAddon(self.inbox_store))
-        from coding_agent.tools.artifacts import ArtifactTool
-        for tool in self.tools:
-            if isinstance(tool, ArtifactTool):
-                tool.addon = self.artifacts
         self.harness = CoreHarness(
             registry=registry,
             model_id=model_id,
@@ -184,6 +185,10 @@ class CodingAgent(SessionRuntime, ChildThreads):
             agent_id=self.session_id,
             addons=addons,
         )
+        for tool in self.tools:
+            if isinstance(tool, CreateArtifactTool):
+                tool.index = self.artifacts
+                tool.owner = self.harness
         self.bash_jobs.bind(self.harness)
         self.user_addons = UserAddonRuntime(
             builtin_tool_names=tuple(self.harness.tools),
@@ -289,7 +294,11 @@ def build_agent(
         overrides=overrides or None,
     )
     profile = load_agent_profile(workspace, profile_name) if profile_name else None
-    store = JsonlPersistence(sessions_dir(client=client))
+    store = JsonlPersistence(
+        sessions_dir(client=client),
+        stats_file=stats_path(),
+        stats_roots=default_session_roots(),
+    )
     agent = CodingAgent(
         registry=registry,
         model_id=default_model_id(registry, model_id or (profile.model if profile else "") or resolved.last_model),

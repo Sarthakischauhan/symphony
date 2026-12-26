@@ -17,6 +17,7 @@ from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content
 
+from coding_agent.addons.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
@@ -42,7 +43,7 @@ from coding_agent.protocols.requests import (
     session_list,
 )
 from coding_agent.widget_fields import EventFields
-from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInput
+from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
 CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
 APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested
@@ -137,7 +138,9 @@ def _request_handlers(agent: CodingAgent, workspace: Path, run: Callable[[], boo
 
     def commands_frame(request_id: str, command: Mapping[str, Any]) -> Frame:
         return {"type": "commands", "request_id": request_id, "protocol_version": PROTOCOL_VERSION,
-                "commands": commands.catalog(workspace, agent.user_addons.surface.slash_commands)}
+                "commands": commands.catalog(
+                    workspace, (*agent.user_addons.surface.slash_commands, *skill_slash_commands(agent)),
+                )}
 
     current = agent.session_id
     handlers: Dict[str, Callable[[str, Mapping[str, Any]], Frame | Awaitable[Frame]]] = {
@@ -184,7 +187,7 @@ async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort:
             result = await commands.execute(agent, slash)
             write_frame({"type": "event", "event": "text_delta", "payload": {"delta": result}})
         else:
-            await agent.run(user_content(prompt, attachments))
+            await agent.run(user_content(prepare_turn(agent, prompt), attachments))
         write_frame({"type": "done", "status": "completed"})
     except asyncio.CancelledError:
         write_frame({"type": "done", "status": "interrupted"})
@@ -242,8 +245,10 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
             prompt = command.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
                 write_frame({"type": "error", "message": "prompt is required"})
-            elif not agent.harness.submit(UserInput(prompt)):
+            elif not agent.harness.running:
                 write_frame({"type": "error", "message": "steer requires an active run"})
+            else:
+                await agent.harness.send(prompt)
         elif kind == "run" and running():
             write_frame({"type": "error", "message": "run rejected: a run is already active"})
         elif kind == "run":

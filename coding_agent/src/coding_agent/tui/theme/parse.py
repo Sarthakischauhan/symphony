@@ -101,6 +101,22 @@ ThemePickerScreen { align: center bottom; background: transparent; }
 #theme-sample { height: auto; padding: 0 $space-inset; background: $panel; }
 """
 
+EFFORT_PICKER_CSS = """
+EffortPickerScreen { align: center bottom; background: transparent; }
+#effort-pane {
+    width: 100%;
+    height: auto;
+    margin: 0 $space-page;
+    padding: 0 $space-inset-wide;
+    background: $panel;
+    border: round $panel-edge-focus;
+}
+#effort-title { height: 1; background: $panel; }
+#effort-slider { height: 3; margin: $space-block 0; background: $panel; }
+#effort-detail { height: auto; background: $panel; }
+#effort-hint { height: auto; margin-top: $space-block; color: $muted; background: $panel; }
+"""
+
 
 @dataclass(frozen=True)
 class SlotMapping:
@@ -165,7 +181,7 @@ class ThemeDocument:
 
     @property
     def app_css(self) -> str:
-        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS)
+        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS + EFFORT_PICKER_CSS)
 
 
 def parse_theme_color(value: str) -> str | None:

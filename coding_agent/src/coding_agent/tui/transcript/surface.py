@@ -217,6 +217,8 @@ class TranscriptSurface:
         label: str = "summary so far",
         event_type: str = "run_summary",
     ) -> None:
+        if event_type == "turn_recap":
+            self.query_one("#transcript", TranscriptScroll).remove_recaps()
         widget = RunSummary(summary, label=label, event_type=event_type)
         if self._busy and self._process is not None:
             self._mount_process_item(widget)

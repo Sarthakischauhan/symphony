@@ -13,6 +13,7 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from coding_agent.addons.persistence.collection import is_collected
+from coding_agent.commands.catalog import effort_label
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.tui.base import ModalBase, dismiss_overlay
 from coding_agent.tui.chrome import ComposerOverlay, TopBar, display_workspace_path, render_footer
@@ -337,6 +338,7 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         self.query_one("#topbar", TopBar).set_context(
             self.workspace,
             record.model_id,
+            effort=effort_label(record.model_id, record.config.get("reasoning_effort")),
             label=record.label,
         )
 

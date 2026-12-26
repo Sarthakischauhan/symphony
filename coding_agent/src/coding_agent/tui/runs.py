@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 from textual import work
 from textual.worker import WorkerCancelled, WorkerFailed
 
+from coding_agent.commands.catalog import effort_label, model_supports_effort
 from coding_agent.tui.chrome import (
     SessionChrome,
     TopBar,
@@ -45,9 +46,15 @@ class TurnSurface:
             layout=False,
         )
         model_id = self._ui_state.model_id or self.model_id or ""
-        if model_id != self._topbar_model:
-            self._topbar_model = model_id
-            self.query_one("#topbar", TopBar).set_context(self.workspace, model_id)
+        shown = (model_id, self._active_effort(model_id))
+        if shown != self._topbar_shown:
+            self._topbar_shown = shown
+            self.query_one("#topbar", TopBar).set_context(self.workspace, model_id, effort=shown[1])
+
+    def _active_effort(self, model_id: str) -> str:
+        if self._agent is None or not model_supports_effort(model_id):
+            return ""
+        return effort_label(model_id, self._agent.harness.reasoning_effort)
 
     def _schedule_stream_flush(self, callback: Callable[[], None]) -> None:
         self._stream_flush_callback = callback
@@ -72,6 +79,7 @@ class TurnSurface:
         self._session_artifacts = dict(session.artifacts)
         self.query_one("#topbar", TopBar).set_artifact_count(len(self._session_artifacts))
         self._refresh_background_tasks()
+        self.schedule_inputs_refresh()
         self._set_status("")
 
     @work(exclusive=False)
@@ -81,10 +89,13 @@ class TurnSurface:
         from coding_agent.tui.history import load_session_history
 
         rows = await load_session_history(self._agent, self)
+        if rows is None:
+            return
         resumed = Notice(f"Resumed session · {self._agent.session_id}")
         await self.query_one("#transcript", TranscriptScroll).restore([*rows, resumed])
         await self.restore_subagents()
-        pending = (await self._agent.harness.inbox.stats()).pending
+        await self.refresh_inputs()
+        pending = (await self._agent.harness.inbox.stats()).pending - len(self._pending_inputs)
         if pending:
             noun = "result is" if pending == 1 else "results are"
             self.add_notice(f"{pending} background {noun} waiting · delivered with your next message")
@@ -140,6 +151,14 @@ class TurnSurface:
             return
         if message.event_type == "response_interrupted":
             self._show_continuation(payload)
+        if message.event_type == "run_started" and self._opening:
+            self._opening = False
+            self.show_opening(payload)
+        if message.event_type == "message_injected" and payload.get("source") == "user":
+            if self._presenter is not None:
+                self._presenter.flush_stream_to_log()
+            self.show_delivered_input(payload)
+            return
         if self._presenter is not None:
             self._presenter.handle(message.event_type, payload)
         if message.event_type in {
@@ -174,7 +193,7 @@ class TurnSurface:
         agent = self._agent
         if agent is None or session_id != agent.session_id or self._busy or self._pending_question_id is not None:
             return False
-        self._begin_turn(Notice("Background work finished · continuing"))
+        self._begin_turn(None)
         try:
             await self.run_agent(None).wait()
         except (WorkerCancelled, WorkerFailed):
@@ -204,19 +223,11 @@ class TurnSurface:
             child_question_pending = bool(
                 self._pending_question_id and self._pending_question_agent_id
             )
-            cancel_reason = self.sink.cancel_reason if self.sink.cancelled else None
-            dispatch_queued = (
-                not child_question_pending
-                and bool(self._queued_turns)
-                and cancel_reason not in {"user_cancel", "quit"}
-            )
-            if dispatch_queued:
-                self.call_after_refresh(self._start_turn, self.pop_queued_turn())
-                return
             if self._presenter is not None:
                 self._ui_state.phase = "paused" if child_question_pending else "idle"
                 self._presenter.refresh_chrome()
             self._busy = False
+            self.schedule_inputs_refresh()
             if self._reload_queued:
                 from coding_agent.tui.commands import reload_project
 
@@ -229,14 +240,14 @@ class TurnSurface:
             prompt = self.query_one("#prompt", PromptInput)
             if not child_question_pending:
                 prompt.submit_on_enter = True
-            prompt.disabled = False
+            prompt.disabled = self._editing_input and not child_question_pending
             self._update_composer_hint()
             prompt.focus()
             if agent is not None and result is not None and result.messages and not child_question_pending:
                 agent.schedule_turn_recap(
                     result, idle=lambda: (
                         self._agent is agent and self._run_generation == generation
-                        and not self._busy and not self._queued_turns
+                        and not self._busy and not self._pending_inputs
                         and self._pending_question_id is None
                     ),
                 )

@@ -17,7 +17,9 @@
 <p align="center">
   <a href="docs/user-guide.md#install-symphony">Install</a> ·
   <a href="docs/user-guide.md#your-first-coding-task">Quickstart</a> ·
-  <a href="docs/README.md">Docs</a> ·
+  <a href="https://symphony.sarchauhan.dev/docs/">Docs</a> ·
+  <a href="#build-your-own-agent">Python harness</a> ·
+  <a href="coding_agent/README.md#connect-an-acp-editor">ACP editors</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -33,6 +35,14 @@ model running locally.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh
 ```
+
+## What can I build with Symphony Harness?
+
+Install `pip install symphony-harness` for the Python runtime alone.
+[Start with a single tool](core_harness/README.md#minimal-example), then see how
+[Garmrr](https://github.com/Sarthakischauhan/garmrr) investigates GitHub pull requests
+or how [Osmo](https://github.com/Sarthakischauhan/osmo) keeps a voice conversation
+going while an agent works in the background.
 
 ## Why Symphony
 

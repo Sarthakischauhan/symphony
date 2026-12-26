@@ -25,7 +25,7 @@ from coding_agent.tui.theme import (
     publish_theme,
     textual_color,
 )
-from coding_agent.tui.transcript import RunSummary
+from coding_agent.tui.transcript import LazyRow, RunSummary, TranscriptScroll
 from textual.color import Color
 from textual.pilot import Pilot
 from textual.widgets import OptionList
@@ -192,13 +192,37 @@ def test_the_users_theme_toml_wins_over_the_picked_theme_and_the_picker_says_so(
 
 def assert_recap_palette(recap: RunSummary) -> None:
     heading, body = recap.content.renderables
-    assert heading.plain == "Turn recap"
+    assert heading.plain == "Turn recap\n"
     assert heading.style == f"bold {SYMPHONY_COLORS['accent']}"
     assert body.plain == "Changed [bold] paths and ran tests."
     assert body.style == SYMPHONY_COLORS["subtext"]
     assert recap.styles.background == Color.parse(textual_color(SYMPHONY_COLORS["surface"]))
     assert recap.styles.border_left == ("solid", Color.parse(textual_color(SYMPHONY_COLORS["accent"])))
     assert recap.size.height >= 2
+
+
+def test_new_recap_removes_restored_and_live_recaps_but_not_other_summaries(workspace: Path) -> None:
+    async def scenario(app: CodingAgentApp, pilot: Pilot[None]) -> None:
+        transcript = app.query_one("#transcript", TranscriptScroll)
+        await transcript.restore([LazyRow(RunSummary, ("mounted restored",), {"event_type": "turn_recap"})])
+        app.add_run_summary("first live", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        assert [card.summary for card in app.query("RunSummary.turn-recap")] == ["first live"]
+        transcript.clear_rows()
+        rows = [LazyRow(RunSummary, ("restored",), {"event_type": "turn_recap"})]
+        rows.extend(LazyRow(RunSummary, (str(i),)) for i in range(25))
+        await transcript.restore(rows)
+        assert len(transcript.earlier) > 0
+        app.add_run_summary("live", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        assert not any(isinstance(row, LazyRow) and row.options.get("event_type") == "turn_recap" for row in transcript.earlier)
+        app.add_run_summary("new", label="Turn recap", event_type="turn_recap")
+        await pilot.pause()
+        recaps = list(app.query("RunSummary.turn-recap"))
+        assert len(recaps) == 1 and recaps[0].summary == "new"
+        assert len(app.query("RunSummary.run-summary")) > 0
+
+    drive(workspace, scenario)
 
 
 def test_recap_recolors_during_theme_preview_and_cancel(workspace: Path) -> None:
@@ -234,7 +258,7 @@ def test_recap_uses_light_and_terminal_palettes(workspace: Path, base: str) -> N
         # New cards also use the active palette.
         app.add_run_summary("Changed [bold] paths and ran tests.", label="Turn recap", event_type="turn_recap")
         await pilot.pause()
-        assert len(app.query(RunSummary)) == 2
+        assert len(app.query(RunSummary)) == 1
         for card in app.query(RunSummary):
             assert_recap_palette(card)
 

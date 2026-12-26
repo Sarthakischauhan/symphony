@@ -35,6 +35,7 @@ from coding_agent.tui.chrome import (
     ComposerOverlay,
     SessionChrome,
     TopBar,
+    cache_hit_percent,
     context_percent,
     display_workspace_path,
     footer_hint,
@@ -43,7 +44,7 @@ from coding_agent.tui.chrome import (
     render_footer,
     topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, QueuedTurn, SlashMenu
+from coding_agent.tui.composer import PromptInput, QueuedPrompt, QueuedTurn, SlashMenu
 from coding_agent.tui.events import ControlPlaneEvent, RunMetrics, UiRunState
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui.images import (
@@ -98,6 +99,7 @@ from textual.widgets import OptionList, Static
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
     HarnessResult,
+    InboxItem,
     build_context_report,
     estimate_prompt_tokens,
 )
@@ -181,202 +183,6 @@ def test_tui_escape_stops_in_flight_turn(
                     break
             else:
                 raise AssertionError("escape did not stop the in-flight turn")
-
-    asyncio.run(_run())
-
-
-def test_queued_send_now_adds_to_active_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    finished: list[str] = []
-    concurrent = 0
-    max_concurrent = 0
-    gate = asyncio.Event()
-    submitted: list[object] = []
-
-    def submit(op: object) -> bool:
-        submitted.append(op)
-        return True
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            nonlocal concurrent, max_concurrent
-            label = str(user_input)
-            started.append(label)
-            concurrent += 1
-            max_concurrent = max(max_concurrent, concurrent)
-            try:
-                if label == "first":
-                    await gate.wait()
-                return HarnessResult(output_text=label, messages=[])
-            finally:
-                concurrent -= 1
-                finished.append(label)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            app.query_one("#queued-send-now").press()
-            await pilot.pause()
-            assert len(submitted) == 1
-            assert submitted[0].content == "second"
-            assert started == ["first"] and not finished
-            assert not app._queued_turns
-            assert not app.sink.cancelled
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if finished:
-                    break
-            assert finished == ["first"]
-            assert max_concurrent == 1
-
-    asyncio.run(_run())
-
-
-def test_queued_follow_up_starts_after_current_run_finishes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    gate = asyncio.Event()
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            label = str(user_input)
-            started.append(label)
-            if label == "first":
-                await gate.wait()
-            return HarnessResult(output_text=label, messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            assert started == ["first"]
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if started == ["first", "second"]:
-                    break
-            else:
-                raise AssertionError(f"queued follow-up did not start: {started!r}")
-
-    asyncio.run(_run())
-
-
-def test_escape_keeps_queued_follow_up(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            started.append(str(user_input))
-            await asyncio.sleep(30)
-            return HarnessResult(output_text="late", messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.press("escape", "escape")
-            for _ in range(20):
-                await pilot.pause()
-                if not app._busy:
-                    break
-            else:
-                raise AssertionError("escape did not stop the in-flight turn")
-            assert started == ["first"]
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "second"
-
-    asyncio.run(_run())
-
-
-def test_approval_keeps_composer_follow_up_and_queued_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            prompt = app.query_one("#prompt", PromptInput)
-            prompt.load_text("then run the linter")
-            app.queue_turn(QueuedTurn("queued", "queued follow-up", (), ()))
-            await pilot.pause()
-            app.sink.interaction.expect("approval-keep")
-            app._busy = True
-            app._show_question(
-                {
-                    "request_id": "approval-keep",
-                    "question": "Allow bash command once?\n`uv run pytest`",
-                    "choices": ["Allow once", "Deny"],
-                    "default": "Allow once",
-                    "kind": "approval",
-                    "tool_name": "bash",
-                }
-            )
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert app.query_one("#queued-prompt-row").display
-
-            menu = app.query_one("#approval-menu", SlashMenu)
-            app.choose_menu_option(menu, submit=True)
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert not prompt.disabled
 
     asyncio.run(_run())
 
@@ -671,6 +477,37 @@ def test_render_footer_shows_context_meter_and_right_aligned_hint() -> None:
     streaming = _render_plain(render_footer(state, hint="esc cancel"), width=100)
     assert streaming.lstrip().startswith("streaming")
     assert "65% context" in streaming
+
+
+def test_cache_hit_rate_accumulates_like_opencode_and_survives_runs() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 1_000, "cache_read_tokens": None, "cache_write_tokens": None})
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 10_000, "cache_read_tokens": 0, "cache_write_tokens": 8_000})
+    assert cache_hit_percent(state.metrics) == 0
+    state.record_cache({"prompt_tokens": 10_500, "cache_read_tokens": 8_000, "cache_write_tokens": 2_000})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (8_000, 10_500)
+    assert cache_hit_percent(state.metrics) == 76
+    state.reset_for_run(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) == 76
+    state.restore_session(tokens_used=0, context_limit=None, costs={})
+    assert cache_hit_percent(state.metrics) is None
+
+
+def test_usage_event_updates_footer_cache_rate_live() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    state.metrics = RunMetrics(context_limit=200_000, tokens_used=130_000)
+    plain = _render_plain(render_footer(state, hint="esc cancel"), width=120)
+    assert "cache" not in plain
+    state.record_cache({"prompt_tokens": 4_000, "cache_read_tokens": 3_000, "cache_write_tokens": 0})
+    line = _render_plain(render_footer(state, hint="esc cancel"), width=120).rstrip("\n")
+    assert "130,000/200,000   |   75% cache" in line
+    assert line.endswith("$0.00")
+    narrow = _render_plain(render_footer(state, hint="esc cancel"), width=40).rstrip("\n")
+    assert "65% context" in narrow
+    assert "75% cache" in narrow
+    assert narrow.endswith("$0.00")
 
 
 def test_footer_separates_usage_from_hint_with_long_workspace() -> None:
@@ -1141,6 +978,7 @@ def test_history_loader_returns_every_row_without_mounting() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1185,6 +1023,7 @@ def test_uncollected_foreground_bash_stays_mountable() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1225,6 +1064,7 @@ def test_history_hides_compaction_summary() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1282,6 +1122,7 @@ def test_history_uses_compacted_projection_for_context_metrics() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             self.metrics = (session.tokens_used, session.context_limit)
@@ -1339,6 +1180,7 @@ def test_history_resume_folds_tools_into_explored() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1422,6 +1264,7 @@ def test_history_resume_splits_explored_on_interleaved_assistant_text() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1553,6 +1396,7 @@ def test_history_resume_honours_collected_mid_run_events() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1663,6 +1507,7 @@ def test_history_resume_uses_persisted_protocol_arguments() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1730,6 +1575,7 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -2660,7 +2506,8 @@ def test_reasoning_and_queued_prompt_render_markup_literally(
                 {"turn": 0, "summary_index": 0, "delta": content, "text": content},
             )
             app._presenter.flush_stream_paints()
-            app.queue_turn(QueuedTurn(content, content, (), ()))
+            app.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue([InboxItem(
+                session_id="s1", kind="user", origin="user", content=content, delivery="queue")], busy=True)
             await pilot.pause()
 
             thought = app.query_one(ReasoningWidget)
@@ -2846,6 +2693,7 @@ def test_slash_command_discovery_and_model_resolution() -> None:
     assert [effort.id for effort in EFFORT_CATALOG] == [
         "default",
         "none",
+        "minimal",
         "low",
         "medium",
         "high",
@@ -3425,8 +3273,9 @@ def test_slash_menu_and_commands(
 
             await app._run_slash_command("/effort")
             await pilot.pause()
-            assert prompt.value == "/effort "  # type: ignore[attr-defined]
-            assert menu.selected_value == "/effort xhigh"
+            assert app.screen.choice.id == "xhigh"
+            await pilot.press("escape")
+            await pilot.pause()
 
             await app._run_slash_command("/effort default")
             assert fake.harness.reasoning_effort is None

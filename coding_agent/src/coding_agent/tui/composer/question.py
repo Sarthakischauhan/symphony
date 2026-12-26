@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from coding_agent.tui.composer.input import PromptInput, QueuedPrompt, QueuedTurn
+from coding_agent.tui.composer.input import PromptInput, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
 
 
@@ -53,8 +53,6 @@ class QuestionSurface:
             prompt.value = "" if choices else default
             prompt.cursor_position = len(prompt.value)
         prompt.focus()
-        if self._queued_turns:
-            self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
 
     def _show_continuation(self, payload: Mapping[str, Any]) -> None:
         message = " ".join(str(payload.get("message") or "").split())
@@ -87,9 +85,11 @@ class QuestionSurface:
             from core_harness import Answer
 
             self.submit_op(Answer(request_id, answer or ""))
+            if self._agent is not None:
+                self._agent.harness.inbox.poke()
         self._ui_state.phase = "thinking" if self._busy else "idle"
         self._ui_state.detail = "resuming" if self._busy else "ready"
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
-        prompt.disabled = False
+        prompt.disabled = self._editing_input
         self._update_composer_hint()

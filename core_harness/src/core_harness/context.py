@@ -65,10 +65,14 @@ def estimate_text_tokens(text: str) -> int:
 def estimate_message_tokens(message: Message) -> int:
     tokens = estimate_content_tokens(message.content)
     if message.tool_calls:
-        tokens += estimate_text_tokens(json.dumps(message.tool_calls, default=str))
+        tokens += estimate_text_tokens(_tool_call_text(message.tool_calls))
     if message.tool_call_id:
         tokens += estimate_text_tokens(message.tool_call_id)
     return max(tokens, 1)
+
+
+def _tool_call_text(tool_calls: List[Dict[str, Any]]) -> str:
+    return json.dumps(tool_calls, default=str, separators=(",", ":"))
 
 
 def estimate_prompt_tokens(messages: Sequence[Message]) -> int:

@@ -30,6 +30,7 @@ export type RunAccepted = {
 // The control-plane events the reducer renders; everything else is dropped.
 export const RENDERED_EVENTS = [
   "run_started",
+  "run_summary",
   "text_delta",
   "reasoning_delta",
   "reasoning_completed",

@@ -93,6 +93,7 @@ class LearningStore:
         self.memory_path = safe_path(self.memory_dir, "MEMORY.md")
         self.user_path = safe_path(self.global_root, "USER.md")
         self.max_lessons = max_lessons
+        self._indexed: tuple[tuple[str, int, int], ...] = ()
         self._lock = threading.RLock()
         self._lock_depth = 0
         for root in self.roots.values():
@@ -146,6 +147,14 @@ class LearningStore:
         root = self._root(scope)
         for path in sorted(safe_path(root, "topics").glob("*.json")):
             yield self._read(safe_path(root, "topics", _id(path.stem) + ".json"))
+
+    def _topic_stamp(self):
+        stamped = []
+        for root in self.roots.values():
+            for path in sorted(safe_path(root, "topics").glob("*.json")):
+                stat = path.stat()
+                stamped.append((str(path), stat.st_mtime_ns, stat.st_size))
+        return tuple(stamped)
 
     def _facts(self):
         for scope in self.roots:
@@ -290,14 +299,17 @@ class LearningStore:
             return []
         with self._locked():
             facts = list(self._facts())
-            # Rebuild on every read: durable topics, including other processes'
-            # writes, are always authoritative. No embeddings or model calls.
+            # Topics on disk, including other processes' writes, are authoritative.
+            # The index is rebuilt only when one of those files changed.
             index = safe_path(self.memory_dir, "index.sqlite3")
+            stamp = self._topic_stamp()
             with sqlite3.connect(index) as db:
                 try:
                     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS facts USING fts5(id UNINDEXED, title, text, scope UNINDEXED)")
-                    db.execute("DELETE FROM facts")
-                    db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
+                    if stamp != self._indexed:
+                        db.execute("DELETE FROM facts")
+                        db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
+                        self._indexed = stamp
                     rows = db.execute("SELECT id,title,text,scope,bm25(facts) FROM facts WHERE facts MATCH ? ORDER BY bm25(facts),rowid LIMIT ?", (' OR '.join('"' + w + '"' for w in words), limit)).fetchall()
                     return [dict(id=r[0], title=r[1], text=r[2], scope=r[3], score=-r[4]) for r in rows]
                 except sqlite3.OperationalError as exc:

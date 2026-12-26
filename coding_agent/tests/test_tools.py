@@ -35,7 +35,7 @@ GIF_1X1 = (
 
 def test_tool_surface_is_small(tmp_path: Path) -> None:
     assert [tool.name for tool in build_tools(tmp_path)] == [
-        "read_file", "write_file", "create_artifact", "update_artifact", "delete_artifact", "patch", "bash",
+        "read_file", "write_file", "create_artifact", "patch", "bash",
         "search", "web_search", "ask_user", "codemode",
     ]
 
@@ -299,7 +299,7 @@ def test_a_tool_call_without_verb_and_reason_is_rejected(tmp_path: Path) -> None
     assert "activity" in schema["required"]
     assert schema["properties"]["activity"]["required"] == ["verb", "reason"]
 
-    from core_harness.harness import _require_activity
+    from core_harness.tool_runner import _require_activity
 
     from core_harness import ToolCall
 

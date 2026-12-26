@@ -1,7 +1,8 @@
 [project]
 name = "symphony-code"
-version = "0.0.17"
-description = "Symphony coding agent: workspace tools, JSONL sessions, and a Textual TUI on top of symphony-harness (import as coding_agent; run as `symphony`)"
+version = "0.0.18"
+description = "Symphony Code: an open-source terminal coding agent with workspace tools, approvals, resumable sessions and ACP editor support"
+keywords = ["coding agent", "terminal", "developer tools", "agent client protocol", "AI"]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -11,7 +12,7 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "symphony-core>=0.0.13",
-    "symphony-harness>=0.0.17",
+    "symphony-harness>=0.0.18",
     # Symphony Web serves core_server's run routes.
     "symphony-server>=0.0.3",
     "pydantic>=2.12.0",
@@ -32,7 +33,9 @@ browser = ["playwright>=1.63.0"]
 diagrams = ["termaid>=0.9.0"]
 
 [project.urls]
-Homepage = "https://github.com/Sarthakischauhan/symphony"
+Homepage = "https://symphony.sarchauhan.dev/"
+Issues = "https://github.com/Sarthakischauhan/symphony/issues"
+Changelog = "https://github.com/Sarthakischauhan/symphony/blob/main/CHANGELOG.md"
 Documentation = "https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-code"
 Source = "https://github.com/Sarthakischauhan/symphony/tree/main/coding_agent"
 

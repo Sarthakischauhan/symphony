@@ -5,7 +5,6 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 
 import core_ai.providers.vercel_evaluation as _evaluation
-from core_ai.models import get_model
 from core_ai.providers.http import stream_with_retries
 from core_ai.providers.listing import (
     ListedModel,
@@ -13,7 +12,7 @@ from core_ai.providers.listing import (
     with_context_limits,
 )
 from core_ai.providers.openai import OpenAIProvider
-from core_ai.providers.openai_compat import openai_compat_base_url
+from core_ai.providers.openai_compat import gateway_effort, openai_compat_base_url
 from core_ai.types import Message, StreamEvent
 
 __all__ = [
@@ -59,6 +58,7 @@ class VercelProvider(OpenAIProvider):
     include_stream_options = True
     max_tokens_field = "max_tokens"
     sends_prompt_cache_key = False
+    replays_reasoning = True
     catalog_provider = "vercel"
 
     def __init__(
@@ -120,8 +120,10 @@ class VercelProvider(OpenAIProvider):
 
     @staticmethod
     def _is_reasoning_model(model_name: str) -> bool:
-        model = get_model("vercel", model_name)
-        return bool(model is not None and model.reasoning)
+        return True
+
+    def _effort_value(self, model_name: str, requested: Optional[str]) -> Optional[str]:
+        return gateway_effort(requested)
 
     async def generate_image(
         self,

@@ -7,7 +7,20 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from itertools import count
-from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Type, TypeVar
+from typing import (
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Type,
+    TypeVar,
+)
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
@@ -24,7 +37,7 @@ from core_harness.context import (
     with_turn_context,
 )
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, event_name, with_ended, with_started
-from core_harness.inbox import InboxItem, SessionInbox, inbox_message
+from core_harness.inbox import USER_KIND, Delivery, InboxItem, SessionInbox, inbox_message
 from core_harness.persistence import Checkpoint, NullPersistence
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.state import HarnessState
@@ -43,7 +56,6 @@ from core_harness.types import (
     SettingsSource,
     ToolCall,
     UsageTotals,
-    UserInput,
     resolve_harness_config,
 )
 
@@ -85,6 +97,7 @@ class CoreHarness:
         self._event_seq = 0
         self.child_tasks: Dict[str, Any] = {}
         self.inbox = SessionInbox(self)
+        self.run_prompt = ""
         self._run_task: Optional[asyncio.Task[Any]] = None
         self._interrupt_reason: Optional[str] = None
         self._last_run_status = "idle"
@@ -152,10 +165,16 @@ class CoreHarness:
                 self._interrupt_reason = op.reason
                 task.cancel()
             return True
-        if isinstance(op, UserInput):
-            self.inbox.steer(op.content, self.current_session_id)
-            return True
         raise TypeError(f"unknown op: {type(op).__name__}")
+
+    async def send(self, content: Content, *, delivery: Delivery = "steer", wake: bool = True,
+                   payload: Optional[Dict[str, Any]] = None) -> InboxItem:
+        if wake and not self.running:
+            self.inbox.unpause()
+        result = await self.inbox.post(InboxItem(
+            session_id=self.current_session_id, kind=USER_KIND, origin="user", content=content, delivery=delivery,
+            wake=wake, payload=payload or {}))
+        return result.item
 
     @property
     def running(self) -> bool:
@@ -184,7 +203,7 @@ class CoreHarness:
         if self.running:
             raise RuntimeError("this harness already has an active run")
         session = session_id or self.current_session_id
-        self._run_task = asyncio.current_task()
+        self._run_task, self._active_session_id = asyncio.current_task(), session
         self._interrupt_reason = None
         status = "failed"
         try:
@@ -202,14 +221,14 @@ class CoreHarness:
             await self.inbox.end_run(session, status)
 
     async def _initial_messages(self, session_id: str, user_input: Optional[Content],
-                                conversation: Optional[List[Message]]) -> List[Message]:
+                                conversation: Optional[List[Message]], opening: Optional[InboxItem]) -> List[Message]:
         prior = conversation
         if prior is None:
             prior = await self.persistence.load_conversation(session_id=session_id)
         history = [message for message in normalize_tool_protocol(prior or []) if message.role != "system"]
         messages = [Message(role="system", content=self.system_prompt), *history]
         if user_input is not None:
-            self.state.add_user_message(messages, user_input)
+            self.state.add_user_message(messages, user_input, message_id=opening.id if opening else None)
         return messages
 
 
@@ -361,37 +380,54 @@ class _Run:
         self.tool_schemas: List[Dict[str, Any]] = []
 
     async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
-        if user_input is None and not await self.h.inbox.has_waking(self.session_id):
+        opening = await self.h.inbox.open(self.session_id) if user_input is None else None
+        if opening is not None:
+            user_input = opening.content
+        elif user_input is None and not await self.h.inbox.has_waking(self.session_id):
             return HarnessResult(output_text="", messages=[])
-        await self._begin_run(user_input, conversation)
+        started_at = await self._load(user_input, conversation, opening)
         try:
-            return await self._run_turns(user_input)
+            await self._begin_run(user_input, opening, started_at)
+            return await self._run_turns()
         except (asyncio.CancelledError, Exception) as exc:
             await self._handle_run_error(exc)
             raise
 
-    async def _begin_run(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> None:
+    async def _load(self, user_input: Optional[Content], conversation: Optional[List[Message]],
+                    opening: Optional[InboxItem]) -> float:
         h = self.h
-        h.inbox.begin_run(automatic=user_input is None)
-        h._active_run_id, h._active_session_id = self.run_id, self.session_id
+        h._active_run_id = self.run_id
         h._active_run_started_ts, h._event_seq = None, 0
+        await h.inbox.begin_run(self.session_id, automatic=user_input is None)
         started_at = time.time()
-        self.messages = await h._initial_messages(self.session_id, user_input, conversation)
+        self.messages = await h._initial_messages(self.session_id, user_input, conversation, opening)
+        return started_at
+
+    async def _begin_run(self, user_input: Optional[Content], opening: Optional[InboxItem],
+                         started_at: float) -> None:
+        h = self.h
+        h.run_prompt = "" if user_input is None else text_from_content(user_input)
         await h.emit("run_started", with_started({
-            "model_id": h.model_id, "tool_names": list(h.tools),
-            "prompt": "" if user_input is None else text_from_content(user_input),
-            "origin": "automated" if user_input is None else "user"}, at=started_at))
+            "model_id": h.model_id, "tool_names": list(h.tools), "prompt": h.run_prompt,
+            "origin": "automated" if user_input is None else "user",
+            **({"input": {"inbox_id": opening.id, "content": opening.content, "payload": dict(opening.payload)}}
+               if opening else {})}, at=started_at))
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
         self.context_limit = h.state.context_limit(h.model_id)
         self.tool_schemas = h.tool_schemas()
         await self.persist("running")
 
-    async def _run_turns(self, user_input: Optional[Content]) -> HarnessResult:
+    async def _run_turns(self) -> HarnessResult:
         h = self.h
+        answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_limit("max_tokens", self.usage.total_tokens)
-            await self.inject(await h.inbox.deliver(self.session_id))
+            arrived = await h.inbox.deliver(self.session_id)
+            if answer is not None and not arrived:
+                self.turn -= 1
+                return await self.complete(*answer)
+            await self.inject(arrived)
             context: Dict[str, str] = {}
             await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
             text, calls, budget, sizes = await self.model_turn(context)
@@ -400,8 +436,9 @@ class _Run:
             self.tool_calls.extend(calls)
             self.check_limit("max_tool_calls", len(self.tool_calls))
             self.check_limit("max_tokens", self.usage.total_tokens)
-            if not calls and not await h.inbox.has_waking(self.session_id):
-                return await self.complete(user_input, text, budget, sizes)
+            answer = None if calls else (text, budget, sizes)
+            if answer is not None and not await h.inbox.has_waking(self.session_id):
+                return await self.complete(*answer)
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
@@ -425,7 +462,7 @@ class _Run:
         error = {"error_type": type(exc).__name__, "message": str(exc)}
         await self.stop("run_failed", "failed", "failed", error)
 
-    async def complete(self, user_input: Optional[Content], text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
+    async def complete(self, text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
         h = self.h
         await self.persist("completed", output_text=text)
         context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
@@ -435,9 +472,8 @@ class _Run:
         await self.summary("completed")
         result = HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
                                context_limit=self.context_limit, context_left=self.context_left)
-        task = "" if user_input is None else text_from_content(user_input)
         try:
-            await h.notify_addons("after_run", task=task, result=result, messages=self.messages, emit=h.emit)
+            await h.notify_addons("after_run", task=h.run_prompt, result=result, messages=self.messages, emit=h.emit)
         except Exception:
             logger.exception("after_run addon failed; completed run is unaffected")
         return result
@@ -469,7 +505,7 @@ class _Run:
             await self.h.emit("message_injected", {
                 "turn": self.turn, "role": "user", "content": item.content, "source": "user" if user else item.kind,
                 "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
-                "source_id": item.source_id, "wake": item.wake, "injected_at": time.time()})
+                "source_id": item.source_id, "wake": item.wake, "payload": dict(item.payload), "injected_at": time.time()})
 
     def check_limit(self, name: str, value: float) -> None:
         maximum = getattr(self.h.limits, name)
@@ -494,8 +530,8 @@ class _Run:
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
         streamed, request = await self.stream(request, estimate, turn_started)
-        estimate = estimate_prompt_tokens(request)
         sizes = message_size_breakdown(request)
+        estimate = sum(item["tokens"] for item in sizes)
         budget = streamed.budget_tokens
         self.context_left = max(self.context_limit - budget, 0) if self.context_limit is not None else None
         await h.emit("context", {"turn": self.turn, "context_limit": self.context_limit, "tokens_used": budget,
