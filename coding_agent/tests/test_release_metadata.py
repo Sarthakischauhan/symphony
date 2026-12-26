@@ -15,9 +15,10 @@ def test_workspace_release_dependency_floors():
         with (ROOT / directory / "pyproject.toml").open("rb") as file:
             projects[directory] = tomllib.load(file)["project"]
 
-    assert Version(projects["core_harness"]["version"]) >= Version("0.0.18")
-    assert Version(projects["coding_agent"]["version"]) >= Version("0.0.18")
-    assert Version(projects["core_ai"]["version"]) >= Version("0.0.13")
+    assert Version(projects["core_harness"]["version"]) >= Version("0.0.19")
+    assert Version(projects["coding_agent"]["version"]) >= Version("0.0.19")
+    assert Version(projects["core_ai"]["version"]) >= Version("0.0.14")
+    assert Version(projects["core_server"]["version"]) >= Version("0.0.4")
     for directory, required in {
         "core_harness": ("symphony-core",),
         "coding_agent": ("symphony-core", "symphony-harness", "symphony-server"),
@@ -27,12 +28,10 @@ def test_workspace_release_dependency_floors():
         for name in required:
             specifier = dependencies[name].specifier
             if name == "symphony-server":
-                minimum, previous = "0.0.3", "0.0.2"
+                minimum, previous = "0.0.4", "0.0.3"
             elif name == "symphony-core":
-                minimum, previous = "0.0.13", "0.0.12"
-            elif directory == "coding_agent":
-                minimum, previous = "0.0.18", "0.0.17"
+                minimum, previous = "0.0.14", "0.0.13"
             else:
-                minimum, previous = "0.0.17", "0.0.16"
+                minimum, previous = "0.0.19", "0.0.18"
             assert Version(minimum) in specifier, (directory, name)
             assert Version(previous) not in specifier, (directory, name)
