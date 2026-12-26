@@ -419,8 +419,7 @@ def check_inbox(ctx: DoctorContext) -> Iterable[Finding]:
         yield Finding(
             "Inbox", "fail",
             f"{_display(path)} uses schema {version}, newer than this Symphony supports ({SCHEMA_VERSION})",
-            hint="Upgrade Symphony, or run symphony doctor --fix to move the inbox database aside.",
-            fix=Fix(f"move {path.name} aside so Symphony creates a fresh inbox", move),
+            hint="Upgrade Symphony. Moving this database aside discards queued inbox messages.",
         )
         return
     yield Finding("Inbox", "ok", f"{_display(path)} (schema {version})")

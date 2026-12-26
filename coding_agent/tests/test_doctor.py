@@ -251,7 +251,7 @@ def test_without_a_terminal_it_points_at_fix_instead_of_prompting(tmp_path: Path
     assert code == 1
 
 
-def test_inbox_newer_schema_is_reported_and_moved_aside_with_wal(tmp_path: Path) -> None:
+def test_inbox_newer_schema_reports_fail_without_auto_fix(tmp_path: Path) -> None:
     from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
 
     inbox_dir = symphony_dir() / "inbox"
@@ -263,6 +263,21 @@ def test_inbox_newer_schema_is_reported_and_moved_aside_with_wal(tmp_path: Path)
         connection.commit()
     finally:
         connection.close()
+
+    ctx = _ctx(tmp_path)
+    finding = _only(doctor.check_inbox(ctx), "Inbox")
+    assert finding.status == "fail"
+    assert f"schema {SCHEMA_VERSION + 1}" in finding.detail
+    assert finding.fix is None
+    assert "Upgrade" in finding.hint
+    assert db_path.exists()
+
+
+def test_inbox_corrupted_file_is_reported_and_moved_aside_with_wal(tmp_path: Path) -> None:
+    inbox_dir = symphony_dir() / "inbox"
+    inbox_dir.mkdir(parents=True)
+    db_path = inbox_dir / "inbox.sqlite3"
+    db_path.write_bytes(b"not a sqlite database")
     wal_path = inbox_dir / "inbox.sqlite3-wal"
     shm_path = inbox_dir / "inbox.sqlite3-shm"
     wal_path.write_bytes(b"wal")
@@ -271,7 +286,6 @@ def test_inbox_newer_schema_is_reported_and_moved_aside_with_wal(tmp_path: Path)
     ctx = _ctx(tmp_path)
     finding = _only(doctor.check_inbox(ctx), "Inbox")
     assert finding.status == "fail"
-    assert f"schema {SCHEMA_VERSION + 1}" in finding.detail
     assert finding.fix is not None
 
     finding.fix.apply()
@@ -280,22 +294,6 @@ def test_inbox_newer_schema_is_reported_and_moved_aside_with_wal(tmp_path: Path)
     assert not shm_path.exists()
     assert len(list(inbox_dir.glob("inbox.sqlite3.broken-*"))) == 3
     assert list(doctor.check_inbox(ctx)) == []
-
-
-def test_inbox_corrupted_file_is_reported_and_moved_aside(tmp_path: Path) -> None:
-    inbox_dir = symphony_dir() / "inbox"
-    inbox_dir.mkdir(parents=True)
-    db_path = inbox_dir / "inbox.sqlite3"
-    db_path.write_bytes(b"not a sqlite database")
-
-    ctx = _ctx(tmp_path)
-    finding = _only(doctor.check_inbox(ctx), "Inbox")
-    assert finding.status == "fail"
-    assert finding.fix is not None
-
-    finding.fix.apply()
-    assert not db_path.exists()
-    assert len(list(inbox_dir.glob("inbox.sqlite3.broken-*"))) == 1
 
 
 def test_inbox_supported_schema_reports_ok_without_mutating(tmp_path: Path) -> None:
