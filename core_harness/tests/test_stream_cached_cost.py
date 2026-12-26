@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from core_ai.models import ModelInfo, ModelPrice, register_model, unregister_model
 from core_ai.types import StreamEvent
-from core_harness.harness import StreamedTurn, dispatch_stream_event
+from core_harness.loop import StreamedTurn, dispatch_stream_event
 
 from core_harness import UsageTotals
 

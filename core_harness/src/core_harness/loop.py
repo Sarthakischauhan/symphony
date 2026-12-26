@@ -530,8 +530,8 @@ class _Run:
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
         streamed, request = await self.stream(request, estimate, turn_started)
-        estimate = estimate_prompt_tokens(request)
         sizes = message_size_breakdown(request)
+        estimate = sum(item["tokens"] for item in sizes)
         budget = streamed.budget_tokens
         self.context_left = max(self.context_limit - budget, 0) if self.context_limit is not None else None
         await h.emit("context", {"turn": self.turn, "context_limit": self.context_limit, "tokens_used": budget,

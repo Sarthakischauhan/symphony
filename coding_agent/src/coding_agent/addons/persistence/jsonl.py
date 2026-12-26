@@ -225,6 +225,7 @@ class JsonlPersistence:
         self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
+        self._active: set[str] = set()
         self._held: Dict[str, list[int]] = {}
         self.client = ""  # Product that owns new sessions ("tui", "zeron", ...).
         # Product fields (goal, background jobs) merged into every checkpoint.
@@ -240,6 +241,10 @@ class JsonlPersistence:
         return safe_path(self.root, session_id)
 
     def _session(self, session_id: str) -> _Session:
+        self._active = {session_id, *self._held}
+        if len(self._sessions) > len(self._active):
+            for idle in [key for key in self._sessions if key not in self._active]:
+                del self._sessions[idle]
         if session_id not in self._sessions:
             self._sessions[session_id] = _Session(self.session_dir(session_id))
         return self._sessions[session_id]
