@@ -125,7 +125,7 @@ def _register_provider(
     kwargs: dict = {"api_key": api_key, "base_url": base_url}
     if oauth is not None:
         kwargs["extra_headers"] = oauth.extra_headers
-        kwargs["credential_refresher"] = _oauth_refresher(spec.id)
+        kwargs["credential_refresher"] = _oauth_refresher(spec.id, account_id=oauth.token.account_id)
         if spec.id == "anthropic":
             kwargs["use_bearer"] = True
     registry.register(spec.id, provider_type(spec.id)(**kwargs))
@@ -143,13 +143,17 @@ def _resolve_oauth(spec: ProviderSpec, api_key: str) -> object | None:
     return None
 
 
-def _oauth_refresher(provider_id: str):
+def _oauth_refresher(provider_id: str, *, account_id: str = ""):
     def refresh(provider: object) -> dict | None:
         from core_ai.oauth import refresh_oauth_credentials
 
         current = vars(provider).get("api_key") if isinstance(vars(provider), dict) else None
         current_token = current if isinstance(current, str) and current else None
-        return refresh_oauth_credentials(provider_id, current_access_token=current_token)
+        return refresh_oauth_credentials(
+            provider_id,
+            current_access_token=current_token,
+            expected_account_id=account_id or None,
+        )
 
     return refresh
 

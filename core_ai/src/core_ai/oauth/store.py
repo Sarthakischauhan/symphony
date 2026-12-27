@@ -117,6 +117,7 @@ def refresh_and_save_token(
     provider_id: str,
     *,
     expected_access_token: str | None = None,
+    expected_account_id: str | None = None,
     require_expired: bool = False,
     client: httpx.Client | None = None,
     refresher: Callable[..., OAuthToken] | None = None,
@@ -124,14 +125,18 @@ def refresh_and_save_token(
     """Refresh and persist a provider OAuth token under an exclusive file lock.
 
     Re-reads the token inside the lock (compare-and-set): if another process
-    already rotated the token while we waited for the lock, returns the fresh
-    token instead of consuming the rotating refresh token a second time.
+    already rotated the token for the same account while we waited for the lock,
+    returns the fresh token instead of consuming the rotating refresh token a
+    second time. If the disk file now belongs to a different account, refuses
+    to adopt or overwrite it.
     """
     refresh_fn = refresh_stored_token if refresher is None else refresher
     lock_path = token_path(provider_id).with_suffix(".lock")
     with file_lock(lock_path):
         current = load_token(provider_id)
         if current is None:
+            return None
+        if expected_account_id and current.account_id != expected_account_id:
             return None
         if expected_access_token is not None and current.access_token != expected_access_token:
             if not require_expired or not current.is_expired():

@@ -30,6 +30,7 @@ def refresh_oauth_credentials(
     provider_id: str,
     *,
     current_access_token: str | None = None,
+    expected_account_id: str | None = None,
 ) -> dict[str, Any] | None:
     token = load_token(provider_id)
     if token is None:
@@ -40,6 +41,7 @@ def refresh_oauth_credentials(
     refreshed = refresh_and_save_token(
         provider_id,
         expected_access_token=stale,
+        expected_account_id=expected_account_id,
         refresher=lambda pid, cur, client=None: refresh_stored_token(pid, cur),
     )
     if refreshed is None or not refreshed.access_token:

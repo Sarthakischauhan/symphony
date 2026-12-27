@@ -582,6 +582,36 @@ def test_refresh_oauth_credentials_reuses_already_rotated_disk_token(monkeypatch
         raise AssertionError("should not hit refresh endpoint when disk already has a newer valid token")
 
     monkeypatch.setattr("core_ai.oauth.runtime.refresh_stored_token", fail_refresh)
-    refreshed = refresh_oauth_credentials("openai", current_access_token="stale-in-memory")
+    refreshed = refresh_oauth_credentials(
+        "openai",
+        current_access_token="stale-in-memory",
+        expected_account_id="acct_live",
+    )
     assert refreshed is not None
     assert refreshed["api_key"] == "fresh-on-disk"
+
+
+def test_refresh_oauth_credentials_refuses_different_account_on_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = OAuthToken(
+        access_token="other-account-tok",
+        refresh_token="ref-other",
+        expires_at=time.time() + 3600,
+        account_id="acct_other",
+    )
+    save_token("openai", other)
+
+    def fail_refresh(*_args, **_kwargs):
+        raise AssertionError("should not refresh a different account's token")
+
+    monkeypatch.setattr("core_ai.oauth.runtime.refresh_stored_token", fail_refresh)
+    assert (
+        refresh_oauth_credentials(
+            "openai",
+            current_access_token="stale-acct-a",
+            expected_account_id="acct_a",
+        )
+        is None
+    )
+    still_on_disk = load_token("openai")
+    assert still_on_disk is not None
+    assert still_on_disk.account_id == "acct_other"
