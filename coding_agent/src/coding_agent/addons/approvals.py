@@ -5,7 +5,8 @@ The harness calls ``Addon.before_tool`` before running a tool. In auto mode
 In non-auto mode (``mode == "ask"``), the small regex/glob policy engine
 evaluates each tool call (and each shell segment for ``bash``) into ``allow``,
 ``ask``, or ``deny``. Unattended runs never prompt and emit ``auto_decision``
-events instead.
+events instead. Child agents never prompt either, but deny rules always apply
+to them.
 """
 
 from __future__ import annotations
@@ -253,11 +254,11 @@ class ApprovalAddon(Addon):
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
-        if not self.unattended:
+        if self.approvals is None:
             return None
         return ApprovalAddon(
             self.policy.workspace, self.plane,
-            approvals=self.approvals, unattended=True, deny_only=True,
+            approvals=self.approvals, unattended=self.unattended, deny_only=True,
         )
 
     async def before_tool(

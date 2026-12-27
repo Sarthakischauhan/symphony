@@ -1,7 +1,9 @@
 """Approval policy is product rules, not TUI rendering."""
 
+import asyncio
 from pathlib import Path
 
+import pytest
 from coding_agent.addons.approvals import (
     ALLOW_ALWAYS,
     ALLOW_ONCE,
@@ -9,8 +11,10 @@ from coding_agent.addons.approvals import (
     ApprovalAddon,
     ApprovalPolicy,
 )
-from coding_agent.config.config import ApprovalConfig
+from coding_agent.config.config import ApprovalConfig, CodingAgentConfig
+from scripted_registry import ScriptedRegistry, first_user_text
 
+from coding_agent import CodingAgent
 from core_harness import EventSink
 
 
@@ -61,23 +65,40 @@ def test_interpret_allow_once_always_and_deny(tmp_path: Path) -> None:
     assert policy.interpret(config, "") == (False, False)
 
 
-def test_approval_addon_skips_unattended_planes(tmp_path: Path) -> None:
+def test_approval_addon_without_a_policy_adds_no_child_gate(tmp_path: Path) -> None:
     addon = ApprovalAddon(tmp_path, EventSink())
     assert addon.fork_for_child(None) is None
 
 
-def test_approval_addon_does_not_inherit_onto_children(tmp_path: Path) -> None:
-    from coding_agent.tui.sink import TextualEventSink
+@pytest.mark.parametrize("mode", ["ask", "always_allow"])
+def test_deny_rules_bind_children_of_an_interactive_session(tmp_path: Path, mode: str) -> None:
+    (tmp_path / "keep").mkdir()
+    registry = ScriptedRegistry({
+        "PARENT": [[("spawn_agent", {"prompt": "CHILD", "background": False})]],
+        "CHILD": [[("bash", {"command": "cd . && (rm -rf keep)"})], [("bash", {"command": "echo child-ran > out.txt"})]],
+    })
+    sink = EventSink()
+    agent = CodingAgent(
+        registry=registry, model_id="fake:test", workspace=tmp_path, sink=sink,  # type: ignore[arg-type]
+        config=CodingAgentConfig(approvals=ApprovalConfig(mode=mode, deny=["bash:rm -rf*"])),
+    )
+    assert agent.unattended is False
+    asyncio.run(agent.run("PARENT"))
 
-    parent = TextualEventSink(workspace=tmp_path)
-    addon = ApprovalAddon(tmp_path, parent, approvals=ApprovalConfig())
-    assert addon.fork_for_child(None) is None
-    assert addon.approvals.mode == "ask"
+    (child_calls,) = [
+        [str(m.content) for m in messages if m.role == "tool"]
+        for messages in registry.calls
+        if first_user_text(messages) == "CHILD" and sum(m.role == "tool" for m in messages) == 2
+    ]
+    assert "denied by rule 'bash:rm -rf*'" in child_calls[0]
+    assert (tmp_path / "keep").is_dir()
+    assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "child-ran\n"
+    assert not [event for event in sink.events if event.event_type == "question_asked"]
+    denied = [event.payload for event in sink.events if event.event_type == "auto_decision"]
+    assert [(item["tool"], item["decision"]) for item in denied] == [("bash", "deny")]
 
 
 def test_always_allow_is_agent_state_for_any_client(tmp_path: Path) -> None:
-    import asyncio
-
     from core_harness import HumanInteraction
 
     async def scenario() -> tuple[ApprovalAddon, EventSink]:
