@@ -62,7 +62,8 @@ def test_mcp_card_streams_runs_and_opens_its_detail(monkeypatch: pytest.MonkeyPa
             assert presenter is not None
             presenter.handle("run_started", {"run_id": "r1"})
             raw = _stream_call(presenter, "m1", call)
-            await pilot.pause(0.1)
+            presenter.flush_stream_paints()
+            await pilot.pause()
             (card,) = app.query(McpToolWidget)
             header = _text(card._tool_label)
             assert "{" not in header
