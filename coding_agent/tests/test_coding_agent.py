@@ -7,6 +7,7 @@ from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.config.paths import spawn_settings_path
 from core_ai.types import Message, StreamEvent
+from scripted_registry import NoQuestions
 
 from coding_agent import CodingAgent
 from core_harness import EventSink
@@ -54,10 +55,8 @@ def test_coding_agent_registers_spawn_agent_on_default_tools(tmp_path: Path) -> 
 
 def _assert_child_never_asks(child_addons: list, plane: EventSink) -> None:
     (gate,) = [addon for addon in child_addons if addon.name == "approval"]
-    asked: list[str] = []
-    plane.subscribe(lambda event_type, _payload: asked.append(event_type))
+    plane.interaction = NoQuestions()
     assert asyncio.run(gate.before_tool(tool_name="bash", arguments={"command": "touch x"})) is None
-    assert asked == []
 
 
 def test_coding_agent_child_runs_without_approval_prompts(tmp_path: Path) -> None:

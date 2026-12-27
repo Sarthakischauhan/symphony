@@ -12,7 +12,7 @@ from coding_agent.addons.approvals import (
     ApprovalPolicy,
 )
 from coding_agent.config.config import ApprovalConfig, CodingAgentConfig
-from scripted_registry import ScriptedRegistry, first_user_text
+from scripted_registry import NoQuestions, ScriptedRegistry, first_user_text
 
 from coding_agent import CodingAgent
 from core_harness import EventSink
@@ -77,7 +77,7 @@ def test_deny_rules_bind_children_of_an_interactive_session(tmp_path: Path, mode
         "PARENT": [[("spawn_agent", {"prompt": "CHILD", "background": False})]],
         "CHILD": [[("bash", {"command": "cd . && (rm -rf keep)"})], [("bash", {"command": "echo child-ran > out.txt"})]],
     })
-    sink = EventSink()
+    sink = EventSink(interaction=NoQuestions())
     agent = CodingAgent(
         registry=registry, model_id="fake:test", workspace=tmp_path, sink=sink,  # type: ignore[arg-type]
         config=CodingAgentConfig(approvals=ApprovalConfig(mode=mode, deny=["bash:rm -rf*"])),
@@ -93,7 +93,6 @@ def test_deny_rules_bind_children_of_an_interactive_session(tmp_path: Path, mode
     assert "denied by rule 'bash:rm -rf*'" in child_calls[0]
     assert (tmp_path / "keep").is_dir()
     assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "child-ran\n"
-    assert not [event for event in sink.events if event.event_type == "question_asked"]
     denied = [event.payload for event in sink.events if event.event_type == "auto_decision"]
     assert [(item["tool"], item["decision"]) for item in denied] == [("bash", "deny")]
 
