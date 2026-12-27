@@ -148,30 +148,3 @@ Linux, Python 3.11.18, Monty 1.7.0 and quickjs-ng 0.18.0.2. Times in millisecond
 | 12 parallel reads | 59.40 | 24.54 | 95.51 | 48.76 |
 
 An extra untimed parallel run sampled child RSS after each nested read. The largest sample was 14.64 MiB for QuickJS and 13.04 MiB for Monty. This excludes the parent and can miss transient peaks. The old worker starts a Python interpreter to host QuickJS. These results include that overhead and vary with host load and filesystem caching. Fixed scripts measure execution, not model generation quality.
-
-## Offline terminal responsiveness
-
-Run `uv run python bench/tui_startup.py` from an editable workspace. It uses
-a temporary home, a dummy key, no catalog network request and no model call.
-The timer starts before importing the TUI in an already running interpreter.
-The 110 × 32 Textual test driver measures the first post-refresh callback,
-the first observation of a constructed agent and the largest interval between
-5 ms heartbeat callbacks during initialization. First dispatch ends at the
-presenter’s call to the view. It excludes terminal rendering and inference.
-History read measures event loading and child lookup on 100 run markers
-and 9,900 tool output events. It excludes transcript layout.
-
-For paired runs, use the same interpreter and dependencies in both trees.
-Set BASE to the absolute path of a clean base worktree.
-
-```sh
-for i in 1 2 3 4 5 6 7 8; do
-  for root in "$BASE" "$PWD"; do
-    echo "$root $i"
-    PYTHONPATH="$root/coding_agent/src" .venv/bin/python bench/tui_startup.py
-  done
-done
-```
-
-Compare medians across fresh processes. CPU contention, filesystem caching
-and scheduler jitter affect the samples. These are diagnostic values, not CI thresholds.

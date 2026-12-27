@@ -55,7 +55,7 @@ class ComposerSurface:
             return
         event, text, images = pending
         prompt = event.input
-        if prompt.has_focus and prompt.expanded_value(prompt.text) == text and prompt.images == images:
+        if self.focused is prompt and prompt.expanded_value(prompt.text) == text and prompt.images == images:
             await self.on_prompt_input_submitted(event)
 
     async def on_prompt_input_submitted(self, event: PromptInput.Submitted) -> None:

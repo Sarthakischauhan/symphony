@@ -15,10 +15,10 @@ from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.commands.performance import RunPerformance
 from coding_agent.tui.tools import choose_completion_verb, string_field
 from coding_agent.tui.transcript import decision_text, preview_text
+from coding_agent.tui.widgets.call import ToolOutcome
 
 if TYPE_CHECKING:
     from coding_agent.tools.bash import Stream
-    from coding_agent.tui.widgets.call import ToolOutcome
 
 
 Phase = Literal["idle", "thinking", "streaming", "tool", "paused"]
@@ -588,7 +588,7 @@ class EventPresenter:
             and not self._pending_chrome
         ):
             return
-        if self._schedule_flush is None or (self._pending_assistant and self._pending_assistant[1]):
+        if self._schedule_flush is None:
             self.flush_stream_paints()
             return
         if self._flush_scheduled:
@@ -820,6 +820,8 @@ class EventPresenter:
         self.state.append_text(delta)
         self._assistant_open = True
         self._buffer_assistant(self.state.stream_text, new=is_new)
+        if is_new:
+            self.flush_stream_paints()
 
     def _on_reasoning_delta(self, payload: Mapping[str, Any]) -> None:
         delta = str(payload.get("delta") or "")
@@ -919,8 +921,6 @@ class EventPresenter:
                 pending.append((stream, [chunk]))
 
     def _on_tool_execution_completed(self, payload: Mapping[str, Any]) -> None:
-        from coding_agent.tui.widgets.call import ToolOutcome
-
         call_id = str(payload.get("tool_call_id") or "tool")
         self.state.phase = "thinking"
         self.state.detail = f"finished {payload.get('tool_name') or 'tool'}"

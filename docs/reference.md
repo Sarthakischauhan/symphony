@@ -24,18 +24,6 @@ uv run --package symphony-code symphony [options]
 
 Daily controls are in the [TUI guide](user-guide.md#use-the-terminal-interface); interactive commands are in the [slash-command reference](#slash-commands).
 
-### `symphony warm`
-
-Run `symphony warm [--workspace PATH]` from a normal terminal with tmux installed.
-Press Ctrl+B, then D to detach. Press Ctrl+B twice to send Ctrl+B to Symphony. Repeat the command to reconnect to the running
-TUI. Quit inside Symphony to stop it. Plain `symphony` still starts independently.
-
-The private tmux server uses the resolved workspace and Symphony home as its key.
-Clients attaching to that key share one terminal and can see and control the same
-session. Detaching keeps the process, credentials, approvals and running tools
-alive. Quit and restart to change environment variables or pick up an upgrade.
-When already inside tmux, run `symphony` and use the existing session instead.
-
 ### `symphony run`: headless coding run
 
 `symphony run` requires `--unattended`: it automatically handles approval prompts and human questions. Read the [security warning](../SECURITY.md) before using it.

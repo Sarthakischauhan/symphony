@@ -3,43 +3,15 @@ from __future__ import annotations
 import asyncio
 import threading
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import pytest
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.history import HISTORY_EVENTS
 
 
-def test_prompt_retains_input_while_starting_and_on_failure(tmp_path: Path, monkeypatch):
-    app = CodingAgentApp(workspace=tmp_path)
-    release = threading.Event()
-    entered = threading.Event()
-
-    def blocked():
-        entered.set()
-        assert release.wait(10)
-        raise ValueError("offline")
-
-    monkeypatch.setattr(app, "_build_agent", blocked)
-
-    async def run():
-        async with app.run_test() as pilot:
-            try:
-                assert await asyncio.to_thread(entered.wait, 3)
-                assert app._startup is not None
-                await pilot.press("h", "i", "enter")
-                assert app.query_one("#prompt").text == "hi"
-            finally:
-                release.set()
-            await app.workers.wait_for_complete()
-            assert app._startup is None and app._agent is None
-            assert app.query_one("#prompt").text == "hi"
-
-    asyncio.run(run())
-
-
-def test_close_during_build_shuts_down_late_agent(tmp_path: Path, monkeypatch):
-    from unittest.mock import AsyncMock
-
+def test_close_during_build_shuts_down_late_agent(tmp_path: Path):
     app = CodingAgentApp(workspace=tmp_path)
     agent = AsyncMock()
 
@@ -76,22 +48,8 @@ def test_history_filters_before_hydration_and_preserves_collected(tmp_path: Path
     assert len(asyncio.run(store.load_events(session_id="demo"))) == 2
 
 
-def test_warm_session_identity_and_argv(tmp_path: Path):
-    from coding_agent.commands.warm import warm_command
-
-    project = tmp_path / "space ; literal"
-    home = tmp_path / "user"
-    command = warm_command(project, home)
-    assert command[2] == warm_command(project / ".", home)[2]
-    assert command[2] != warm_command(tmp_path, home)[2]
-    assert command[2] != warm_command(project, home / "other")[2]
-    assert command[-2:] == ["--workspace", str(project)]
-    assert "-A" in command and "--" in command
-
-
-def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch):
-    from unittest.mock import AsyncMock
-
+@pytest.mark.parametrize("case", ["send", "edit", "blur", "modal", "failure"])
+def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch, case):
     from coding_agent.agent import CodingAgent
     from scripted_registry import ScriptedRegistry
 
@@ -100,6 +58,8 @@ def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch):
             return ("openai",)
 
     def build(**kwargs):
+        if case == "failure":
+            raise ValueError("offline")
         return CodingAgent(
             registry=Registry({}), model_id="openai:gpt-5.6-luna",
             workspace=tmp_path, config=kwargs["config"], sink=kwargs["sink"],
@@ -107,7 +67,7 @@ def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr("coding_agent.agent.build_agent", build)
 
-    async def run(edit):
+    async def run():
         app = CodingAgentApp(workspace=tmp_path)
         release = threading.Event()
         factory = app._build_agent
@@ -121,21 +81,27 @@ def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch):
         monkeypatch.setattr(app, "_refresh_model_catalog", AsyncMock())
         monkeypatch.setattr(app, "_submit_turn", submit)
         async with app.run_test() as pilot:
+            prompt = app.query_one("#prompt")
             try:
                 await pilot.press("h", "i", "enter", "enter")
-                if edit:
+                if case == "edit":
                     await pilot.press("x")
+                elif case == "blur":
+                    app.screen.set_focus(None)
+                elif case == "modal":
+                    await pilot.press("ctrl+g")
             finally:
                 release.set()
             await app.workers.wait_for_complete()
             await pilot.pause()
-            assert app._agent is not None
-            if edit:
+            assert (app._agent is None) == (case == "failure")
+            if case != "send":
                 submit.assert_not_awaited()
-                assert app.query_one("#prompt").text == "hix"
+                assert prompt.text == ("hix" if case == "edit" else "hi")
+                if case in {"blur", "modal"}:
+                    assert app.focused is not prompt
             else:
                 submit.assert_awaited_once()
                 assert submit.await_args.args[0].text == "hi"
 
-    asyncio.run(run(False))
-    asyncio.run(run(True))
+    asyncio.run(run())

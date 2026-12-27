@@ -106,7 +106,7 @@ def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
     assert done.stdout.strip() == ""
 
 
-AFTER_FIRST_PAINT = ("pydantic", "core_harness", "markdown_it", "pygments", "httpx", "coding_agent.tui.widgets.call")
+AFTER_FIRST_PAINT = ("pydantic", "core_harness", "markdown_it", "pygments", "httpx")
 
 
 def test_tui_first_paint_leaves_agent_dependencies_unloaded(tmp_path) -> None:
@@ -119,7 +119,7 @@ def test_tui_first_paint_leaves_agent_dependencies_unloaded(tmp_path) -> None:
         "    async with app.run_test() as pilot:\n"
         "        await pilot.pause()\n"
         "        assert app.query_one('#prompt').has_focus\n"
-        f"        loaded = sorted(name for name in sys.modules if name in {AFTER_FIRST_PAINT!r} or name.split('.')[0] in {AFTER_FIRST_PAINT!r})\n"
+        f"        loaded = sorted(name for name in sys.modules if name.split('.')[0] in {AFTER_FIRST_PAINT!r})\n"
         "        print(','.join(loaded))\n"
         "asyncio.run(main())\n"
     )

@@ -364,7 +364,6 @@ class CodingAgentApp(
                 self.add_notice(f"Offline · {exc}. {OFFLINE_HINT}", "error")
             else:
                 self.add_notice(OFFLINE_HINT, "error")
-            self.query_one("#prompt", PromptInput).focus()
             return
 
         self._ui_state.set_model(self._agent.harness.model_id)
@@ -399,7 +398,6 @@ class CodingAgentApp(
         self._theme_timer = self.set_interval(0.5, self._reload_theme_if_changed)
         if self.session_id and self._resumed:
             self.load_session_history()
-        self.query_one("#prompt", PromptInput).focus()
         self.show_active_thread_mention()
         if self._startup_submission is not None:
             self.call_later(self._submit_startup_draft)

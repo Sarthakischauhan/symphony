@@ -1013,7 +1013,7 @@ def make_tool_widget(
     call_id: str, tool_name: str, *, workspace: Path | None = None
 ) -> ToolCallWidget:
     if tool_name == "spawn_agent":
-        from coding_agent.tui.widgets.subagent import SubagentWidget
+        from coding_agent.tui.subagents import SubagentWidget
 
         return SubagentWidget(call_id, tool_name)
     if tool_name == "bash":

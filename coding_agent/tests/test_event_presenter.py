@@ -241,6 +241,17 @@ def test_first_text_paints_immediately_and_later_deltas_coalesce() -> None:
     assert view.assistant[-1][1] is False
 
 
+def test_followup_starts_a_fresh_assistant_message() -> None:
+    presenter, view, _ = _presenter(schedule=[])
+    for answer in ("first", "second"):
+        presenter.handle("run_started")
+        presenter.handle("turn_started", {"turn": 0})
+        presenter.handle("text_delta", {"delta": answer})
+        assert view.assistant[-1] == (answer, True)
+        presenter.handle("run_completed")
+    assert view.finished_assistant == 2
+
+
 def test_reasoning_deltas_coalesce_to_one_scheduled_paint() -> None:
     scheduled: list = []
     presenter, view, _chrome = _presenter(schedule=scheduled)
