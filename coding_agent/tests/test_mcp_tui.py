@@ -210,6 +210,7 @@ def test_mcp_modal_lists_servers_updates_live_and_acts_on_the_selection(
     async def run() -> None:
         async with app.run_test(size=(110, 40)) as pilot:
             await pilot.pause()
+            await app.workers.wait_for_complete()
             app._agent = SimpleNamespace(  # type: ignore[assignment]
                 mcp=manager, start_mcp=manager.start, harness=SimpleNamespace(child_tasks={}),
             )
