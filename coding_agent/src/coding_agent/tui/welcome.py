@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Sequence
 from rich import box
 from rich.cells import cell_len
 from rich.console import Group, RenderableType
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.style import Style
 from rich.table import Table
@@ -26,6 +27,7 @@ from rich.text import Text
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -39,6 +41,8 @@ LOGO = (
     " ███████║   ██║   ██║ ╚═╝ ██║██║     ██║  ██║╚██████╔╝██║ ╚████║   ██║   ",
     " ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ",
 )
+SYM_END = 29
+SY_END = 18
 RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
@@ -189,19 +193,24 @@ class Welcome(Static):
             if used <= height:
                 break
         else:
-            return Group(*self._logo(), *self._context_lines(width))
+            return Group(*self._logo(width), *self._context_lines(width))
         blocks: list[RenderableType] = [Text(""), card]
-        if used + 2 <= height:
-            blocks += [Text(""), self._tip_line()]
+        tip = self._tip_line()
+        if width < NARROW_WIDTH:
+            tip.no_wrap = False
+            tip = Padding(tip[3:], (0, 2, 0, 3))
+        if used + 1 + len(console.render_lines(tip, options, pad=False)) <= height:
+            blocks += [Text(""), tip]
         return Group(*blocks)
 
     def _card(self, width: int, recent_rows: int, pad: int) -> Panel:
         c = SYMPHONY_COLORS
         art_width = max((cell_len(line) for line in self.art), default=0)
-        inner = width - 6
+        side = 2 if width - 6 >= SYM_END - 1 else 0
+        inner = width - 2 - 2 * side
         side_by_side = recent_rows > 0 and inner - art_width - 3 >= RECENT_MIN_WIDTH
 
-        identity: list[RenderableType] = list(self._logo())
+        identity: list[RenderableType] = list(self._logo(inner))
         tagline = Text("coding agent", style=c["subtext"])
         if self.facts.version:
             tagline.append(f" · v{self.facts.version}", style=c["muted"])
@@ -221,9 +230,12 @@ class Welcome(Static):
         else:
             identity += self._context_lines(inner)
             body = Group(*identity, *([Text(""), *recent] if recent else []))
-        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, 2), width=width)
+        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, side), width=width)
 
-    def _logo(self) -> list[Text]:
+    def _logo(self, width: int) -> list[Text]:
+        if self.art == list(LOGO) and max(cell_len(line) for line in self.art) > width:
+            end = SYM_END if width >= SYM_END - 1 else SY_END
+            return [line[1:end] for line in gradient(self.art)]
         return gradient(self.art)
 
     def _recent(self, count: int) -> list[RenderableType]:

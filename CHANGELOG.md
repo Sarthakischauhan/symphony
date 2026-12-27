@@ -7,6 +7,7 @@
 - **Breaking:** an approval rule with an invalid regular expression or an unknown tool name is now a configuration error. It was silently ignored. Use `addon:<tool>:*` for tools from an addon.
 - `approvals.deny` rules now cover tools such as `spawn_agent`, `search` and `codemode`, and match commands inside subshells, substitutions, `bash -c` and wrappers such as `env` and `sudo`.
 - Changing files in `.git/` or a git config file asks first in ask mode, because git runs commands configured there.
+- The terminal UI has a phone layout for terminals under 60 columns. The top bar shows the branch without its prefix and the model; the footer shows context and cost. Menus and the provider list use one line per item and describe only the highlighted one, pop-ups use the full screen with shorter footers, `/stats` shows recent weeks with one figure per line, and the welcome logo shortens to `SYM` in the same block lettering. The top bar now shows the model name without its provider at every width.
 - Session cost no longer charges thinking twice on OpenAI models. `completion_tokens` now means all billed output on every provider, with `reasoning_tokens` a part of it. Gemini and Grok can report thinking separately, so their output counts now include it. Costs already saved with a session do not change.
 
 ## 0.0.19
