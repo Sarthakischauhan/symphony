@@ -3215,6 +3215,7 @@ def test_slash_menu_and_commands(
     async def _run() -> None:
         async with app.run_test() as pilot:
             await pilot.pause()
+            await app.workers.wait_for_complete()
             fake = FakeAgent()
             app._agent = fake  # type: ignore[assignment]
             app._model_options = (

@@ -239,6 +239,7 @@ class CodingAgentApp(
         self._theme_timer = None
         self._palette: ThemePalette | None = None
         self._applied_css = APP_CSS
+        self.stylesheet.add_source(NARROW_CSS, read_from=(__file__, "narrow"))
 
     @cached_property
     def config(self) -> CodingAgentConfig:
@@ -312,9 +313,6 @@ class CodingAgentApp(
     def on_mount(self) -> None:
         self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
         self._restore_selected_theme()
-        self.stylesheet.add_source(NARROW_CSS, read_from=(__file__, "narrow"))
-        self.stylesheet.reparse()
-        self.stylesheet.update(self.screen)
         topbar = self.query_one("#topbar", TopBar)
         topbar.set_context(self.workspace, self.model_id or os.getenv("OPENAI_MODEL", ""))
         self._update_composer_hint()
