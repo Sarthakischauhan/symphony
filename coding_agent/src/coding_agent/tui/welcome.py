@@ -39,7 +39,8 @@ LOGO = (
     " ███████║   ██║   ██║ ╚═╝ ██║██║     ██║  ██║╚██████╔╝██║ ╚████║   ██║   ",
     " ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ",
 )
-COMPACT_LOGO = " S Y M P H O N Y"
+SYM_END = 29
+SY_END = 18
 RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
@@ -199,7 +200,8 @@ class Welcome(Static):
     def _card(self, width: int, recent_rows: int, pad: int) -> Panel:
         c = SYMPHONY_COLORS
         art_width = max((cell_len(line) for line in self.art), default=0)
-        inner = width - 6
+        side = 2 if width - 6 >= SYM_END - 1 else 0
+        inner = width - 2 - 2 * side
         side_by_side = recent_rows > 0 and inner - art_width - 3 >= RECENT_MIN_WIDTH
 
         identity: list[RenderableType] = list(self._logo(inner))
@@ -222,11 +224,12 @@ class Welcome(Static):
         else:
             identity += self._context_lines(inner)
             body = Group(*identity, *([Text(""), *recent] if recent else []))
-        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, 2), width=width)
+        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, side), width=width)
 
     def _logo(self, width: int) -> list[Text]:
         if self.art == list(LOGO) and max(cell_len(line) for line in self.art) > width:
-            return gradient([COMPACT_LOGO])
+            end = SYM_END if width >= SYM_END - 1 else SY_END
+            return [line[1:end] for line in gradient(self.art)]
         return gradient(self.art)
 
     def _recent(self, count: int) -> list[RenderableType]:

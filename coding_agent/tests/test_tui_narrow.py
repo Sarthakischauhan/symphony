@@ -12,7 +12,7 @@ from coding_agent.tui.composer import SlashMenu
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.screens.stats import render_heatmap
 from coding_agent.tui.theme import SYMPHONY_COLORS
-from coding_agent.tui.welcome import Welcome
+from coding_agent.tui.welcome import LOGO, Welcome
 from rich.console import Console
 from rich.text import Text
 
@@ -52,14 +52,16 @@ def test_menu_restacks_when_the_terminal_is_resized(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_narrow_welcome_uses_a_wordmark_instead_of_a_cropped_logo(tmp_path: Path) -> None:
+@pytest.mark.parametrize("width", [38, 40, 45])
+def test_narrow_welcome_shortens_the_block_logo_to_sym(tmp_path: Path, width: int) -> None:
     async def scenario() -> None:
         app = CodingAgentApp(workspace=tmp_path, enable_learning=False)
-        async with app.run_test(size=(45, 36)):
+        async with app.run_test(size=(width, 36)):
             welcome = app.query_one(Welcome)
             screen = "\n".join(_lines(welcome.render(), welcome.size.width))
-            assert "S Y M P H O N Y" in screen
-            assert "███████╗" not in screen
+            for row in LOGO:
+                assert row[1:29].rstrip() in screen
+                assert row[1:32].rstrip() not in screen
 
     asyncio.run(scenario())
 
