@@ -1,28 +1,35 @@
-"""Product approval rules, independent of the TUI.
+"""Product approval control plane, independent of the TUI.
 
-The harness calls ``Addon.before_tool`` before running a tool. This add-on
-implements symphony-code policy: durable deny/allow rules, which tools need
-a prompt, how answers map to allow/deny, and that children do not inherit
-the gate (except the deny rules in unattended runs). The TUI only renders the
-question and returns the answer. Unattended runs never prompt: each decision a
-human would have made is emitted as an ``auto_decision`` event instead.
+The harness calls ``Addon.before_tool`` before running a tool. In auto mode
+(``mode == "always_allow"``), tools run immediately without prompts or blocks.
+In non-auto mode (``mode == "ask"``), the small regex/glob policy engine
+evaluates each tool call (and each shell segment for ``bash``) into ``allow``,
+``ask``, or ``deny``. Unattended runs never prompt and emit ``auto_decision``
+events instead.
 """
 
 from __future__ import annotations
 
 import json
-import os
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
 from coding_agent.config.config import ApprovalConfig, ensure_spawn_settings
+from coding_agent.policy.rules import (
+    PolicyDecision,
+    PolicyRule,
+    evaluate_policy,
+    parse_rule_string,
+    session_rule_for,
+    tool_subjects,
+)
 from core_harness import Addon, EventSink, ToolCall
 
 ALLOW_ONCE = "Allow once"
+ALLOW_SESSION = "Allow for session"
 ALLOW_ALWAYS = "Always allow"
 DENY = "Deny"
-APPROVAL_CHOICES = (ALLOW_ONCE, ALLOW_ALWAYS, DENY)
+APPROVAL_CHOICES = (ALLOW_ONCE, ALLOW_SESSION, ALLOW_ALWAYS, DENY)
 AUTO_DECISION = "auto_decision"
 RULE_SUBJECTS = {
     "bash": "command", "write_file": "path", "patch": "path", "generate_image": "path",
@@ -39,29 +46,28 @@ def mcp_target(arguments: Dict[str, Any]) -> str:
 
 
 def rule_subjects(tool_name: str, arguments: Dict[str, Any], workspace: Path) -> set[str]:
-    if tool_name == "mcp":
-        target = mcp_target(arguments)
-        return {f"mcp:{target}"} if target else set()
-    if tool_name == "browser":
-        action = str(arguments.get("action") or "").strip()
-        url = str(arguments.get("url") or "").strip()
-        return {f"browser:{action}", f"browser:{action}:{url}"} if url else {f"browser:{action}"}
-    field = RULE_SUBJECTS.get(tool_name)
-    raw = str(arguments.get(field) or "").strip() if field else ""
-    if not raw or field == "command":
-        return {raw} if raw else set()
-    if field == "query":
-        return {f"{tool_name}:{raw}"}
-    joined = os.path.join(workspace, os.path.expanduser(raw))
-    absolute, resolved = os.path.normpath(joined), str(Path(joined).resolve())
-    return {absolute, resolved, os.path.relpath(absolute, workspace)}
+    return tool_subjects(tool_name, arguments, workspace)
 
 
 def matching_rule(
     patterns: Sequence[str], tool_name: str, arguments: Dict[str, Any], workspace: Path
 ) -> Optional[str]:
-    subjects = rule_subjects(tool_name, arguments, workspace)
-    return next((p for p in patterns if any(fnmatchcase(s, p) for s in subjects)), None)
+    if not patterns:
+        return None
+    decision = evaluate_policy(
+        tool_name,
+        arguments,
+        workspace,
+        rules=[parse_rule_string(pattern, "deny") for pattern in patterns],
+        use_default_rules=False,
+        default_action="allow",
+    )
+    if decision.action != "deny":
+        return None
+    for pattern in patterns:
+        if parse_rule_string(pattern, "deny").label() == decision.rule:
+            return pattern
+    return decision.rule
 
 
 def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, call_id: str) -> Dict[str, Any]:
@@ -88,44 +94,53 @@ class ApprovalPolicy:
     def __init__(self, workspace: Union[str, Path]) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
 
+    def evaluate(
+        self,
+        config: ApprovalConfig,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        *,
+        session_rules: Sequence[PolicyRule] = (),
+    ) -> PolicyDecision:
+        if config.mode == "always_allow":
+            deny_decision = evaluate_policy(
+                tool_name,
+                arguments,
+                self.workspace,
+                rules=[r for r in config.rules if r.action == "deny"],
+                deny=config.deny,
+                use_default_rules=False,
+                default_action="allow",
+            )
+            if deny_decision.action == "deny":
+                return deny_decision
+            return PolicyDecision(action="allow", rule="always_allow")
+        default_action = "ask" if self._default_needs_prompt(config, tool_name, arguments) else "allow"
+        return evaluate_policy(
+            tool_name,
+            arguments,
+            self.workspace,
+            rules=config.rules,
+            allow=config.allow,
+            ask=config.ask,
+            deny=config.deny,
+            session_rules=session_rules,
+            use_default_rules=config.use_default_rules,
+            default_action=default_action,
+        )
+
     def prompt_for(
         self,
         config: ApprovalConfig,
         tool_name: str,
         arguments: Dict[str, Any],
+        *,
+        session_rules: Sequence[PolicyRule] = (),
     ) -> str:
-        if config.mode == "always_allow" or matching_rule(config.allow, tool_name, arguments, self.workspace):
+        decision = self.evaluate(config, tool_name, arguments, session_rules=session_rules)
+        if decision.action != "ask":
             return ""
-        if tool_name == "bash" and config.require_for_bash:
-            command = str(arguments.get("command") or "").strip()
-            return f"Allow bash command once?\n`{command}`"
-        if tool_name == "web_search" and config.require_for_web_search:
-            query = str(arguments.get("query") or "").strip()
-            return f"Allow web search once?\n`{query}`"
-        if tool_name == "mcp" and config.require_for_mcp:
-            target = mcp_target(arguments)
-            if not target:
-                return ""
-            preview = json.dumps(arguments.get("arguments") or {}, ensure_ascii=False)
-            if len(preview) > 400:
-                preview = preview[:399] + "…"
-            return f"Allow MCP tool call once?\n{target}\n{preview}"
-        if tool_name == "browser" and config.require_for_browser and arguments.get("action") == "open":
-            url = str(arguments.get("url") or "").strip()
-            return f"Allow browser verification on this local origin?\n{url}\nA headless Chromium download may be needed."
-        if tool_name in {"write_file", "generate_image"}:
-            path = str(arguments.get("path") or "").strip()
-            if config.require_for_overwrite and path and self._exists(path):
-                return f"Overwrite existing file `{path}`?"
-            return ""
-        if tool_name == "patch" and config.require_for_broad_patch:
-            path = str(arguments.get("path") or "").strip()
-            old = str(arguments.get("old_str") or arguments.get("old_string") or "")
-            replace_all = bool(arguments.get("replace_all"))
-            if replace_all or len(old) > config.broad_patch_chars:
-                kind = "global" if replace_all else "large"
-                return f"Apply a {kind} patch to `{path}`?"
-        return ""
+        return self._question_text(tool_name, arguments, decision.reason)
 
     def interpret(
         self,
@@ -137,7 +152,57 @@ class ApprovalPolicy:
         normalized = answer.strip().lower()
         if normalized == ALLOW_ALWAYS.lower():
             return True, True
+        if normalized == ALLOW_SESSION.lower():
+            return True, False
         return normalized in config.allow_answers, False
+
+    def _default_needs_prompt(
+        self,
+        config: ApprovalConfig,
+        tool_name: str,
+        arguments: Dict[str, Any],
+    ) -> bool:
+        if tool_name == "bash":
+            return config.require_for_bash
+        if tool_name == "web_search":
+            return config.require_for_web_search
+        if tool_name == "mcp":
+            return config.require_for_mcp and bool(mcp_target(arguments))
+        if tool_name == "browser":
+            return config.require_for_browser and arguments.get("action") == "open"
+        if tool_name in {"write_file", "generate_image"}:
+            path = str(arguments.get("path") or "").strip()
+            return config.require_for_overwrite and bool(path) and self._exists(path)
+        if tool_name == "patch" and config.require_for_broad_patch:
+            old = str(arguments.get("old_str") or arguments.get("old_string") or "")
+            return bool(arguments.get("replace_all")) or len(old) > config.broad_patch_chars
+        return False
+
+    def _question_text(self, tool_name: str, arguments: Dict[str, Any], reason: str) -> str:
+        if tool_name == "bash":
+            command = str(arguments.get("command") or "").strip()
+            return f"Allow bash command once?\n`{command}`"
+        if tool_name == "web_search":
+            query = str(arguments.get("query") or "").strip()
+            return f"Allow web search once?\n`{query}`"
+        if tool_name == "mcp":
+            target = mcp_target(arguments)
+            preview = json.dumps(arguments.get("arguments") or {}, ensure_ascii=False)
+            if len(preview) > 400:
+                preview = preview[:399] + "…"
+            return f"Allow MCP tool call once?\n{target}\n{preview}"
+        if tool_name == "browser":
+            url = str(arguments.get("url") or "").strip()
+            return f"Allow browser verification on this local origin?\n{url}\nA headless Chromium download may be needed."
+        if tool_name in {"write_file", "generate_image"}:
+            path = str(arguments.get("path") or "").strip()
+            return f"Overwrite existing file `{path}`?"
+        if tool_name == "patch":
+            path = str(arguments.get("path") or "").strip()
+            kind = "global" if arguments.get("replace_all") else "large"
+            return f"Apply a {kind} patch to `{path}`?"
+        suffix = f"\n({reason})" if reason else ""
+        return f"Allow `{tool_name}` tool call once?{suffix}"
 
     def _exists(self, path: str) -> bool:
         try:
@@ -170,6 +235,7 @@ class ApprovalAddon(Addon):
         self.approvals = approvals
         self.unattended = unattended
         self.deny_only = deny_only
+        self.session_rules: list[PolicyRule] = []
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
@@ -194,17 +260,24 @@ class ApprovalAddon(Addon):
         if approvals is None:
             return None
         emit = emit or self.plane.emit
-        rule = matching_rule(approvals.deny, tool_name, arguments, self.policy.workspace)
-        if rule:
-            await emit(AUTO_DECISION, {"kind": "approval", "tool": tool_name, "decision": "deny", "rule": rule})
-            return f"tool call denied by rule {rule!r}"
         if self.unattended and tool_name == "ask_user":
             await emit(AUTO_DECISION, {"kind": "ask_user", "question": str(arguments.get("question") or "")})
-        if self.deny_only:
+
+        decision = self.policy.evaluate(
+            approvals,
+            tool_name,
+            arguments,
+            session_rules=self.session_rules,
+        )
+        if decision.action == "deny":
+            rule = _display_rule(approvals.deny, decision.rule)
+            await emit(AUTO_DECISION, {"kind": "approval", "tool": tool_name, "decision": "deny", "rule": rule})
+            reason = f" ({decision.reason})" if decision.reason else ""
+            return f"tool call denied by rule {rule!r}{reason}"
+        if self.deny_only or decision.action == "allow":
             return None
-        prompt = self.policy.prompt_for(approvals, tool_name, arguments)
-        if not prompt:
-            return None
+
+        prompt = self.policy._question_text(tool_name, arguments, decision.reason)
         if self.unattended:
             await emit(AUTO_DECISION, {"kind": "approval", "tool": tool_name, "decision": "allow", "rule": "unattended"})
             return None
@@ -218,6 +291,10 @@ class ApprovalAddon(Addon):
             emit=emit,
         )
         allowed, promote = self.policy.interpret(approvals, answer)
+        if answer.strip().lower() == ALLOW_SESSION.lower():
+            scoped = session_rule_for(tool_name, arguments, self.policy.workspace)
+            if scoped is not None:
+                self.session_rules.append(scoped)
         if promote:
             await self.set_mode("always_allow", emit=emit)
         if not allowed:
@@ -236,9 +313,17 @@ class ApprovalAddon(Addon):
         await (emit or self.plane.emit)("config_changed", {"approvals": {"mode": mode}})
 
 
+def _display_rule(raw_patterns: Sequence[str], rule_label: str) -> str:
+    for pattern in raw_patterns:
+        if parse_rule_string(pattern, "deny").label() == rule_label:
+            return pattern
+    return rule_label
+
+
 __all__ = [
     "ALLOW_ALWAYS",
     "ALLOW_ONCE",
+    "ALLOW_SESSION",
     "APPROVAL_CHOICES",
     "AUTO_DECISION",
     "ApprovalAddon",

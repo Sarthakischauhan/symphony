@@ -2921,8 +2921,10 @@ def test_approval_enter_submits_highlighted_always_allow(
                 raise AssertionError("approval menu did not appear")
 
             menu = app.query_one("#approval-menu", SlashMenu)
-            assert menu._questions == ("Allow once", "Always allow", "Deny")
+            assert menu._questions == ("Allow once", "Allow for session", "Always allow", "Deny")
             assert menu.selected_value == "Allow once"
+            menu.move_selection(1)
+            assert menu.selected_value == "Allow for session"
             menu.move_selection(1)
             assert menu.selected_value == "Always allow"
 

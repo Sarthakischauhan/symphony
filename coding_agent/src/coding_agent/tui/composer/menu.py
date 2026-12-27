@@ -30,7 +30,8 @@ APPROVAL_TOOLS: dict[str, tuple[str, str, str]] = {
 
 APPROVAL_CHOICES: dict[str, tuple[str, str]] = {
     "Allow once": ("#8fc49a", "just this call"),
-    "Always allow": ("#e0b66b", "stop asking for anything this session"),
+    "Allow for session": ("#7fb4ca", "allow this exact command/tool for this session"),
+    "Always allow": ("#e0b66b", "auto mode: stop asking for anything this session"),
     "Deny": ("#df8b91", "skip it; the agent is told no"),
 }
 
@@ -288,7 +289,7 @@ class SlashMenu(OptionList):
     def _approval_choice(choice: str) -> Text:
         colour, meaning = APPROVAL_CHOICES.get(choice, ("#c5c5c5", ""))
         row = Text(" ")
-        row.append(f"{choice:<14}", style=f"bold {colour}")
+        row.append(f"{choice:<20}", style=f"bold {colour}")
         if meaning:
             row.append(meaning, style="#6e6e6e")
         return row
