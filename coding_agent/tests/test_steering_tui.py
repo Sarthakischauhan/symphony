@@ -81,6 +81,7 @@ def running(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[Scenar
             app = CodingAgentApp(workspace=tmp_path)
             async with app.run_test(size=(120, 40)) as pilot:
                 await pilot.pause()
+                await app.workers.wait_for_complete()
                 registry = GatedRegistry()
                 app._agent = CodingAgent(
                     registry=registry, model_id="fake:test", workspace=tmp_path, sink=app.sink,

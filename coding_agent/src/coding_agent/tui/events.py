@@ -820,6 +820,8 @@ class EventPresenter:
         self.state.append_text(delta)
         self._assistant_open = True
         self._buffer_assistant(self.state.stream_text, new=is_new)
+        if is_new:
+            self.flush_stream_paints()
 
     def _on_reasoning_delta(self, payload: Mapping[str, Any]) -> None:
         delta = str(payload.get("delta") or "")
