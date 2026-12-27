@@ -29,6 +29,7 @@ from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 _DAY_LABELS = ("M", "T", "W", "T", "F", "S", "S")
+NARROW_METRICS_WIDTH = 54
 _MONTH_LABELS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _HEATMAP_FACTORS = (0.28, 0.50, 0.74, 1.0)
 _WIDE_THRESHOLD = 112
@@ -293,7 +294,9 @@ def render_models_section(
     table = Table.grid(expand=True, padding=(0, 1))
     table.width = width
     table.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
-    table.add_column(width=bar_width, no_wrap=True)
+    compact = width < NARROW_METRICS_WIDTH
+    if not compact:
+        table.add_column(width=bar_width, no_wrap=True)
     table.add_column(justify="right", no_wrap=True)
     table.add_column(justify="right", width=4, no_wrap=True)
 
@@ -301,7 +304,7 @@ def render_models_section(
         provider, sep, name = item.model_id.partition(":")
         label = Text(no_wrap=True, overflow="ellipsis")
         label.append(name if sep else item.model_id, style=colors["foreground"])
-        if sep and provider:
+        if sep and provider and not compact:
             label.append(f"  {provider}", style=colors["muted"])
 
         filled = max(1, round((item.share / max_share) * bar_width))
@@ -313,7 +316,7 @@ def render_models_section(
         tokens_text = Text(format_compact_tokens(item.tokens), style=f"bold {colors['foreground']}", no_wrap=True)
         pct = round(item.share * 100)
         pct_text = Text(f"{pct}%", style=colors["subtext"], no_wrap=True)
-        table.add_row(label, bar, tokens_text, pct_text)
+        table.add_row(label, *(() if compact else (bar,)), tokens_text, pct_text)
 
     title = Text("MOST USED MODELS", style=colors["subtext"], no_wrap=True)
     return Align.center(Group(title, Text(""), table))
@@ -340,18 +343,28 @@ def render_stats_view(
     heatmap_lines, grid_width = render_heatmap(stats, width=inner_width, colors=c)
     heatmap_block = Align.center(Group(*heatmap_lines))
 
-    metrics_width = min(inner_width, max(grid_width, 54))
+    compact = inner_width < NARROW_METRICS_WIDTH
+    metrics_width = min(inner_width, max(grid_width, NARROW_METRICS_WIDTH))
     metrics = Table.grid(expand=True)
     metrics.width = metrics_width
     for _ in range(3):
         metrics.add_column(ratio=1, justify="center", no_wrap=True)
 
     streak_unit = "day" if stats.best_streak == 1 else "days"
-    metrics.add_row(
-        _metric_cell(f"{stats.best_streak:,} {streak_unit}", "best streak", c),
-        _metric_cell(f"{stats.active_days:,}", "active days", c),
-        _metric_cell(f"{stats.sessions:,}", "sessions", c),
+    values = (
+        (f"{stats.best_streak:,} {streak_unit}", "best streak"),
+        (f"{stats.active_days:,}", "active days"),
+        (f"{stats.sessions:,}", "sessions"),
     )
+    if compact:
+        metrics = Table.grid(expand=True)
+        metrics.width = metrics_width
+        metrics.add_column(ratio=1, no_wrap=True)
+        metrics.add_column(justify="right", no_wrap=True)
+        for value, label in values:
+            metrics.add_row(Text(label, style=c["subtext"]), Text(value, style=f"bold {c['foreground']}"))
+    else:
+        metrics.add_row(*(_metric_cell(value, label, c) for value, label in values))
     metrics_block = Align.center(metrics)
 
     blocks: list[RenderableType] = []

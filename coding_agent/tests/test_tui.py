@@ -333,7 +333,8 @@ def test_topbar_rebudgets_columns_after_terminal_resize(tmp_path: Path) -> None:
             await pilot.pause()
             topbar = app.query_one(TopBar)
             rendered = _render_plain(topbar.content, width=26).rstrip("\n")
-            assert "feature" in rendered
+            assert "respons" in rendered
+            assert "feature" not in rendered
             assert "claude" in rendered
             assert "anthropic" not in rendered
             assert len(rendered) <= 26
@@ -507,7 +508,7 @@ def test_usage_event_updates_footer_cache_rate_live() -> None:
     assert line.endswith("$0.00")
     narrow = _render_plain(render_footer(state, hint="esc cancel"), width=40).rstrip("\n")
     assert "65% context" in narrow
-    assert "75% cache" in narrow
+    assert "75% cache" not in narrow
     assert narrow.endswith("$0.00")
     state.set_model("openai:other")
     assert "cache" not in _render_plain(render_footer(state, hint="esc cancel"), width=120)
@@ -538,10 +539,11 @@ def test_footer_preserves_context_and_hint_at_narrow_widths() -> None:
     ).rstrip("\n")
     medium = _render_plain(
         render_footer(state, hint="esc cancel", workspace="~/a/very/long/workspace"),
-        width=40,
+        width=60,
     ).rstrip("\n")
 
     assert "6% context" in narrow
+    assert "22,082" not in narrow
     assert narrow.endswith("$0.00")
     assert "22,082/400,000" in medium
     assert medium.endswith("$0.00")

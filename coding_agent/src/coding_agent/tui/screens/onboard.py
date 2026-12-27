@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.base import ModalBase, ModalCloseButton, dismiss_overlay
-from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
+from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS, NARROW_WIDTH
 from coding_agent.tui.theme import (
     ONBOARD_CSS,
     PROVIDER_MODAL_CSS,
@@ -304,7 +304,9 @@ class ProviderWizard(Vertical):
 
     def _refresh_list(self) -> None:
         configured = configured_provider_ids()
-        options = [_provider_row(spec, spec.id in configured) for spec in PROVIDERS]
+        options = [
+            _provider_row(spec, spec.id in configured, narrow=self.app.size.width < NARROW_WIDTH) for spec in PROVIDERS
+        ]
         if configured:
             options.append(_continue_row(configured))
         listing = self.query_one("#provider-list", OptionList)
@@ -401,9 +403,13 @@ class ProviderOnboardScreen(ModalBase[tuple[str, ...] | None]):
         wizard.cancel()
 
 
-def _provider_row(spec: ProviderSpec, configured: bool) -> Option:
+def _provider_row(spec: ProviderSpec, configured: bool, *, narrow: bool) -> Option:
     content = Text("› ")
     content.append(spec.label)
+    if narrow:
+        if configured:
+            content.append("  ready", style=SYMPHONY_COLORS["string"])
+        return Option(content, id=f"provider:{spec.id}")
     content.append("\n  ")
     if configured:
         content.append("ready", style=SYMPHONY_COLORS["string"])

@@ -32,7 +32,30 @@ def test_menu_rows_stack_only_on_narrow_terminals(tmp_path: Path, width: int, st
             await pilot.pause()
             lines = _lines(menu.get_option_at_index(0).prompt, width)
             assert ("View or" in lines[0]) is not stacked
+            assert any("View or" in line for line in lines)
             assert app.screen.has_class("-narrow") is stacked
+
+    asyncio.run(scenario())
+
+
+def test_narrow_menu_describes_only_the_highlighted_choice(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        app = CodingAgentApp(workspace=tmp_path, enable_learning=False)
+        async with app.run_test(size=(40, 30)) as pilot:
+            menu = app.query_one("#slash-menu", SlashMenu)
+            menu.set_commands((SlashCommand("model", "Switch the model"), SlashCommand("theme", "Pick a theme")))
+            await pilot.pause()
+
+            def prompts() -> list[str]:
+                return ["\n".join(_lines(menu.get_option_at_index(i).prompt, 40)) for i in range(2)]
+
+            first, second = prompts()
+            assert "Switch the model" in first and "Pick a theme" not in second
+            menu.move_selection(1)
+            await pilot.pause()
+            first, second = prompts()
+            assert "Switch the model" not in first and "Pick a theme" in second
+            assert menu.option_count == 2
 
     asyncio.run(scenario())
 

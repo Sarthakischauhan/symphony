@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Sequence
 from rich import box
 from rich.cells import cell_len
 from rich.console import Group, RenderableType
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.style import Style
 from rich.table import Table
@@ -26,6 +27,7 @@ from rich.text import Text
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -193,8 +195,12 @@ class Welcome(Static):
         else:
             return Group(*self._logo(width), *self._context_lines(width))
         blocks: list[RenderableType] = [Text(""), card]
-        if used + 2 <= height:
-            blocks += [Text(""), self._tip_line()]
+        tip = self._tip_line()
+        if width < NARROW_WIDTH:
+            tip.no_wrap = False
+            tip = Padding(tip[3:], (0, 2, 0, 3))
+        if used + 1 + len(console.render_lines(tip, options, pad=False)) <= height:
+            blocks += [Text(""), tip]
         return Group(*blocks)
 
     def _card(self, width: int, recent_rows: int, pad: int) -> Panel:

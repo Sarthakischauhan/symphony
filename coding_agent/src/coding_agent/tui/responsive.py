@@ -32,6 +32,10 @@ NARROW_CSS = """
     max-height: 55%;
 }
 
+.-narrow #extensions-subtitle {
+    height: auto;
+}
+
 .-narrow .modal-footer {
     height: auto;
 }

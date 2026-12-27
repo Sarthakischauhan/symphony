@@ -66,6 +66,8 @@ class SlashMenu(OptionList):
         self._current_personality = ""
         self._current_effort = ""
         self._stacked = False
+        self._rows: list[Text | Group] = []
+        self._expanded = 0
 
     @property
     def _narrow(self) -> bool:
@@ -79,6 +81,7 @@ class SlashMenu(OptionList):
         if not detail:
             return lead
         if self._narrow:
+            lead.no_wrap, lead.overflow = True, "ellipsis"
             indent = len(lead.plain) - len(lead.plain.lstrip()) + 2
             return Group(lead, Padding(Text(detail, style=style), (0, 0, 0, indent)))
         lead.append(pad)
@@ -152,6 +155,21 @@ class SlashMenu(OptionList):
         selected_index = event.option_index - self._option_offset
         if 0 <= selected_index < self._choice_count:
             self.selected_index = selected_index
+            if self._stacked:
+                self._expand(selected_index)
+
+    def _row_prompt(self, index: int) -> Text | Group:
+        row = self._rows[index]
+        if self._stacked and index != self._expanded and isinstance(row, Group):
+            return row.renderables[0]
+        return row
+
+    def _expand(self, index: int) -> None:
+        previous, self._expanded = self._expanded, index
+        for changed in {previous, index}:
+            if changed < len(self._rows):
+                self.replace_option_prompt_at_index(changed + self._option_offset, self._row_prompt(changed))
+        self.scroll_to_highlight()
 
     def on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
         if self._choice_count:
@@ -398,13 +416,18 @@ class SlashMenu(OptionList):
         headers = headers or []
         self._option_offset = len(headers)
         options = [Option(header, disabled=True) for header in headers]
+        self._rows = rows
+        self.selected_index = min(self.selected_index, max(len(rows) - 1, 0))
+        self._expanded = self.selected_index
         options.extend(
-            Option(row, id=f"choice-{index}") for index, row in enumerate(rows)
+            Option(self._row_prompt(index), id=f"choice-{index}") for index in range(len(rows))
         )
-        options.append(Option(Text(hint, style="#505050"), disabled=True))
+        if self._stacked and rows:
+            hint = "   space toggle  ·  enter submit" if self._multi_select and self._question_text else ""
+        if hint:
+            options.append(Option(Text(hint, style="#505050"), disabled=True))
         self.set_options(options)
         if rows:
-            self.selected_index = min(self.selected_index, len(rows) - 1)
             self.highlighted = self.selected_index + self._option_offset
         self.display = True
 

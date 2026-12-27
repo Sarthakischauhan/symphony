@@ -13,6 +13,7 @@ from textual.widgets import Static
 from textual.worker import get_current_worker
 
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import DIFF_MODAL_CSS, SYMPHONY_COLORS
 from coding_agent.tui.widgets.patch import diff_stats
 
@@ -131,6 +132,7 @@ class DiffModal(ModalBase[None]):
             with ModalScroll(id="diff-body", classes="modal-body"):
                 yield EmptyState("Loading diff", "Running git diff…", id="diff-loading")
             yield Static(
+                "n next   p previous   esc close" if self.app.size.width < NARROW_WIDTH else
                 "↑↓ scroll    n next file    p previous file    enter collapse    esc close",
                 id="diff-hint",
                 classes="modal-footer",

@@ -11,6 +11,7 @@ from textual import events
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -141,7 +142,8 @@ class ResponsiveFooter:
         if width - len(hint) - gap < MIN_USAGE_WIDTH:
             hint = hint.replace("↑↓ choose   ", "").replace("   ", "  ")
         available = max(width - len(hint) - gap, 1)
-        candidates = (
+        narrow = width < NARROW_WIDTH
+        candidates = () if narrow else (
             self._usage(meter=True, count=True, cache=True),
             self._usage(meter=False, count=True, cache=True),
             self._usage(meter=False, count=False, cache=True),
@@ -158,7 +160,7 @@ class ResponsiveFooter:
         remaining = available - len(usage.plain) - len(SEGMENT_SEPARATOR) - phase_cost
         if phase and remaining >= 0:
             prefix.append(phase, style=_phase_style(self.state.phase))
-        if self.workspace and remaining >= 8:
+        if self.workspace and not narrow and remaining >= 8:
             if prefix.plain:
                 prefix.append(SEGMENT_SEPARATOR, style=SYMPHONY_COLORS["edge"])
             prefix.append(self.workspace, style=SYMPHONY_COLORS["muted"])
