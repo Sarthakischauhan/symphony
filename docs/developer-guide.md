@@ -18,7 +18,7 @@ Both consumers depend on both core packages.
 - **`coding_agent`** supplies workspace tools, approvals, sessions, learning, and the terminal interface. It is a consumer of the harness, not the harness itself.
 - **`core_server`** exposes harness runs and events over HTTP/SSE.
 
-The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md#build-with-the-harness).
+The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md).
 
 ### What happens during a run
 
@@ -1024,7 +1024,7 @@ Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
   "payload": {
     "request_id": "0d3f6c0e8f0b4d6c9d2b1c7a5e4f3a21",
     "question": "Allow bash command once?\n`ls`",
-    "choices": ["Allow once", "Always allow", "Deny"],
+    "choices": ["Allow once", "Allow for session", "Always allow", "Deny"],
     "default": "Allow once",
     "kind": "approval",
     "tool_name": "bash"

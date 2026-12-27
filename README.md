@@ -27,7 +27,7 @@
 
 **Symphony Code** is a coding agent that runs in your terminal. Describe a
 change and it reads the project, edits files, and runs your tests. It asks
-before running shell commands or overwriting files.
+before overwriting files or running shell commands that can change things.
 
 Use any model you have: an API key, a ChatGPT, Claude, or Grok subscription, or a
 model running locally.
@@ -51,8 +51,8 @@ going while an agent works in the background.
   mid-session with `/model`.
 - **Use your subscription.** Sign in with ChatGPT, Claude, or Grok through
   `/login` instead of paying per token.
-- **You stay in control.** Approval prompts before shell commands, file
-  overwrites, web searches, and MCP tool calls. Inspect the workspace diff any time with `/diff`.
+- **You stay in control.** Approval prompts before shell commands that can
+  change things, file overwrites, web searches, and MCP tool calls. Inspect the workspace diff any time with `/diff`.
 - **Sessions that last.** Every conversation is saved. Resume one with
   `--resume`, or let an interrupted run pick up from its checkpoint.
 - **It learns how you work.** Corrections and preferences are kept as memory you

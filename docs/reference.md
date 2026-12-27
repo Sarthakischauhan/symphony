@@ -212,6 +212,105 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 
 `/skills` and `/plugins` take the same arguments as `symphony skills` and `symphony plugins` and reload the running session after a change (they are unavailable while a turn is running). The installed command and TUI keyboard controls are documented in the [CLI reference](#command-line-reference) and [TUI guide](user-guide.md#use-the-terminal-interface).
 
+## Settings
+
+Every key in `~/.symphony/config.json`, with its default. Nest the parts of a dotted key: `tools.bash.max_timeout_seconds` is `{"tools": {"bash": {"max_timeout_seconds": 300}}}`. `null` means no limit unless the table says otherwise. See the [user guide](user-guide.md#configure-symphony-code) for how the file is loaded.
+
+### Approvals
+
+See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `approvals.mode` | `"ask"` | `ask`, or `always_allow` to run everything that no `deny` rule matches |
+| `approvals.allow`, `approvals.ask`, `approvals.deny` | `[]` | Rule strings |
+| `approvals.rules` | `[]` | The same rules as objects |
+| `approvals.use_default_rules` | `true` | Run built-in read-only commands without a prompt |
+| `approvals.allow_test_runners` | `false` | Run test runners without a prompt |
+| `approvals.require_for_bash` | `true` | Ask before other bash commands |
+| `approvals.require_for_overwrite` | `true` | Ask before replacing an existing file |
+| `approvals.require_for_broad_patch` | `true` | Ask before a patch that replaces every match or a long passage |
+| `approvals.broad_patch_chars` | `400` | Replaced text longer than this makes a patch broad |
+| `approvals.require_for_web_search` | `true` | Ask before a web search |
+| `approvals.require_for_mcp` | `true` | Ask before an MCP tool call |
+| `approvals.require_for_browser` | `true` | Ask before opening a local browser origin |
+| `approvals.allow_answers` | `["y", "yes", "a", "allow", "allow once"]` | Typed answers that count as **Allow once** |
+
+### Tools
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `tools.codemode` | `true` | Enable [Code Mode](user-guide.md#code-mode) |
+| `tools.bash.default_timeout_seconds` | `30` | Timeout when the model sets none |
+| `tools.bash.max_timeout_seconds` | `120` | Longest timeout the model can ask for |
+| `tools.bash.max_background_seconds` | `3600` | Longest a background job can run |
+| `tools.bash.max_output_bytes` | `32000` | Output kept from one command |
+| `tools.read_file.max_text_bytes` | `32000` | Text returned by one read |
+| `tools.read_file.max_image_bytes` | `8000000` | Larger images are re-encoded |
+| `tools.search.default_max_results` | `100` | Matches returned when the model sets no limit |
+| `tools.search.default_max_line_chars` | `240` | Characters shown per matching line when the model sets no limit |
+| `tools.search.binary_sniff_bytes` | `8192` | Bytes checked to skip binary files |
+| `tools.web_search.enabled` | `true` | Offer the `web_search` tool |
+| `tools.web_search.default_max_results` | `5` | Results when the model sets no limit, from 1 to 10 |
+| `tools.web_search.timeout_seconds` | `20` | Request timeout |
+| `tools.web_search.max_output_chars` | `12000` | Text returned by one search |
+
+### Runs and context
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `harness.max_turns` | `null` | Model turns in one run |
+| `harness.max_tool_calls` | `null` | Tool calls in one run |
+| `harness.max_runtime_seconds` | `null` | Length of one run |
+| `harness.max_tokens` | `null` | Tokens used by one run |
+| `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
+| `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
+| `harness.context_limits` | built in | Context window in tokens by model name |
+| `harness.context_warn_threshold` | `32000` | Warn when this many tokens or fewer are left |
+| `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically |
+| `harness.compaction_keep_recent_tools` | `32` | Recent tool results kept word for word when compacting |
+| `harness.context_target_tokens` | `80000` | Size to compact to when the conversation has no tool results |
+| `harness.inbox_wake_budget` | `5` | Automatic runs in a row before Symphony waits for you |
+| `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
+| `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
+| `harness.subagent_system_prompt` | built in | Base prompt for subagents |
+| `compaction.max_output_tokens` | `700` | Length of the summary written when compacting |
+| `compaction.max_transcript_chars` | `24000` | Characters of the dropped conversation that the summary is written from |
+
+### Skills, plugins, MCP and memory
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `skills.enabled` | `true` | Load skills |
+| `skills.max_skills` | `100` | Skills loaded |
+| `skills.max_context_tokens` | `6000` | Budget for the skill list in the prompt |
+| `skills.roots` | `[]` | Extra skill folders |
+| `skills.settings` | `{}` | Mode by skill name: `on`, `name-only` or `manual` |
+| `skills.disabled` | `[]` | Skills to turn off |
+| `plugins.enabled` | `true` | Load [plugins](user-guide.md#plugins) |
+| `mcp.enabled` | `true` | Connect [MCP servers](user-guide.md#mcp-servers) |
+| `mcp.servers` | `{}` | Servers by name |
+| `mcp.max_output_chars` | `20000` | Characters of one MCP result sent to the model |
+| `mcp.oauth_callback_port` | `33418` | Local port for MCP sign-in |
+| `learning.enabled` | `true` | Save and use [memory](user-guide.md#learning-and-memory) |
+| `learning.max_lessons` | `200` | Lessons kept |
+| `learning.max_output_tokens` | `8192` | Tokens for writing memory after a run; lower values are raised to this |
+
+### Interface and saved choices
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `theme` | `"default"` | [Theme](user-guide.md#themes) name |
+| `personality` | `"direct"` | Prompt personality, set by `/personality`; `null` uses none |
+| `recap_enabled` | `true` | Write a [turn recap](user-guide.md#turn-recap) |
+| `updates.enabled` | `true` | Check for a new release at startup |
+| `updates.auto` | `false` | Install it without asking |
+| `last_model`, `last_effort` | `null` | Your last choices, saved by Symphony |
+
+### Accepted but unused
+
+These keys are still accepted, and nothing reads them: `harness.max_spawn_depth`, `harness.spawn_max_turns`, `learning.context_limit`, `learning.context_max_chars`, `plugins.entries` and `plugins.authorized_roots`.
+
 ## Environment variables
 
 Use first-run onboarding or `/login` to add a model provider without editing a shell profile. This page is the detailed reference for provider credentials, model selection, local endpoints, and optional integrations. For a first setup, see [Quickstart](user-guide.md#your-first-coding-task).
