@@ -67,7 +67,7 @@ class PolicyDecision:
 DEFAULT_SAFE_BASH_RULES: tuple[PolicyRule, ...] = (
     PolicyRule(
         tool="bash",
-        match=r"^git\s+(status|diff|log|show|rev-parse|describe|ls-files|check-ignore)(?=\s|$)(?!.*\s(--output\b|--output=|--ext-diff\b))",
+        match=r"^git\s+(status|diff|log|show|rev-parse|describe|ls-files|check-ignore)(?=\s|$)(?!.*\s(--output\b|--output=|--ext-diff\b|--textconv\b))",
         regex=True,
         action="allow",
         reason="read-only git inspection",
