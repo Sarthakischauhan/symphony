@@ -8,10 +8,10 @@ import pytest
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.history import _history_widgets as _history_rows
 from coding_agent.tui.history import load_session_history
-from coding_agent.tui.subagents import SubagentWidget
 from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScroll, UserMessage
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import CompletedRunSummary
+from coding_agent.tui.widgets.subagent import SubagentWidget
 from core_ai.types import Message
 from fake_inbox import FakeInbox
 

@@ -609,7 +609,7 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
                 if state == "startup" and "Ask Symphony" in text and now - start > 1:
                     os.write(master, PROMPT.encode() + b"\r")
                     state, last_action = "running", now
-                elif state == "running" and "Subagent Auth completed" in text and "all done" in text:
+                elif state == "running" and "Subagent Auth" in text and "all done" in text:
                     if now - last_action > 1:
                         os.write(master, b"\x07")
                         state, last_action = "inspector", now

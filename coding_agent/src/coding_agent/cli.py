@@ -38,6 +38,10 @@ def main() -> None:
 
         build_parser().print_help()
         return
+    if command == "warm":
+        from coding_agent.commands.warm import main as warm_main
+
+        return warm_main(sys.argv[2:])
     from setproctitle import setproctitle
 
     setproctitle("symphony")

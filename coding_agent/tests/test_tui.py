@@ -66,7 +66,7 @@ from coding_agent.tui.screens.files import (
 from coding_agent.tui.screens.modals import ContextModal
 from coding_agent.tui.screens.resume import ResumeApp, SessionOption, load_session_options
 from coding_agent.tui.sink import TextualEventSink
-from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
+from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import SYMPHONY_COLORS, PaletteVariables, themed_markdown
 from coding_agent.tui.tools import header_target, tool_header_text
@@ -82,6 +82,7 @@ from coding_agent.tui.widgets.call import (
 from coding_agent.tui.widgets.image import GenerateImageWidget
 from coding_agent.tui.widgets.modal import ToolCallModal
 from coding_agent.tui.widgets.patch import PatchDiffWidget, diff_stats
+from coding_agent.tui.widgets.subagent import SubagentWidget
 from core_ai.types import Message, StreamEvent
 from fake_inbox import FakeInbox
 from fake_mcp import mcp_fields

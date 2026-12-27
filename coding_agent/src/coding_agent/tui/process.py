@@ -297,12 +297,12 @@ class RunProcess(Container):
         return self._completed
 
     def _settle_live_items(self) -> None:
-        from coding_agent.tui.subagents import SubagentWidget
         from coding_agent.tui.widgets.call import (
             LIVE_STATUSES,
             ToolCallSummary,
             ToolCallWidget,
         )
+        from coding_agent.tui.widgets.subagent import SubagentWidget
 
         folds: list[RunFold] = []
         for item in self._items:
@@ -332,7 +332,6 @@ class RunProcess(Container):
         self.add_item(ProcessComplete(title))
 
     def fold_into_summary(self, *, verb: str = "", duration: str = "") -> None:
-        from coding_agent.tui.subagents import SubagentWidget
         from coding_agent.tui.widgets.bash import BashToolWidget
         from coding_agent.tui.widgets.call import (
             CompletedRunSummary,
@@ -342,6 +341,7 @@ class RunProcess(Container):
             ToolCallWidget,
         )
         from coding_agent.tui.widgets.image import GenerateImageWidget
+        from coding_agent.tui.widgets.subagent import SubagentWidget
 
         snapshots = []
         assistants = [item for item in self._items if isinstance(item, AssistantMessage)]

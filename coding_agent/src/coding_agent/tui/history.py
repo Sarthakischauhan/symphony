@@ -10,6 +10,7 @@ from core_ai.content import text_from_content
 
 from coding_agent.addons.artifacts.store import Manifest
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content
@@ -30,6 +31,12 @@ if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
 
 
+HISTORY_EVENTS = COLLECTABLE_EVENT_TYPES | {
+    "run_started", "run_completed", "run_completed_meta", "run_summary",
+    "reasoning_completed", "thought_completed",
+}
+
+
 class HistoryView(Protocol):
     _tools: dict[str, ToolCallWidget]
 
@@ -42,7 +49,11 @@ class HistoryView(Protocol):
 async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any] | None:
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
     store = agent.session_store
-    events = await store.load_events(session_id=agent.session_id) if store is not None else []
+    events = []
+    if isinstance(store, JsonlPersistence):
+        events = await store.load_events(session_id=agent.session_id, kinds=HISTORY_EVENTS)
+    elif store is not None:
+        events = await store.load_events(session_id=agent.session_id)
     if not view.is_running:
         return None
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)

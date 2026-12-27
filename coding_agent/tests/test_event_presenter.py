@@ -207,7 +207,7 @@ def test_collected_events_are_ignored_by_the_presenter() -> None:
     assert view.assistant[-1] == ("final", False)
 
 
-def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
+def test_first_text_paints_immediately_and_later_deltas_coalesce() -> None:
     scheduled: list = []
     presenter, view, chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "openai:test"})
@@ -218,7 +218,8 @@ def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
     for index in range(20):
         presenter.handle("text_delta", {"delta": f"x{index}"})
 
-    assert view.assistant == []
+    assert view.assistant == [("x0", True)]
+    view.assistant.clear()
     assert len(scheduled) == 1
     assert len(chrome) == 1
     assert "phase=streaming" in chrome[0]
@@ -226,7 +227,7 @@ def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
     scheduled[0]()
     assert len(view.assistant) == 1
     text, is_new = view.assistant[0]
-    assert is_new
+    assert not is_new
     assert text.startswith("x0")
     assert text.endswith("x19")
     assert text.count("x") == 20
@@ -269,7 +270,8 @@ def test_reasoning_deltas_coalesce_to_one_scheduled_paint() -> None:
 
     presenter.handle("text_delta", {"delta": "Done."})
     assert view.finished_reasoning == 1
-    assert len(scheduled) == 2
+    assert view.assistant == [("Done.", True)]
+    assert len(scheduled) == 1
 
 
 def test_gemini_thought_parts_stay_visible_when_index_repeats() -> None:
@@ -376,7 +378,7 @@ def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
     presenter.handle("turn_started", {"turn": 0})
     for chunk in ("Hello ", "world"):
         presenter.handle("text_delta", {"delta": chunk})
-    assert view.assistant == []
+    assert view.assistant == [("Hello ", True)]
     assert view.tools == []
     assert len(scheduled) == 1
 
@@ -384,12 +386,12 @@ def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
         "tool_call_started",
         {"tool_call_id": "read-1", "tool_name": "read_file"},
     )
-    assert view.assistant == [("Hello world", True)]
+    assert view.assistant == [("Hello ", True), ("Hello world", False)]
     assert view.tools == []
     assert view.finished_reasoning == 0
 
     scheduled[0]()
-    assert view.assistant == [("Hello world", True)]
+    assert view.assistant == [("Hello ", True), ("Hello world", False)]
 
 
 def test_stream_deltas_paint_immediately_without_scheduler() -> None:
@@ -583,12 +585,14 @@ def test_observations_share_one_tick_with_stream_paints(stream: str) -> None:
         presenter.handle("tool_execution_output", {"tool_call_id": "b", "delta": str(index)})
     assert presenter.state.metrics.completion_tokens == 3
     assert presenter.state.metrics.tokens_used == 3
-    assert view.assistant == view.reasoning == view.tool_output == view.thinking == []
+    assert view.assistant == ([("first ", True)] if stream == "text" else [])
+    assert view.reasoning == view.tool_output == view.thinking == []
     assert len(scheduled) == 1
 
     scheduled[0]()
     paints = view.assistant if stream == "text" else view.reasoning
-    assert paints == [("first second third", True)]
+    assert paints == ([("first ", True), ("first second third", False)] if stream == "text"
+                      else [("first second third", True)])
     assert view.tool_output == [("a", "first second third"), ("b", "123")]
     assert view.thinking == ["Thinking · 10 in / 3 out"]
 
@@ -669,10 +673,11 @@ def test_run_start_discards_pending_paints_and_invalidates_old_tick() -> None:
     presenter.handle("tool_execution_output", {"delta": "new output"})
     assert len(scheduled) == 2
     scheduled[0]()
-    assert view.assistant == view.tool_output == []
+    assert view.assistant == [("old", True), ("new", True)]
+    assert view.tool_output == []
     assert view.thinking == ["Thinking…"]
     scheduled[1]()
-    assert view.assistant == [("new", True)]
+    assert view.assistant == [("old", True), ("new", True)]
     assert view.tool_output == [("tool", "new output")]
     assert view.thinking == ["Thinking…", "Thinking · 1 in / 0 out"]
 

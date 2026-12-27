@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import traceback
@@ -194,6 +195,8 @@ class CodingAgentApp(
             overrides["unattended"] = True
         self._config_overrides = overrides or None
         self._agent: Optional[CodingAgent] = None
+        self._startup: asyncio.Task[CodingAgent] | None = None
+        self._startup_submission: tuple[PromptInput.Submitted, str, tuple] | None = None
         self._session_lease: SessionLease | None = None
         self._busy = False
         self._forking = False
@@ -225,7 +228,7 @@ class CodingAgentApp(
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
         self._continuation_pending = False
-        self._model_options = model_options()
+        self._model_options = ()
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
         self._run_generation = 0
@@ -314,8 +317,24 @@ class CodingAgentApp(
         self.call_after_refresh(self._start_agent)
 
     def _start_agent(self) -> None:
-        from coding_agent.addons.persistence.jsonl import JsonlPersistence
+        self._startup = asyncio.create_task(asyncio.to_thread(self._build_agent))
+        self.run_worker(self._finish_startup(self._startup), group="startup")
+
+    def _build_agent(self) -> CodingAgent:
         from coding_agent.agent import build_agent
+
+        return build_agent(
+            workspace=self.workspace,
+            sink=self.sink,
+            model_id=self.model_id,
+            session_id=self.session_id,
+            enable_learning=self.enable_learning,
+            config=self.config,
+            client="tui",
+            profile_name=self.profile_name,
+        )
+
+    async def _finish_startup(self, startup: asyncio.Task[CodingAgent]) -> None:
         from coding_agent.tui.events import EventPresenter
 
         self._presenter = EventPresenter(
@@ -326,23 +345,17 @@ class CodingAgentApp(
             schedule_flush=self._schedule_stream_flush,
             saved_costs=self.saved_costs,
         )
-        config = self.config
         try:
-            self._agent = build_agent(
-                workspace=self.workspace,
-                sink=self.sink,
-                model_id=self.model_id,
-                session_id=self.session_id,
-                enable_learning=self.enable_learning,
-                config=config,
-                client="tui",
-                profile_name=self.profile_name,
-            )
+            self._agent = await asyncio.shield(startup)
+            self._startup = None
+            from coding_agent.addons.persistence.jsonl import JsonlPersistence
             from coding_agent.tui.commands import restore_effort
 
-            restore_effort(self._agent, config.last_effort)
+            restore_effort(self._agent, self.config.last_effort)
             self.sink.fields.bind(self._agent)
         except Exception as exc:
+            self._startup = None
+            self._startup_submission = None
             self._agent = None
             self._set_status("")
             if "explicitly start a fresh session" in str(exc):
@@ -388,6 +401,8 @@ class CodingAgentApp(
             self.load_session_history()
         self.query_one("#prompt", PromptInput).focus()
         self.show_active_thread_mention()
+        if self._startup_submission is not None:
+            self.call_later(self._submit_startup_draft)
 
     def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None:
         if self._mcp_tracker is None:
@@ -541,6 +556,11 @@ class CodingAgentApp(
             held.release()
 
     async def on_unmount(self) -> None:
+        if self._startup is not None:
+            result, = await asyncio.gather(self._startup, return_exceptions=True)
+            if not isinstance(result, BaseException):
+                self._agent = result
+            self._startup = None
         if self._session_lease is not None:
             self._session_lease.release()
             self._session_lease = None

@@ -49,8 +49,23 @@ class ComposerSurface:
     def approval_menu(self) -> SlashMenu:
         return self.query_one("#approval-menu", SlashMenu)
 
+    async def _submit_startup_draft(self) -> None:
+        pending, self._startup_submission = self._startup_submission, None
+        if pending is None or self._agent is None or self._pending_question_id is not None:
+            return
+        event, text, images = pending
+        prompt = event.input
+        if prompt.has_focus and prompt.expanded_value(prompt.text) == text and prompt.images == images:
+            await self.on_prompt_input_submitted(event)
+
     async def on_prompt_input_submitted(self, event: PromptInput.Submitted) -> None:
-        text = event.input.expanded_value(event.input.text).strip()
+        self._startup_submission = None
+        draft = event.input.expanded_value(event.input.text)
+        if self._startup is not None:
+            if draft.strip():
+                self._startup_submission = (event, draft, event.input.images)
+            return
+        text = draft.strip()
         pasted_chunks = event.input.take_pasted_chunks()
         event.input.load_text("")
         if self._pending_question_id is not None:

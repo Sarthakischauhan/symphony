@@ -477,17 +477,17 @@ class JsonlPersistence:
             for run_id_, seq in pending])
         return pending
 
-    async def load_events(self, *, session_id: str) -> list[tuple[str, dict[str, Any]]]:
-        return await asyncio.to_thread(self._load_events, session_id)
+    async def load_events(self, *, session_id: str, kinds: frozenset[str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+        return await asyncio.to_thread(self._load_events, session_id, kinds)
 
-    def _load_events(self, session_id: str) -> list[tuple[str, dict[str, Any]]]:
+    def _load_events(self, session_id: str, kinds: frozenset[str] | None = None) -> list[tuple[str, dict[str, Any]]]:
         with self._lock:
             session = self._session(session_id)
             records, collected = list(session.events.read()), set(session.collected)
         events = []
         for record in records:
             kind, payload = str(record.get("type") or ""), record.get("payload")
-            if kind == "collected" or not isinstance(payload, dict):
+            if kind == "collected" or not isinstance(payload, dict) or (kinds is not None and kind not in kinds):
                 continue
             payload = hydrate(payload, session.dir)
             if event_key(payload) in collected:
@@ -497,7 +497,9 @@ class JsonlPersistence:
 
     async def load_children(self, *, parent_session_id: str) -> list[dict[str, Any]]:
         children: Dict[str, dict[str, Any]] = {}
-        for kind, payload in await self.load_events(session_id=parent_session_id):
+        for kind, payload in await self.load_events(
+            session_id=parent_session_id, kinds=frozenset({"agent_spawned", "agent_completed", "agent_failed"})
+        ):
             child_id = str(payload.get("child_id") or "")
             if kind == "agent_spawned" and child_id:
                 children[child_id] = {**payload, "status": "running", "output_text": ""}
