@@ -41,6 +41,9 @@ def test_shell_analysis_splits_compound_commands_and_detects_hazards() -> None:
     redir = analyze_shell("git status > /tmp/out.txt")
     assert redir.has_redirect is True
 
+    pipe_err = analyze_shell("git status |& head -n 5")
+    assert pipe_err.has_redirect is True
+
 
 def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Path) -> None:
     policy = ApprovalPolicy(tmp_path)
@@ -49,13 +52,30 @@ def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Pa
     assert policy.evaluate(config, "bash", {"command": "git status"}).action == "allow"
     assert policy.evaluate(config, "bash", {"command": "git status && git diff --stat"}).action == "allow"
     assert policy.evaluate(config, "bash", {"command": "uv run pytest -q 2>&1 | tail -20"}).action == "allow"
+    assert policy.evaluate(config, "bash", {"command": "uv run ruff check ."}).action == "allow"
     assert policy.evaluate(config, "bash", {"command": "git branch -a"}).action == "allow"
+    assert policy.evaluate(config, "bash", {"command": "git tag -l"}).action == "allow"
+    assert policy.evaluate(config, "bash", {"command": "date -u"}).action == "allow"
 
-    assert policy.evaluate(config, "bash", {"command": "git branch -D main"}).action == "ask"
-    assert policy.evaluate(config, "bash", {"command": "git push origin main"}).action == "ask"
-    assert policy.evaluate(config, "bash", {"command": "git status && rm -rf /tmp/foo"}).action == "ask"
-    assert policy.evaluate(config, "bash", {"command": "git status $(id)"}).action == "ask"
-    assert policy.evaluate(config, "bash", {"command": "git status > leak.txt"}).action == "ask"
+    for mutating in (
+        "git branch new-branch",
+        "git branch -D main",
+        "git branch --delete main",
+        "git tag v1.0",
+        "git tag --delete v1.0",
+        "git diff --output=/tmp/x",
+        "git push origin main",
+        "git status && rm -rf /tmp/foo",
+        "git status $(id)",
+        "git status > leak.txt",
+        "git status |& head -n 5",
+        "rg --pre id foo",
+        "uv run ruff format .",
+        "ruff check --fix .",
+        "date -s '2026-01-01'",
+        "go test -exec id ./...",
+    ):
+        assert policy.evaluate(config, "bash", {"command": mutating}).action == "ask", mutating
 
 
 def test_regex_rules_precedence_and_tool_scoping(tmp_path: Path) -> None:
@@ -135,7 +155,7 @@ def test_allow_for_session_scopes_grant_without_enabling_auto_mode(tmp_path: Pat
         sink.interaction = HumanInteraction(sink)
         addon = ApprovalAddon(tmp_path, sink, approvals=ApprovalConfig())
 
-        first = asyncio.create_task(addon.before_tool(tool_name="bash", arguments={"command": "npm run build"}))
+        first = asyncio.create_task(addon.before_tool(tool_name="bash", arguments={"command": "python -c 'print(1)'"}))
         await asyncio.sleep(0)
         asked = [e.payload for e in sink.events if e.event_type == "question_asked"]
         assert len(asked) == 1
@@ -144,9 +164,11 @@ def test_allow_for_session_scopes_grant_without_enabling_auto_mode(tmp_path: Pat
         assert await first is None
 
         assert addon.approvals is not None and addon.approvals.mode == "ask"
-        assert await addon.before_tool(tool_name="bash", arguments={"command": "npm run typecheck"}) is None
+        assert await addon.before_tool(tool_name="bash", arguments={"command": "python -c 'print(1)'"}) is None
 
-        third = asyncio.create_task(addon.before_tool(tool_name="bash", arguments={"command": "git push origin main"}))
+        third = asyncio.create_task(
+            addon.before_tool(tool_name="bash", arguments={"command": "python -c 'import os; os.system(\"id\")'"})
+        )
         await asyncio.sleep(0)
         asked_after = [e.payload for e in sink.events if e.event_type == "question_asked"]
         assert len(asked_after) == 2

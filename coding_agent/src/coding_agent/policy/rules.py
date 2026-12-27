@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from functools import lru_cache
@@ -42,23 +41,6 @@ SUBJECT_FIELDS: dict[str, str] = {
     "web_search": "query",
 }
 
-_SUBCOMMAND_BINARIES = frozenset({
-    "cargo",
-    "docker",
-    "gh",
-    "git",
-    "go",
-    "kubectl",
-    "npm",
-    "pip",
-    "pnpm",
-    "python",
-    "python3",
-    "ruff",
-    "uv",
-    "yarn",
-})
-
 
 class PolicyRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -85,21 +67,21 @@ class PolicyDecision:
 DEFAULT_SAFE_BASH_RULES: tuple[PolicyRule, ...] = (
     PolicyRule(
         tool="bash",
-        match=r"^git\s+(status|diff|log|show|rev-parse|describe|ls-files|check-ignore)(\s|$)",
+        match=r"^git\s+(status|diff|log|show|rev-parse|describe|ls-files|check-ignore)(?=\s|$)(?!.*\s(--output\b|--output=|--ext-diff\b))",
         regex=True,
         action="allow",
         reason="read-only git inspection",
     ),
     PolicyRule(
         tool="bash",
-        match=r"^git\s+branch(?=\s|$)(?!.*\s-(d|D|m|M|c|C)\b)",
+        match=r"^git\s+branch(\s+(-a|--all|-r|--remotes|-v|-vv|--verbose|--list|--show-current))*$",
         regex=True,
         action="allow",
         reason="read-only git branch listing",
     ),
     PolicyRule(
         tool="bash",
-        match=r"^git\s+tag(?=\s|$)(?!.*\s-(d|f)\b)",
+        match=r"^git\s+tag(\s+(-l|--list|-n\d*|--sort=\S+))*$",
         regex=True,
         action="allow",
         reason="read-only git tag listing",
@@ -113,17 +95,45 @@ DEFAULT_SAFE_BASH_RULES: tuple[PolicyRule, ...] = (
     ),
     PolicyRule(
         tool="bash",
-        match=r"^(rg|grep|head|tail|wc|which|type|pwd|whoami|uname|date)(\s|$)",
+        match=r"^(rg|grep)(?=\s|$)(?!.*\s--pre(=|\s|$))",
+        regex=True,
+        action="allow",
+        reason="read-only search",
+    ),
+    PolicyRule(
+        tool="bash",
+        match=r"^(head|tail|wc|which|type|pwd|whoami|uname)(\s|$)",
         regex=True,
         action="allow",
         reason="read-only shell inspection",
     ),
     PolicyRule(
         tool="bash",
-        match=r"^(pytest|uv\s+run\s+(pytest|ruff|mypy|pyright)|ruff\s+check|mypy|pyright|npm\s+test|pnpm\s+test|cargo\s+test|go\s+test)(\s|$)",
+        match=r"^date(\s+(-u|--utc|\+\S+))*$",
         regex=True,
         action="allow",
-        reason="local test or lint runner",
+        reason="read-only date lookup",
+    ),
+    PolicyRule(
+        tool="bash",
+        match=r"^(pytest|uv\s+run\s+(pytest|mypy|pyright)|mypy|pyright|npm\s+test|pnpm\s+test|cargo\s+test)(\s|$)",
+        regex=True,
+        action="allow",
+        reason="local test or typecheck runner",
+    ),
+    PolicyRule(
+        tool="bash",
+        match=r"^(uv\s+run\s+)?ruff\s+check(?=\s|$)(?!.*\s(--fix\b|--fix-only\b|--unsafe-fixes\b))",
+        regex=True,
+        action="allow",
+        reason="read-only ruff lint check",
+    ),
+    PolicyRule(
+        tool="bash",
+        match=r"^go\s+test(?=\s|$)(?!.*\s-exec(=|\s|$))",
+        regex=True,
+        action="allow",
+        reason="local go test runner",
     ),
 )
 
@@ -221,11 +231,6 @@ def session_rule_for(tool_name: str, arguments: Mapping[str, Any], workspace: Pa
         command = str(arguments.get("command") or "").strip()
         if not command:
             return None
-        analysis = analyze_shell(command)
-        if len(analysis.segments) == 1 and not analysis.has_substitution and not analysis.has_redirect:
-            prefix = _bash_prefix_pattern(analysis.segments[0])
-            if prefix:
-                return PolicyRule(tool="bash", match=prefix, regex=True, action="allow", reason="allowed for session")
         return PolicyRule(tool="bash", match=f"^{re.escape(command)}$", regex=True, action="allow", reason="allowed for session")
     if tool_name == "mcp":
         server = str(arguments.get("server") or "").strip()
@@ -281,7 +286,7 @@ def _evaluate_bash(
             assert first is not None
             return PolicyDecision(action="allow", rule=first.label(), reason=first.reason)
 
-    if direct_allow is not None and len(analysis.segments) > 1 and direct_allow.regex and direct_allow.match.startswith("^") and direct_allow.match.endswith("$"):
+    if direct_allow is not None and direct_allow.regex and direct_allow.match.startswith("^") and direct_allow.match.endswith("$"):
         return PolicyDecision(action="allow", rule=direct_allow.label(), reason=direct_allow.reason)
 
     return PolicyDecision(action=default_action)
@@ -324,16 +329,3 @@ def _compile_regex(pattern: str) -> re.Pattern[str] | None:
         return re.compile(pattern)
     except re.error:
         return None
-
-
-def _bash_prefix_pattern(segment: str) -> str:
-    try:
-        tokens = shlex.split(segment)
-    except ValueError:
-        return ""
-    if not tokens:
-        return ""
-    head = tokens[0]
-    if head in _SUBCOMMAND_BINARIES and len(tokens) >= 2 and not tokens[1].startswith("-"):
-        return rf"^{re.escape(head)}\s+{re.escape(tokens[1])}(\s|$)"
-    return rf"^{re.escape(head)}(\s|$)"

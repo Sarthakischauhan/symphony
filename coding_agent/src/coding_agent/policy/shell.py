@@ -71,6 +71,11 @@ def analyze_shell(command: str) -> ShellAnalysis:
             _flush(current, segments)
             i += 1
             continue
+        if ch == "|" and nxt == "&":
+            has_redirect = True
+            _flush(current, segments)
+            i += 2
+            continue
         if ch in ("&", "|") and nxt == ch:
             _flush(current, segments)
             i += 2

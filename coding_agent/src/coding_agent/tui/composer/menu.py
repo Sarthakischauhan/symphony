@@ -30,7 +30,7 @@ APPROVAL_TOOLS: dict[str, tuple[str, str, str]] = {
 
 APPROVAL_CHOICES: dict[str, tuple[str, str]] = {
     "Allow once": ("#8fc49a", "just this call"),
-    "Allow for session": ("#7fb4ca", "allow this command/tool for this session"),
+    "Allow for session": ("#7fb4ca", "allow this exact command/tool for this session"),
     "Always allow": ("#e0b66b", "auto mode: stop asking for anything this session"),
     "Deny": ("#df8b91", "skip it; the agent is told no"),
 }
