@@ -5,17 +5,20 @@ The harness calls ``Addon.before_tool`` before running a tool. In auto mode
 In non-auto mode (``mode == "ask"``), the small regex/glob policy engine
 evaluates each tool call (and each shell segment for ``bash``) into ``allow``,
 ``ask``, or ``deny``. Unattended runs never prompt and emit ``auto_decision``
-events instead.
+events instead. Child agents never prompt either, but deny rules always apply
+to them.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
 from coding_agent.config.config import ApprovalConfig, ensure_spawn_settings
 from coding_agent.policy.rules import (
+    SUBJECT_FIELDS,
     PolicyDecision,
     PolicyRule,
     evaluate_policy,
@@ -23,6 +26,7 @@ from coding_agent.policy.rules import (
     session_rule_for,
     tool_subjects,
 )
+from coding_agent.policy.safe_commands import controls_git
 from core_harness import Addon, EventSink, ToolCall
 
 ALLOW_ONCE = "Allow once"
@@ -31,10 +35,7 @@ ALLOW_ALWAYS = "Always allow"
 DENY = "Deny"
 APPROVAL_CHOICES = (ALLOW_ONCE, ALLOW_SESSION, ALLOW_ALWAYS, DENY)
 AUTO_DECISION = "auto_decision"
-RULE_SUBJECTS = {
-    "bash": "command", "write_file": "path", "patch": "path", "generate_image": "path",
-    "web_search": "query",
-}
+WRITE_TOOLS = frozenset({"generate_image", "patch", "write_file"})
 
 
 def mcp_target(arguments: Dict[str, Any]) -> str:
@@ -71,7 +72,7 @@ def matching_rule(
 
 
 def approval_metadata(tool_name: str, arguments: Dict[str, Any], question: str, call_id: str) -> Dict[str, Any]:
-    field = RULE_SUBJECTS.get(tool_name)
+    field = SUBJECT_FIELDS.get(tool_name)
     target = str(arguments.get(field) or "").strip() if field else ""
     if tool_name == "mcp":
         target = mcp_target(arguments)
@@ -126,6 +127,7 @@ class ApprovalPolicy:
             deny=config.deny,
             session_rules=session_rules,
             use_default_rules=config.use_default_rules,
+            allow_test_runners=config.allow_test_runners,
             default_action=default_action,
         )
 
@@ -140,7 +142,7 @@ class ApprovalPolicy:
         decision = self.evaluate(config, tool_name, arguments, session_rules=session_rules)
         if decision.action != "ask":
             return ""
-        return self._question_text(tool_name, arguments, decision.reason)
+        return self.question_for(tool_name, arguments, decision.reason)
 
     def interpret(
         self,
@@ -170,6 +172,8 @@ class ApprovalPolicy:
             return config.require_for_mcp and bool(mcp_target(arguments))
         if tool_name == "browser":
             return config.require_for_browser and arguments.get("action") == "open"
+        if tool_name in WRITE_TOOLS and self._controls_git(arguments):
+            return True
         if tool_name in {"write_file", "generate_image"}:
             path = str(arguments.get("path") or "").strip()
             return config.require_for_overwrite and bool(path) and self._exists(path)
@@ -178,7 +182,12 @@ class ApprovalPolicy:
             return bool(arguments.get("replace_all")) or len(old) > config.broad_patch_chars
         return False
 
-    def _question_text(self, tool_name: str, arguments: Dict[str, Any], reason: str) -> str:
+    def question_for(self, tool_name: str, arguments: Dict[str, Any], reason: str = "") -> str:
+        question = self._question(tool_name, arguments)
+        return f"{question}\n({reason})" if reason else question
+
+    def _question(self, tool_name: str, arguments: Dict[str, Any]) -> str:
+        path = str(arguments.get("path") or "").strip()
         if tool_name == "bash":
             command = str(arguments.get("command") or "").strip()
             return f"Allow bash command once?\n`{command}`"
@@ -194,15 +203,21 @@ class ApprovalPolicy:
         if tool_name == "browser":
             url = str(arguments.get("url") or "").strip()
             return f"Allow browser verification on this local origin?\n{url}\nA headless Chromium download may be needed."
+        if tool_name in WRITE_TOOLS and self._controls_git(arguments):
+            return f"Change `{path}`? Git can run commands configured there."
         if tool_name in {"write_file", "generate_image"}:
-            path = str(arguments.get("path") or "").strip()
-            return f"Overwrite existing file `{path}`?"
+            return f"Overwrite existing file `{path}`?" if self._exists(path) else f"Create file `{path}`?"
         if tool_name == "patch":
-            path = str(arguments.get("path") or "").strip()
             kind = "global" if arguments.get("replace_all") else "large"
             return f"Apply a {kind} patch to `{path}`?"
-        suffix = f"\n({reason})" if reason else ""
-        return f"Allow `{tool_name}` tool call once?{suffix}"
+        return f"Allow `{tool_name}` tool call once?"
+
+    def _controls_git(self, arguments: Dict[str, Any]) -> bool:
+        raw = str(arguments.get("path") or "").strip()
+        if not raw:
+            return False
+        target = self.workspace / os.path.expanduser(raw)
+        return controls_git(Path(os.path.normpath(target))) or controls_git(target.resolve())
 
     def _exists(self, path: str) -> bool:
         try:
@@ -239,11 +254,11 @@ class ApprovalAddon(Addon):
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
-        if not self.unattended:
+        if self.approvals is None:
             return None
         return ApprovalAddon(
             self.policy.workspace, self.plane,
-            approvals=self.approvals, unattended=True, deny_only=True,
+            approvals=self.approvals, unattended=self.unattended, deny_only=True,
         )
 
     async def before_tool(
@@ -277,7 +292,7 @@ class ApprovalAddon(Addon):
         if self.deny_only or decision.action == "allow":
             return None
 
-        prompt = self.policy._question_text(tool_name, arguments, decision.reason)
+        prompt = self.policy.question_for(tool_name, arguments, decision.reason)
         if self.unattended:
             await emit(AUTO_DECISION, {"kind": "approval", "tool": tool_name, "decision": "allow", "rule": "unattended"})
             return None
