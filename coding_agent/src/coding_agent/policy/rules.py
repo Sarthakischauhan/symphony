@@ -130,7 +130,7 @@ DEFAULT_SAFE_BASH_RULES: tuple[PolicyRule, ...] = (
     ),
     PolicyRule(
         tool="bash",
-        match=r"^go\s+test(?=\s|$)(?!.*\s-exec(=|\s|$))",
+        match=r"^go\s+test(?=\s|$)(?!.*\s-(exec|c|o|cpuprofile|memprofile|blockprofile|mutexprofile|trace|coverprofile)(=|\s|$))",
         regex=True,
         action="allow",
         reason="local go test runner",

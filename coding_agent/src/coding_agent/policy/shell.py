@@ -89,6 +89,12 @@ def analyze_shell(command: str) -> ShellAnalysis:
             i += 1
             continue
 
+        if ch == "<":
+            has_redirect = True
+            current.append(ch)
+            i += 1
+            continue
+
         if ch == ">":
             if not _is_harmless_stderr_to_stdout(command, i):
                 has_redirect = True

@@ -44,6 +44,9 @@ def test_shell_analysis_splits_compound_commands_and_detects_hazards() -> None:
     pipe_err = analyze_shell("git status |& head -n 5")
     assert pipe_err.has_redirect is True
 
+    in_redir = analyze_shell("head -n 5 < /etc/passwd")
+    assert in_redir.has_redirect is True
+
 
 def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Path) -> None:
     policy = ApprovalPolicy(tmp_path)
@@ -77,6 +80,10 @@ def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Pa
         "ruff check --fix .",
         "date -s '2026-01-01'",
         "go test -exec id ./...",
+        "go test -c ./...",
+        "go test -o /tmp/test.bin ./...",
+        "head -n 5 < /etc/passwd",
+        "wc -l <<< hello",
     ):
         assert policy.evaluate(config, "bash", {"command": mutating}).action == "ask", mutating
 
