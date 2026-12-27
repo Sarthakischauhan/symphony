@@ -54,6 +54,12 @@ _PAYLOAD_TOO_LARGE_MARKERS = (
 )
 
 
+class ProviderAuthError(RuntimeError):
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class RequestTooLargeError(httpx.HTTPStatusError):
     def __init__(self, response: httpx.Response) -> None:
         super().__init__(
@@ -131,6 +137,8 @@ def apply_refreshed_credentials(provider: Any, refreshed: Any) -> bool:
 
 def is_auth_failure(exc: BaseException) -> bool:
     for item in _exception_chain(exc):
+        if isinstance(item, ProviderAuthError):
+            return True
         status = _http_status(item)
         if status in {401, 403}:
             return True
@@ -142,6 +150,10 @@ def is_auth_failure(exc: BaseException) -> bool:
                 "invalid api key",
                 "invalid token",
                 "token expired",
+                "token is expired",
+                "token has expired",
+                "expired token",
+                "access token expired",
                 "no auth context",
             )
         ):

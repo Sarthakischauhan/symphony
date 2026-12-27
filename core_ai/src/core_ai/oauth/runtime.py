@@ -26,18 +26,25 @@ class OAuthRuntime:
     use_bearer: bool = True
 
 
-def refresh_oauth_credentials(provider_id: str) -> dict[str, Any] | None:
+def refresh_oauth_credentials(
+    provider_id: str,
+    *,
+    current_access_token: str | None = None,
+) -> dict[str, Any] | None:
     token = load_token(provider_id)
-    if token is None or not token.refresh_token:
+    if token is None:
+        return None
+    stale = current_access_token or token.access_token
+    if not token.refresh_token and token.access_token == stale:
         return None
     refreshed = refresh_and_save_token(
         provider_id,
-        expected_access_token=token.access_token,
+        expected_access_token=stale,
         refresher=lambda pid, cur, client=None: refresh_stored_token(pid, cur),
     )
     if refreshed is None or not refreshed.access_token:
         return None
-    if refreshed.access_token == token.access_token:
+    if refreshed.access_token == stale:
         return None
     runtime = _runtime_from_token(provider_id, refreshed)
     if runtime is None:

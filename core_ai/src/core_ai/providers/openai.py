@@ -10,6 +10,7 @@ from core_ai.oauth.openai_codex import is_codex_base_url
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.connection_pool import provider_client
 from core_ai.providers.http import (
+    ProviderAuthError,
     apply_refreshed_credentials,
     is_auth_failure,
     is_retryable_http_status,
@@ -347,6 +348,8 @@ async def _raise_if_http_error(response: httpx.Response) -> None:
     await response.aread()
     raise_if_request_too_large(response)
     detail = _http_error(response)
+    if response.status_code in {401, 403}:
+        raise ProviderAuthError(detail, status_code=response.status_code)
     if is_retryable_http_status(response.status_code):
         raise httpx.HTTPStatusError(
             detail,

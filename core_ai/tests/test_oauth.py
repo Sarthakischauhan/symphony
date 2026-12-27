@@ -522,3 +522,66 @@ def test_codex_responses_tools_default_strict_false() -> None:
     assert isinstance(payload, dict)
     assert payload["tools"][0]["strict"] is False
     assert payload["tools"][0]["parameters"]["required"] == ["title"]
+
+
+def test_is_auth_failure_recognizes_provided_access_token_is_expired() -> None:
+    from core_ai.providers.http import is_auth_failure
+
+    assert is_auth_failure(RuntimeError("Provided access token is expired")) is True
+    assert is_auth_failure(RuntimeError("Your authentication token has expired")) is True
+
+
+def test_openai_401_expired_access_token_triggers_refresh_and_retries() -> None:
+    seen_auth: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers.get("authorization", ""))
+        if len(seen_auth) == 1:
+            return httpx.Response(401, json={"detail": "Provided access token is expired"})
+        sse = (
+            'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+            'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+        )
+        return httpx.Response(200, content=sse.encode("utf-8"), headers={"content-type": "text/event-stream"})
+
+    def refresher(_provider: object) -> dict:
+        return {
+            "api_key": "fresh-tok",
+            "base_url": CODEX_BASE_URL,
+            "extra_headers": {"ChatGPT-Account-Id": "acct"},
+        }
+
+    async def collect() -> list[str]:
+        provider = OpenAIProvider(
+            api_key="expired-tok",
+            base_url=CODEX_BASE_URL,
+            extra_headers={"ChatGPT-Account-Id": "acct"},
+            credential_refresher=refresher,
+            transport=httpx.MockTransport(handler),
+        )
+        deltas: list[str] = []
+        async for event in provider.stream("gpt-5.6-luna", [Message(role="user", content="Hello")]):
+            if event.type == "text_delta" and event.delta:
+                deltas.append(event.delta)
+        return deltas
+
+    assert asyncio.run(collect()) == ["ok"]
+    assert seen_auth == ["Bearer expired-tok", "Bearer fresh-tok"]
+
+
+def test_refresh_oauth_credentials_reuses_already_rotated_disk_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    fresh = OAuthToken(
+        access_token="fresh-on-disk",
+        refresh_token="ref-2",
+        expires_at=time.time() + 3600,
+        account_id="acct_live",
+    )
+    save_token("openai", fresh)
+
+    def fail_refresh(*_args, **_kwargs):
+        raise AssertionError("should not hit refresh endpoint when disk already has a newer valid token")
+
+    monkeypatch.setattr("core_ai.oauth.runtime.refresh_stored_token", fail_refresh)
+    refreshed = refresh_oauth_credentials("openai", current_access_token="stale-in-memory")
+    assert refreshed is not None
+    assert refreshed["api_key"] == "fresh-on-disk"

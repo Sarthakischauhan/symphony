@@ -144,10 +144,12 @@ def _resolve_oauth(spec: ProviderSpec, api_key: str) -> object | None:
 
 
 def _oauth_refresher(provider_id: str):
-    def refresh(_provider: object) -> dict | None:
+    def refresh(provider: object) -> dict | None:
         from core_ai.oauth import refresh_oauth_credentials
 
-        return refresh_oauth_credentials(provider_id)
+        current = vars(provider).get("api_key") if isinstance(vars(provider), dict) else None
+        current_token = current if isinstance(current, str) and current else None
+        return refresh_oauth_credentials(provider_id, current_access_token=current_token)
 
     return refresh
 
