@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import webbrowser
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 from urllib.parse import parse_qs, urlparse
 
+from core_ai.secrets.crypto import SecretDecryptionError, decrypt_json, encrypt_json
+from core_ai.secrets.files import atomic_write_private, file_lock
 from mcp.client.auth import OAuthClientProvider
 from mcp.shared.auth import (
     AuthorizationCodeResult,
@@ -32,6 +33,7 @@ from coding_agent.config.paths import symphony_dir
 from coding_agent.mcp_client.manager import NeedsAuth, Opener
 
 CALLBACK_PATH = "/mcp/oauth/callback"
+_MCP_AAD_PREFIX = "symphony:mcp-auth:v1:"
 _DONE_PAGE = (
     b"<!doctype html><meta charset=utf-8><title>Symphony</title>"
     b"<body style='font-family:system-ui;padding:3rem'>"
@@ -46,28 +48,38 @@ def auth_dir() -> Path:
 class FileTokenStorage:
 
     def __init__(self, server: str, url: str, root: Optional[Path] = None) -> None:
+        self.server = server
         self.path = (root or auth_dir()) / f"{server}.json"
         self.url = url
 
-    def _load(self) -> dict:
+    @property
+    def _aad(self) -> str:
+        return f"{_MCP_AAD_PREFIX}{self.server}"
+
+    def _load(self, *, strict: bool = False) -> dict:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        try:
+            data = decrypt_json(raw, aad=self._aad)
+        except SecretDecryptionError:
+            if strict:
+                raise
             return {}
         if not isinstance(data, dict) or data.get("url") != self.url:
             return {}
         return data
 
     def _save(self, key: str, value: dict) -> None:
-        data = self._load()
-        data["url"] = self.url
-        data[key] = value
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
-        os.replace(tmp, self.path)
+        with file_lock(self.path.with_suffix(".lock")):
+            data = self._load(strict=True)
+            data["url"] = self.url
+            data[key] = value
+            stored = encrypt_json(data, aad=self._aad)
+            atomic_write_private(self.path, json.dumps(stored, indent=2) + "\n")
 
     def has_tokens(self) -> bool:
         return bool(self._load().get("tokens"))

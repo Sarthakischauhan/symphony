@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from coding_agent.config.credentials import scrubbed_subprocess_env
 from coding_agent.tools.bash import decode_capped, stop_process_group
 from core_harness import ChildTask, InboxItem
 
@@ -53,6 +54,7 @@ class BashJobs:
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
                     cwd=cwd,
+                    env=scrubbed_subprocess_env(),
                     start_new_session=True,
                 )
         except OSError as exc:
