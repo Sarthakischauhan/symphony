@@ -49,6 +49,7 @@ class EffortSlider(Static):
         ends = Text("Faster", style=colors["muted"])
         ends.append("Smarter".rjust(span - len("Faster")))
         rail, names = Text(), Text()
+        named = all(len(level.id) < cell for level in self.levels)
         for index, level in enumerate(self.levels):
             reached = self.selected is not None and index <= self.selected
             line = colors["accent"] if reached else colors["edge"]
@@ -62,7 +63,7 @@ class EffortSlider(Static):
             rail.append("━" * (cell - left - 1), style=after)
             chosen = f"bold {colors['foreground']}" if index == self.selected else colors["muted"]
             names.append(level.id[: cell - 1].center(cell - 1) + " ", style=chosen)
-        return Text("\n", no_wrap=True).join([ends, rail, names])
+        return Text("\n", no_wrap=True).join([ends, rail, names] if named else [ends, rail])
 
     def on_click(self, event: events.Click) -> None:
         index = event.x // self.cell(self.content_size.width)

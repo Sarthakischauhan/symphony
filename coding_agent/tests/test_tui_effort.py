@@ -67,6 +67,7 @@ def run_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             )
             async with app.run_test(size=size) as pilot:
                 await pilot.pause()
+                await app.workers.wait_for_complete()
                 await pilot.pause()
                 await body(app, pilot)
 

@@ -32,6 +32,7 @@ from coding_agent.tui.composer import (
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
 from coding_agent.tui.screens.threads import ThreadOption
@@ -154,6 +155,7 @@ class CodingAgentApp(
 ):
 
     CSS = APP_CSS
+    HORIZONTAL_BREAKPOINTS = BREAKPOINTS
     ALLOW_SELECT = True
 
     BINDINGS = [
@@ -237,6 +239,7 @@ class CodingAgentApp(
         self._theme_timer = None
         self._palette: ThemePalette | None = None
         self._applied_css = APP_CSS
+        self.stylesheet.add_source(NARROW_CSS, read_from=(__file__, "narrow"))
 
     @cached_property
     def config(self) -> CodingAgentConfig:

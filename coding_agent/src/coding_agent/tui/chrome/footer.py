@@ -11,6 +11,7 @@ from textual import events
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -22,6 +23,8 @@ SEGMENT_SEPARATOR = "   |   "
 IDLE_HINT = "esc cancel"
 
 QUESTION_HINT = "↵ approve   ↑↓ choose   esc deny"
+
+MIN_USAGE_WIDTH = 16
 
 CONTEXT_WARN = 70
 
@@ -135,8 +138,12 @@ class ResponsiveFooter:
 
     def _table(self, width: int) -> Table:
         gap = 3
-        available = max(width - len(self.hint) - gap, 1)
-        candidates = (
+        hint = self.hint
+        if width - len(hint) - gap < MIN_USAGE_WIDTH:
+            hint = hint.replace("↑↓ choose   ", "").replace("   ", "  ")
+        available = max(width - len(hint) - gap, 1)
+        narrow = width < NARROW_WIDTH
+        candidates = () if narrow else (
             self._usage(meter=True, count=True, cache=True),
             self._usage(meter=False, count=True, cache=True),
             self._usage(meter=False, count=False, cache=True),
@@ -153,7 +160,7 @@ class ResponsiveFooter:
         remaining = available - len(usage.plain) - len(SEGMENT_SEPARATOR) - phase_cost
         if phase and remaining >= 0:
             prefix.append(phase, style=_phase_style(self.state.phase))
-        if self.workspace and remaining >= 8:
+        if self.workspace and not narrow and remaining >= 8:
             if prefix.plain:
                 prefix.append(SEGMENT_SEPARATOR, style=SYMPHONY_COLORS["edge"])
             prefix.append(self.workspace, style=SYMPHONY_COLORS["muted"])
@@ -167,7 +174,7 @@ class ResponsiveFooter:
             table.add_column(ratio=1, overflow="ellipsis", no_wrap=True)
         table.add_column(justify="right", overflow="ellipsis", no_wrap=True)
         right = Text(
-            f"{gap * ' '}{self.hint}",
+            f"{gap * ' '}{hint}",
             style=SYMPHONY_COLORS["subtext"],
             overflow="ellipsis",
             no_wrap=True,

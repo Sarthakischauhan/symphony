@@ -17,6 +17,7 @@ from textual.widgets import Static
 
 from coding_agent.mcp_client.report import STATE_GLYPHS, STATE_LABELS, count_label
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import EXTENSIONS_MODAL_CSS
 
 Summary = Mapping[str, Any]
@@ -160,6 +161,7 @@ class McpModal(ModalBase[None]):
                 for index, summary in enumerate(self.summaries):
                     yield server_card(summary, selected=index == self.selected)
             yield Static(
+                "r reconnect  ·  l sign in  ·  Esc" if self.app.size.width < NARROW_WIDTH else
                 "↑↓ select   ·   r reconnect   ·   l sign in   ·   x sign out   ·   u reload   ·   Esc close",
                 classes="modal-footer",
             )

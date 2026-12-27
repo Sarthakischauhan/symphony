@@ -25,6 +25,7 @@ from coding_agent.addons.skills.args import render_args
 from coding_agent.addons.skills.catalog import CatalogEntry, SkillCatalog
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll, loading_skeleton
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import (
     CONTEXT_MODAL_CSS,
@@ -171,7 +172,11 @@ class UsageScreen(ModalBase[None]):
             yield Input(placeholder="Filter models or products (/ to focus)", id="usage-search")
             with ModalScroll(id="usage-body"):
                 yield Static(loading_skeleton("Loading provider usage…"), id="usage-results", markup=False)
-            yield Static("← → providers  ·  1 Today  2 7d  3 Month  ·  / search  ·  Ctrl+R refresh  ·  Esc close", id="usage-hint", markup=False)
+            yield Static(
+                "←→ provider  ·  Esc close" if self.app.size.width < NARROW_WIDTH else
+                "← → providers  ·  1 Today  2 7d  3 Month  ·  / search  ·  Ctrl+R refresh  ·  Esc close",
+                id="usage-hint", markup=False,
+            )
 
     def on_mount(self) -> None:
         self.query_one("#usage-body").focus()
@@ -254,7 +259,10 @@ class UsageScreen(ModalBase[None]):
             hint += "1 Today  2 7d  3 Month · "
         if selected in {"openai", "grok"}:
             hint += "/ filter · "
-        self.query_one("#usage-hint", Static).update(hint + "Ctrl+R refresh · ↑↓ scroll · Esc")
+        hint += "Ctrl+R refresh · ↑↓ scroll · Esc"
+        if self.app.size.width < NARROW_WIDTH:
+            hint = "←→ provider  ·  Esc close"
+        self.query_one("#usage-hint", Static).update(hint)
         if selected in self._pending:
             content = loading_skeleton("Loading provider usage…")
         else:
@@ -637,7 +645,8 @@ class ThemePickerScreen(ModalBase[str | None]):
         self.dismiss(self._entries[event.option_index].name)
 
     def _title(self) -> str:
-        hint = "↑↓ preview  ·  Enter use  ·  Esc cancel"
+        narrow = self.app.size.width < NARROW_WIDTH
+        hint = "Enter use  ·  Esc" if narrow else "↑↓ preview  ·  Enter use  ·  Esc cancel"
         return f"Theme  ·  {hint}" + (f"\n{self._note}" if self._note else "")
 
     def _options(self) -> list[Option]:

@@ -12,6 +12,7 @@ from textual.timer import Timer
 from textual.widgets import Static
 
 from coding_agent.config.personalities import project_root
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -206,8 +207,8 @@ class TopBar(Static):
     def refresh_theme(self) -> None:
         self.update(self._render_row(max(self.content_size.width, 1)))
 
-    def _branch_text(self) -> Text:
-        branch_label = self._branch
+    def _branch_text(self, *, narrow: bool = False) -> Text:
+        branch_label = self._branch.rsplit("/", 1)[-1] if narrow else self._branch
         if self._label:
             branch_label = (
                 f"{branch_label}  ›  {self._label}" if branch_label else self._label
@@ -221,9 +222,7 @@ class TopBar(Static):
         return left
 
     def _model_text(self, width: int) -> Text:
-        model = self._model
-        if width >= 48:
-            model = short_model_name(model)
+        model = short_model_name(self._model)
         right = Text(no_wrap=True, overflow="ellipsis")
         if self._tasks and width >= 60:
             label = "Background task" if self._tasks == 1 else "Background tasks"
@@ -278,6 +277,10 @@ class TopBar(Static):
         model = self._model_text(width)
         budget = max(width - 20, 1) if width >= 60 else max(width // 2, 1)
         model_width = min(max(cell_len(model.plain), 1), budget)
+        narrow = width < NARROW_WIDTH
+        if narrow:
+            model = Text.assemble("   ", model, no_wrap=True, overflow="ellipsis")
+            model_width += 3
         row.add_column(ratio=1, overflow="ellipsis", no_wrap=True)
         row.add_column(
             justify="right",
@@ -285,7 +288,7 @@ class TopBar(Static):
             no_wrap=True,
             max_width=model_width,
         )
-        row.add_row(self._branch_text(), model)
+        row.add_row(self._branch_text(narrow=narrow), model)
         return row
 
 
