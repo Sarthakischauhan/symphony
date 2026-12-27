@@ -16,6 +16,7 @@ from coding_agent.config.paths import (
     user_theme_path,
 )
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT
+from coding_agent.policy.rules import PolicyRule
 from core_harness import HarnessConfig
 
 SettingsSource = Union["CodingAgentConfig", str, Path]
@@ -36,7 +37,10 @@ class ApprovalConfig(BaseModel):
     require_for_mcp: bool = True
     require_for_browser: bool = True
     allow: list[str] = Field(default_factory=list)
+    ask: list[str] = Field(default_factory=list)
     deny: list[str] = Field(default_factory=list)
+    rules: list[PolicyRule] = Field(default_factory=list)
+    use_default_rules: bool = True
 
 
 class BashConfig(BaseModel):

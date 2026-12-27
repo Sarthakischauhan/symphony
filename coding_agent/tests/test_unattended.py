@@ -140,7 +140,7 @@ def test_deny_rules_apply_even_in_always_allow_and_survive_restart(tmp_path: Pat
     assert asyncio.run(gate("git status")) is None
     ask = reloaded.approvals.model_copy(update={"mode": "ask"})
     assert addon.policy.prompt_for(ask, "bash", {"command": "ls -la"}) == ""
-    assert addon.policy.prompt_for(ask, "bash", {"command": "pwd"})
+    assert addon.policy.prompt_for(ask, "bash", {"command": "touch x"})
     assert addon.fork_for_child(None) is None
 
 
