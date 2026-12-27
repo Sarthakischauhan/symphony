@@ -17,6 +17,7 @@ from textual.widgets.option_list import Option
 
 from coding_agent.config.credentials import save_provider_auth, save_provider_settings
 from coding_agent.tui.base import ModalBase, ModalCloseButton, dismiss_overlay
+from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
 from coding_agent.tui.theme import (
     ONBOARD_CSS,
     PROVIDER_MODAL_CSS,
@@ -338,7 +339,8 @@ class ProviderWizard(Vertical):
 
 
 class OnboardApp(PaletteVariables, App[tuple[str, ...]]):
-    CSS = ONBOARD_CSS
+    CSS = ONBOARD_CSS + NARROW_CSS
+    HORIZONTAL_BREAKPOINTS = BREAKPOINTS
     BINDINGS = [
         Binding("escape", "cancel", "skip"),
         Binding("ctrl+c", "cancel", "quit", show=False),

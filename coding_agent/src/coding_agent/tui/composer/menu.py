@@ -4,6 +4,8 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from rich.console import Group
+from rich.padding import Padding
 from rich.text import Text
 from textual import events
 from textual.widgets import OptionList
@@ -15,6 +17,7 @@ from coding_agent.commands.catalog import (
     PersonalityOption,
     SlashCommand,
 )
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.screens.files import FileOption
 from coding_agent.tui.screens.threads import ThreadOption
 from coding_agent.tui.theme import SYMPHONY_COLORS
@@ -62,6 +65,25 @@ class SlashMenu(OptionList):
         self._current_model = ""
         self._current_personality = ""
         self._current_effort = ""
+        self._stacked = False
+
+    @property
+    def _narrow(self) -> bool:
+        return self.is_attached and self.app.size.width < NARROW_WIDTH
+
+    def on_resize(self) -> None:
+        if self.display and self._narrow != self._stacked:
+            self._render_options()
+
+    def _paired_row(self, lead: Text, detail: str, *, style: str, pad: str = "") -> Text | Group:
+        if not detail:
+            return lead
+        if self._narrow:
+            indent = len(lead.plain) - len(lead.plain.lstrip()) + 2
+            return Group(lead, Padding(Text(detail, style=style), (0, 0, 0, indent)))
+        lead.append(pad)
+        lead.append(detail, style=style)
+        return lead
 
     @property
     def selected_value(self) -> str:
@@ -240,6 +262,7 @@ class SlashMenu(OptionList):
         )
 
     def _render_options(self) -> None:
+        self._stacked = self._narrow
         if self._question_text:
             rows, headers, hint = self._question_rows()
             self._set_rendered_options(rows, headers=headers, hint=hint)
@@ -264,7 +287,7 @@ class SlashMenu(OptionList):
             rows, hint="   ↑/↓ select  ·  Enter choose  ·  Tab complete"
         )
 
-    def _question_rows(self) -> tuple[list[Text], list[Text], str]:
+    def _question_rows(self) -> tuple[list[Text | Group], list[Text], str]:
         if self._question_kind == "approval":
             rows = [self._approval_choice(choice) for choice in self._questions]
             return rows, self._approval_headers(), " ↑↓ choose  ·  Enter confirm  ·  Esc deny"
@@ -273,9 +296,10 @@ class SlashMenu(OptionList):
         for index, choice in enumerate(self._questions, 1):
             mark = ("[x] " if choice in self._selected_questions else "[ ] ") if self._multi_select else ""
             row = Text(f"   {index}. {mark}{choice}", style="#c5c5c5")
-            if self._question_descriptions.get(choice):
-                row.append(f"  — {self._question_descriptions[choice]}", style="#858585")
-            rows.append(row)
+            detail = self._question_descriptions.get(choice, "")
+            if detail and not self._narrow:
+                detail = f"  — {detail}"
+            rows.append(self._paired_row(row, detail, style="#858585"))
         headers = [Text(f"?  {self._question_text}", style="bold #d7d7d7")]
         hint = (
             "   ↑/↓ move  ·  Space toggle  ·  Enter submit  ·  type a custom answer"
@@ -285,16 +309,13 @@ class SlashMenu(OptionList):
         )
         return rows, headers, hint
 
-    @staticmethod
-    def _approval_choice(choice: str) -> Text:
+    def _approval_choice(self, choice: str) -> Text | Group:
         colour, meaning = APPROVAL_CHOICES.get(choice, ("#c5c5c5", ""))
         row = Text(" ")
-        row.append(f"{choice:<20}", style=f"bold {colour}")
-        if meaning:
-            row.append(meaning, style="#6e6e6e")
-        return row
+        row.append(choice if self._narrow else f"{choice:<20}", style=f"bold {colour}")
+        return self._paired_row(row, meaning, style="#6e6e6e")
 
-    def _choice_rows(self) -> list[Text]:
+    def _choice_rows(self) -> list[Text | Group]:
         if self._files:
             return [self._file_row(file) for file in self._files]
         if self._threads:
@@ -304,47 +325,50 @@ class SlashMenu(OptionList):
         if self._personalities:
             return [
                 self._described_row(
-                    f"{'●' if item.id == self._current_personality else '○'} {item.id:<27}",
+                    f"{'●' if item.id == self._current_personality else '○'} {item.id}",
                     item.description,
+                    27,
                 )
                 for item in self._personalities
             ]
         if self._efforts:
             return [
                 self._described_row(
-                    f"{'●' if effort.id == self._current_effort else '○'} {effort.label:<27}",
+                    f"{'●' if effort.id == self._current_effort else '○'} {effort.label}",
                     effort.description,
+                    27,
                 )
                 for effort in self._efforts
             ]
         return [
-            self._described_row(f"{command.usage:<22}", command.description)
+            self._described_row(command.usage, command.description, 22)
             for command in self._commands
         ]
 
-    def _model_row(self, model: ModelOption) -> Text:
+    def _model_row(self, model: ModelOption) -> Text | Group:
         current = model.id == self._current_model
         name = model.label or model.id.split(":", 1)[-1]
         provider = model.id.split(":", 1)[0]
         row = Text("  ▸ " if current else "    ", style=f"bold {SYMPHONY_COLORS['accent']}")
         row.append(name, style="bold #ededed" if current else "#d0d0d0")
-        row.append(f"   {provider}", style="#737373")
+        meta = provider
         if model.description and model.description != provider:
-            detail = model.description.split("·", 1)[-1].strip()
-            row.append(f"  {detail}", style="#5f5f5f")
-        return row
+            meta = f"{provider}  {model.description.split('·', 1)[-1].strip()}"
+        return self._paired_row(row, meta, style="#737373", pad="   ")
 
-    @staticmethod
-    def _described_row(label: str, description: str) -> Text:
+    def _described_row(self, label: str, description: str, column: int) -> Text | Group:
+        if not self._narrow:
+            label = f"{label:<{column + 2 if label[0] in '●○' else column}}"
         row = Text(f"   {label}", style="bold #c5c5c5")
-        row.append(description, style="#858585")
-        return row
+        return self._paired_row(row, description, style="#858585")
 
-    @staticmethod
-    def _file_row(file: FileOption) -> Text:
+    def _file_row(self, file: FileOption) -> Text | Group:
         path = PurePosixPath(file.path)
         parent = "" if str(path.parent) == "." else f"{path.parent}/"
         row = Text("  @  ", style="#7085ba")
+        if self._narrow:
+            row.append(path.name, style="#d0d0d0")
+            return self._paired_row(row, parent, style="#737373")
         row.append(parent, style="#737373")
         row.append(path.name, style="#d0d0d0")
         occupied = 5 + len(parent) + len(path.name)
@@ -352,8 +376,11 @@ class SlashMenu(OptionList):
         row.append(file.description, style="#5f5f5f")
         return row
 
-    @staticmethod
-    def _thread_row(thread: ThreadOption) -> Text:
+    def _thread_row(self, thread: ThreadOption) -> Text | Group:
+        if self._narrow:
+            row = Text("  #  ", style="#7085ba")
+            row.append(thread.title, style="#d0d0d0")
+            return self._paired_row(row, thread.description, style="#5f5f5f")
         title = Text(thread.title, style="#d0d0d0", no_wrap=True)
         title.truncate(50, overflow="ellipsis", pad=True)
         row = Text("  #  ", style="#7085ba")
@@ -363,7 +390,7 @@ class SlashMenu(OptionList):
 
     def _set_rendered_options(
         self,
-        rows: list[Text],
+        rows: list[Text | Group],
         *,
         headers: list[Text] | None = None,
         hint: str,

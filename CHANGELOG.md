@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The terminal UI adapts to phone-width terminals (under 60 columns). Command, model, approval, and file menus stack their descriptions, modals use the full screen, `/stats` shows the most recent weeks, and the welcome logo and top bar no longer get cut off. The top bar now shows the model name without its provider at every width.
 - Session cost no longer charges thinking twice on OpenAI models. `completion_tokens` now means all billed output on every provider, with `reasoning_tokens` a part of it. Gemini and Grok can report thinking separately, so their output counts now include it. Costs already saved with a session do not change.
 
 ## 0.0.19

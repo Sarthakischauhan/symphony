@@ -334,7 +334,8 @@ def test_topbar_rebudgets_columns_after_terminal_resize(tmp_path: Path) -> None:
             topbar = app.query_one(TopBar)
             rendered = _render_plain(topbar.content, width=26).rstrip("\n")
             assert "feature" in rendered
-            assert "anthropic" in rendered
+            assert "claude" in rendered
+            assert "anthropic" not in rendered
             assert len(rendered) <= 26
 
     asyncio.run(_run())

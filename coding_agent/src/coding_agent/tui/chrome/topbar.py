@@ -221,9 +221,7 @@ class TopBar(Static):
         return left
 
     def _model_text(self, width: int) -> Text:
-        model = self._model
-        if width >= 48:
-            model = short_model_name(model)
+        model = short_model_name(self._model)
         right = Text(no_wrap=True, overflow="ellipsis")
         if self._tasks and width >= 60:
             label = "Background task" if self._tasks == 1 else "Background tasks"

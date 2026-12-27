@@ -23,6 +23,8 @@ IDLE_HINT = "esc cancel"
 
 QUESTION_HINT = "↵ approve   ↑↓ choose   esc deny"
 
+MIN_USAGE_WIDTH = 16
+
 CONTEXT_WARN = 70
 
 CONTEXT_CRITICAL = 85
@@ -135,7 +137,10 @@ class ResponsiveFooter:
 
     def _table(self, width: int) -> Table:
         gap = 3
-        available = max(width - len(self.hint) - gap, 1)
+        hint = self.hint
+        if width - len(hint) - gap < MIN_USAGE_WIDTH:
+            hint = hint.replace("↑↓ choose   ", "").replace("   ", "  ")
+        available = max(width - len(hint) - gap, 1)
         candidates = (
             self._usage(meter=True, count=True, cache=True),
             self._usage(meter=False, count=True, cache=True),
@@ -167,7 +172,7 @@ class ResponsiveFooter:
             table.add_column(ratio=1, overflow="ellipsis", no_wrap=True)
         table.add_column(justify="right", overflow="ellipsis", no_wrap=True)
         right = Text(
-            f"{gap * ' '}{self.hint}",
+            f"{gap * ' '}{hint}",
             style=SYMPHONY_COLORS["subtext"],
             overflow="ellipsis",
             no_wrap=True,

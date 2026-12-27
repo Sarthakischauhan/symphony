@@ -25,6 +25,7 @@ from coding_agent.stats import (
     format_compact_tokens,
 )
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll, loading_skeleton
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 _DAY_LABELS = ("M", "T", "W", "T", "F", "S", "S")
@@ -192,6 +193,15 @@ def render_heatmap(stats: YearStats, *, width: int, colors: Mapping[str, str]) -
     label_prefix_width = 3
     grid_width = label_prefix_width + weeks * step
 
+    first_week = 0
+    if grid_width > width:
+        visible = max(width - label_prefix_width, 1)
+        last_shown = min(max(date.today(), first_day), last_day)
+        end_week = (last_shown - start_monday).days // 7 + 1
+        first_week = max(end_week - visible, 0)
+        weeks = min(weeks, first_week + visible)
+        grid_width = label_prefix_width + (weeks - first_week)
+
     month_positions: list[tuple[int, str]] = []
     for month in range(1, 13):
         month_start = date(stats.year, month, 1)
@@ -201,8 +211,8 @@ def render_heatmap(stats: YearStats, *, width: int, colors: Mapping[str, str]) -
     header_chars = [" "] * grid_width
     cursor = -1
     for col, label in month_positions:
-        pos = label_prefix_width + col * step
-        if pos <= cursor or pos + len(label) > grid_width:
+        pos = label_prefix_width + (col - first_week) * step
+        if col < first_week or pos <= cursor or pos + len(label) > grid_width:
             continue
         for idx, ch in enumerate(label):
             header_chars[pos + idx] = ch
@@ -221,7 +231,7 @@ def render_heatmap(stats: YearStats, *, width: int, colors: Mapping[str, str]) -
     for weekday in range(7):
         row = Text(no_wrap=True)
         row.append(f"{_DAY_LABELS[weekday]}  ", style=subtext)
-        for week in range(weeks):
+        for week in range(first_week, weeks):
             cell_ordinal = start_ordinal + week * 7 + weekday
             pad = " " if step == 2 else ""
             if cell_ordinal < first_ordinal or cell_ordinal > last_ordinal:
@@ -247,7 +257,12 @@ def render_stats_header_brand(colors: Mapping[str, str] | None = None) -> Text:
     return brand
 
 
-def render_stats_header_period(stats: YearStats, colors: Mapping[str, str] | None = None) -> Text:
+def render_stats_header_period(
+    stats: YearStats,
+    colors: Mapping[str, str] | None = None,
+    *,
+    short: bool = False,
+) -> Text:
     c = SYMPHONY_COLORS if colors is None else colors
     year_index = stats.available_years.index(stats.year) if stats.year in stats.available_years else 0
     has_prev = year_index > 0
@@ -255,7 +270,7 @@ def render_stats_header_period(stats: YearStats, colors: Mapping[str, str] | Non
     period = Text(no_wrap=True)
     if has_prev:
         period.append("‹ ", style=c["muted"])
-    period.append(f"Jan – Dec {stats.year}", style=c["subtext"])
+    period.append(str(stats.year) if short else f"Jan – Dec {stats.year}", style=c["subtext"])
     if has_next:
         period.append(" ›", style=c["muted"])
     return period
@@ -312,7 +327,7 @@ def render_stats_view(
     include_header: bool = True,
 ) -> RenderableType:
     c = SYMPHONY_COLORS if colors is None else colors
-    inner_width = max(44, width)
+    inner_width = max(24, width)
 
     compact_tokens = format_compact_tokens(stats.total_tokens)
     hero_lines = render_big_number(compact_tokens, color=c["foreground"], max_width=inner_width)
@@ -487,9 +502,11 @@ class StatsModal(ModalBase[None]):
         if self._stats is None or not self.is_attached:
             return
         self.query_one("#stats-title", Static).update(render_stats_header_brand())
-        self.query_one("#stats-period", Static).update(render_stats_header_period(self._stats))
+        self.query_one("#stats-period", Static).update(
+            render_stats_header_period(self._stats, short=self.size.width < NARROW_WIDTH)
+        )
         body = self.query_one("#stats-body", Static)
-        width = body.content_size.width or max(44, self.size.width - 12)
+        width = body.content_size.width or max(24, self.size.width - 12)
         body.update(render_stats_view(self._stats, width=width, include_header=False))
         hint = "← → year   ·   ↑↓ scroll   ·   Esc close" if len(self._stats.available_years) > 1 else "↑↓ scroll   ·   Esc close"
         self.query_one("#stats-footer", Static).update(hint)

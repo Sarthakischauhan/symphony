@@ -39,6 +39,7 @@ LOGO = (
     " ███████║   ██║   ██║ ╚═╝ ██║██║     ██║  ██║╚██████╔╝██║ ╚████║   ██║   ",
     " ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ",
 )
+COMPACT_LOGO = " S Y M P H O N Y"
 RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
@@ -189,7 +190,7 @@ class Welcome(Static):
             if used <= height:
                 break
         else:
-            return Group(*self._logo(), *self._context_lines(width))
+            return Group(*self._logo(width), *self._context_lines(width))
         blocks: list[RenderableType] = [Text(""), card]
         if used + 2 <= height:
             blocks += [Text(""), self._tip_line()]
@@ -201,7 +202,7 @@ class Welcome(Static):
         inner = width - 6
         side_by_side = recent_rows > 0 and inner - art_width - 3 >= RECENT_MIN_WIDTH
 
-        identity: list[RenderableType] = list(self._logo())
+        identity: list[RenderableType] = list(self._logo(inner))
         tagline = Text("coding agent", style=c["subtext"])
         if self.facts.version:
             tagline.append(f" · v{self.facts.version}", style=c["muted"])
@@ -223,7 +224,9 @@ class Welcome(Static):
             body = Group(*identity, *([Text(""), *recent] if recent else []))
         return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, 2), width=width)
 
-    def _logo(self) -> list[Text]:
+    def _logo(self, width: int) -> list[Text]:
+        if self.art == list(LOGO) and max(cell_len(line) for line in self.art) > width:
+            return gradient([COMPACT_LOGO])
         return gradient(self.art)
 
     def _recent(self, count: int) -> list[RenderableType]:

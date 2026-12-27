@@ -32,6 +32,7 @@ from coding_agent.tui.composer import (
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
 from coding_agent.tui.screens.threads import ThreadOption
@@ -154,6 +155,7 @@ class CodingAgentApp(
 ):
 
     CSS = APP_CSS
+    HORIZONTAL_BREAKPOINTS = BREAKPOINTS
     ALLOW_SELECT = True
 
     BINDINGS = [
@@ -310,6 +312,9 @@ class CodingAgentApp(
     def on_mount(self) -> None:
         self.console.push_theme(SYMPHONY_RICH_THEME, inherit=True)
         self._restore_selected_theme()
+        self.stylesheet.add_source(NARROW_CSS, read_from=(__file__, "narrow"))
+        self.stylesheet.reparse()
+        self.stylesheet.update(self.screen)
         topbar = self.query_one("#topbar", TopBar)
         topbar.set_context(self.workspace, self.model_id or os.getenv("OPENAI_MODEL", ""))
         self._update_composer_hint()
