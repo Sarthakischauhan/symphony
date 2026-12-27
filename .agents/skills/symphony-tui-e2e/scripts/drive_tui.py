@@ -164,7 +164,7 @@ RECAPS = (
 def child_recap(workspace: Path, log: Path) -> None:
     import asyncio
 
-    from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+    from coding_agent.addons import recap
     from coding_agent.agent import CodingAgent
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -193,7 +193,7 @@ def child_recap(workspace: Path, log: Path) -> None:
                 output.write(json.dumps(record) + "\n")
 
         async def stream(self, model_id, messages, tools=None, **kwargs):
-            if messages[0].content == RECAP_SYSTEM_PROMPT:
+            if messages[0].content == recap.RECAP_SYSTEM_PROMPT:
                 assert not tools and not self.active_recap
                 self.active_recap = True
                 turn = self.turn
@@ -232,6 +232,7 @@ def child_recap(workspace: Path, log: Path) -> None:
 
     tui_app.build_agent = agent_module.build_agent = build_agent
     tui_app.has_configured_provider = lambda: True
+    recap.RECAP_IDLE_SECONDS = 1.0
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
 
@@ -239,8 +240,8 @@ def child_usage(workspace: Path, log: Path) -> None:
     from datetime import datetime, timedelta, timezone
 
     import httpx
-    from coding_agent.tui import modals
     from coding_agent.tui.app import CodingAgentApp
+    from coding_agent.tui.screens import modals
     from core_ai.oauth.types import OAuthToken
 
     from core_ai import quota
@@ -549,6 +550,24 @@ def _build_env(root: Path) -> dict[str, str]:
     return env
 
 
+def _claim_terminal() -> None:
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def _spawn_child(
+    scenario: str, root: Path, workspace: Path, log: Path, *, cols: int, rows: int
+) -> tuple[subprocess.Popen[bytes], int]:
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--child", scenario, str(workspace), str(log)],
+        stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
+        preexec_fn=_claim_terminal,
+    )
+    os.close(slave)
+    return proc, master
+
+
 def _terminate_child(proc: subprocess.Popen[bytes], master: int) -> None:
     if proc.poll() is None:
         try:
@@ -572,13 +591,7 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "models.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "subagent", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("subagent", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -609,7 +622,7 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
                 if state == "startup" and "Ask Symphony" in text and now - start > 1:
                     os.write(master, PROMPT.encode() + b"\r")
                     state, last_action = "running", now
-                elif state == "running" and "Subagent Auth completed" in text and "all done" in text:
+                elif state == "running" and "Subagent Auth" in text and "all done" in text:
                     if now - last_action > 1:
                         os.write(master, b"\x07")
                         state, last_action = "inspector", now
@@ -661,13 +674,7 @@ def _run_recap(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "recap", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("recap", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -745,13 +752,7 @@ def _run_steer(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "steer", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("steer", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -837,13 +838,7 @@ def _run_usage(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "usage", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("usage", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -924,13 +919,7 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "wake", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("wake", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -959,7 +948,7 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
                     captures.append(text)
                     last_frame = now
                 for marker in ("all done", "exited 0 · continuing automatically",
-                               "Background work finished · continuing", "build-ok"):
+                               "Background · finished · continuing", "build-ok"):
                     if marker in text:
                         seen.add(marker)
                 if state == "startup" and "Ask Symphony" in text and now - start > 1:
@@ -980,7 +969,7 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
             assert len(requests) == 3, requests
             assert requests[0]["inbox"] is None and requests[1]["inbox"] is None
             assert "build-ok" in requests[2]["inbox"] and "exit=0" in requests[2]["inbox"]
-            assert {"all done", "exited 0 · continuing automatically", "Background work finished · continuing"} <= seen
+            assert {"all done", "exited 0 · continuing automatically", "Background · finished · continuing"} <= seen
             (output / "wake.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
             video = encode_mp4(frames, output / "wake.mp4")
             artifact, version = publish_html_player(
@@ -1028,13 +1017,7 @@ def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> in
             "github": {"command": "github-mcp-server-not-installed", "args": ["stdio"]},
         }}}), encoding="utf-8")
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "mcp", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("mcp", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -1144,13 +1127,7 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "events.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "dynamic-models", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("dynamic-models", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
