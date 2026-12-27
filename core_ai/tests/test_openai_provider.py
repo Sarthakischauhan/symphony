@@ -614,3 +614,80 @@ def test_registry_falls_back_from_anthropic_to_openai_image_gen() -> None:
     payload, media_type = asyncio.run(run())
     assert media_type == "image/png"
     assert payload == __import__("base64").b64decode(png)
+
+
+_OPTIONAL_TOOL = {
+    "name": "report",
+    "description": "Report a finding",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "test": {"type": "string"},
+        },
+        "required": ["title"],
+    },
+}
+
+
+def _capture_tools_payload(model: str, tools: list[dict]) -> tuple[str, dict]:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["payload"] = json.loads(request.content)
+        if request.url.path.endswith("/chat/completions"):
+            body = "\n\n".join(
+                (
+                    'data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}',
+                    "data: [DONE]",
+                )
+            )
+        else:
+            body = "\n\n".join(
+                (
+                    'data: {"type":"response.output_text.delta","content_index":0,"delta":"ok"}',
+                    "data: [DONE]",
+                )
+            )
+        return httpx.Response(200, text=body)
+
+    async def collect() -> None:
+        provider = OpenAIProvider(api_key="test", transport=httpx.MockTransport(handler))
+        async for _event in provider.stream(
+            model,
+            [Message(role="user", content="Report it")],
+            tools=tools,
+        ):
+            pass
+
+    asyncio.run(collect())
+    path = captured["path"]
+    payload = captured["payload"]
+    assert isinstance(path, str)
+    assert isinstance(payload, dict)
+    return path, payload
+
+
+def test_responses_tools_default_strict_false() -> None:
+    path, payload = _capture_tools_payload("gpt-5.6-luna", [_OPTIONAL_TOOL])
+    assert path == "/v1/responses"
+    assert payload["tools"][0]["strict"] is False
+    assert payload["tools"][0]["parameters"]["required"] == ["title"]
+
+
+def test_responses_tools_preserve_explicit_strict_true() -> None:
+    path, payload = _capture_tools_payload(
+        "gpt-5.6-luna",
+        [{**_OPTIONAL_TOOL, "strict": True}],
+    )
+    assert path == "/v1/responses"
+    assert payload["tools"][0]["strict"] is True
+
+
+def test_chat_completions_tools_do_not_inject_strict() -> None:
+    path, payload = _capture_tools_payload("o3", [_OPTIONAL_TOOL])
+    assert path == "/v1/chat/completions"
+    assert payload["tools"] == [{"type": "function", "function": _OPTIONAL_TOOL}]
+    assert "strict" not in payload["tools"][0]
+    assert "strict" not in payload["tools"][0]["function"]

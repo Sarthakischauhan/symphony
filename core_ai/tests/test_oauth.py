@@ -475,3 +475,50 @@ def test_codex_refuses_without_account_header() -> None:
 
     with pytest.raises(RuntimeError, match="ChatGPT-Account-Id"):
         asyncio.run(collect())
+
+
+def test_codex_responses_tools_default_strict_false() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["payload"] = json.loads(request.content)
+        body = "\n\n".join(
+            (
+                'data: {"type":"response.output_text.delta","content_index":0,"delta":"Hi"}',
+                "data: [DONE]",
+            )
+        )
+        return httpx.Response(200, text=body)
+
+    async def collect() -> None:
+        provider = OpenAIProvider(
+            api_key="tok",
+            base_url=CODEX_BASE_URL,
+            extra_headers={"ChatGPT-Account-Id": "acct", "originator": "symphony"},
+            transport=httpx.MockTransport(handler),
+        )
+        async for _event in provider.stream(
+            "gpt-5.6-luna",
+            [Message(role="user", content="Report it")],
+            tools=[
+                {
+                    "name": "report",
+                    "description": "Report a finding",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "test": {"type": "string"},
+                        },
+                        "required": ["title"],
+                    },
+                }
+            ],
+        ):
+            pass
+
+    asyncio.run(collect())
+    payload = captured["payload"]
+    assert isinstance(payload, dict)
+    assert payload["tools"][0]["strict"] is False
+    assert payload["tools"][0]["parameters"]["required"] == ["title"]
