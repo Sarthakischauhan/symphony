@@ -59,6 +59,7 @@ def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Pa
     assert policy.evaluate(config, "bash", {"command": "git branch -a"}).action == "allow"
     assert policy.evaluate(config, "bash", {"command": "git tag -l"}).action == "allow"
     assert policy.evaluate(config, "bash", {"command": "date -u"}).action == "allow"
+    assert policy.evaluate(config, "bash", {"command": "go test -v -race ./..."}).action == "allow"
 
     for mutating in (
         "git branch new-branch",
@@ -80,6 +81,7 @@ def test_default_safe_bash_rules_allow_read_only_and_stop_mutations(tmp_path: Pa
         "ruff check --fix .",
         "date -s '2026-01-01'",
         "go test -exec id ./...",
+        "go test -toolexec id ./...",
         "go test -c ./...",
         "go test -o /tmp/test.bin ./...",
         "head -n 5 < /etc/passwd",
