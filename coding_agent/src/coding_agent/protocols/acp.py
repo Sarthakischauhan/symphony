@@ -41,7 +41,8 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
 
 TOOL_KINDS = {"read_file": "read", "read_thread": "read", "write_file": "edit", "patch": "edit", "bash": "execute", "search": "search",
               "web_search": "fetch", "spawn_agent": "think"}
-OPTION_KINDS = {"allow once": "allow_once", "allow": "allow_once", "always allow": "allow_always",
+OPTION_KINDS = {"allow once": "allow_once", "allow": "allow_once", "allow for session": "allow_always",
+                "always allow": "allow_always",
                 "deny": "reject_once", "decline": "reject_once"}
 STOP_FOR_LIMIT = {"max_turns": "max_turn_requests", "max_tokens": "max_tokens"}
 
