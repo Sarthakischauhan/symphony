@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Approval rules now apply to parsed bash commands instead of the raw text. In ask mode, comments, quoted flags and similar shell syntax could run a command without a prompt. A line now runs unprompted only when every command in it is allowed and each flag is on a read-only list.
+- **Breaking:** test runners such as `pytest`, `npm test` and `uv run …` ask in ask mode, because they run code the agent can write. Set `approvals.allow_test_runners` to `true` to skip the prompt.
+- **Breaking:** an approval rule with an invalid regular expression or an unknown tool name is now a configuration error. It was silently ignored. Use `addon:<tool>:*` for tools from an addon.
+- `approvals.deny` rules now cover tools such as `spawn_agent`, `search` and `codemode`, and match commands inside subshells, substitutions, `bash -c` and wrappers such as `env` and `sudo`.
+- Changing files in `.git/` or a git config file asks first in ask mode, because git runs commands configured there.
 - Session cost no longer charges thinking twice on OpenAI models. `completion_tokens` now means all billed output on every provider, with `reasoning_tokens` a part of it. Gemini and Grok can report thinking separately, so their output counts now include it. Costs already saved with a session do not change.
 
 ## 0.0.19

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Final, Literal, Union
+from typing import Any, Final, Literal, Self, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from coding_agent.config.paths import (
     DEFAULT_THEME,
@@ -16,7 +16,7 @@ from coding_agent.config.paths import (
     user_theme_path,
 )
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT
-from coding_agent.policy.rules import PolicyRule
+from coding_agent.policy.rules import PolicyRule, parse_rule_string
 from core_harness import HarnessConfig
 
 SettingsSource = Union["CodingAgentConfig", str, Path]
@@ -41,6 +41,13 @@ class ApprovalConfig(BaseModel):
     deny: list[str] = Field(default_factory=list)
     rules: list[PolicyRule] = Field(default_factory=list)
     use_default_rules: bool = True
+    allow_test_runners: bool = False
+
+    @model_validator(mode="after")
+    def _rule_strings_are_valid(self) -> Self:
+        for pattern in (*self.allow, *self.ask, *self.deny):
+            parse_rule_string(pattern, "ask")
+        return self
 
 
 class BashConfig(BaseModel):
