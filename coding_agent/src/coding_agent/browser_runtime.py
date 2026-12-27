@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from coding_agent.browser_setup import load_driver, runtime_dir
+
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Route, WebSocketRoute
 
@@ -52,6 +54,10 @@ def allowed_url(url: str, origin: str) -> bool:
 
 def install_headless_shell(abort: threading.Event) -> None:
     command = [sys.executable, "-m", "playwright", "install", "chromium", "--only-shell"]
+    if sys.__dict__.get("frozen", False) or str(runtime_dir()) in sys.path:
+        from playwright._impl._driver import compute_driver_executable
+
+        command = [*compute_driver_executable(), "install", "chromium", "--only-shell"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                           start_new_session=True) as process:
         deadline = time.monotonic() + 240
@@ -87,6 +93,7 @@ class BrowserRuntime:
         self.install_abort = threading.Event()
 
     def start(self) -> Browser:
+        load_driver()
         from playwright.sync_api import Error, sync_playwright
 
         if self.browser is not None and self.browser.is_connected():
