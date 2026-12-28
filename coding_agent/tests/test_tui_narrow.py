@@ -76,9 +76,12 @@ def test_menu_restacks_when_the_terminal_is_resized(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("width", [38, 40, 45])
-def test_narrow_welcome_shortens_the_block_logo_to_sym(tmp_path: Path, width: int) -> None:
+def test_narrow_welcome_shortens_the_block_logo_to_sym(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, width: int
+) -> None:
     async def scenario() -> None:
         app = CodingAgentApp(workspace=tmp_path, enable_learning=False)
+        monkeypatch.setattr(app, "_start_agent", lambda: None)
         async with app.run_test(size=(width, 36)):
             welcome = app.query_one(Welcome)
             screen = "\n".join(_lines(welcome.render(), welcome.size.width))

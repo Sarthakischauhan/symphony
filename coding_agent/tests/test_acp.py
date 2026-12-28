@@ -52,15 +52,15 @@ def test_subagent_events_are_not_narrated() -> None:
 def test_approval_question_round_trips_through_permission_options() -> None:
     asked = {
         "request_id": "q-1", "question": "Allow bash command once?", "kind": "approval",
-        "choices": ["Allow once", "Always allow", "Deny"], "tool_call_id": "c1",
+        "choices": ["Allow once", "Allow for session", "Always allow", "Deny"], "tool_call_id": "c1",
     }
     request = permission_request("s-1", asked)
     assert request["sessionId"] == "s-1"
     assert request["toolCall"] == {"toolCallId": "c1", "title": "Allow bash command once?"}
     assert [(o["optionId"], o["kind"]) for o in request["options"]] == [
-        ("0", "allow_once"), ("1", "allow_always"), ("2", "reject_once"),
+        ("0", "allow_once"), ("1", "allow_always"), ("2", "allow_always"), ("3", "reject_once"),
     ]
-    assert permission_answer({"outcome": "selected", "optionId": "1"}, asked) == "Always allow"
+    assert permission_answer({"outcome": "selected", "optionId": "1"}, asked) == "Allow for session"
     assert permission_answer({"outcome": "cancelled"}, asked) == "Deny"
     assert permission_answer({"outcome": "selected", "optionId": "9"}, asked) == "Deny"
     assert permission_answer(None, {"kind": "question", "default": "blue"}) == "blue"

@@ -1,10 +1,10 @@
 """Product approval control plane, independent of the TUI.
 
 The harness calls ``Addon.before_tool`` before running a tool. In auto mode
-(``mode == "always_allow"``), tools run immediately without prompts or blocks.
-In non-auto mode (``mode == "ask"``), the small regex/glob policy engine
-evaluates each tool call (and each shell segment for ``bash``) into ``allow``,
-``ask``, or ``deny``. Unattended runs never prompt and emit ``auto_decision``
+(``mode == "always_allow"``), everything that no deny rule matches runs without
+a prompt. In ask mode (``mode == "ask"``), ``coding_agent.policy`` evaluates each
+tool call, and each parsed command for ``bash``, into ``allow``, ``ask``, or
+``deny``. Unattended runs never prompt and emit ``auto_decision``
 events instead. Child agents never prompt either, but deny rules always apply
 to them.
 """

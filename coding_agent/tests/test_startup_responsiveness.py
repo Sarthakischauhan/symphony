@@ -48,6 +48,7 @@ def test_history_filters_before_hydration_and_preserves_collected(tmp_path: Path
     assert len(asyncio.run(store.load_events(session_id="demo"))) == 2
 
 
+@pytest.mark.during_startup
 @pytest.mark.parametrize("case", ["send", "edit", "blur", "modal", "failure"])
 def test_startup_submits_only_unchanged_draft_once(tmp_path, monkeypatch, case):
     from coding_agent.agent import CodingAgent

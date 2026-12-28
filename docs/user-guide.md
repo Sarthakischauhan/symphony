@@ -265,7 +265,7 @@ The TUI refreshes model metadata from the public [models.dev catalog](https://mo
 
 ### Settings file
 
-Coding-agent settings are stored in the user-wide `~/.symphony/config.json` file, or in the directory selected by `SYMPHONY_HOME`. The same settings apply across projects; workspace paths do not select a separate config file. First launch creates the file with defaults. You can edit it directly, but keep valid JSON and use the documented schema.
+Coding-agent settings are stored in the user-wide `~/.symphony/config.json` file, or in the directory selected by `SYMPHONY_HOME`. The same settings apply across projects; workspace paths do not select a separate config file. First launch creates the file with defaults. You can edit it directly, but keep valid JSON. The [settings reference](reference.md#settings) lists every key.
 
 Configuration is loaded and maintained as a complete settings file. The TUI creates `~/.symphony/config.json` with defaults on first launch; edit that file to customize settings. For example, to require a prompt before bash commands:
 
@@ -434,10 +434,12 @@ The list holds the threads of the interface you are in: the terminal and the web
 | `mcp` | List, describe and call tools on your [MCP servers](#mcp-servers) (only when one is configured) |
 | `bash` | Run a shell command |
 | `browser` | Inspect and test a local web app (bundled build-verify plugin) |
+| `generate_image` | Generate an image file with your OpenAI or Gemini credentials |
 | `create_artifact` | Present a workspace file or refresh its preview |
 | `ask_user` | Request human input when the interface supports it |
 | `read_thread` | Read a thread you [linked](#link-another-thread) with `#` |
-| `spawn_agent` | Delegate a bounded task to a child agent |
+| `spawn_agent`, `message_agent` | Delegate a bounded task to a child agent, and send it follow-ups |
+| `memory`, `memory_search`, `memory_get` | Save, find and read [memory](#learning-and-memory) when it is enabled |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
 

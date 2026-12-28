@@ -29,7 +29,9 @@ ROWS = 300
 
 def _app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodingAgentApp:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    return CodingAgentApp(workspace=tmp_path)
+    app = CodingAgentApp(workspace=tmp_path)
+    monkeypatch.setattr(app, "_start_agent", lambda: None)
+    return app
 
 
 def _history(count: int) -> list[Widget]:

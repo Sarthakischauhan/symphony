@@ -72,6 +72,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - suite: workspace
+            paths: tests
           - suite: core-ai
             paths: core_ai/tests
           - suite: core-harness

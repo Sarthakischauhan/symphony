@@ -14,10 +14,14 @@ from coding_agent import CodingAgent
 from core_harness import parse_envelope
 
 PROMPT = "build it"
+RUN_ENDED = "run-ended"
 
 
 def _agent(app: CodingAgentApp, workspace: Path, on_close: str) -> tuple[CodingAgent, ScriptedRegistry]:
-    command = {"command": "sleep 0.3; echo built-ok", "background": True}
+    command = {
+        "command": f"until [ -e {RUN_ENDED} ]; do sleep 0.02; done; echo built-ok",
+        "background": True,
+    }
     if on_close:
         command["on_close"] = on_close
     registry = ScriptedRegistry({PROMPT: [[("bash", command)]]})
@@ -50,6 +54,11 @@ async def _submit(app: CodingAgentApp, pilot) -> None:
     await pilot.press("enter")
 
 
+async def _finish_job_after_run(app: CodingAgentApp, pilot, registry: ScriptedRegistry, workspace: Path) -> None:
+    await _wait_for(pilot, lambda: len(registry.calls) == 2 and not app._busy)
+    (workspace / RUN_ENDED).touch()
+
+
 def _notices(app: CodingAgentApp) -> list[str]:
     return [notice.message_text for notice in app.query(Notice)]
 
@@ -66,6 +75,7 @@ def test_waking_job_continues_the_idle_session_in_the_tui(monkeypatch, tmp_path:
             app.session_id = agent.session_id
             agent.harness.inbox.serve(app)
             await _submit(app, pilot)
+            await _finish_job_after_run(app, pilot, registry, tmp_path)
             await _wait_for(pilot, lambda: len(registry.calls) == 3 and not app._busy)
             await pilot.pause(0.2)
             assert len(registry.calls) == 3
@@ -93,6 +103,7 @@ def test_notify_job_waits_for_the_next_message_in_the_tui(monkeypatch, tmp_path:
             app.session_id = agent.session_id
             agent.harness.inbox.serve(app)
             await _submit(app, pilot)
+            await _finish_job_after_run(app, pilot, registry, tmp_path)
             await _wait_for(pilot, lambda: any("delivered with the next turn" in text for text in _notices(app)))
             await pilot.pause(0.2)
             assert len(registry.calls) == 2 and not app._busy

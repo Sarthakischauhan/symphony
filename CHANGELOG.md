@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The reference guide has a [settings](docs/reference.md#settings) section with every configuration key and its default.
+- ACP editors now receive **Allow for session** as a remembered choice (`allow_always`). It was sent as a one-time approval.
 - Approval rules now apply to parsed bash commands instead of the raw text. In ask mode, comments, quoted flags and similar shell syntax could run a command without a prompt. A line now runs unprompted only when every command in it is allowed and each flag is on a read-only list.
 - **Breaking:** test runners such as `pytest`, `npm test` and `uv run …` ask in ask mode, because they run code the agent can write. Set `approvals.allow_test_runners` to `true` to skip the prompt.
 - **Breaking:** an approval rule with an invalid regular expression or an unknown tool name is now a configuration error. It was silently ignored. Use `addon:<tool>:*` for tools from an addon.
@@ -438,7 +440,7 @@ by `symphony web --update`, once.
   xAI transcription and streams the coding agent's own text through a separate
   TTS websocket. Voice turns are explicitly scoped; typed turns and subagents
   stay silent. Added cancellation/startup/playback regressions and a
-  [voice call/protocol diagram](docs/developer-guide/voice-mode.md).
+  voice call/protocol diagram.
 
 - Replaced legacy Markdown memory and idle reflection with durable per-turn
   capture jobs, candidate observation inboxes, deduplicated workspace/global

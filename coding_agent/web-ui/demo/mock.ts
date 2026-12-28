@@ -200,7 +200,7 @@ async function play(id: string, prompt: string) {
   emit(id, "tool_execution_completed", { tool_call_id: "t2", tool_name: "patch", status: "success", result: "Patched src/client.ts at line 2 (1 replacement)", duration_ms: 14, summary: { lines: null, matches: null, added: 1, removed: 1, start_line: 2 } });
   emit(id, "usage", { prompt_tokens: 4200, completion_tokens: 310, cumulative_tokens: 4510 });
   emit(id, "context", { tokens_used: 4200, context_limit: 200000 });
-  emit(id, "question_asked", { request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Deny", "Always allow", "Allow once"], default: "Allow once" });
+  emit(id, "question_asked", { request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Allow once", "Allow for session", "Always allow", "Deny"], default: "Allow once" });
   await new Promise<void>((resolve) => (waiting = resolve));
   emit(id, "tool_execution_started", { tool_call_id: "w1", tool_name: "write_file", arguments: { path: "src/retry.ts", content: "export async function withRetry<T>(fn: () => Promise<T>, { attempts = 3 } = {}) {\n  for (let i = 1; ; i++) {\n    try { return await fn(); } catch (e) { if (i >= attempts) throw e; }\n  }\n}\n" }, started_at: startedAt() });
   await step(300);
