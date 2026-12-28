@@ -78,3 +78,21 @@ def test_children_do_not_get_the_output_tool() -> None:
 
     assert "final_output" not in child.tools
 
+
+def test_a_final_output_that_keeps_failing_is_not_retried_forever() -> None:
+    class Invalid:
+        turns = 0
+
+        async def stream(self, model_id, messages, tools):
+            self.turns += 1
+            yield StreamEvent(type="toolcall_start", tool_call_id=str(self.turns), tool_name="final_output")
+            yield StreamEvent(type="toolcall_delta", delta='{"result": 5}')
+            yield StreamEvent(type="done")
+
+    registry = Invalid()
+    harness = CoreHarness(registry=registry, model_id="fake:m", system_prompt="s",
+                          config=HarnessConfig(max_turns=8), output_type=str)
+
+    with pytest.raises(OutputNotProduced):
+        asyncio.run(harness.run("go"))
+    assert registry.turns == 3
