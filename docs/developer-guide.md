@@ -268,6 +268,10 @@ Browser verification is a product-level plugin, not a separate agent or harness.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
+### Sessions
+
+Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session. Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
+
 ### Structured output
 
 ```python

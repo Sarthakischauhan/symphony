@@ -45,7 +45,7 @@ from core_harness.output import (
     OutputNotProduced,
     OutputTool,
 )
-from core_harness.persistence import Checkpoint, NullPersistence
+from core_harness.persistence import Checkpoint, MemoryPersistence
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.state import HarnessState
 from core_harness.tool_runner import run_tools
@@ -102,7 +102,7 @@ class CoreHarness:
         self.model_settings = model_settings
         self.system_prompt = system_prompt
         self.sink = sink or EventSink()
-        self.persistence = NullPersistence()
+        self.persistence = MemoryPersistence()
         self.session_id = session_id
         self._anonymous_session_id = str(uuid.uuid4())
         self.limits = RunLimits(max_turns=config.max_turns, max_tool_calls=config.max_tool_calls,
@@ -251,6 +251,16 @@ class CoreHarness:
         finally:
             self._run_task = None
             await self.inbox.end_run(session, status)
+
+    async def fork_session(self, session_id: Optional[str] = None) -> str:
+        """Copy a session's conversation into a new session and return its id."""
+        source = session_id or self.current_session_id
+        messages = await self.persistence.load_conversation(session_id=source)
+        if not messages:
+            raise ValueError(f"no conversation to fork for session {source!r}")
+        forked = str(uuid.uuid4())
+        await self.persistence.save_conversation(session_id=forked, messages=messages)
+        return forked
 
     async def _initial_messages(self, session_id: str, user_input: Optional[Content],
                                 conversation: Optional[List[Message]], opening: Optional[InboxItem]) -> List[Message]:
