@@ -270,7 +270,7 @@ The browser only starts on demand and the default Playwright launch keeps Chromi
 
 ### Sessions
 
-Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session. Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
+Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
 
 ### MCP servers
 

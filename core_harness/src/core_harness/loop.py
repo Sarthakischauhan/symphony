@@ -313,6 +313,8 @@ class CoreHarness:
     async def fork_session(self, session_id: Optional[str] = None) -> str:
         """Copy a session's conversation into a new session and return its id."""
         source = session_id or self.current_session_id
+        if self.running and source == self.current_session_id:
+            raise RuntimeError(f"cannot fork session {source!r} while it is running")
         messages = await self.persistence.load_conversation(session_id=source)
         if not messages:
             raise ValueError(f"no conversation to fork for session {source!r}")

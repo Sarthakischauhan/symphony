@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from core_ai.types import Message, StreamEvent
 
 from core_harness import CoreHarness, HarnessConfig, NullPersistence, PersistenceAddon
@@ -56,3 +57,34 @@ def test_an_explicit_conversation_wins_and_storage_can_be_turned_off() -> None:
 
     assert registry.requests[1] == ["s", "two"]
     assert registry.requests[3] == ["s", "given", "four"]
+
+
+def test_the_running_session_cannot_be_forked() -> None:
+    class Gated:
+        def __init__(self) -> None:
+            self.started, self.release = asyncio.Event(), asyncio.Event()
+            self.release.set()
+
+        async def stream(self, model_id, messages, tools):
+            self.started.set()
+            await self.release.wait()
+            yield StreamEvent(type="text_delta", delta="ok")
+            yield StreamEvent(type="done")
+
+    async def run():
+        registry = Gated()
+        harness = CoreHarness(registry=registry, model_id="fake:m", system_prompt="s", config=HarnessConfig())
+        await harness.run("first", session_id="a")
+        await harness.run("other", session_id="b")
+        registry.started.clear()
+        registry.release.clear()
+        active = asyncio.create_task(harness.run("second", session_id="a"))
+        await registry.started.wait()
+        with pytest.raises(RuntimeError, match="while it is running"):
+            await harness.fork_session("a")
+        assert await harness.fork_session("b")
+        registry.release.set()
+        await active
+        assert await harness.fork_session("a")
+
+    asyncio.run(run())
