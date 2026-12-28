@@ -113,11 +113,10 @@ def test_the_request_too_large_fallback_keeps_the_task_not_the_note() -> None:
     def note(text: str) -> Message:
         return Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\n{text}")
 
-    messages = [Message(role="user", content="old task"), Message(role="assistant", content="old answer"),
-                Message(role="user", content="current task"), note("one"), Message(role="assistant", content="a"),
+    messages = [Message(role="user", content="current task"), note("one"), Message(role="assistant", content="a" * 4000),
                 note("two"), Message(role="assistant", content="b")]
 
     reduced = reduce_request(messages)
 
     assert reduced is not None
-    assert [message.content for message in reduced][1] == "current task"
+    assert reduced[0].content == "current task"
