@@ -6,7 +6,7 @@ import httpx
 import pytest
 from core_ai.types import StreamEvent
 
-from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded, Tool
+from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded, SubagentAddon, Tool
 
 _PRICED = "anthropic:claude-sonnet-4-6"
 
@@ -77,3 +77,35 @@ def test_the_failed_attempts_usage_is_not_carried_into_the_fallback() -> None:
     result = asyncio.run(_harness(FailsAfterUsage(), fallback_model_id="openai:backup").run("go"))
 
     assert result.usage.total_tokens == 1001 and result.usage.cost_usd == 0
+
+
+class Delegating:
+    """The parent spawns one child; only the child's turns cost anything."""
+
+    def __init__(self) -> None:
+        self.child_turns = 0
+
+    async def stream(self, model_id, messages, tools):
+        if messages[0].content == "s" and messages[-1].role == "user":
+            yield StreamEvent(type="toolcall_start", tool_call_id="spawn", tool_name="spawn_agent")
+            yield StreamEvent(type="toolcall_arguments", tool_call_id="spawn", delta='{"prompt": "work"}')
+        elif messages[0].content != "s":
+            self.child_turns += 1
+            yield StreamEvent(type="toolcall_start", tool_call_id=f"c{self.child_turns}", tool_name="ping")
+            yield StreamEvent(type="usage", prompt_tokens=1_000_000, completion_tokens=1, total_tokens=1_000_001)
+        else:
+            yield StreamEvent(type="text_delta", delta="done")
+        yield StreamEvent(type="done")
+
+
+@pytest.mark.parametrize("limit", [{"max_cost_usd": 1.0}, {"max_tokens": 500_000}])
+def test_a_subagents_spend_counts_against_the_parents_limit(limit) -> None:
+    registry = Delegating()
+    harness = CoreHarness(registry=registry, model_id=_PRICED, system_prompt="s",
+                          config=HarnessConfig(context_compact_ratio=None, **limit),
+                          tools=[Tool(lambda: "pong", name="ping")], addons=[SubagentAddon()])
+
+    with pytest.raises(HarnessLimitExceeded) as caught:
+        asyncio.run(harness.run("go"))
+
+    assert caught.value.limit == next(iter(limit)) and registry.child_turns == 1

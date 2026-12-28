@@ -109,7 +109,10 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
                                         tool_call=call, emit=h.emit, sink=h.sink)
         error_type = "PermissionError"
     if not problem and tool.needs_approval(call.arguments):
-        problem, error_type = denial(run.decisions.get(call.id)), "PermissionError"
+        decision = run.decisions.get(call.id)
+        if decision is None and h.approver is not None:
+            decision = await h.approver(call)
+        problem, error_type = denial(decision), "PermissionError"
     if problem:
         result = ToolResult(status="error", content=str(problem), error_type=error_type)
         await _report_tool(run, call, result)

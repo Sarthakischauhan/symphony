@@ -97,7 +97,7 @@ class SubagentAddon(Addon):
         tools = [tool for name, tool in parent.tools.items()
                  if name not in self.exclude_tools and tool is not parent.output
                  and (allowed is None or name in allowed)]
-        return CoreHarness(
+        child = CoreHarness(
             registry=parent.registry,
             model_id=config.model_id or parent.model_id,
             system_prompt=config.system_prompt or parent.config.subagent_system_prompt,
@@ -116,6 +116,8 @@ class SubagentAddon(Addon):
             parent_id=identity.parent_id,
             spawn_depth=identity.spawn_depth,
         )
+        child.budget_parent = parent
+        return child
 
     async def spawn(self, parent: "CoreHarness", prompt: Content, *, label: str = "",
                     config: Optional[ChildConfig] = None, background: bool = False) -> HarnessResult:

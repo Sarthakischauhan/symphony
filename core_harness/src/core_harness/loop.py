@@ -119,7 +119,8 @@ class CoreHarness:
                  parent_id: Optional[str] = None, spawn_depth: int = 0,
                  model_settings: Optional[ModelSettings] = None, output_type: Any = None,
                  mcp_servers: Optional[Mapping[str, Any]] = None,
-                 mcp_state_dir: Union[str, Path, None] = None) -> None:
+                 mcp_state_dir: Union[str, Path, None] = None,
+                 approver: Optional[Callable[[ToolCall], Awaitable[Decision]]] = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
@@ -139,6 +140,9 @@ class CoreHarness:
         self.agent_id = agent_id or str(uuid.uuid4())
         self.parent_id = parent_id
         self.spawn_depth = spawn_depth
+        self.budget_parent: Optional[CoreHarness] = None
+        self.approver = approver
+        self.spent = UsageTotals()
         self.max_spawn_depth = config.max_spawn_depth
         self.state = HarnessState(context_limits=config.context_limits,
                                   context_warn_threshold=config.context_warn_threshold,
@@ -504,6 +508,7 @@ class _Run:
         started_at = await self._load(user_input, conversation, opening)
         if self.h.output is not None:
             self.h.output.clear()
+        self.h.spent = UsageTotals()
         try:
             await self._begin_run(user_input, opening, started_at)
             return await self._run_turns()
@@ -621,8 +626,18 @@ class _Run:
                              context_limit=self.context_limit, context_left=self.context_left, stop_reason="limit")
 
     def check_budget(self) -> None:
-        self.check_limit("max_tokens", self.usage.total_tokens)
-        self.check_limit("max_cost_usd", self.usage.cost_usd)
+        """Check this run's budget and that of every run that spawned it."""
+        owner: Optional[CoreHarness] = self.h
+        while owner is not None:
+            self.check_limit("max_tokens", owner.spent.total_tokens, owner.limits)
+            self.check_limit("max_cost_usd", owner.spent.cost_usd, owner.limits)
+            owner = owner.budget_parent
+
+    def charge(self, usage: UsageTotals) -> None:
+        owner: Optional[CoreHarness] = self.h
+        while owner is not None:
+            owner.spent.add(usage)
+            owner = owner.budget_parent
 
     async def pause(self, text: str) -> HarnessResult:
         """Stop with no call of this turn run, so ``resume`` can run them all."""
@@ -736,8 +751,8 @@ class _Run:
                 "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
                 "source_id": item.source_id, "wake": item.wake, "payload": dict(item.payload), "injected_at": time.time()})
 
-    def check_limit(self, name: str, value: float) -> None:
-        limits = self.h.limits
+    def check_limit(self, name: str, value: float, limits: Optional[RunLimits] = None) -> None:
+        limits = limits or self.h.limits
         maximum_by_name: dict[str, float | int | None] = {
             "max_turns": limits.max_turns,
             "max_tool_calls": limits.max_tool_calls,
@@ -770,6 +785,7 @@ class _Run:
         request = list(self.messages)
         await h.notify_addons("before_model", turn=self.turn, messages=request)
         streamed, request = await self.stream(request, estimate, turn_started)
+        self.charge(streamed.attempt_usage)
         self.stop_reason = streamed.interruption or "completed"
         sizes = message_size_breakdown(request)
         estimate = sum(item["tokens"] for item in sizes)
@@ -784,7 +800,8 @@ class _Run:
                                              "tokens_used": budget, "context_left": self.context_left,
                                              "threshold": h.state.context_warn_threshold})
         calls = build_tool_calls(streamed.pending_calls)
-        gated = [call for call in calls if h.spawn_depth == 0 and self.needs_approval(call)]
+        pauses = h.spawn_depth == 0 and h.approver is None
+        gated = [call for call in calls if pauses and self.needs_approval(call)]
         for call in gated:
             call.metadata[APPROVAL_OF] = fingerprint(h.tools[call.name])
         h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
@@ -925,8 +942,10 @@ class _Run:
         arguments = "".join(pending.arguments_json for pending in streamed.pending_calls.values())
         completion = estimate_completion_tokens(streamed.assistant_text, tool_arguments_json=arguments)
         cost = turn_cost(str(self.model_id or ""), input_tokens=prompt, output_tokens=completion)
-        self.usage.add(UsageTotals(prompt_tokens=prompt, completion_tokens=completion,
-                                   total_tokens=prompt + completion, cost_usd=cost))
+        estimated = UsageTotals(prompt_tokens=prompt, completion_tokens=completion,
+                                total_tokens=prompt + completion, cost_usd=cost)
+        self.usage.add(estimated)
+        streamed.attempt_usage.add(estimated)
         streamed.budget_tokens = prompt
         await self.h.emit("usage", {
             "turn": self.turn, "prompt_tokens": prompt, "completion_tokens": completion,

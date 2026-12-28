@@ -294,7 +294,7 @@ McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
 
 ### Limits and fallback
 
-`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
+`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
 
 ### Approval
 
@@ -307,6 +307,8 @@ if result.approvals:
 ```
 
 Each decision is `True`, `False`, or a reason string that the model sees. `resume` works from the stored conversation, so with a durable `Persistence` it can happen in another process. Calling `run()` instead abandons the waiting calls. Child agents and calls made from inside another tool cannot pause; approval-gated calls are refused there.
+
+To ask while the run is still going, pass `approver`, an async callable that takes the `ToolCall` and returns `True`, `False`, or a reason for denying. The run then never pauses: each call that needs approval waits for the answer, and `before_tool` add-ons still run first. Subagents do not inherit the approver, so their calls that need approval are refused.
 
 ### Structured output
 

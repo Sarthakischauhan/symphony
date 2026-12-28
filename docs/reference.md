@@ -218,7 +218,7 @@ Every key in `~/.symphony/config.json`, with its default. Nest the parts of a do
 
 ### Approvals
 
-See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
+See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool from an add-on that declares `requires_approval` asks too, unless an `allow` rule matches it or `mode` is `always_allow`; `symphony run` cannot answer and stops with exit code 1.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
