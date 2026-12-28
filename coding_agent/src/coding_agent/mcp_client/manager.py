@@ -227,7 +227,7 @@ class McpConnection:
         except asyncio.TimeoutError:
             task.cancel()
             with contextlib.suppress(BaseException):
-                await task
+                await asyncio.wait_for(task, 5)
         except BaseException:
             pass
 

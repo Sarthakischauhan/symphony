@@ -8,7 +8,7 @@ from typing import Awaitable, Callable
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.commands import fork_session, resume_session, start_new_session
+from coding_agent.tui.commands import fork_session, reload_project, resume_session, start_new_session
 from coding_agent.tui.composer import PromptInput, SlashMenu
 from coding_agent.tui.images import ImageAttachment
 from coding_agent.tui.transcript import Notice, UserMessage
@@ -513,5 +513,81 @@ def test_quitting_while_history_loads_is_clean(running, monkeypatch: pytest.Monk
         monkeypatch.setattr(app, "_close_all", closing)
         app.load_session_history()
         await reading.wait()
+
+    running(scenario)
+
+
+def test_reload_with_slow_mcp_close_keeps_follow_up_queue_working(
+    running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+
+        mcp_release = asyncio.Event()
+
+        async def stalled_aclose() -> None:
+            await mcp_release.wait()
+
+        monkeypatch.setattr(app._agent.mcp, "aclose", stalled_aclose)
+
+        reloaded_registry = GatedRegistry()
+        reloaded_registry.namespaces = lambda: ()  # type: ignore[attr-defined]
+
+        def fake_build_agent(**kwargs) -> CodingAgent:
+            return CodingAgent(
+                registry=reloaded_registry,
+                model_id="fake:test",
+                workspace=kwargs["workspace"],
+                sink=kwargs["sink"],
+                session_id=kwargs["session_id"],
+                config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
+            )
+
+        monkeypatch.setattr("coding_agent.tui.commands.build_agent", fake_build_agent)
+
+        await reload_project(app)
+
+        await _send(app, pilot, PROMPT)
+        await _wait_for(pilot, lambda: len(reloaded_registry.calls) == 1)
+        await _send(app, pilot, "queued after reload")
+        reloaded_registry.gate.set()
+        await _wait_for(pilot, lambda: len(reloaded_registry.calls) == 3 and not app._busy)
+        assert _user_texts(reloaded_registry.calls[-1])[-2:] == [PROMPT, "queued after reload"]
+        assert not app._pending_inputs
+        mcp_release.set()
+
+    running(scenario)
+
+
+def test_failed_reload_restores_previous_inbox_dispatcher(
+    running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+
+        previous = app._agent
+        registry.namespaces = lambda: ()  # type: ignore[attr-defined]
+
+        def fake_build_agent(**kwargs) -> CodingAgent:
+            return CodingAgent(
+                registry=registry,
+                model_id="fake:test",
+                workspace=kwargs["workspace"],
+                sink=kwargs["sink"],
+                session_id=kwargs["session_id"],
+                config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
+            )
+
+        def fail_caches() -> None:
+            raise RuntimeError("boom during reload")
+
+        monkeypatch.setattr("coding_agent.tui.commands.build_agent", fake_build_agent)
+        monkeypatch.setattr(app, "invalidate_workspace_caches", fail_caches)
+
+        await reload_project(app)
+        assert app._agent is previous
+        assert previous.harness.inbox._dispatcher is not None and not previous.harness.inbox._dispatcher.done()
 
     running(scenario)
