@@ -11,7 +11,7 @@ from core_harness.summary_compaction import (
 )
 from core_harness.types import HarnessConfig, ToolResult
 
-HOOKS = ("before_run", "check_input", "before_turn", "before_model", "before_tool", "after_tool", "after_turn",
+HOOKS = ("prepare", "before_run", "check_input", "before_turn", "before_model", "before_tool", "after_tool", "after_turn",
          "check_output", "after_run", "on_tool", "on_compact")
 
 
@@ -22,6 +22,12 @@ class Addon:
 
     def fork_for_child(self, parent_harness: Any) -> Optional["Addon"]:
         return None
+
+    async def prepare(self, **payload: Any) -> None:
+        """Register anything the run's tool list depends on."""
+
+    async def aclose(self) -> None:
+        """Release what the add-on holds; called by ``CoreHarness.aclose``."""
 
     async def before_run(self, **payload: Any) -> None: ...
 

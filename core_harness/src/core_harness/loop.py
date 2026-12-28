@@ -7,6 +7,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from itertools import count
+from pathlib import Path
 from typing import (
     Any,
     AsyncIterator,
@@ -20,6 +21,7 @@ from typing import (
     Tuple,
     Type,
     TypeVar,
+    Union,
 )
 
 from core_ai.content import text_from_content
@@ -39,6 +41,7 @@ from core_harness.context import (
 )
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, event_name, with_ended, with_started
 from core_harness.inbox import USER_KIND, Delivery, InboxItem, SessionInbox, inbox_message
+from core_harness.mcp_client.tools import McpAddon
 from core_harness.output import (
     MAX_OUTPUT_REMINDERS,
     OUTPUT_REMINDER,
@@ -73,6 +76,8 @@ AddonT = TypeVar("AddonT", bound=Addon)
 
 
 async def _invoke_addon_hook(addon: Addon, hook: str, payload: dict[str, Any]) -> Any:
+    if hook == "prepare":
+        return await addon.prepare(**payload)
     if hook == "before_run":
         return await addon.before_run(**payload)
     if hook == "before_turn":
@@ -104,7 +109,9 @@ class CoreHarness:
                  sink: Optional[EventSink] = None, session_id: Optional[str] = None,
                  addons: Optional[Sequence[Addon]] = None, agent_id: Optional[str] = None,
                  parent_id: Optional[str] = None, spawn_depth: int = 0,
-                 model_settings: Optional[ModelSettings] = None, output_type: Any = None) -> None:
+                 model_settings: Optional[ModelSettings] = None, output_type: Any = None,
+                 mcp_servers: Optional[Mapping[str, Any]] = None,
+                 mcp_state_dir: Union[str, Path, None] = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
@@ -148,8 +155,22 @@ class CoreHarness:
             self.register_tool(self.output)
         for addon in addons or []:
             self.register_addon(addon)
+        if mcp_servers:
+            self.register_addon(McpAddon(mcp_servers, state_dir=mcp_state_dir))
         if self.state.compactor is None:
             compaction_from_config(config).attach(self)
+
+    async def aclose(self) -> None:
+        """Stop child agents and release add-on resources such as MCP connections."""
+        await self.shutdown_children()
+        for addon in self.addons:
+            await addon.aclose()
+
+    async def __aenter__(self) -> "CoreHarness":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        await self.aclose()
 
     def register_tool(self, tool: Tool) -> None:
         if tool.name in self.tools:
@@ -480,10 +501,13 @@ class _Run:
         calls = unanswered_calls(stored)
         if not calls:
             raise ValueError(f"session {self.session_id!r} is not waiting for approval")
-        require_decisions([call for call in calls if self.needs_approval(call)], approvals)
         h._active_run_id = self.run_id
         h._active_run_started_ts, h._event_seq = None, 0
         await h.inbox.begin_run(self.session_id, automatic=False)
+        await h.notify_addons("prepare", emit=h.emit)
+        if gone := [call.name for call in calls if approvals.get(call.id) is True and call.name not in h.tools]:
+            raise ValueError(f"approved tool is not available: {', '.join(gone)}; the session is still paused")
+        require_decisions([call for call in calls if self.needs_approval(call)], approvals)
         history = [message for message in normalize_tool_protocol(stored[:-1]) if message.role != "system"]
         self.messages = [Message(role="system", content=h.system_prompt), *history, stored[-1]]
         self.decisions = approvals
@@ -520,6 +544,8 @@ class _Run:
             "origin": origin or ("automated" if user_input is None else "user"),
             **({"input": {"inbox_id": opening.id, "content": opening.content, "payload": dict(opening.payload)}}
                if opening else {})}, at=started_at))
+        if origin != "resume":
+            await h.notify_addons("prepare", emit=h.emit)
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
         if user_input is not None:
             await self.check_input(user_input)
