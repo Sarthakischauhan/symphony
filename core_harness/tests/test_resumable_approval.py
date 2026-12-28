@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from core_ai.types import StreamEvent
+from core_ai.types import Message, StreamEvent
 
 from core_harness import CoreHarness, HarnessConfig, MemoryPersistence, PersistenceAddon, Tool
 
@@ -66,3 +66,24 @@ def test_new_input_abandons_the_waiting_calls_without_rewriting_history() -> Non
     assert registry.requests[1][: len(registry.requests[0])] == registry.requests[0]
     assert set(_results(registry.requests[1])) == {"read", "delete"}
     assert registry.requests[1][-1].content == "never mind"
+
+
+@pytest.mark.parametrize("arguments", ["[1]", "not json"])
+def test_a_stored_call_with_unusable_arguments_does_not_block_the_session(arguments: str) -> None:
+    class Reply:
+        async def stream(self, model_id, messages, tools):
+            yield StreamEvent(type="text_delta", delta="ok")
+            yield StreamEvent(type="done")
+
+    history = [Message(role="user", content="go"), Message(role="assistant", content="", tool_calls=[
+        {"id": "1", "type": "function", "function": {"name": "echo", "arguments": arguments}}])]
+
+    async def run():
+        outputs = []
+        for start in (lambda h: h.run("next", session_id="s"), lambda h: h.resume({}, session_id="s")):
+            harness = CoreHarness(registry=Reply(), model_id="fake:m", system_prompt="s", config=HarnessConfig())
+            await harness.persistence.save_conversation(session_id="s", messages=history)
+            outputs.append((await start(harness)).output_text)
+        return outputs
+
+    assert asyncio.run(run()) == ["ok", "ok"]
