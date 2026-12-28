@@ -1,6 +1,6 @@
 [project]
 name = "symphony-code"
-version = "0.0.19"
+version = "0.0.20"
 description = "Symphony Code: an open-source terminal coding agent with workspace tools, approvals, resumable sessions and ACP editor support"
 keywords = ["coding agent", "terminal", "developer tools", "agent client protocol", "AI"]
 readme = "README.md"
@@ -11,8 +11,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "symphony-core>=0.0.14",
-    "symphony-harness>=0.0.19",
+    "symphony-core>=0.0.15",
+    "symphony-harness>=0.0.20",
     # Symphony Web serves core_server's run routes.
     "symphony-server>=0.0.4",
     "pydantic>=2.12.0",

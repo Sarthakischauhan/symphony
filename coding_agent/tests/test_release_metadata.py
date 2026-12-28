@@ -15,23 +15,21 @@ def test_workspace_release_dependency_floors():
         with (ROOT / directory / "pyproject.toml").open("rb") as file:
             projects[directory] = tomllib.load(file)["project"]
 
-    assert Version(projects["core_harness"]["version"]) >= Version("0.0.19")
-    assert Version(projects["coding_agent"]["version"]) >= Version("0.0.19")
-    assert Version(projects["core_ai"]["version"]) >= Version("0.0.14")
-    assert Version(projects["core_server"]["version"]) >= Version("0.0.4")
-    for directory, required in {
-        "core_harness": ("symphony-core",),
-        "coding_agent": ("symphony-core", "symphony-harness", "symphony-server"),
-        "core_server": ("symphony-core", "symphony-harness"),
+    for directory, minimum in {
+        "core_ai": "0.0.15", "core_harness": "0.0.20", "coding_agent": "0.0.20", "core_server": "0.0.4",
+    }.items():
+        assert Version(projects[directory]["version"]) >= Version(minimum), directory
+    for directory, floors in {
+        "core_harness": {"symphony-core": ("0.0.15", "0.0.14")},
+        "coding_agent": {
+            "symphony-core": ("0.0.15", "0.0.14"),
+            "symphony-harness": ("0.0.20", "0.0.19"),
+            "symphony-server": ("0.0.4", "0.0.3"),
+        },
+        "core_server": {"symphony-core": ("0.0.14", "0.0.13"), "symphony-harness": ("0.0.19", "0.0.18")},
     }.items():
         dependencies = {req.name: req for req in map(Requirement, projects[directory]["dependencies"])}
-        for name in required:
+        for name, (minimum, previous) in floors.items():
             specifier = dependencies[name].specifier
-            if name == "symphony-server":
-                minimum, previous = "0.0.4", "0.0.3"
-            elif name == "symphony-core":
-                minimum, previous = "0.0.14", "0.0.13"
-            else:
-                minimum, previous = "0.0.19", "0.0.18"
             assert Version(minimum) in specifier, (directory, name)
             assert Version(previous) not in specifier, (directory, name)
