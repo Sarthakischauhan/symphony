@@ -126,7 +126,7 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 
 ### Core concepts
 
-- **Tools:** wrap sync or async Python callables with `Tool`; the docstring describes the tool and the annotations define its inputs. Any type Pydantic understands works (`list[int]`, `Literal`, `Optional`, models). Describe a parameter with `Annotated[str, Field(description="...")]`. Arguments are validated before the call, and a mismatch is returned to the model as a tool error. Passing `parameters=` supplies your own schema and skips validation.
+- **Tools:** wrap sync or async Python callables with `Tool`; the docstring describes the tool and the annotations define its inputs. Any type Pydantic understands works (`list[int]`, `Literal`, `Optional`, models). Describe a parameter with `Annotated[str, Field(description="...")]`. Arguments are validated before the call, and a mismatch is returned to the model as a tool error. Passing `parameters=` supplies your own schema and skips validation. `Tool` also takes `timeout=` in seconds (a synchronous function with a timeout runs in a worker thread, which is abandoned rather than killed), `enabled=` as a bool or callable checked at the start of each run, and `on_error=` to turn an exception into the message the model sees.
 - **Runs:** `await harness.run(...)` returns a `HarnessResult`. Its `usage` totals tokens, cache reads and writes, and `cost_usd` at catalog prices, and its `stop_reason` is `completed` unless the final response was cut short (for example `max_output_tokens` or `refusal`); supply conversation and session state when building a continuing application.
 - **Events:** an `EventSink` publishes ordered lifecycle, model, tool, and context events.
 - **Add-ons:** attach behavior at run, turn, and tool lifecycle hooks; the harness itself stays independent of product features.
@@ -272,6 +272,42 @@ The browser only starts on demand and the default Playwright launch keeps Chromi
 
 Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session. Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
 
+### MCP servers
+
+```python
+async with CoreHarness(..., mcp_servers={
+    "docs": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}},
+    "local": {"command": "npx", "args": ["-y", "some-mcp-server"]},
+}) as harness:
+    await harness.run("...")
+```
+
+Each server tool is registered as `mcp__<server>__<tool>`. Servers connect at the first run and stay connected until `aclose()`, so keep one harness on one event loop. A server that fails to connect contributes no tools; the `mcp_status` event and `McpAddon.manager` report why. Stdio, SSE and streamable HTTP are supported, `${VAR}` expands from the environment, and each server takes `tools` (an allow list) and timeouts.
+
+MCP tools run without approval by default. A stdio entry starts a local program, so only configure servers you trust. Use the add-on to gate calls:
+
+```python
+McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
+```
+
+`read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted. Tokens and server logs live under `~/.symphony/mcp`; pass `mcp_state_dir=` to `CoreHarness` or `state_dir=` to `McpAddon` to put them elsewhere. If a server is down, or a tool's definition changed, when you `resume()` a call you approved, `resume()` raises and the session stays paused.
+
+### Limits and fallback
+
+`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
+
+### Approval
+
+A tool registered with `requires_approval=True` (or a predicate over its arguments) pauses the run before any call of that turn executes. The result has `stop_reason="approval_required"` and the waiting calls in `approvals`:
+
+```python
+result = await harness.run("Delete the old build", session_id="s1")
+if result.approvals:
+    result = await harness.resume({call.id: True for call in result.approvals}, session_id="s1")
+```
+
+Each decision is `True`, `False`, or a reason string that the model sees. `resume` works from the stored conversation, so with a durable `Persistence` it can happen in another process. Calling `run()` instead abandons the waiting calls. Child agents and calls made from inside another tool cannot pause; approval-gated calls are refused there.
+
 ### Structured output
 
 ```python
@@ -322,8 +358,14 @@ Subclass `core_harness.Addon` and override only the hooks you need:
 | `before_run` / `after_run` | A run starts or ends | Initialize run state or record the result |
 | `before_turn` / `after_turn` | A model/tool turn starts or ends | Inject context or observe model activity |
 | `before_tool` | Before a registered tool executes | Enforce product policy; return a deny reason to block a call |
+| `before_model` / `after_tool` | Before a request is sent; after a tool returns | Edit one request; replace a result |
+| `check_input` / `check_output` | User input arrives; a final answer is ready | Guardrails |
 | `on_tool` / `on_compact` | A tool or compaction finishes | Record product-side outcomes |
 | `fork_for_child` | A child harness is created | Return a child add-on to inherit behavior, or `None` to skip it |
+
+**Changing a call.** `before_model` receives the list of messages about to be sent; replace or remove entries to change one request without touching history (this can cost prompt-cache hits). `before_tool` can deny a call or edit its `arguments` in place; register add-ons that edit before add-ons that approve. `after_tool` can return a replacement `ToolResult`, for example to redact output.
+
+**Guardrails.** `check_input` and `check_output` return a reason to reject, and the run raises `GuardrailTripped` with `stage` and `reason`. The rejected text is left out of history. Output has already streamed to the event sink by the time `check_output` runs.
 
 **Turn context is append-only.** Text placed in the `context` dict during `before_turn` is added as a `[turn context]` message at the end of history, only when it differs from the previous one, and is saved with the conversation. Earlier messages never change, so the provider's prompt cache keeps matching. Changing `system_prompt` or the tool set mid-conversation still invalidates that cache.
 
@@ -1094,7 +1136,7 @@ sends it when the approval mode changes.
 
 ### `mcp_status` (conditional)
 
-Emitted by `symphony-code` whenever an MCP server changes state: connecting,
+The harness `McpAddon` emits this at the start of a run; `symphony-code` emits it whenever an MCP server changes state: connecting,
 connected, failed, needs sign-in, stopped, or a new tool list after the server
 sends `notifications/tools/list_changed`. The payload always carries every
 configured server, so a client can replace its view on each event.

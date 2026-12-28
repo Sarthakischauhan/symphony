@@ -121,7 +121,7 @@ def test_mcp_reload_registers_and_respects_profile(tmp_path: Path, monkeypatch):
     assert "mcp" not in explicit.harness.tools
     explicit.dispose_user_addons()
 
-    from coding_agent.mcp_client.manager import McpManager
+    from core_harness.mcp_client.manager import McpManager
 
     separate = McpManager(explicit.mcp.config, workspace=tmp_path)
     supplied = McpTool(tmp_path, manager=separate)
