@@ -636,7 +636,7 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
 | --- | --- |
 | `initialize` | Returns protocol version 1, `agentInfo`, and capabilities. |
 | `session/new` (`cwd`) | Builds a coding agent for that workspace. The reply's `sessionId` is the Symphony session id. One process can hold several sessions. |
-| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, or `max_tokens`. |
+| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, `max_tokens` (also a cost limit or a truncated reply), or `refusal` (a refusal or a content filter). |
 | `session/cancel` | `Interrupt("user_cancel")`. |
 | `session/update` | Sent for `text_delta` (`agent_message_chunk`), `reasoning_delta` (`agent_thought_chunk`), tool events (`tool_call`, `tool_call_update`), `context` (`usage_update`), and injected user input (`user_message_chunk`). |
 | `session/request_permission` | Sent for a `question_asked` event that has choices, such as an approval. The selected option is returned to the run as an `Answer`. |
