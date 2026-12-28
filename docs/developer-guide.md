@@ -294,7 +294,7 @@ McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
 
 ### Limits and fallback
 
-`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
+`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
 
 ### Approval
 
