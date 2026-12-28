@@ -20,6 +20,11 @@ from core_ai.types import Message, StreamEvent
 DEFAULT_MAX_TOKENS = 8192
 EFFORT_MAX_TOKENS = 64_000
 _EPHEMERAL = {"type": "ephemeral"}
+_INCOMPLETE_REASONS = {
+    "max_tokens": "max_output_tokens",
+    "model_context_window_exceeded": "context_window_exceeded",
+    "refusal": "refusal",
+}
 
 Content = Union[str, List[Dict[str, Any]]]
 
@@ -246,6 +251,7 @@ class AnthropicProvider(BaseProvider):
 class _AnthropicStreamParser:
     def __init__(self) -> None:
         self._usage: Dict[str, Any] = {}
+        self._incomplete: Optional[str] = None
 
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
         event_type = data.get("type")
@@ -253,6 +259,8 @@ class _AnthropicStreamParser:
             self._usage.update((data.get("message") or {}).get("usage") or {})
             return []
         if event_type == "message_delta":
+            stop_reason = (data.get("delta") or {}).get("stop_reason")
+            self._incomplete = _INCOMPLETE_REASONS.get(str(stop_reason), self._incomplete)
             self._usage.update(
                 {
                     key: value
@@ -271,6 +279,8 @@ class _AnthropicStreamParser:
         events: List[StreamEvent] = []
         if self._usage:
             events.append(message_usage(self._usage))
+        if self._incomplete:
+            events.append(StreamEvent(type="incomplete", incomplete_reason=self._incomplete))
         events.append(StreamEvent(type="done", content_index=0))
         return events
 

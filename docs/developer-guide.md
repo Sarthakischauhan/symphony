@@ -127,7 +127,7 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 ### Core concepts
 
 - **Tools:** wrap sync or async Python callables with `Tool`; the docstring describes the tool and the annotations define its inputs. Any type Pydantic understands works (`list[int]`, `Literal`, `Optional`, models). Describe a parameter with `Annotated[str, Field(description="...")]`. Arguments are validated before the call, and a mismatch is returned to the model as a tool error. Passing `parameters=` supplies your own schema and skips validation.
-- **Runs:** `await harness.run(...)` returns a `HarnessResult`; supply conversation and session state when building a continuing application.
+- **Runs:** `await harness.run(...)` returns a `HarnessResult`, whose `stop_reason` is `completed` unless the final response was cut short (for example `max_output_tokens` or `refusal`); supply conversation and session state when building a continuing application.
 - **Events:** an `EventSink` publishes ordered lifecycle, model, tool, and context events.
 - **Add-ons:** attach behavior at run, turn, and tool lifecycle hooks; the harness itself stays independent of product features.
 - **Limits and cancellation:** configure bounded runs and cancel the task or submit an interrupt.
@@ -836,6 +836,7 @@ transcript.
       "utilization": 0.0005,
       "message_sizes": []
     },
+    "stop_reason": "completed",
     "session_id": "session-123",
     "ended_at": 1715000012.4,
     "duration_ms": 12400,
@@ -995,10 +996,11 @@ Emitted on the parent's plane when a child finishes.
 
 ### `response_interrupted` (conditional)
 
-Emitted when an active model response stops before a complete assistant result,
-after the stream has already produced text, reasoning, or a tool call. The
-partial output is kept. `reason` is `sleep`, `connection`, `stalled`, or
-`stream_ended`. The message names that cause and says the visible response may
+Emitted when an active model response stops before a complete assistant result:
+either the stream broke after producing text, reasoning, or a tool call, or the
+provider reported that it cut the response short. The partial output is kept.
+`reason` is `sleep`, `connection`, `stalled`, `stream_ended`,
+`max_output_tokens`, `context_window_exceeded`, `content_filter`, or `refusal`. The message names that cause and says the visible response may
 be incomplete. It does not name a provider outage. The TUI shows the message
 and asks `continue ?` in the composer.
 

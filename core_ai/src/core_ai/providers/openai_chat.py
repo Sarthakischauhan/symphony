@@ -83,6 +83,9 @@ def chat_messages(
     return items
 
 
+_INCOMPLETE_REASONS = {"length": "max_output_tokens", "content_filter": "content_filter"}
+
+
 class _ChatStreamParser:
     def __init__(self, reasoning_scope: Optional[str] = None) -> None:
         self._reasoning_scope = reasoning_scope
@@ -149,6 +152,9 @@ class _ChatStreamParser:
             )
         for tool_call in delta.get("tool_calls", []):
             events.extend(self._tool_call_events(tool_call))
+        incomplete = _INCOMPLETE_REASONS.get(str(choice.get("finish_reason")))
+        if incomplete:
+            events.append(StreamEvent(type="incomplete", incomplete_reason=incomplete))
         return events
 
     @staticmethod

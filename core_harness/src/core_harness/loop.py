@@ -395,6 +395,7 @@ class _Run:
         self.tool_calls: List[ToolCall] = []
         self.tools_started = 0
         self.tool_schemas: List[Dict[str, Any]] = []
+        self.stop_reason = "completed"
 
     async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
         opening = await self.h.inbox.open(self.session_id) if user_input is None else None
@@ -485,10 +486,12 @@ class _Run:
         context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
                    "utilization": budget / self.context_limit if self.context_limit else None, "message_sizes": sizes}
         await h.emit("run_completed", with_ended({"turn": self.turn, "output_text": text,
-                                                  "usage": self.usage.model_dump(), "context": context}, self.started))
+                                                  "usage": self.usage.model_dump(), "context": context,
+                                                  "stop_reason": self.stop_reason}, self.started))
         await self.summary("completed")
         result = HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
-                               context_limit=self.context_limit, context_left=self.context_left)
+                               context_limit=self.context_limit, context_left=self.context_left,
+                               stop_reason=self.stop_reason)
         try:
             await h.notify_addons("after_run", task=h.run_prompt, result=result, messages=self.messages, emit=h.emit)
         except Exception:
@@ -554,6 +557,7 @@ class _Run:
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
         streamed, request = await self.stream(request, estimate, turn_started)
+        self.stop_reason = streamed.interruption or "completed"
         sizes = message_size_breakdown(request)
         estimate = sum(item["tokens"] for item in sizes)
         budget = streamed.budget_tokens
@@ -617,7 +621,7 @@ class _Run:
                 await streamed.fold(event, turn=self.turn, usage=self.usage, emit=h.emit,
                                     model_id=str(h.model_id or ""))
             if not streamed.saw_done or streamed.incomplete_reason:
-                streamed.interruption = streamed.interruption or "stream_ended"
+                streamed.interruption = streamed.incomplete_reason or streamed.interruption or "stream_ended"
             return projected, None, first_output_ms
         except asyncio.CancelledError:
             raise
@@ -638,7 +642,7 @@ class _Run:
 
     async def _finalize_stream(self, projected: List[Message], streamed: StreamedTurn,
                                turn_started: float, first_output_ms: Optional[int]) -> None:
-        if streamed.interruption and streamed.started:
+        if streamed.interruption and (streamed.started or streamed.incomplete_reason):
             await self.h.emit("response_interrupted", {
                 "turn": self.turn, "reason": streamed.interruption,
                 "message": _interruption_message(streamed.interruption),
@@ -725,5 +729,9 @@ def _interruption_message(reason: str) -> str:
         "connection": "The connection dropped mid-response.",
         "stalled": "The response stopped arriving.",
         "stream_ended": "The response stream ended early.",
+        "max_output_tokens": "The model reached its output token limit.",
+        "context_window_exceeded": "The model ran out of context window.",
+        "content_filter": "The provider's content filter stopped the response.",
+        "refusal": "The model declined to answer.",
     }.get(reason, "The response stream ended early.")
     return f"{detail} The response above may be incomplete."

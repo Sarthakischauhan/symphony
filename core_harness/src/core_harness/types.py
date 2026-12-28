@@ -124,6 +124,7 @@ class HarnessResult(BaseModel):
     usage: UsageTotals = Field(default_factory=UsageTotals)
     context_limit: Optional[int] = None
     context_left: Optional[int] = None
+    stop_reason: str = "completed"
 
 
 @dataclass(frozen=True)

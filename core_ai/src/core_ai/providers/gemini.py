@@ -188,6 +188,12 @@ class GeminiProvider(BaseProvider):
         return "\n\n".join(system_chunks), contents
 
 
+_INCOMPLETE_REASONS = {
+    "MAX_TOKENS": "max_output_tokens",
+    **dict.fromkeys(("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"), "content_filter"),
+}
+
+
 class _GeminiStreamParser:
     def __init__(self) -> None:
         self._tool_index = 0
@@ -205,6 +211,9 @@ class _GeminiStreamParser:
             content = candidate.get("content") or {}
             for part in content.get("parts") or []:
                 events.extend(self._part_events(part))
+            incomplete = _INCOMPLETE_REASONS.get(str(candidate.get("finishReason")))
+            if incomplete:
+                events.append(StreamEvent(type="incomplete", incomplete_reason=incomplete))
         usage = data.get("usageMetadata") or {}
         if usage:
             self._latest_usage = self._usage_event(usage)
