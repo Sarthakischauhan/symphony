@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "HarnessCancelled", "HarnessConfig",
+    "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "GuardrailTripped", "HarnessCancelled", "HarnessConfig",
     "HarnessLimitExceeded", "HarnessResult", "Interrupt", "Op", "PendingToolCall", "RunLimits", "SettingsSource",
     "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "load_harness_config",
     "resolve_harness_config",
@@ -40,6 +40,8 @@ class HarnessConfig(BaseModel):
     max_tool_calls: Optional[int] = Field(default=None, ge=1)
     max_runtime_seconds: Optional[float] = Field(default=None, gt=0)
     max_tokens: Optional[int] = Field(default=None, ge=1)
+    max_cost_usd: Optional[float] = Field(default=None, gt=0)
+    fallback_model_id: Optional[str] = None
     tool_result_max_chars: Optional[int] = Field(default=32_000, ge=1)
     context_warn_threshold: Optional[int] = Field(default=None, ge=0)
     context_compact_ratio: Optional[float] = Field(default=0.8, gt=0, le=1)
@@ -98,16 +100,24 @@ class ToolResult(BaseModel):
 
 
 class UsageTotals(BaseModel):
+    """Tokens and catalog-price cost. ``prompt_tokens`` includes the cache reads and writes."""
+
     prompt_tokens: int = 0
     completion_tokens: int = 0
     reasoning_tokens: int = 0
     total_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
 
     def add(self, other: "UsageTotals", sign: int = 1) -> None:
         self.prompt_tokens += sign * other.prompt_tokens
         self.completion_tokens += sign * other.completion_tokens
         self.reasoning_tokens += sign * other.reasoning_tokens
         self.total_tokens += sign * other.total_tokens
+        self.cache_read_tokens += sign * other.cache_read_tokens
+        self.cache_write_tokens += sign * other.cache_write_tokens
+        self.cost_usd += sign * other.cost_usd
 
 
 class RunLimits(BaseModel):
@@ -115,6 +125,7 @@ class RunLimits(BaseModel):
     max_tool_calls: Optional[int] = None
     max_runtime_seconds: Optional[float] = None
     max_tokens: Optional[int] = None
+    max_cost_usd: Optional[float] = None
 
 
 class HarnessResult(BaseModel):
@@ -124,6 +135,11 @@ class HarnessResult(BaseModel):
     usage: UsageTotals = Field(default_factory=UsageTotals)
     context_limit: Optional[int] = None
     context_left: Optional[int] = None
+    stop_reason: str = "completed"
+    output: Any = None
+    """The validated ``output_type`` value, when the harness was given one."""
+    approvals: List[ToolCall] = Field(default_factory=list)
+    """Calls waiting for ``CoreHarness.resume`` when ``stop_reason`` is ``approval_required``."""
 
 
 @dataclass(frozen=True)
@@ -144,10 +160,18 @@ class HarnessCancelled(RuntimeError):
     pass
 
 
+class GuardrailTripped(RuntimeError):
+    def __init__(self, stage: Literal["input", "output"], reason: str) -> None:
+        super().__init__(reason)
+        self.stage, self.reason = stage, reason
+
+
 class HarnessLimitExceeded(RuntimeError):
     def __init__(self, limit: str, value: float, maximum: float, message: str = "") -> None:
         super().__init__(message or f"Harness exceeded {limit}={maximum:g}")
         self.limit, self.value, self.maximum = limit, value, maximum
+        self.result: Optional[HarnessResult] = None
+        """What the run produced before it stopped."""
 
 
 def load_harness_config(path: str | Path) -> HarnessConfig:

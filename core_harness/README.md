@@ -35,7 +35,7 @@ asyncio.run(main())
 
 ## Build with the harness
 
-- [Harness guide](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-harness): tools, runs, subagents, limits, and context.
+- [Harness guide](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#symphony-harness): tools, runs, subagents, limits, context, and MCP servers.
 - [Extend the harness](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#extend-the-harness): add-on hooks and child behavior.
 - [Event overview](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#control-plane-events-overview) and [detailed event catalog](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#harness-events).
 - [Background child lifecycle](https://github.com/Sarthakischauhan/symphony/blob/main/docs/developer-guide.md#background-children).

@@ -1268,10 +1268,11 @@ def test_provider_incomplete_event_reports_the_visible_response() -> None:
     result = asyncio.run(harness.run("go"))
 
     interrupted = next(event for event in sink.events if event.event_type == "response_interrupted")
-    assert interrupted.payload["reason"] == "stream_ended"
-    assert "may be incomplete" in interrupted.payload["message"]
-    assert "max_output_tokens" not in interrupted.payload["message"]
+    assert interrupted.payload["reason"] == "max_output_tokens"
+    assert interrupted.payload["message"].startswith("The model reached its output token limit.")
     assert result.output_text == "cut off"
+    assert result.stop_reason == "max_output_tokens"
+    assert _last_terminal(sink.events).payload["stop_reason"] == "max_output_tokens"
 
 
 def test_connection_drop_before_output_still_fails_the_run() -> None:

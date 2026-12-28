@@ -7,10 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coding_agent.addons.compaction.addon import AiCompactionAddon, ai_compaction_from_config
-from coding_agent.addons.compaction.compactor import InferenceCompactor
+from coding_agent.addons.compaction.addon import ai_compaction_from_config
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
-from coding_agent.addons.compaction.transcript import render_dropped_turns
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.agent import default_addons
 from coding_agent.config.config import CodingAgentConfig, CompactionConfig, LearningConfig
@@ -23,8 +21,10 @@ from core_harness import (
     CoreHarness,
     EventSink,
     HarnessConfig,
+    InferenceCompactor,
     KeepSystemRecentCompactor,
     estimate_prompt_tokens,
+    render_dropped_turns,
 )
 
 
@@ -103,6 +103,7 @@ def test_inference_compactor_turns_dropped_history_into_one_marked_message() -> 
         model_id="fake:model",
         keep_recent_tools=1,
         max_output_tokens=321,
+        system_prompt=COMPACTION_SYSTEM_PROMPT,
     )
     messages = _conversation()
 
@@ -267,7 +268,7 @@ def test_render_dropped_turns_elides_middle_when_over_budget() -> None:
 
 def test_ai_compaction_addon_mounts_and_forks_with_same_settings() -> None:
     registry = StubRegistry()
-    addon = AiCompactionAddon(
+    addon = CompactionAddon(
         keep_recent_tools=3,
         target_tokens=5_000,
         max_output_tokens=150,
@@ -295,7 +296,7 @@ def test_ai_compaction_addon_mounts_and_forks_with_same_settings() -> None:
     assert addon.compactor.model_id == "fake:switched"
 
     child = addon.fork_for_child(harness)
-    assert isinstance(child, AiCompactionAddon) and child is not addon
+    assert isinstance(child, CompactionAddon) and child is not addon
     assert child.compactor is None
     child_harness = CoreHarness(
         registry=registry,  # type: ignore[arg-type]
@@ -321,7 +322,7 @@ def test_ai_compaction_addon_occupies_compaction_slot() -> None:
         model_id="fake:model",
         system_prompt="sys",
         config=HarnessConfig(),
-        addons=[AiCompactionAddon()],
+        addons=[CompactionAddon()],
     )
     with pytest.raises(ValueError, match="duplicate addon name: 'compaction'"):
         harness.register_addon(CompactionAddon())
@@ -343,13 +344,12 @@ def test_default_addons_mount_only_ai_compaction(tmp_path: Path) -> None:
     compaction = [addon for addon in addons if addon.name == "compaction"]
     assert len(compaction) == 1
     ai = compaction[0]
-    assert isinstance(ai, AiCompactionAddon)
+    assert isinstance(ai, CompactionAddon)
     assert (
         ai.keep_recent_tools == 6
         and ai.target_tokens == 9_000
         and ai.max_output_tokens == 222
     )
-    assert not any(isinstance(addon, CompactionAddon) for addon in addons)
 
 
 def test_coding_agent_mounts_inference_compactor_not_keep_system_recent(tmp_path: Path) -> None:
@@ -359,7 +359,6 @@ def test_coding_agent_mounts_inference_compactor_not_keep_system_recent(tmp_path
     assert isinstance(compactor, InferenceCompactor)
     assert not isinstance(compactor, KeepSystemRecentCompactor)
     assert compactor.model_id == "fake:test-model"
-    assert not any(isinstance(addon, CompactionAddon) for addon in agent.harness.addons)
 
 
 def test_ai_compaction_from_config_reads_harness_and_summary_settings() -> None:

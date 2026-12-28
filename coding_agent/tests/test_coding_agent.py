@@ -1,7 +1,6 @@
 import asyncio
 from pathlib import Path
 
-from coding_agent.addons.compaction.compactor import InferenceCompactor
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
@@ -10,7 +9,7 @@ from core_ai.types import Message, StreamEvent
 from scripted_registry import NoQuestions
 
 from coding_agent import CodingAgent
-from core_harness import EventSink
+from core_harness import EventSink, InferenceCompactor
 
 
 def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path) -> None:
