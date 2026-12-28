@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, List, Optional, Union
 
 from core_ai.registry import ModelRegistry
+from core_harness.mcp_client.manager import McpManager
 
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.artifacts.store import ArtifactIndex
@@ -31,7 +32,6 @@ from coding_agent.config.config import (
 from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.extensions.diagnostics import Diagnostic
-from coding_agent.mcp_client.manager import McpManager
 from coding_agent.session import SessionRuntime
 from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
