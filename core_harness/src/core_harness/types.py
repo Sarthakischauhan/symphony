@@ -133,6 +133,8 @@ class HarnessResult(BaseModel):
     context_limit: Optional[int] = None
     context_left: Optional[int] = None
     stop_reason: str = "completed"
+    output: Any = None
+    """The validated ``output_type`` value, when the harness was given one."""
 
 
 @dataclass(frozen=True)

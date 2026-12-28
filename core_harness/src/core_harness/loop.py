@@ -38,6 +38,13 @@ from core_harness.context import (
 )
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, event_name, with_ended, with_started
 from core_harness.inbox import USER_KIND, Delivery, InboxItem, SessionInbox, inbox_message
+from core_harness.output import (
+    MAX_OUTPUT_REMINDERS,
+    OUTPUT_REMINDER,
+    OUTPUT_TOOL_NAME,
+    OutputNotProduced,
+    OutputTool,
+)
 from core_harness.persistence import Checkpoint, NullPersistence
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.state import HarnessState
@@ -87,7 +94,7 @@ class CoreHarness:
                  sink: Optional[EventSink] = None, session_id: Optional[str] = None,
                  addons: Optional[Sequence[Addon]] = None, agent_id: Optional[str] = None,
                  parent_id: Optional[str] = None, spawn_depth: int = 0,
-                 model_settings: Optional[ModelSettings] = None) -> None:
+                 model_settings: Optional[ModelSettings] = None, output_type: Any = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
@@ -125,6 +132,9 @@ class CoreHarness:
         self.tools: Dict[str, Tool] = {}
         for tool in tools or []:
             self.register_tool(tool)
+        self.output = None if output_type is None else OutputTool(output_type)
+        if self.output is not None:
+            self.register_tool(self.output)
         for addon in addons or []:
             self.register_addon(addon)
         if self.state.compactor is None:
@@ -447,6 +457,9 @@ class _Run:
     async def _run_turns(self) -> HarnessResult:
         h = self.h
         answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
+        reminders = 0
+        if h.output is not None:
+            h.output.clear()
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_limit("max_tokens", self.usage.total_tokens)
@@ -455,6 +468,8 @@ class _Run:
                 self.turn -= 1
                 return await self.complete(*answer)
             await self.inject(arrived)
+            if arrived and h.output is not None:
+                h.output.clear()
             context: Dict[str, str] = {}
             await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
             text, calls, budget, sizes = await self.model_turn(context)
@@ -464,11 +479,21 @@ class _Run:
             self.check_limit("max_tool_calls", len(self.tool_calls))
             self.check_limit("max_tokens", self.usage.total_tokens)
             answer = None if calls else (text, budget, sizes)
+            if h.output is not None:
+                answer = (h.output.text(), budget, sizes) if h.output.done else None
+                if answer is None and not calls:
+                    reminders += 1
+                    self.remind(reminders)
             if answer is not None and not await h.inbox.has_waking(self.session_id):
                 return await self.complete(*answer)
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
+
+    def remind(self, reminders: int) -> None:
+        if reminders > MAX_OUTPUT_REMINDERS:
+            raise OutputNotProduced(f"Model never called {OUTPUT_TOOL_NAME}")
+        self.h.state.add_user_message(self.messages, OUTPUT_REMINDER)
 
     async def _handle_run_error(self, exc: BaseException) -> None:
         if isinstance(exc, asyncio.CancelledError):
@@ -500,7 +525,8 @@ class _Run:
         await self.summary("completed")
         result = HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
                                context_limit=self.context_limit, context_left=self.context_left,
-                               stop_reason=self.stop_reason)
+                               stop_reason=self.stop_reason,
+                               output=None if h.output is None else h.output.value)
         try:
             await h.notify_addons("after_run", task=h.run_prompt, result=result, messages=self.messages, emit=h.emit)
         except Exception:

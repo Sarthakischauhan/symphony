@@ -95,7 +95,8 @@ class SubagentAddon(Addon):
 
         allowed = config.tool_names
         tools = [tool for name, tool in parent.tools.items()
-                 if name not in self.exclude_tools and (allowed is None or name in allowed)]
+                 if name not in self.exclude_tools and tool is not parent.output
+                 and (allowed is None or name in allowed)]
         return CoreHarness(
             registry=parent.registry,
             model_id=config.model_id or parent.model_id,

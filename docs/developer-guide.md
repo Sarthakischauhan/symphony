@@ -268,6 +268,20 @@ Browser verification is a product-level plugin, not a separate agent or harness.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
+### Structured output
+
+```python
+class Verdict(BaseModel):
+    passed: bool
+    reasons: list[str]
+
+harness = CoreHarness(..., output_type=Verdict)
+result = await harness.run("Review this change")
+result.output  # a Verdict instance; result.output_text is its JSON
+```
+
+Any type Pydantic understands works. The harness adds a `final_output` tool and the run ends when the model calls it with a valid value; invalid values go back to the model as tool errors. A model that answers in text is reminded twice, then the run fails with `OutputNotProduced`. Child agents don't inherit `output_type`.
+
 ### Model settings
 
 ```python
