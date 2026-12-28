@@ -99,6 +99,8 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
     error_type = "ValueError"
     if not problem and tool is None:
         problem, error_type = f"Tool '{call.name}' is not registered.", "KeyError"
+    if not problem and call.name in run.disabled_tools:
+        problem, error_type = f"Tool '{call.name}' is not available.", "KeyError"
     if not problem:
         problem = _require_activity(call, tool)
     if not problem:
@@ -118,18 +120,23 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
 
 async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
     token = current_tool_call_id.set(call.id)
+    remaining = run.remaining()
+    limits = [limit for limit in (tool.timeout, None if remaining is None else max(remaining, 0.0))
+              if limit is not None]
     try:
-        pending = tool.execute(sink=run.h.sink, args=call.arguments)
-        remaining = run.remaining()
-        raw = await (pending if remaining is None else asyncio.wait_for(pending, max(remaining, 0.0)))
+        async with asyncio.timeout(min(limits, default=None)) as deadline:
+            raw = await tool.execute(sink=run.h.sink, args=call.arguments)
         return ToolResult(status="success", content=_as_content(raw))
-    except asyncio.TimeoutError:
-        return ToolResult(status="timeout", content="tool execution exceeded remaining run time",
-                          error_type="TimeoutError")
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        return ToolResult(status="error", content=str(exc) or type(exc).__name__, error_type=type(exc).__name__)
+        if isinstance(exc, TimeoutError) and (deadline.expired() or tool.on_error is None):
+            own = tool.timeout is not None and min(limits) == tool.timeout
+            return ToolResult(status="timeout", error_type="TimeoutError", content=(
+                f"tool exceeded its {tool.timeout:g}s timeout" if own
+                else "tool execution exceeded remaining run time"))
+        message = tool.on_error(exc) if tool.on_error else str(exc) or type(exc).__name__
+        return ToolResult(status="error", content=message, error_type=type(exc).__name__)
     finally:
         current_tool_call_id.reset(token)
 

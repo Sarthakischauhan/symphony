@@ -436,6 +436,7 @@ class _Run:
         self.tool_calls: List[ToolCall] = []
         self.tools_started = 0
         self.tool_schemas: List[Dict[str, Any]] = []
+        self.disabled_tools: frozenset[str] = frozenset()
         self.stop_reason = "completed"
 
     async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
@@ -475,7 +476,8 @@ class _Run:
         if user_input is not None:
             await self.check_input(user_input)
         self.context_limit = h.state.context_limit(h.model_id)
-        self.tool_schemas = h.tool_schemas()
+        self.disabled_tools = frozenset(name for name, tool in h.tools.items() if not tool.is_enabled())
+        self.tool_schemas = [schema for schema in h.tool_schemas() if schema["name"] not in self.disabled_tools]
         await self.persist("running")
 
     async def _run_turns(self) -> HarnessResult:
