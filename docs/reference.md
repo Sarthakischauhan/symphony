@@ -276,6 +276,7 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
 | `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
 | `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
 | `harness.subagent_system_prompt` | built in | Base prompt for subagents |
+| `model_settings` | `null` | Request options for the run's model and its subagents: `temperature`, `top_p`, `max_output_tokens`, `tool_choice`, `cache_ttl` (`5m` or `1h`, Anthropic only) and `extra_body` (provider fields). Unset fields keep the provider's default |
 | `compaction.max_output_tokens` | `700` | Length of the summary written when compacting |
 | `compaction.max_transcript_chars` | `24000` | Characters of the dropped conversation that the summary is written from |
 

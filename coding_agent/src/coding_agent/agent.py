@@ -182,6 +182,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             model_id=model_id,
             system_prompt=self.base_system_prompt + "\n",
             config=self.config.harness,
+            model_settings=self.config.model_settings,
             tools=self.tools,
             sink=self.sink,
             session_id=self.session_id,
