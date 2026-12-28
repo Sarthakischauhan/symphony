@@ -222,9 +222,9 @@ def test_mcp_file_token_storage_encrypts_when_keychain_active(
     import asyncio
     import json
 
-    from coding_agent.mcp_client.auth import FileTokenStorage
     from core_ai.secrets.crypto import is_encrypted_json
     from core_ai.secrets.keychain import set_keychain_backend_for_testing
+    from core_harness.mcp_client.auth import FileTokenStorage
     from mcp.shared.auth import OAuthToken as McpOAuthToken
 
     class _MemKeychain:
@@ -259,9 +259,9 @@ def test_mcp_file_token_storage_refuses_overwrite_when_keychain_unavailable(
 ) -> None:
     import asyncio
 
-    from coding_agent.mcp_client.auth import FileTokenStorage
     from core_ai.secrets.crypto import SecretDecryptionError
     from core_ai.secrets.keychain import reset_key_cache, set_keychain_backend_for_testing
+    from core_harness.mcp_client.auth import FileTokenStorage
     from mcp.shared.auth import OAuthClientInformationFull
     from mcp.shared.auth import OAuthToken as McpOAuthToken
 

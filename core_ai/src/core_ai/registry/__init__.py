@@ -6,7 +6,7 @@ from core_ai.models import ModelInfo, list_models, register_model, unregister_mo
 from core_ai.providers.base import BaseProvider
 from core_ai.registry.images import _IMAGE_MODELS as _IMAGE_MODELS
 from core_ai.registry.images import generate_image
-from core_ai.types import Message, StreamEvent
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 __all__ = ["ModelRegistry"]
 
@@ -42,6 +42,7 @@ class ModelRegistry:
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         if ":" not in model_id:
             raise ValueError("model_id must be in format 'provider:model_name'")
@@ -53,7 +54,11 @@ class ModelRegistry:
 
         provider = self._providers[provider_name]
 
+        if settings is not None and max_output_tokens is None:
+            max_output_tokens = settings.max_output_tokens
         stream_options: Dict[str, Any] = {"max_output_tokens": max_output_tokens}
+        if settings is not None:
+            stream_options["settings"] = settings
         if reasoning_effort is not None:
             stream_options["reasoning_effort"] = reasoning_effort
         if extra_headers:
