@@ -6,7 +6,7 @@ entered and exited by the same task, so the task opens them, marks the server
 connected, then waits for a stop signal. Tool calls from other tasks go
 through the live ``ClientSession``.
 
-Every state change is reported to ``on_change`` (the agent forwards it as the
+Every state change is reported to ``on_change`` (a host forwards it as the
 ``mcp_status`` control-plane event), so clients never poll.
 """
 
@@ -22,14 +22,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Iterable, List, Literal, Optional
 
-from coding_agent.config.config import McpConfig, McpServerConfig
-from coding_agent.config.paths import symphony_dir
+from core_harness.mcp_client.config import McpConfig, McpServerConfig, state_dir
 
 if TYPE_CHECKING:
     import mcp_types as types
     from mcp.client.session import ClientSession
 
-    from coding_agent.mcp_client.auth import OAuthSession
+    from core_harness.mcp_client.auth import OAuthSession
 
 Opener = Callable[[str], Awaitable[None]]
 
@@ -52,7 +51,7 @@ def expand_env(value: str, environ: Optional[Dict[str, str]] = None) -> str:
 
 
 def log_dir() -> Path:
-    return symphony_dir() / "mcp" / "logs"
+    return state_dir() / "logs"
 
 
 def root_cause(exc: BaseException) -> BaseException:
@@ -287,7 +286,7 @@ class McpConnection:
         import mcp_types as types
         from mcp.client.session import ClientSession
 
-        from coding_agent.mcp_client.auth import OAuthSession
+        from core_harness.mcp_client.auth import OAuthSession
 
         config = self.config
         if config.transport != "stdio" and config.oauth:
@@ -586,7 +585,7 @@ class McpManager:
         return await connection.wait_settled(timeout)
 
     def logout(self, name: str) -> bool:
-        from coding_agent.mcp_client.auth import FileTokenStorage
+        from core_harness.mcp_client.auth import FileTokenStorage
 
         connection = self.connections[name]
         storage = FileTokenStorage(name, expand_env(connection.config.url or ""), connection.auth_root)
@@ -604,9 +603,11 @@ class McpManager:
 
 
 def _client_version() -> str:
-    try:
-        from importlib.metadata import version
+    from importlib.metadata import PackageNotFoundError, version
 
-        return version("symphony-code")
-    except Exception:
-        return ""
+    for package in ("symphony-code", "symphony-harness"):
+        try:
+            return version(package)
+        except PackageNotFoundError:
+            continue
+    return ""

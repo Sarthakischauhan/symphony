@@ -30,13 +30,13 @@ from coding_agent.config.config import (
     ToolsConfig,
     load_coding_agent_config,
 )
-from coding_agent.mcp_client.auth import FileTokenStorage
 from coding_agent.mcp_client.commands import run_mcp_command
-from coding_agent.mcp_client.manager import McpConnection, McpManager, expand_env
 from coding_agent.mcp_client.report import call_label, count_label, servers_report
-from coding_agent.mcp_client.results import convert_result
 from coding_agent.tools.mcp_tool import McpTool, McpToolError
 from coding_agent.tools.toolset import build_tools
+from core_harness.mcp_client.auth import FileTokenStorage
+from core_harness.mcp_client.manager import McpConnection, McpManager, expand_env
+from core_harness.mcp_client.results import convert_result
 from mcp_servers import FIXTURE, serving, stdio_server
 from scripted_registry import ScriptedRegistry
 

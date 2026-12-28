@@ -33,7 +33,7 @@ uv run --package symphony-code symphony run --unattended "Fix the failing test" 
   --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
 ```
 
-The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials or a raised run error; success does not establish that the task or tests passed. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials, a raised run error, a run limit, or a tool call waiting for approval; success does not establish that the task or tests passed. At a run limit such as `harness.max_cost_usd`, it prints the text produced so far before the reason. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
 
 `--detach` starts a background process and prints its pid, log path, and session id. It returns after spawning, **not** after the task succeeds. Inspect the printed log for progress and errors; the session directory also contains `run.json` with the pid, workspace, command and start time. Stop the process with `kill <pid>`; it is not managed by a daemon service. Treat logs and metadata as private: they can contain prompts, code and command arguments. Headless sessions are stored under `~/.symphony/sessions/v2/`, separate from the TUI session picker.
 
@@ -263,6 +263,8 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
 | `harness.max_tool_calls` | `null` | Tool calls in one run |
 | `harness.max_runtime_seconds` | `null` | Length of one run |
 | `harness.max_tokens` | `null` | Tokens used by one run |
+| `harness.max_cost_usd` | `null` | Catalog-price cost of one run |
+| `harness.fallback_model_id` | `null` | `provider:model` to use when the run's model stays unavailable |
 | `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
 | `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
 | `harness.context_limits` | built in | Context window in tokens by model name |
@@ -274,6 +276,7 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
 | `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
 | `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
 | `harness.subagent_system_prompt` | built in | Base prompt for subagents |
+| `model_settings` | `null` | Request options for the run's model and its subagents: `temperature`, `top_p`, `max_output_tokens`, `tool_choice`, `cache_ttl` (`5m` or `1h`, Anthropic only) and `extra_body` (provider fields). Unset fields keep the provider's default |
 | `compaction.max_output_tokens` | `700` | Length of the summary written when compacting |
 | `compaction.max_transcript_chars` | `24000` | Characters of the dropped conversation that the summary is written from |
 
@@ -633,7 +636,7 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
 | --- | --- |
 | `initialize` | Returns protocol version 1, `agentInfo`, and capabilities. |
 | `session/new` (`cwd`) | Builds a coding agent for that workspace. The reply's `sessionId` is the Symphony session id. One process can hold several sessions. |
-| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, or `max_tokens`. |
+| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, `max_tokens` (also a cost limit or a truncated reply), or `refusal` (a refusal or a content filter). |
 | `session/cancel` | `Interrupt("user_cancel")`. |
 | `session/update` | Sent for `text_delta` (`agent_message_chunk`), `reasoning_delta` (`agent_thought_chunk`), tool events (`tool_call`, `tool_call_update`), `context` (`usage_update`), and injected user input (`user_message_chunk`). |
 | `session/request_permission` | Sent for a `question_asked` event that has choices, such as an approval. The selected option is returned to the run as an `Answer`. |

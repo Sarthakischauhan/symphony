@@ -545,6 +545,7 @@ def test_queued_messages_open_one_run_each_in_order() -> None:
 
         registry = Registry(on_call)
         harness = build(registry)
+        harness.persistence = NullPersistence()
         host = Host(harness)
         harness.inbox.serve(host)
         await harness.run("first")
@@ -771,6 +772,7 @@ def test_unreleased_steer_stays_out_of_automated_runs_and_joins_the_next_user_ru
         await store.put(_typed("steer from before", "steer"))
         registry = Registry()
         harness = build(registry, addons=[InboxAddon(store)])
+        harness.persistence = NullPersistence()
         host = Host(harness)
         harness.inbox.serve(host)
         await harness.inbox.post(item("job done"))
@@ -944,6 +946,7 @@ def test_new_message_restarts_a_paused_session_unless_it_is_held(wake: bool) -> 
 
         registry = Registry(on_call)
         harness = build(registry)
+        harness.persistence = NullPersistence()
         host = Host(harness)
         harness.inbox.serve(host)
         with pytest.raises(HarnessCancelled):

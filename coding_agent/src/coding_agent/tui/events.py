@@ -776,6 +776,12 @@ class EventPresenter:
         retry_after = float(payload.get("retry_after") or 0.0)
         attempt = int(payload.get("attempt") or 1)
         reason = str(payload.get("reason") or "rate_limit")
+        if reason == "fallback_model":
+            self.state.phase = "thinking"
+            self.state.detail = "using fallback model"
+            self.view.add_notice(str(payload.get("message") or ""), "warning")
+            self.view.set_working("Continuing with the fallback model")
+            return
         if payload.get("resets_stream"):
             self._pending_assistant = None
             self._pending_reasoning = None
