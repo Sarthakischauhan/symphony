@@ -96,3 +96,22 @@ def test_a_final_output_that_keeps_failing_is_not_retried_forever() -> None:
     with pytest.raises(OutputNotProduced):
         asyncio.run(harness.run("go"))
     assert registry.turns == 3
+
+
+def test_a_failed_final_output_after_a_valid_one_does_not_end_the_run() -> None:
+    class Both:
+        turns = 0
+
+        async def stream(self, model_id, messages, tools):
+            self.turns += 1
+            values = [True, "maybe"] if self.turns == 1 else [False]
+            for index, value in enumerate(values):
+                yield StreamEvent(type="toolcall_start", content_index=index, tool_call_id=f"{self.turns}-{index}",
+                                  tool_name="final_output")
+                yield StreamEvent(type="toolcall_delta", content_index=index,
+                                  delta=json.dumps({"passed": value, "reasons": []}))
+            yield StreamEvent(type="done")
+
+    result = asyncio.run(_harness(Both(), Verdict).run("review"))
+
+    assert result.output == Verdict(passed=False, reasons=[])
