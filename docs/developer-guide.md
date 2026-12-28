@@ -127,7 +127,7 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 ### Core concepts
 
 - **Tools:** wrap sync or async Python callables with `Tool`; the docstring describes the tool and the annotations define its inputs. Any type Pydantic understands works (`list[int]`, `Literal`, `Optional`, models). Describe a parameter with `Annotated[str, Field(description="...")]`. Arguments are validated before the call, and a mismatch is returned to the model as a tool error. Passing `parameters=` supplies your own schema and skips validation.
-- **Runs:** `await harness.run(...)` returns a `HarnessResult`, whose `stop_reason` is `completed` unless the final response was cut short (for example `max_output_tokens` or `refusal`); supply conversation and session state when building a continuing application.
+- **Runs:** `await harness.run(...)` returns a `HarnessResult`. Its `usage` totals tokens, cache reads and writes, and `cost_usd` at catalog prices, and its `stop_reason` is `completed` unless the final response was cut short (for example `max_output_tokens` or `refusal`); supply conversation and session state when building a continuing application.
 - **Events:** an `EventSink` publishes ordered lifecycle, model, tool, and context events.
 - **Add-ons:** attach behavior at run, turn, and tool lifecycle hooks; the harness itself stays independent of product features.
 - **Limits and cancellation:** configure bounded runs and cancel the task or submit an interrupt.
@@ -842,7 +842,10 @@ transcript.
       "prompt_tokens": 200,
       "completion_tokens": 84,
       "reasoning_tokens": 0,
-      "total_tokens": 284
+      "total_tokens": 284,
+      "cache_read_tokens": 150,
+      "cache_write_tokens": 0,
+      "cost_usd": 0.0012
     },
     "context": {
       "context_limit": 400000,

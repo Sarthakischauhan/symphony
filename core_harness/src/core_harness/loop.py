@@ -332,16 +332,21 @@ class StreamedTurn:
     async def _fold_usage(self, event: StreamEvent, *, turn: int, usage: UsageTotals,
                           emit: Callable[..., Awaitable[None]], model_id: str) -> None:
         attempt = UsageTotals(prompt_tokens=event.prompt_tokens or 0, completion_tokens=event.completion_tokens or 0,
-                              reasoning_tokens=event.reasoning_tokens or 0, total_tokens=event.total_tokens or 0)
+                              reasoning_tokens=event.reasoning_tokens or 0, total_tokens=event.total_tokens or 0,
+                              cache_read_tokens=event.cache_read_tokens or 0,
+                              cache_write_tokens=event.cache_write_tokens or 0)
+        attempt.cost_usd = turn_cost(model_id, input_tokens=attempt.prompt_tokens,
+                                     output_tokens=attempt.completion_tokens,
+                                     cache_read_tokens=attempt.cache_read_tokens,
+                                     cache_write_tokens=attempt.cache_write_tokens)
         usage.add(attempt)
         self.attempt_usage.add(attempt)
         self.saw_usage = True
         self.budget_tokens = event.prompt_tokens or usage.total_tokens
-        cache = {"cache_read_tokens": event.cache_read_tokens, "cache_write_tokens": event.cache_write_tokens}
-        cost = turn_cost(model_id, input_tokens=attempt.prompt_tokens, output_tokens=attempt.completion_tokens,
-                         **{key: value or 0 for key, value in cache.items()})
         await emit("usage", {"turn": turn, **attempt.model_dump(), "cumulative_tokens": usage.total_tokens,
-                             "estimated": False, **cache, "model_id": model_id, "session_cost": cost})
+                             "estimated": False, "cache_read_tokens": event.cache_read_tokens,
+                             "cache_write_tokens": event.cache_write_tokens, "model_id": model_id,
+                             "session_cost": attempt.cost_usd})
 
     def _pending_call(self, event: StreamEvent, turn: int) -> PendingToolCall:
         pending = self.pending_calls.get(event.content_index)
@@ -690,14 +695,14 @@ class _Run:
         prompt = estimate_prompt_tokens(request)
         arguments = "".join(pending.arguments_json for pending in streamed.pending_calls.values())
         completion = estimate_completion_tokens(streamed.assistant_text, tool_arguments_json=arguments)
+        cost = turn_cost(str(self.h.model_id or ""), input_tokens=prompt, output_tokens=completion)
         self.usage.add(UsageTotals(prompt_tokens=prompt, completion_tokens=completion,
-                                   total_tokens=prompt + completion))
+                                   total_tokens=prompt + completion, cost_usd=cost))
         streamed.budget_tokens = prompt
         await self.h.emit("usage", {
             "turn": self.turn, "prompt_tokens": prompt, "completion_tokens": completion,
             "total_tokens": prompt + completion, "cumulative_tokens": self.usage.total_tokens, "estimated": True,
-            "model_id": self.h.model_id,
-            "session_cost": turn_cost(str(self.h.model_id or ""), input_tokens=prompt, output_tokens=completion)})
+            "model_id": self.h.model_id, "cost_usd": cost, "session_cost": cost})
 
 def _exception_chain(exc: BaseException) -> list[BaseException]:
     chain = [exc]

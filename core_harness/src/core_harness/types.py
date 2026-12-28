@@ -98,16 +98,24 @@ class ToolResult(BaseModel):
 
 
 class UsageTotals(BaseModel):
+    """Tokens and catalog-price cost. ``prompt_tokens`` includes the cache reads and writes."""
+
     prompt_tokens: int = 0
     completion_tokens: int = 0
     reasoning_tokens: int = 0
     total_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
 
     def add(self, other: "UsageTotals", sign: int = 1) -> None:
         self.prompt_tokens += sign * other.prompt_tokens
         self.completion_tokens += sign * other.completion_tokens
         self.reasoning_tokens += sign * other.reasoning_tokens
         self.total_tokens += sign * other.total_tokens
+        self.cache_read_tokens += sign * other.cache_read_tokens
+        self.cache_write_tokens += sign * other.cache_write_tokens
+        self.cost_usd += sign * other.cost_usd
 
 
 class RunLimits(BaseModel):
