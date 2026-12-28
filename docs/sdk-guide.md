@@ -144,7 +144,7 @@ Model context is finite. The harness tracks context and can emit warnings. Regis
 
 ## Extend the harness
 
-Pass `addons=[...]` at construction or call `register_addon` to register `Addon` instances. Add-on names must be unique. Hooks run in registration order and include `before_run`, `before_turn`, `before_tool`, `on_tool`, `after_turn`, `after_run`, and `on_compact`. `before_tool` can return a denial reason.
+Pass `addons=[...]` at construction or call `register_addon` to register `Addon` instances. Add-on names must be unique. Hooks run in registration order and include `before_run`, `check_input`, `before_turn`, `before_model`, `before_tool`, `after_tool`, `on_tool`, `after_turn`, `check_output`, `after_run`, and `on_compact`. `before_tool`, `check_input`, and `check_output` can return a denial reason.
 
 Install `SubagentAddon` before calling `await harness.spawn(...)`; spawning without it raises an error. A child doesn't automatically inherit an add-on: the add-on's `fork_for_child` determines inheritance. See [extend the harness](developer-guide.md#extend-the-harness), [background children](developer-guide.md#background-children), and [session inbox](developer-guide.md#session-inbox) for lifecycle details.
 

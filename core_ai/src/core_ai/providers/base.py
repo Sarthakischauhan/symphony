@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from core_ai.types import Message, StreamEvent
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 
 class BaseProvider(ABC):
@@ -16,6 +16,7 @@ class BaseProvider(ABC):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         pass
         yield StreamEvent(type="done", content_index=0)

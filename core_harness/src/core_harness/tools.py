@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 from contextvars import ContextVar
-from typing import Annotated, Any, Callable, Dict, Optional
+from typing import Annotated, Any, Callable, Dict, Optional, Union
 
 from pydantic import BaseModel, Field, PydanticUserError, TypeAdapter, ValidationError, WithJsonSchema, create_model
 
@@ -13,7 +14,10 @@ _UNTYPED = Annotated[Any, WithJsonSchema({"type": "string"})]
 class Tool:
     def __init__(self, func: Optional[Callable[..., Any]] = None, *, name: Optional[str] = None,
                  description: Optional[str] = None, parameters: Optional[Dict[str, Any]] = None,
-                 parallel: bool = False) -> None:
+                 parallel: bool = False, timeout: Optional[float] = None,
+                 enabled: Union[bool, Callable[[], bool]] = True,
+                 on_error: Optional[Callable[[Exception], str]] = None,
+                 requires_approval: Union[bool, Callable[[Dict[str, Any]], bool]] = False) -> None:
         self.func = func
         self.name = name or (func.__name__ if func else "")
         self.description = description or (inspect.getdoc(func) if func else None) or "No description provided."
@@ -21,6 +25,19 @@ class Tool:
         self.parameters = parameters
         self._arguments = _arguments_model(self.signature) if self.signature and parameters is None else None
         self.parallel = parallel
+        if timeout is not None and timeout <= 0:
+            raise ValueError("timeout must be positive or None")
+        self.timeout = timeout
+        self.enabled = enabled
+        self.on_error = on_error
+        self.requires_approval = requires_approval
+
+    def needs_approval(self, arguments: Dict[str, Any]) -> bool:
+        check = self.requires_approval
+        return check(arguments) if callable(check) else check
+
+    def is_enabled(self) -> bool:
+        return self.enabled() if callable(self.enabled) else self.enabled
 
     def get_schema(self) -> Dict[str, Any]:
         return {"name": self.name, "description": self.description,
@@ -56,6 +73,8 @@ class Tool:
                   if takes_any or (key in params and params[key].kind != params[key].VAR_KEYWORD)}
         if "sink" in params:
             kwargs["sink"] = sink
+        if self.timeout is not None and not inspect.iscoroutinefunction(self.func):
+            return await asyncio.to_thread(self.func, **kwargs)
         result = self.func(**kwargs)
         return await result if inspect.isawaitable(result) else result
 
