@@ -798,3 +798,18 @@ def test_turn_recap_only_for_latest_completed_run_and_never_twice() -> None:
     assert view.run_summaries == [
         ("Turn recap", "Done.", "turn_recap"), ("Turn recap", "Next done.", "turn_recap"),
     ]
+
+
+def test_fallback_model_is_announced_without_a_retry_countdown() -> None:
+    presenter, view, _ = _presenter()
+    presenter.handle("run_started", {"ts": 100.0})
+    presenter.handle("turn_started", {"turn": 0})
+
+    presenter.handle("model_retry_scheduled", {
+        "reason": "fallback_model", "retry_after": 0.0, "attempt": 1,
+        "message": "The model is unavailable; continuing this run with b:two.",
+    })
+
+    assert presenter.state.detail == "using fallback model"
+    assert view.notices == ["The model is unavailable; continuing this run with b:two."]
+    assert view.working[-1] == "Continuing with the fallback model"

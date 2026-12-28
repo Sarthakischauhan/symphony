@@ -16,7 +16,7 @@ from coding_agent.protocols.acp import (
     session_updates,
 )
 
-from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt
+from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, HarnessResult, Interrupt
 
 
 def test_stream_events_become_session_updates() -> None:
@@ -105,12 +105,16 @@ class FakeAgent:
         self.answers: list[str] = []
         self.prompts: list[str] = []
 
-    async def run(self, prompt: str) -> None:
+    async def run(self, prompt: str) -> HarnessResult:
         self.prompts.append(prompt)
         if self.behaviour == "cancelled":
             raise HarnessCancelled("user_cancel")
         if self.behaviour == "limit":
             raise HarnessLimitExceeded("max_turns", 4, 4, "too many turns")
+        if self.behaviour == "cost":
+            raise HarnessLimitExceeded("max_cost_usd", 2, 1, "too expensive")
+        if self.behaviour in ("max_output_tokens", "refusal", "content_filter"):
+            return HarnessResult(output_text="", messages=[], stop_reason=self.behaviour)
         if self.behaviour == "boom":
             raise RuntimeError("provider down")
         await self.sink.emit("tool_call_started", {"tool_call_id": "c1", "tool_name": "bash"})
@@ -119,6 +123,7 @@ class FakeAgent:
             metadata={"tool_name": "bash", "tool_call_id": "c1"},
         ))
         await self.sink.emit("text_delta", {"delta": "done"})
+        return HarnessResult(output_text="done", messages=[])
 
 
 @pytest.fixture
@@ -183,7 +188,10 @@ def test_prompt_turn_streams_updates_asks_permission_and_ends(host, tmp_path) ->
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize(("behaviour", "stop"), [("cancelled", "cancelled"), ("limit", "max_turn_requests")])
+@pytest.mark.parametrize(("behaviour", "stop"), [
+    ("cancelled", "cancelled"), ("limit", "max_turn_requests"), ("cost", "max_tokens"),
+    ("max_output_tokens", "max_tokens"), ("refusal", "refusal"), ("content_filter", "refusal"),
+])
 def test_prompt_stop_reasons(host, tmp_path, behaviour: str, stop: str) -> None:
     host.behaviour = behaviour
 
