@@ -238,8 +238,11 @@ def show_installed(app: CodingAgentApp) -> None:
 
 
 async def reload_project(app: CodingAgentApp) -> None:
+    from coding_agent.agent import CodingAgent
+
     previous_agent = app._agent
     reloaded_agent = None
+    closed_previous_inbox = False
     session_id = previous_agent.session_id if previous_agent is not None else app.session_id
     try:
         load_provider_env(app.workspace)
@@ -267,9 +270,10 @@ async def reload_project(app: CodingAgentApp) -> None:
         else:
             previous_addons = frozenset()
         if previous_agent is not None:
+            closed_previous_inbox = True
             await previous_agent.harness.inbox.close()
         app._agent = reloaded_agent
-        if hasattr(reloaded_agent, "tools"):
+        if isinstance(reloaded_agent, CodingAgent):
             app.sink.fields.bind(reloaded_agent)
         app.config = reloaded_config
         app._model_options = model_options(reloaded_agent.registry.namespaces())
@@ -288,9 +292,8 @@ async def reload_project(app: CodingAgentApp) -> None:
         app.invalidate_workspace_caches()
         if previous_agent is not None:
             app.run_worker(previous_agent.mcp.aclose(), exclusive=False, group="mcp-cleanup")
-            previous_inbox_store = getattr(previous_agent, "inbox_store", None)
-            if previous_inbox_store is not None:
-                previous_inbox_store.close()
+            if isinstance(previous_agent, CodingAgent) and previous_agent.inbox_store is not None:
+                previous_agent.inbox_store.close()
         reloaded_agent.start_mcp()
         app.add_update("Configuration reloaded.")
         surface = reloaded_agent.user_addons.surface
@@ -303,10 +306,9 @@ async def reload_project(app: CodingAgentApp) -> None:
             await reloaded_agent.harness.inbox.close()
         app._agent = previous_agent
         if previous_agent is not None:
-            if hasattr(previous_agent, "tools"):
+            if isinstance(previous_agent, CodingAgent):
                 app.sink.fields.bind(previous_agent)
-            dispatcher = getattr(previous_agent.harness.inbox, "_dispatcher", None)
-            if dispatcher is None or dispatcher.done():
+            if closed_previous_inbox:
                 previous_agent.harness.inbox.serve(app)
         app.add_notice(f"Reload failed · {exc}", "error")
 
