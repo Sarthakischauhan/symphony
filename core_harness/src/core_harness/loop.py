@@ -29,6 +29,7 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
 from core_harness.addons import HOOKS, Addon, compaction_from_config
+from core_harness.approval import Decision, close_unanswered, require_decisions, unanswered_calls
 from core_harness.context import (
     estimate_completion_tokens,
     estimate_prompt_tokens,
@@ -244,6 +245,19 @@ class CoreHarness:
 
     async def run(self, user_input: Optional[Content] = None, *, conversation: Optional[List[Message]] = None,
                   session_id: Optional[str] = None) -> HarnessResult:
+        return await self._drive(session_id, lambda run: run.execute(user_input, conversation))
+
+    async def resume(self, approvals: Mapping[str, Decision], *, session_id: Optional[str] = None) -> HarnessResult:
+        """Answer the calls a paused session is waiting on, then continue it.
+
+        Works from the stored conversation, so another process with the same
+        store and tools can do it. ``approvals`` maps each call id to ``True``,
+        ``False``, or a reason for denying.
+        """
+        return await self._drive(session_id, lambda run: run.resume(approvals))
+
+    async def _drive(self, session_id: Optional[str],
+                     start: Callable[["_Run"], Awaitable[HarnessResult]]) -> HarnessResult:
         if self.running:
             raise RuntimeError("this harness already has an active run")
         session = session_id or self.current_session_id
@@ -251,8 +265,8 @@ class CoreHarness:
         self._interrupt_reason = None
         status = "failed"
         try:
-            result = await _Run(self, session).execute(user_input, conversation)
-            status = "completed"
+            result = await start(_Run(self, session))
+            status = "paused" if result.approvals else "completed"
             return result
         except HarnessCancelled:
             status = "cancelled"
@@ -279,7 +293,8 @@ class CoreHarness:
         prior = conversation
         if prior is None:
             prior = await self.persistence.load_conversation(session_id=session_id)
-        history = [message for message in normalize_tool_protocol(prior or []) if message.role != "system"]
+        prior = normalize_tool_protocol(close_unanswered(prior or []))
+        history = [message for message in prior if message.role != "system"]
         messages = [Message(role="system", content=self.system_prompt), *history]
         if user_input is not None:
             self.state.add_user_message(messages, user_input, message_id=opening.id if opening else None)
@@ -437,6 +452,8 @@ class _Run:
         self.tools_started = 0
         self.tool_schemas: List[Dict[str, Any]] = []
         self.disabled_tools: frozenset[str] = frozenset()
+        self.decisions: Mapping[str, Decision] = {}
+        self.pending: List[ToolCall] = []
         self.stop_reason = "completed"
 
     async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
@@ -453,6 +470,33 @@ class _Run:
             await self._handle_run_error(exc)
             raise
 
+    async def resume(self, approvals: Mapping[str, Decision]) -> HarnessResult:
+        h = self.h
+        stored = await h.persistence.load_conversation(session_id=self.session_id)
+        calls = unanswered_calls(stored)
+        if not calls:
+            raise ValueError(f"session {self.session_id!r} is not waiting for approval")
+        require_decisions([call for call in calls if self.needs_approval(call)], approvals)
+        h._active_run_id = self.run_id
+        h._active_run_started_ts, h._event_seq = None, 0
+        await h.inbox.begin_run(self.session_id, automatic=False)
+        history = [message for message in normalize_tool_protocol(stored[:-1]) if message.role != "system"]
+        self.messages = [Message(role="system", content=h.system_prompt), *history, stored[-1]]
+        self.decisions = approvals
+        try:
+            await self._begin_run(None, None, time.time(), origin="resume")
+            self.tool_calls.extend(calls)
+            await run_tools(self, calls)
+            await self.persist("running")
+            return await self._run_turns()
+        except (asyncio.CancelledError, Exception) as exc:
+            await self._handle_run_error(exc)
+            raise
+
+    def needs_approval(self, call: ToolCall) -> bool:
+        tool = self.h.tools.get(call.name)
+        return tool is not None and "_decode_error" not in call.arguments and tool.needs_approval(call.arguments)
+
     async def _load(self, user_input: Optional[Content], conversation: Optional[List[Message]],
                     opening: Optional[InboxItem]) -> float:
         h = self.h
@@ -464,12 +508,12 @@ class _Run:
         return started_at
 
     async def _begin_run(self, user_input: Optional[Content], opening: Optional[InboxItem],
-                         started_at: float) -> None:
+                         started_at: float, *, origin: str = "") -> None:
         h = self.h
         h.run_prompt = "" if user_input is None else text_from_content(user_input)
         await h.emit("run_started", with_started({
             "model_id": h.model_id, "tool_names": list(h.tools), "prompt": h.run_prompt,
-            "origin": "automated" if user_input is None else "user",
+            "origin": origin or ("automated" if user_input is None else "user"),
             **({"input": {"inbox_id": opening.id, "content": opening.content, "payload": dict(opening.payload)}}
                if opening else {})}, at=started_at))
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
@@ -504,6 +548,8 @@ class _Run:
             self.tool_calls.extend(calls)
             self.check_limit("max_tool_calls", len(self.tool_calls))
             self.check_limit("max_tokens", self.usage.total_tokens)
+            if self.pending:
+                return await self.pause(text)
             answer = None if calls else (text, budget, sizes)
             if h.output is not None:
                 answer = (h.output.text(), budget, sizes) if h.output.done else None
@@ -515,6 +561,20 @@ class _Run:
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
+
+    async def pause(self, text: str) -> HarnessResult:
+        """Stop with no call of this turn run, so ``resume`` can run them all."""
+        h = self.h
+        self.stop_reason = "approval_required"
+        await self.persist("paused")
+        await h.emit("run_completed", with_ended({
+            "turn": self.turn, "output_text": text, "usage": self.usage.model_dump(), "stop_reason": self.stop_reason,
+            "approvals": [{"tool_call_id": call.id, "tool_name": call.name, "arguments": call.arguments}
+                          for call in self.pending]}, self.started))
+        await self.summary("paused")
+        return HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
+                             context_limit=self.context_limit, context_left=self.context_left,
+                             stop_reason=self.stop_reason, approvals=self.pending)
 
     def remind(self, reminders: int) -> None:
         if reminders > MAX_OUTPUT_REMINDERS:
@@ -654,7 +714,9 @@ class _Run:
         calls = build_tool_calls(streamed.pending_calls)
         h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
                                       provider_state=streamed.provider_state)
-        if calls:
+        if calls and h.spawn_depth == 0:
+            self.pending = [call for call in calls if self.needs_approval(call)]
+        if calls and not self.pending:
             await run_tools(self, calls)
         return streamed.assistant_text, calls, budget, sizes
 

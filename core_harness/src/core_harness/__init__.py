@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from core_harness.addons import Addon, CompactionAddon, compaction_from_config
+from core_harness.approval import Decision
 from core_harness.children import ChildConfig, ChildIdentity, ChildTask
 from core_harness.compaction import (
                                      Compactor,
@@ -107,7 +108,7 @@ from core_harness.types import (
 __all__ = [
     "Addon", "AddonFailure", "Answer", "CLEARED_TOOL_RESULT_MARK", "COMPACTED_CONTEXT_MARK", "COMPACTION_CONTINUATION",
     "Checkpoint", "CheckpointStatus", "ChildConfig", "ChildIdentity", "ChildTask", "CommandSpec", "CompactionAddon",
-    "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "CoreHarness",
+    "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "Decision", "CoreHarness",
     "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
     "ExtensionSnapshot", "GuardrailTripped", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
     "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",

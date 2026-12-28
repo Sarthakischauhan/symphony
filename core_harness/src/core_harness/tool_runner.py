@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable, List, Optional
 from core_ai.content import text_from_content
 from core_ai.types import Content
 
+from core_harness.approval import denial
 from core_harness.context import bound_tool_result
 from core_harness.events import with_ended, with_started
 from core_harness.tools import Tool, current_tool_call_id
@@ -107,6 +108,8 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
         problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=call.arguments,
                                         tool_call=call, emit=h.emit, sink=h.sink)
         error_type = "PermissionError"
+    if not problem and tool.needs_approval(call.arguments):
+        problem, error_type = denial(run.decisions.get(call.id)), "PermissionError"
     if problem:
         result = ToolResult(status="error", content=str(problem), error_type=error_type)
         await _report_tool(run, call, result)

@@ -135,6 +135,8 @@ class HarnessResult(BaseModel):
     stop_reason: str = "completed"
     output: Any = None
     """The validated ``output_type`` value, when the harness was given one."""
+    approvals: List[ToolCall] = Field(default_factory=list)
+    """Calls waiting for ``CoreHarness.resume`` when ``stop_reason`` is ``approval_required``."""
 
 
 @dataclass(frozen=True)

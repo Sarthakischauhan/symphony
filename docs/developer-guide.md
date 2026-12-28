@@ -272,6 +272,18 @@ The browser only starts on demand and the default Playwright launch keeps Chromi
 
 Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session. Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
 
+### Approval
+
+A tool registered with `requires_approval=True` (or a predicate over its arguments) pauses the run before any call of that turn executes. The result has `stop_reason="approval_required"` and the waiting calls in `approvals`:
+
+```python
+result = await harness.run("Delete the old build", session_id="s1")
+if result.approvals:
+    result = await harness.resume({call.id: True for call in result.approvals}, session_id="s1")
+```
+
+Each decision is `True`, `False`, or a reason string that the model sees. `resume` works from the stored conversation, so with a durable `Persistence` it can happen in another process. Calling `run()` instead abandons the waiting calls. Child agents and calls made from inside another tool cannot pause; approval-gated calls are refused there.
+
 ### Structured output
 
 ```python

@@ -16,7 +16,8 @@ class Tool:
                  description: Optional[str] = None, parameters: Optional[Dict[str, Any]] = None,
                  parallel: bool = False, timeout: Optional[float] = None,
                  enabled: Union[bool, Callable[[], bool]] = True,
-                 on_error: Optional[Callable[[Exception], str]] = None) -> None:
+                 on_error: Optional[Callable[[Exception], str]] = None,
+                 requires_approval: Union[bool, Callable[[Dict[str, Any]], bool]] = False) -> None:
         self.func = func
         self.name = name or (func.__name__ if func else "")
         self.description = description or (inspect.getdoc(func) if func else None) or "No description provided."
@@ -29,6 +30,11 @@ class Tool:
         self.timeout = timeout
         self.enabled = enabled
         self.on_error = on_error
+        self.requires_approval = requires_approval
+
+    def needs_approval(self, arguments: Dict[str, Any]) -> bool:
+        check = self.requires_approval
+        return check(arguments) if callable(check) else check
 
     def is_enabled(self) -> bool:
         return self.enabled() if callable(self.enabled) else self.enabled
