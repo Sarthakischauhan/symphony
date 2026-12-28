@@ -24,7 +24,7 @@ from typing import (
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
-from core_ai.providers.http import RequestTooLargeError
+from core_ai.providers.http import RequestTooLargeError, is_retryable
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
@@ -116,7 +116,8 @@ class CoreHarness:
         self.session_id = session_id
         self._anonymous_session_id = str(uuid.uuid4())
         self.limits = RunLimits(max_turns=config.max_turns, max_tool_calls=config.max_tool_calls,
-                                max_runtime_seconds=config.max_runtime_seconds, max_tokens=config.max_tokens)
+                                max_runtime_seconds=config.max_runtime_seconds, max_tokens=config.max_tokens,
+                                max_cost_usd=config.max_cost_usd)
         self.max_turns = config.max_turns
         self.tool_result_max_chars = config.tool_result_max_chars
         self.context_target_tokens = config.context_target_tokens
@@ -455,6 +456,7 @@ class _Run:
         self.decisions: Mapping[str, Decision] = {}
         self.pending: List[ToolCall] = []
         self.stop_reason = "completed"
+        self.model_id = harness.model_id
 
     async def execute(self, user_input: Optional[Content], conversation: Optional[List[Message]]) -> HarnessResult:
         opening = await self.h.inbox.open(self.session_id) if user_input is None else None
@@ -532,7 +534,7 @@ class _Run:
             h.output.clear()
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
-            self.check_limit("max_tokens", self.usage.total_tokens)
+            self.check_budget()
             arrived = await h.inbox.deliver(self.session_id)
             if answer is not None and not arrived:
                 self.turn -= 1
@@ -547,7 +549,7 @@ class _Run:
                                   had_tool_calls=bool(calls))
             self.tool_calls.extend(calls)
             self.check_limit("max_tool_calls", len(self.tool_calls))
-            self.check_limit("max_tokens", self.usage.total_tokens)
+            self.check_budget()
             if self.pending:
                 return await self.pause(text)
             answer = None if calls else (text, budget, sizes)
@@ -561,6 +563,16 @@ class _Run:
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
+
+    def partial_result(self) -> HarnessResult:
+        text = next((text_from_content(message.content) for message in reversed(self.messages)
+                     if message.role == "assistant" and message.content), "")
+        return HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
+                             context_limit=self.context_limit, context_left=self.context_left, stop_reason="limit")
+
+    def check_budget(self) -> None:
+        self.check_limit("max_tokens", self.usage.total_tokens)
+        self.check_limit("max_cost_usd", self.usage.cost_usd)
 
     async def pause(self, text: str) -> HarnessResult:
         """Stop with no call of this turn run, so ``resume`` can run them all."""
@@ -593,6 +605,7 @@ class _Run:
             await self.stop("run_cancelled", "cancelled", "cancelled", {"reason": str(exc)})
             return
         if isinstance(exc, HarnessLimitExceeded):
+            exc.result = self.partial_result()
             await self.stop("run_limit_exceeded", "limit_exceeded", "failed",
                             {"limit": exc.limit, "value": exc.value, "max": exc.maximum, "message": str(exc)},
                             persisted={"limit": exc.limit, "message": str(exc)})
@@ -672,6 +685,7 @@ class _Run:
             "max_tool_calls": limits.max_tool_calls,
             "max_runtime_seconds": limits.max_runtime_seconds,
             "max_tokens": limits.max_tokens,
+            "max_cost_usd": limits.max_cost_usd,
         }
         maximum = maximum_by_name[name]
         if maximum is not None and (value > maximum or (name == "max_runtime_seconds" and value >= maximum)):
@@ -762,7 +776,7 @@ class _Run:
                         event.type in {"text_delta", "reasoning_delta"} and event.delta)):
                     first_output_ms = round((time.monotonic() - turn_started) * 1000)
                 await streamed.fold(event, turn=self.turn, usage=self.usage, emit=h.emit,
-                                    model_id=str(h.model_id or ""))
+                                    model_id=str(self.model_id or ""))
             if not streamed.saw_done or streamed.incomplete_reason:
                 streamed.interruption = streamed.incomplete_reason or streamed.interruption or "stream_ended"
             return projected, None, first_output_ms
@@ -778,10 +792,26 @@ class _Run:
                 "message": "Request too large; retrying with a smaller projection. Original conversation is retained."})
             return projected, reduced, first_output_ms
         except Exception as exc:
-            if isinstance(exc, (HarnessCancelled, HarnessLimitExceeded)) or not streamed.started:
+            if isinstance(exc, (HarnessCancelled, HarnessLimitExceeded)):
                 raise
+            if not streamed.started:
+                if not await self.fall_back(exc):
+                    raise
+                return projected, request, first_output_ms
             streamed.interruption = _interruption_reason(exc)
             return projected, None, first_output_ms
+
+    async def fall_back(self, exc: Exception) -> bool:
+        """Switch this run to the fallback model when the primary one is unavailable."""
+        fallback = self.h.config.fallback_model_id
+        if not fallback or fallback == self.model_id or not is_retryable(exc):
+            return False
+        self.model_id = fallback
+        self.context_limit = self.h.state.context_limit(fallback)
+        await self.h.emit("model_retry_scheduled", {
+            "turn": self.turn, "retry_after": 0.0, "attempt": 1, "reason": "fallback_model", "resets_stream": False,
+            "message": f"The model is unavailable; continuing this run with {fallback}."})
+        return True
 
     async def _finalize_stream(self, projected: List[Message], streamed: StreamedTurn,
                                turn_started: float, first_output_ms: Optional[int]) -> None:
@@ -805,9 +835,9 @@ class _Run:
             options["reasoning_effort"] = h.reasoning_effort
         if h.model_settings is not None:
             options["settings"] = _unforced(h.model_settings) if self.tool_calls else h.model_settings
-        if self.session_id and str(h.model_id).startswith("grok:"):
+        if self.session_id and str(self.model_id).startswith("grok:"):
             options["extra_headers"] = {"x-grok-conv-id": self.session_id}
-        events = h.registry.stream(h.model_id, request, self.tool_schemas, **options)
+        events = h.registry.stream(self.model_id, request, self.tool_schemas, **options)
         try:
             remaining = self.remaining()
             if remaining is None:
@@ -832,14 +862,14 @@ class _Run:
         prompt = estimate_prompt_tokens(request)
         arguments = "".join(pending.arguments_json for pending in streamed.pending_calls.values())
         completion = estimate_completion_tokens(streamed.assistant_text, tool_arguments_json=arguments)
-        cost = turn_cost(str(self.h.model_id or ""), input_tokens=prompt, output_tokens=completion)
+        cost = turn_cost(str(self.model_id or ""), input_tokens=prompt, output_tokens=completion)
         self.usage.add(UsageTotals(prompt_tokens=prompt, completion_tokens=completion,
                                    total_tokens=prompt + completion, cost_usd=cost))
         streamed.budget_tokens = prompt
         await self.h.emit("usage", {
             "turn": self.turn, "prompt_tokens": prompt, "completion_tokens": completion,
             "total_tokens": prompt + completion, "cumulative_tokens": self.usage.total_tokens, "estimated": True,
-            "model_id": self.h.model_id, "cost_usd": cost, "session_cost": cost})
+            "model_id": self.model_id, "cost_usd": cost, "session_cost": cost})
 
 def _unforced(settings: ModelSettings) -> ModelSettings:
     """Drop a forced tool choice, which would otherwise make every turn call a tool."""
