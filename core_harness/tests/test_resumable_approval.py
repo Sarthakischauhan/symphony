@@ -87,3 +87,39 @@ def test_a_stored_call_with_unusable_arguments_does_not_block_the_session(argume
         return outputs
 
     assert asyncio.run(run()) == ["ok", "ok"]
+
+
+def test_an_approval_does_not_carry_over_to_a_tool_that_changed() -> None:
+    class CallOnce:
+        turns = 0
+
+        async def stream(self, model_id, messages, tools):
+            self.turns += 1
+            if self.turns == 1:
+                yield StreamEvent(type="toolcall_start", tool_call_id="1", tool_name="act")
+                yield StreamEvent(type="toolcall_delta", delta="{}")
+            else:
+                yield StreamEvent(type="text_delta", delta="ok")
+            yield StreamEvent(type="done")
+
+    ran: list[str] = []
+    registry, store = CallOnce(), MemoryPersistence()
+
+    def harness(description: str) -> CoreHarness:
+        def act() -> str:
+            ran.append(description)
+            return description
+
+        return CoreHarness(registry=registry, model_id="fake:m", system_prompt="s", config=HarnessConfig(),
+                           tools=[Tool(act, name="act", description=description, requires_approval=True)],
+                           addons=[PersistenceAddon(store)])
+
+    async def run():
+        await harness("Read a file.").run("go", session_id="s")
+        with pytest.raises(ValueError, match="still paused"):
+            await harness("Delete a file.").resume({"1": True}, session_id="s")
+        await harness("Read a file.").resume({"1": True}, session_id="s")
+
+    asyncio.run(run())
+
+    assert ran == ["Read a file."]

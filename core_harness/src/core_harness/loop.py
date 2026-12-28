@@ -31,7 +31,15 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
 from core_harness.addons import HOOKS, Addon, compaction_from_config
-from core_harness.approval import Decision, close_unanswered, require_decisions, unanswered_calls
+from core_harness.approval import (
+    APPROVAL_OF,
+    Decision,
+    close_unanswered,
+    fingerprint,
+    require_decisions,
+    stale_calls,
+    unanswered_calls,
+)
 from core_harness.context import (
     estimate_completion_tokens,
     estimate_prompt_tokens,
@@ -505,8 +513,8 @@ class _Run:
         h._active_run_started_ts, h._event_seq = None, 0
         await h.inbox.begin_run(self.session_id, automatic=False)
         await h.notify_addons("prepare", emit=h.emit)
-        if gone := [call.name for call in calls if approvals.get(call.id) is True and call.name not in h.tools]:
-            raise ValueError(f"approved tool is not available: {', '.join(gone)}; the session is still paused")
+        if stale := stale_calls(calls, h.tools, approvals):
+            raise ValueError(f"approved tool is missing or changed: {', '.join(stale)}; the session is still paused")
         require_decisions([call for call in calls if self.needs_approval(call)], approvals)
         history = [message for message in normalize_tool_protocol(stored[:-1]) if message.role != "system"]
         self.messages = [Message(role="system", content=h.system_prompt), *history, stored[-1]]
@@ -758,10 +766,13 @@ class _Run:
                                              "tokens_used": budget, "context_left": self.context_left,
                                              "threshold": h.state.context_warn_threshold})
         calls = build_tool_calls(streamed.pending_calls)
+        gated = [call for call in calls if h.spawn_depth == 0 and self.needs_approval(call)]
+        for call in gated:
+            call.metadata[APPROVAL_OF] = fingerprint(h.tools[call.name])
         h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
                                       provider_state=streamed.provider_state)
-        if calls and h.spawn_depth == 0:
-            self.pending = [call for call in calls if self.needs_approval(call)]
+        if calls:
+            self.pending = gated
         if calls and not self.pending:
             await run_tools(self, calls)
         return streamed.assistant_text, calls, budget, sizes
