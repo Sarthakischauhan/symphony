@@ -175,6 +175,8 @@ class CoreHarness:
             if hook in ("before_tool", "check_input", "check_output") and outcome:
                 return outcome
             if hook == "after_tool" and outcome is not None:
+                if isinstance(outcome, str):
+                    outcome = payload["result"].model_copy(update={"content": outcome})
                 replaced = payload["result"] = outcome
         return replaced
 
@@ -507,19 +509,21 @@ class _Run:
             answer = None if calls else (text, budget, sizes)
             if h.output is not None:
                 answer = (h.output.text(), budget, sizes) if h.output.done else None
-                if answer is None and not calls:
+                rejected = any(call.name == OUTPUT_TOOL_NAME and call.result_status != "success" for call in calls)
+                if answer is None and (not calls or rejected):
                     reminders += 1
-                    self.remind(reminders)
+                    self.remind(reminders, rejected)
             if answer is not None and not await h.inbox.has_waking(self.session_id):
                 return await self.complete(*answer)
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
 
-    def remind(self, reminders: int) -> None:
+    def remind(self, reminders: int, rejected: bool) -> None:
         if reminders > MAX_OUTPUT_REMINDERS:
-            raise OutputNotProduced(f"Model never called {OUTPUT_TOOL_NAME}")
-        self.h.state.add_user_message(self.messages, OUTPUT_REMINDER)
+            raise OutputNotProduced(f"Model never made a valid {OUTPUT_TOOL_NAME} call")
+        if not rejected:  # a rejected call already has its error in history
+            self.h.state.add_user_message(self.messages, OUTPUT_REMINDER)
 
     async def _handle_run_error(self, exc: BaseException) -> None:
         if isinstance(exc, asyncio.CancelledError):
