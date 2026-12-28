@@ -7,6 +7,7 @@ from typing import Any, Callable, List, Optional
 from core_ai.content import text_from_content
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
+from core_harness.mcp_client.manager import McpManager
 
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore
@@ -21,7 +22,6 @@ from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
-from coding_agent.mcp_client.manager import McpManager
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from core_harness import (
