@@ -14,6 +14,7 @@ from core_harness.context import (
     _tool_names,
     _tool_refs,
     estimate_prompt_tokens,
+    is_turn_context,
     normalize_tool_protocol,
 )
 
@@ -71,7 +72,7 @@ def compaction_header(dropped_messages: int, *, tokens: int) -> List[str]:
 def dropped_turn_facts(turns: Sequence[Sequence[Message]]) -> List[str]:
     flat = [message for turn in turns for message in turn]
     names, refs = _tool_names(flat), _tool_refs(flat)
-    asks = [_short(text_from_content(m.content), 120, 117) for m in flat if m.role == "user"]
+    asks = [_short(text_from_content(m.content), 120, 117) for m in flat if m.role == "user" and not is_turn_context(m)]
     asks = [ask for ask in asks if ask and not ask.startswith(COMPACTED_CONTEXT_MARK)]
     results = [str(m.tool_call_id or "") for m in flat if m.role == "tool"]
     tools = Counter(names.get(call_id, "tool") for call_id in results)
@@ -107,7 +108,7 @@ def plan_keep_drop(messages: List[Message], *, keep_recent_tools: int, target_to
     rest = valid[len(plan.leading):]
     if not rest:
         return plan
-    first_user = next((m for m in rest if m.role == "user"
+    first_user = next((m for m in rest if m.role == "user" and not is_turn_context(m)
                        and not text_from_content(m.content).startswith(COMPACTED_CONTEXT_MARK)), None)
     if first_user is not None:
         plan.leading.append(first_user)
