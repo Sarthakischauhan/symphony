@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 from core_ai.types import Message, StreamEvent
+from core_harness.request_projection import reduce_request
 
 from core_harness import (
     TURN_CONTEXT_MARK,
@@ -106,3 +107,17 @@ def test_compaction_keeps_the_task_rather_than_a_context_note() -> None:
     plan = plan_keep_drop([note, task, *replies], keep_recent_tools=1)
 
     assert plan.leading == [task]
+
+
+def test_the_request_too_large_fallback_keeps_the_task_not_the_note() -> None:
+    def note(text: str) -> Message:
+        return Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\n{text}")
+
+    messages = [Message(role="user", content="old task"), Message(role="assistant", content="old answer"),
+                Message(role="user", content="current task"), note("one"), Message(role="assistant", content="a"),
+                note("two"), Message(role="assistant", content="b")]
+
+    reduced = reduce_request(messages)
+
+    assert reduced is not None
+    assert [message.content for message in reduced][1] == "current task"

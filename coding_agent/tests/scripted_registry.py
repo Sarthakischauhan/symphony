@@ -73,3 +73,15 @@ class ScriptedRegistry:
         else:
             yield StreamEvent(type="text_delta", delta="all done")
         yield StreamEvent(type="done")
+
+
+def test_recap_evidence_skips_the_turn_context_note() -> None:
+    from core_ai.types import Message
+    from core_harness import TURN_CONTEXT_MARK, HarnessResult
+
+    from coding_agent.addons.recap import recap_evidence
+
+    result = HarnessResult(output_text="done", messages=[
+        Message(role="user", content="fix the bug"), Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\nplan")])
+
+    assert '"request": "fix the bug"' in recap_evidence(result)
