@@ -67,6 +67,8 @@ from core_harness.inbox import (
                                      render_envelope,
 )
 from core_harness.loop import CoreHarness
+from core_harness.mcp_client.config import McpConfig, McpServerConfig
+from core_harness.mcp_client.tools import McpAddon, McpServerTool, McpToolError
 from core_harness.output import OutputNotProduced
 from core_harness.persistence import (
     Checkpoint,
@@ -112,7 +114,7 @@ __all__ = [
     "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
     "ExtensionSnapshot", "GuardrailTripped", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
     "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
-    "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "MemoryInboxStore", "MemoryPersistence",
+    "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "McpAddon", "McpConfig", "McpServerConfig", "McpServerTool", "McpToolError", "MemoryInboxStore", "MemoryPersistence",
     "NullPersistence", "Op", "OutputNotProduced", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "TURN_CONTEXT_MARK", "Tool", "ToolCall",
     "ToolResult", "UsageTotals", "bound_tool_result", "build_context_report", "compaction_from_config",
