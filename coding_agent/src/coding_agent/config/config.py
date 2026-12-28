@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Final, Literal, Self, Union
 
+from core_ai.types import ModelSettings
 from core_harness.mcp_client.config import McpConfig, McpServerConfig
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -183,6 +184,7 @@ class CodingAgentConfig(BaseModel):
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     mcp: McpConfig = Field(default_factory=McpConfig)
+    model_settings: ModelSettings | None = None
     last_model: str | None = None
     last_effort: str | None = None
     personality: str | None = "direct"
