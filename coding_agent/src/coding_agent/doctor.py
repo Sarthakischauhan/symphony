@@ -291,13 +291,13 @@ def check_secret_permissions(ctx: DoctorContext) -> Iterable[Finding]:
     from core_ai.oauth.store import oauth_dir
     from core_ai.secrets.crypto import encrypt_json_file, is_encrypted_json
     from core_ai.secrets.keychain import encryption_status
+    from core_harness.mcp_client.auth import auth_dir as mcp_auth_dir
 
     from coding_agent.config.credentials import (
         global_env_path,
         migrate_global_env_encryption,
         plaintext_global_env_keys,
     )
-    from coding_agent.mcp_client.auth import auth_dir as mcp_auth_dir
 
     oauth_files = sorted(oauth_dir().glob("*.json")) if oauth_dir().is_dir() else []
     mcp_files = sorted(mcp_auth_dir().glob("*.json")) if mcp_auth_dir().is_dir() else []

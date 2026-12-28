@@ -29,8 +29,8 @@ from mcp.shared.auth import (
     OAuthToken,
 )
 
-from coding_agent.config.paths import symphony_dir
-from coding_agent.mcp_client.manager import NeedsAuth, Opener
+from core_harness.mcp_client.config import state_dir
+from core_harness.mcp_client.manager import NeedsAuth, Opener
 
 CALLBACK_PATH = "/mcp/oauth/callback"
 _MCP_AAD_PREFIX = "symphony:mcp-auth:v1:"
@@ -42,7 +42,7 @@ _DONE_PAGE = (
 
 
 def auth_dir() -> Path:
-    return symphony_dir() / "mcp" / "auth"
+    return state_dir() / "auth"
 
 
 class FileTokenStorage:

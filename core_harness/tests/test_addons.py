@@ -17,6 +17,7 @@ from core_harness import (
     HarnessConfig,
     InferenceCompactor,
     KeepSystemRecentCompactor,
+    MemoryPersistence,
     NullPersistence,
     PersistenceAddon,
     SubagentAddon,
@@ -95,7 +96,7 @@ def test_bare_harness_mounts_the_builtin_compactor() -> None:
     )
     assert isinstance(harness.state.compactor, InferenceCompactor)
     assert harness.addons == []
-    assert isinstance(harness.persistence, NullPersistence)
+    assert isinstance(harness.persistence, MemoryPersistence)
     result = asyncio.run(harness.run("hi"))
     assert result.output_text == "ok"
     assert "compaction_started" not in [event.event_type for event in harness.sink.events]
@@ -241,7 +242,7 @@ def test_children_do_not_inherit_persistence_by_default() -> None:
         CoreHarness.__init__ = orig_init  # type: ignore[method-assign]
     assert result.output_text == "child"
     assert isinstance(harness.persistence, MemoryStore)
-    assert stores and all(isinstance(item, NullPersistence) for item in stores)
+    assert stores and all(isinstance(item, MemoryPersistence) for item in stores)
     assert all(item is not store for item in stores)
 
 

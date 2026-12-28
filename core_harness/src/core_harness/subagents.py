@@ -104,6 +104,7 @@ class SubagentAddon(Addon):
             config=parent.config.model_copy(update={
                 "max_turns": None if config.max_turns is None else max(1, int(config.max_turns)),
                 "max_tool_calls": None, "max_runtime_seconds": None, "max_tokens": None,
+                "max_cost_usd": None,
             }),
             reasoning_effort=parent.reasoning_effort,
             model_settings=parent.model_settings and parent.model_settings.model_copy(update={"tool_choice": None}),

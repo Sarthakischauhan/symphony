@@ -263,6 +263,8 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax.
 | `harness.max_tool_calls` | `null` | Tool calls in one run |
 | `harness.max_runtime_seconds` | `null` | Length of one run |
 | `harness.max_tokens` | `null` | Tokens used by one run |
+| `harness.max_cost_usd` | `null` | Catalog-price cost of one run |
+| `harness.fallback_model_id` | `null` | `provider:model` to use when the run's model stays unavailable |
 | `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
 | `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
 | `harness.context_limits` | built in | Context window in tokens by model name |
