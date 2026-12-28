@@ -68,6 +68,11 @@ from core_harness.loop import CoreHarness
 from core_harness.persistence import Checkpoint, CheckpointStatus, NullPersistence, Persistence, PersistenceAddon
 from core_harness.state import HarnessState
 from core_harness.subagents import SubagentAddon
+from core_harness.summary_compaction import (
+    DEFAULT_SUMMARY_SYSTEM_PROMPT,
+    InferenceCompactor,
+    render_dropped_turns,
+)
 from core_harness.tools import Tool, current_tool_call_id
 from core_harness.types import (
                                      DEFAULT_SUBAGENT_SYSTEM_PROMPT,
@@ -95,7 +100,7 @@ __all__ = [
     "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "CoreHarness",
     "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
     "ExtensionSnapshot", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
-    "HumanInteraction", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
+    "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
     "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "MemoryInboxStore",
     "NullPersistence", "Op", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "Tool", "ToolCall",

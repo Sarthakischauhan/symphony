@@ -268,6 +268,19 @@ Browser verification is a product-level plugin, not a separate agent or harness.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
+### Compaction
+
+Every `CoreHarness` compacts by default. When a request reaches `context_compact_ratio` (0.8) of the model's context window, older turns are replaced by a summary that the run's own model writes; if that call fails, a template summary is used. Set `context_compact_ratio=None` to turn it off.
+
+```python
+from core_harness import CompactionAddon
+
+CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)  # tune the built-in
+CompactionAddon(MyCompactor())  # or supply your own
+```
+
+Pass either one in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` is the summary-without-a-model alternative.
+
 ## Extend the harness
 
 Use an `Addon` when product behavior needs to observe or influence a harness run without adding product-specific dependencies to `core_harness`. Add-ons are invoked at run, turn, tool, and compaction boundaries.

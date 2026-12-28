@@ -28,7 +28,7 @@ from core_ai.providers.http import RequestTooLargeError
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, StreamEvent
 
-from core_harness.addons import HOOKS, Addon
+from core_harness.addons import HOOKS, Addon, compaction_from_config
 from core_harness.context import (
     estimate_completion_tokens,
     estimate_prompt_tokens,
@@ -125,6 +125,8 @@ class CoreHarness:
             self.register_tool(tool)
         for addon in addons or []:
             self.register_addon(addon)
+        if self.state.compactor is None:
+            compaction_from_config(config).attach(self)
 
     def register_tool(self, tool: Tool) -> None:
         if tool.name in self.tools:

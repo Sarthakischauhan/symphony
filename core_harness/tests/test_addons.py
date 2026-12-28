@@ -15,6 +15,7 @@ from core_harness import (
     CoreHarness,
     EventSink,
     HarnessConfig,
+    InferenceCompactor,
     KeepSystemRecentCompactor,
     NullPersistence,
     PersistenceAddon,
@@ -85,14 +86,15 @@ def ping() -> str:
     return "pong"
 
 
-def test_bare_harness_does_not_auto_build_compactor() -> None:
+def test_bare_harness_mounts_the_builtin_compactor() -> None:
     harness = CoreHarness(
         registry=ScriptedRegistry([_text_turn()]),  # type: ignore[arg-type]
         model_id="fake:test",
         system_prompt="system",
         config=HarnessConfig(context_compact_ratio=0.8, context_target_tokens=50),
     )
-    assert harness.state.compactor is None
+    assert isinstance(harness.state.compactor, InferenceCompactor)
+    assert harness.addons == []
     assert isinstance(harness.persistence, NullPersistence)
     result = asyncio.run(harness.run("hi"))
     assert result.output_text == "ok"
