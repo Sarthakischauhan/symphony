@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from coding_agent.mcp_client.manager import McpManager
+from core_harness.mcp_client.manager import McpManager
+
 from coding_agent.mcp_client.report import STATE_LABELS, servers_report
 
 USAGE = "Usage: /mcp [reload | login|logout|reconnect <server>]"
