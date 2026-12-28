@@ -11,7 +11,7 @@ A [uv](https://docs.astral.sh/uv/) workspace of four Python packages separated s
 | `coding_agent/` | `coding_agent` | `symphony` (`symphony-code`, `coding-agent-tui`) |
 | `core_server/` | `core_server` | `core-server` |
 
-Dependency direction is strictly `core_ai` -> `core_harness` -> products (`tests/test_architecture.py` enforces this). Files, shells, TUIs, HTTP/SSE, and session storage stay out of `core_harness`.
+Dependency direction is strictly `core_ai` -> `core_harness` -> products (`tests/test_architecture.py` enforces this). Files, shells, TUIs, HTTP/SSE, and session storage stay out of `core_harness`; the MCP client (`core_harness/mcp_client`) is the one exception.
 
 ## How
 

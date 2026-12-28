@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Dict, List, Mapping, Union
 
 from core_ai.types import Message
 
+from core_harness.tools import Tool
 from core_harness.types import ToolCall
 
 Decision = Union[bool, str]
@@ -14,6 +16,20 @@ Decision = Union[bool, str]
 
 UNAVAILABLE = "This call needs approval, which isn't available here."
 ABANDONED = "This call was not approved; the conversation moved on."
+APPROVAL_OF = "approval_of"
+"""Call metadata naming the tool definition a person was asked to approve."""
+
+
+def fingerprint(tool: Tool) -> str:
+    return hashlib.sha256(json.dumps(tool.get_schema(), sort_keys=True, default=str).encode()).hexdigest()
+
+
+def stale_calls(calls: List[ToolCall], tools: Mapping[str, Tool],
+                decisions: Mapping[str, Decision]) -> List[str]:
+    """Approved calls whose tool is gone, or is no longer the one that was shown."""
+    return [call.name for call in calls if decisions.get(call.id) is True and (
+        (tool := tools.get(call.name)) is None
+        or APPROVAL_OF in call.metadata and call.metadata[APPROVAL_OF] != fingerprint(tool))]
 
 
 def unanswered_calls(messages: List[Message]) -> List[ToolCall]:

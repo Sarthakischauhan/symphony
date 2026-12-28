@@ -11,13 +11,13 @@ import asyncio
 from pathlib import Path
 from typing import Sequence
 
+from core_harness.mcp_client.manager import McpManager
 from pydantic import ValidationError
 
 from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
 from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import saved_config
 from coding_agent.config.config import McpConfig, McpServerConfig, ensure_spawn_settings
-from coding_agent.mcp_client.manager import McpManager
 from coding_agent.mcp_client.report import servers_report
 
 
@@ -103,7 +103,7 @@ async def _login(workspace: Path, mcp: McpConfig, name: str, timeout: float) -> 
 
     async def opener(url: str) -> None:
         await announce(url)
-        from coding_agent.mcp_client.auth import open_in_browser
+        from core_harness.mcp_client.auth import open_in_browser
 
         await (original or open_in_browser)(url)
 

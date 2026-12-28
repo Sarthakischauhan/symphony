@@ -40,6 +40,8 @@ class HarnessConfig(BaseModel):
     max_tool_calls: Optional[int] = Field(default=None, ge=1)
     max_runtime_seconds: Optional[float] = Field(default=None, gt=0)
     max_tokens: Optional[int] = Field(default=None, ge=1)
+    max_cost_usd: Optional[float] = Field(default=None, gt=0)
+    fallback_model_id: Optional[str] = None
     tool_result_max_chars: Optional[int] = Field(default=32_000, ge=1)
     context_warn_threshold: Optional[int] = Field(default=None, ge=0)
     context_compact_ratio: Optional[float] = Field(default=0.8, gt=0, le=1)
@@ -123,6 +125,7 @@ class RunLimits(BaseModel):
     max_tool_calls: Optional[int] = None
     max_runtime_seconds: Optional[float] = None
     max_tokens: Optional[int] = None
+    max_cost_usd: Optional[float] = None
 
 
 class HarnessResult(BaseModel):
@@ -167,6 +170,8 @@ class HarnessLimitExceeded(RuntimeError):
     def __init__(self, limit: str, value: float, maximum: float, message: str = "") -> None:
         super().__init__(message or f"Harness exceeded {limit}={maximum:g}")
         self.limit, self.value, self.maximum = limit, value, maximum
+        self.result: Optional[HarnessResult] = None
+        """What the run produced before it stopped."""
 
 
 def load_harness_config(path: str | Path) -> HarnessConfig:
