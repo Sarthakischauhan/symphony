@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from core_ai.content import text_from_content
 from core_ai.types import Message
+from core_harness.context import is_turn_context
 
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
@@ -57,7 +58,7 @@ class LearningAddon(Addon):
 
     async def before_run(self, **payload: Any) -> None:
         self.task = next((text_from_content(m.content) for m in reversed(payload.get("messages") or [])
-                          if isinstance(m, Message) and m.role == "user"), str(payload.get("task") or ""))
+                          if isinstance(m, Message) and m.role == "user" and not is_turn_context(m)), str(payload.get("task") or ""))
         self.loop.begin_run()
 
     async def after_turn(self, **payload: Any) -> None:
@@ -96,7 +97,7 @@ class SessionMemoryAddon(Addon):
 
     async def before_run(self, **payload: Any) -> None:
         self.task = next((text_from_content(m.content) for m in reversed(payload.get("messages") or [])
-                          if isinstance(m, Message) and m.role == "user"), str(payload.get("task") or ""))
+                          if isinstance(m, Message) and m.role == "user" and not is_turn_context(m)), str(payload.get("task") or ""))
         if self.learning_enabled:
             self.loop.begin_run()
 

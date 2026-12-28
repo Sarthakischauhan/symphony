@@ -4,6 +4,8 @@ from typing import Any
 
 from core_ai.types import Message
 
+from core_harness.context import is_turn_context
+
 MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 _OMITTED = "[Earlier context omitted due to request size.]"
 _TRUNCATED = "\n[Content truncated due to request size.]"
@@ -12,7 +14,8 @@ _MEDIA_NOTE = {"type": "text", "text": "[Media omitted due to request size.]"}
 
 
 def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES) -> list[Message]:
-    latest_user = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"), None)
+    latest_user = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"
+                        and not is_turn_context(messages[i])), None)
     tail = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role != "tool"), -1) + 1
     sized = [
         (i, j, _image_bytes(data))
@@ -41,7 +44,8 @@ def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES
 
 
 def reduce_request(messages: list[Message]) -> list[Message] | None:
-    users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED]
+    users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED
+             and not is_turn_context(message)]
     spans = [(a, b) for a, b in zip(users, users[1:]) if b > a + 1]
     if spans:
         _, end = spans[0]
