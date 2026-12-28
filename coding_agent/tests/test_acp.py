@@ -113,7 +113,7 @@ class FakeAgent:
             raise HarnessLimitExceeded("max_turns", 4, 4, "too many turns")
         if self.behaviour == "cost":
             raise HarnessLimitExceeded("max_cost_usd", 2, 1, "too expensive")
-        if self.behaviour in ("max_output_tokens", "refusal"):
+        if self.behaviour in ("max_output_tokens", "refusal", "content_filter"):
             return HarnessResult(output_text="", messages=[], stop_reason=self.behaviour)
         if self.behaviour == "boom":
             raise RuntimeError("provider down")
@@ -190,7 +190,7 @@ def test_prompt_turn_streams_updates_asks_permission_and_ends(host, tmp_path) ->
 
 @pytest.mark.parametrize(("behaviour", "stop"), [
     ("cancelled", "cancelled"), ("limit", "max_turn_requests"), ("cost", "max_tokens"),
-    ("max_output_tokens", "max_tokens"), ("refusal", "refusal"),
+    ("max_output_tokens", "max_tokens"), ("refusal", "refusal"), ("content_filter", "refusal"),
 ])
 def test_prompt_stop_reasons(host, tmp_path, behaviour: str, stop: str) -> None:
     host.behaviour = behaviour
