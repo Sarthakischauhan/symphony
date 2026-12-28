@@ -297,6 +297,8 @@ Subclass `core_harness.Addon` and override only the hooks you need:
 | `on_tool` / `on_compact` | A tool or compaction finishes | Record product-side outcomes |
 | `fork_for_child` | A child harness is created | Return a child add-on to inherit behavior, or `None` to skip it |
 
+**Turn context is append-only.** Text placed in the `context` dict during `before_turn` is added as a `[turn context]` message at the end of history, only when it differs from the previous one, and is saved with the conversation. Earlier messages never change, so the provider's prompt cache keeps matching. Changing `system_prompt` or the tool set mid-conversation still invalidates that cache.
+
 Check the `Addon` class and existing product add-ons for exact hook signatures; do not assume hook payloads beyond what the source defines.
 
 ### Keep ownership clear

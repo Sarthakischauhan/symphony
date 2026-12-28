@@ -1,4 +1,4 @@
-"""Per-turn add-on context is sent with the request, never written into system."""
+"""Per-turn add-on context is appended to history, never written into earlier messages."""
 
 from __future__ import annotations
 
@@ -7,7 +7,15 @@ from typing import Any
 
 from core_ai.types import Message, StreamEvent
 
-from core_harness import COMPACTED_CONTEXT_MARK, Addon, CoreHarness, HarnessConfig, Tool, with_turn_context
+from core_harness import (
+    TURN_CONTEXT_MARK,
+    Addon,
+    CoreHarness,
+    HarnessConfig,
+    Tool,
+    plan_keep_drop,
+    with_turn_context,
+)
 
 
 class ScriptedRegistry:
@@ -47,46 +55,54 @@ class ChangingMemory(Addon):
         payload["context"]["memory"] = f"memory block {self.turns}"
 
 
-def test_system_prefix_is_byte_identical_while_turn_context_changes() -> None:
-    def ping() -> str:
-        return "pong"
+def _note(index: int) -> str:
+    return f"{TURN_CONTEXT_MARK}\n\nmemory block {index}"
 
+
+def _ping() -> str:
+    return "pong"
+
+
+def test_every_request_extends_the_previous_one() -> None:
     registry = ScriptedRegistry([TOOL_TURN, TEXT_TURN, TEXT_TURN])
     harness = CoreHarness(
         registry=registry,  # type: ignore[arg-type]
         model_id="fake:test",
         system_prompt="stable system",
         config=HarnessConfig(max_turns=4),
-        tools=[Tool(ping)],
+        tools=[Tool(_ping, name="ping")],
         addons=[ChangingMemory()],
     )
     first = asyncio.run(harness.run("task one"))
     asyncio.run(harness.run("task two", conversation=first.messages))
 
     assert len(registry.calls) == 3
-    for index, request in enumerate(registry.calls, start=1):
-        assert request[0] == Message(role="system", content="stable system")
-        notes = [m for m in request if str(m.content).startswith("memory block")]
-        assert [n.content for n in notes] == [f"memory block {index}"]
-    assert [m.content for m in registry.calls[0]] == ["stable system", "memory block 1", "task one"]
-    assert registry.calls[1][1].content == "memory block 2"
-    assert registry.calls[1][2].content == "task one"
-    assert registry.calls[2][-2].content == "memory block 3"
-    assert registry.calls[2][-1].content == "task two"
-    assert all(not str(m.content).startswith("memory block") for m in first.messages)
-    assert first.messages[0].content == "stable system"
+    for earlier, later in zip(registry.calls, registry.calls[1:]):
+        assert later[: len(earlier)] == earlier
+    assert [m.content for m in registry.calls[0]] == ["stable system", "task one", _note(1)]
+    assert registry.calls[1][-1].content == _note(2)
+    assert [m.content for m in registry.calls[2][-2:]] == ["task two", _note(3)]
+    assert _note(1) in [m.content for m in first.messages]
 
 
-def test_with_turn_context_placement() -> None:
-    system = Message(role="system", content="s")
-    task = Message(role="user", content="task")
-    compacted = Message(role="user", content=COMPACTED_CONTEXT_MARK + "\nsummary")
-    reply = Message(role="assistant", content="ok")
-    messages = [system, task, reply, compacted]
+def test_with_turn_context_appends_only_what_changed() -> None:
+    messages = [Message(role="system", content="s"), Message(role="user", content="task")]
 
     assert with_turn_context(messages, {}) is messages
     assert with_turn_context(messages, {"memory": ""}) is messages
-    request = with_turn_context(messages, {"a": "one", "b": "two"})
-    assert [m.content for m in request] == ["s", "one\n\ntwo", "task", "ok", compacted.content]
-    assert messages == [system, task, reply, compacted]
-    assert [m.content for m in with_turn_context([system], {"a": "one"})] == ["s", "one"]
+    noted = with_turn_context(messages, {"a": "one", "b": "two"})
+    assert noted[:2] == messages
+    assert noted[-1].content == f"{TURN_CONTEXT_MARK}\n\none\n\ntwo"
+    assert with_turn_context(noted, {"a": "one", "b": "two"}) is noted
+    assert len(with_turn_context(noted, {"a": "three"})) == len(noted) + 1
+    assert len(messages) == 2
+
+
+def test_compaction_keeps_the_task_rather_than_a_context_note() -> None:
+    note = Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\nmemory")
+    task = Message(role="user", content="task")
+    replies = [Message(role="assistant", content=f"r{index}") for index in range(4)]
+
+    plan = plan_keep_drop([note, task, *replies], keep_recent_tools=1)
+
+    assert plan.leading == [task]

@@ -11,6 +11,7 @@ from core_ai.types import Message
 
 CLEARED_TOOL_RESULT_MARK = "[tool result cleared:"
 COMPACTED_CONTEXT_MARK = "[compacted earlier context]"
+TURN_CONTEXT_MARK = "[turn context]"
 COMPACTION_CONTINUATION = (
     "Continue from the messages below. Do not re-fetch already observed "
     "paths unless they changed. Do not ask the user to repeat dropped work."
@@ -130,16 +131,17 @@ def normalize_tool_protocol(messages: Sequence[Message]) -> List[Message]:
 
 
 def with_turn_context(messages: List[Message], context: Optional[Mapping[str, str]]) -> List[Message]:
+    """Append add-on context as its own message when it differs from the last one sent."""
     blocks = [text for text in (context or {}).values() if text]
     if not blocks:
         return messages
-    note = Message(role="user", content="\n\n".join(blocks))
-    for index in range(len(messages) - 1, -1, -1):
-        message = messages[index]
-        if message.role == "user" and not text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK):
-            return [*messages[:index], note, *messages[index:]]
-    start = 1 if messages and messages[0].role == "system" else 0
-    return [*messages[:start], note, *messages[start:]]
+    note = "\n\n".join([TURN_CONTEXT_MARK, *blocks])
+    latest = next((message.content for message in reversed(messages) if is_turn_context(message)), None)
+    return messages if note == latest else [*messages, Message(role="user", content=note)]
+
+
+def is_turn_context(message: Message) -> bool:
+    return message.role == "user" and text_from_content(message.content).startswith(TURN_CONTEXT_MARK)
 
 
 def build_context_report(messages: List[Message], *, context_limit: Optional[int] = None) -> ContextReport:

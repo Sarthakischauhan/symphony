@@ -553,12 +553,13 @@ class _Run:
     async def model_turn(self, context: Mapping[str, str]):
         h = self.h
         estimate = await self.compact_if_needed()
-        request = with_turn_context(self.messages, context)
-        if request is not self.messages:
-            estimate = estimate_prompt_tokens(request)
+        updated = with_turn_context(self.messages, context)
+        if updated is not self.messages:
+            self.messages[:] = updated
+            estimate = estimate_prompt_tokens(self.messages)
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
-        streamed, request = await self.stream(request, estimate, turn_started)
+        streamed, request = await self.stream(list(self.messages), estimate, turn_started)
         self.stop_reason = streamed.interruption or "completed"
         sizes = message_size_breakdown(request)
         estimate = sum(item["tokens"] for item in sizes)
