@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.0.20
+
+Release: `symphony-code` 0.0.20, `symphony-core` 0.0.15, `symphony-harness` 0.0.20. `symphony-server` stays at 0.0.4.
+
+- `symphony-harness` now compacts long conversations by default, keeps session history in memory, returns validated structured output, forks sessions, pauses for tool approval and resumes, and connects to MCP servers (`mcp_servers=` or `McpAddon`).
+- The harness adds input and output guardrails, request and result hooks, per-tool timeout, enablement and error messages, a cost limit, partial results at a limit, a fallback model, and model settings (`ModelSettings`). Run usage totals cache tokens and cost.
+- **Breaking (SDK):** tool schemas are built from the function's type annotations and arguments are validated before the call.
+- **Breaking (SDK):** the MCP client moved from `coding_agent.mcp_client` to `core_harness.mcp_client`, and the compaction classes from `coding_agent.addons.compaction` to `core_harness`.
+- Claude thinking is sent back during tool loops. Truncated and refused replies are reported instead of looking finished.
+- New `model_settings` setting for temperature, `top_p`, output limit, tool choice, Anthropic cache lifetime and provider fields.
+- A tool from an add-on that declares `requires_approval` now asks before it runs.
+- `harness.max_cost_usd` and `harness.max_tokens` now include what subagents spend.
+- `symphony run` keeps the partial answer at a run limit, and exits 1 at a limit or a call waiting for approval. ACP reports cost limits, truncated replies and refusals. The terminal UI says when it switches to the fallback model.
+- Reloading in the terminal UI no longer leaves queued messages stuck, and a failed reload restores the previous settings.
 - The reference guide has a [settings](docs/reference.md#settings) section with every configuration key and its default.
 - ACP editors now receive **Allow for session** as a remembered choice (`allow_always`). It was sent as a one-time approval.
 - Approval rules now apply to parsed bash commands instead of the raw text. In ask mode, comments, quoted flags and similar shell syntax could run a command without a prompt. A line now runs unprompted only when every command in it is allowed and each flag is on a read-only list.
