@@ -53,6 +53,7 @@ from core_harness.tools import Tool
 from core_harness.types import (
     EVENT_SCHEMA_VERSION,
     Answer,
+    GuardrailTripped,
     HarnessCancelled,
     HarnessLimitExceeded,
     HarnessResult,
@@ -77,6 +78,14 @@ async def _invoke_addon_hook(addon: Addon, hook: str, payload: dict[str, Any]) -
         return await addon.before_turn(**payload)
     if hook == "before_tool":
         return await addon.before_tool(**payload)
+    if hook == "after_tool":
+        return await addon.after_tool(**payload)
+    if hook == "before_model":
+        return await addon.before_model(**payload)
+    if hook == "check_input":
+        return await addon.check_input(**payload)
+    if hook == "check_output":
+        return await addon.check_output(**payload)
     if hook == "after_turn":
         return await addon.after_turn(**payload)
     if hook == "after_run":
@@ -160,11 +169,14 @@ class CoreHarness:
     async def notify_addons(self, hook: str, **payload: Any) -> Any:
         if hook not in HOOKS:
             raise ValueError(f"unknown addon hook: {hook!r}")
+        replaced = None
         for addon in self.addons:
-            reason = await _invoke_addon_hook(addon, hook, payload)
-            if hook == "before_tool" and reason:
-                return reason
-        return None
+            outcome = await _invoke_addon_hook(addon, hook, payload)
+            if hook in ("before_tool", "check_input", "check_output") and outcome:
+                return outcome
+            if hook == "after_tool" and outcome is not None:
+                replaced = payload["result"] = outcome
+        return replaced
 
     async def emit(self, event_type: Any, payload: Optional[Dict[str, Any]] = None) -> None:
         if self._active_run_id is None:
@@ -460,6 +472,8 @@ class _Run:
             **({"input": {"inbox_id": opening.id, "content": opening.content, "payload": dict(opening.payload)}}
                if opening else {})}, at=started_at))
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
+        if user_input is not None:
+            await self.check_input(user_input)
         self.context_limit = h.state.context_limit(h.model_id)
         self.tool_schemas = h.tool_schemas()
         await self.persist("running")
@@ -524,8 +538,23 @@ class _Run:
         error = {"error_type": type(exc).__name__, "message": str(exc)}
         await self.stop("run_failed", "failed", "failed", error)
 
+    async def check_input(self, content: Content) -> None:
+        reason = await self.h.notify_addons("check_input", content=content)
+        if reason:
+            self.messages.pop()
+            raise GuardrailTripped("input", str(reason))
+
+    async def check_output(self, text: str) -> None:
+        reason = await self.h.notify_addons("check_output", output_text=text)
+        if not reason:
+            return
+        last = max(i for i, message in enumerate(self.messages) if message.role == "assistant")
+        del self.messages[last:]
+        raise GuardrailTripped("output", str(reason))
+
     async def complete(self, text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
         h = self.h
+        await self.check_output(text)
         await self.persist("completed", output_text=text)
         context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
                    "utilization": budget / self.context_limit if self.context_limit else None, "message_sizes": sizes}
@@ -567,6 +596,8 @@ class _Run:
         for item in items:
             self.messages.append(inbox_message(item))
             user = item.origin == "user"
+            if user:
+                await self.check_input(item.content)
             await self.h.emit("message_injected", {
                 "turn": self.turn, "role": "user", "content": item.content, "source": "user" if user else item.kind,
                 "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
@@ -602,7 +633,9 @@ class _Run:
             estimate = estimate_prompt_tokens(self.messages)
         turn_started = time.monotonic()
         await h.emit("turn_started", with_started({"turn": self.turn, "message_count": len(self.messages)}))
-        streamed, request = await self.stream(list(self.messages), estimate, turn_started)
+        request = list(self.messages)
+        await h.notify_addons("before_model", turn=self.turn, messages=request)
+        streamed, request = await self.stream(request, estimate, turn_started)
         self.stop_reason = streamed.interruption or "completed"
         sizes = message_size_breakdown(request)
         estimate = sum(item["tokens"] for item in sizes)

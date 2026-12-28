@@ -9,9 +9,10 @@ from core_harness.summary_compaction import (
     DEFAULT_TRANSCRIPT_MAX_CHARS,
     InferenceCompactor,
 )
-from core_harness.types import HarnessConfig
+from core_harness.types import HarnessConfig, ToolResult
 
-HOOKS = ("before_run", "before_turn", "before_tool", "after_turn", "after_run", "on_tool", "on_compact")
+HOOKS = ("before_run", "check_input", "before_turn", "before_model", "before_tool", "after_tool", "after_turn",
+         "check_output", "after_run", "on_tool", "on_compact")
 
 
 class Addon:
@@ -24,9 +25,22 @@ class Addon:
 
     async def before_run(self, **payload: Any) -> None: ...
 
+    async def check_input(self, **payload: Any) -> Optional[str]:
+        """Return a reason to reject user ``content`` before the model sees it."""
+
     async def before_turn(self, **payload: Any) -> None: ...
 
-    async def before_tool(self, **payload: Any) -> Optional[str]: ...
+    async def before_model(self, **payload: Any) -> None:
+        """Edit ``messages``, the list about to be sent. History is not changed."""
+
+    async def before_tool(self, **payload: Any) -> Optional[str]:
+        """Return a reason to deny the call. Changes to ``arguments`` reach the tool."""
+
+    async def after_tool(self, **payload: Any) -> Optional[ToolResult]:
+        """Return a replacement for ``result``."""
+
+    async def check_output(self, **payload: Any) -> Optional[str]:
+        """Return a reason to reject the final ``output_text``."""
 
     async def after_turn(self, **payload: Any) -> None: ...
 

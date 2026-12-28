@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "HarnessCancelled", "HarnessConfig",
+    "Answer", "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EVENT_SCHEMA_VERSION", "GuardrailTripped", "HarnessCancelled", "HarnessConfig",
     "HarnessLimitExceeded", "HarnessResult", "Interrupt", "Op", "PendingToolCall", "RunLimits", "SettingsSource",
     "ToolCall", "ToolResult", "ToolResultStatus", "UsageTotals", "load_harness_config",
     "resolve_harness_config",
@@ -153,6 +153,12 @@ Op = Union[Interrupt, Answer]
 
 class HarnessCancelled(RuntimeError):
     pass
+
+
+class GuardrailTripped(RuntimeError):
+    def __init__(self, stage: Literal["input", "output"], reason: str) -> None:
+        super().__init__(reason)
+        self.stage, self.reason = stage, reason
 
 
 class HarnessLimitExceeded(RuntimeError):

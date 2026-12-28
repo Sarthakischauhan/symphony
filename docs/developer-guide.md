@@ -322,8 +322,14 @@ Subclass `core_harness.Addon` and override only the hooks you need:
 | `before_run` / `after_run` | A run starts or ends | Initialize run state or record the result |
 | `before_turn` / `after_turn` | A model/tool turn starts or ends | Inject context or observe model activity |
 | `before_tool` | Before a registered tool executes | Enforce product policy; return a deny reason to block a call |
+| `before_model` / `after_tool` | Before a request is sent; after a tool returns | Edit one request; replace a result |
+| `check_input` / `check_output` | User input arrives; a final answer is ready | Guardrails |
 | `on_tool` / `on_compact` | A tool or compaction finishes | Record product-side outcomes |
 | `fork_for_child` | A child harness is created | Return a child add-on to inherit behavior, or `None` to skip it |
+
+**Changing a call.** `before_model` receives the list of messages about to be sent; replace or remove entries to change one request without touching history (this can cost prompt-cache hits). `before_tool` can deny a call or edit its `arguments` in place; register add-ons that edit before add-ons that approve. `after_tool` can return a replacement `ToolResult`, for example to redact output.
+
+**Guardrails.** `check_input` and `check_output` return a reason to reject, and the run raises `GuardrailTripped` with `stage` and `reason`. The rejected text is left out of history. Output has already streamed to the event sink by the time `check_output` runs.
 
 **Turn context is append-only.** Text placed in the `context` dict during `before_turn` is added as a `[turn context]` message at the end of history, only when it differs from the previous one, and is saved with the conversation. Earlier messages never change, so the provider's prompt cache keeps matching. Changing `system_prompt` or the tool set mid-conversation still invalidates that cache.
 

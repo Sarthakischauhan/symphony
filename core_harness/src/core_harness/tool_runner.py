@@ -102,7 +102,7 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
     if not problem:
         problem = _require_activity(call, tool)
     if not problem:
-        problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=dict(call.arguments),
+        problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=call.arguments,
                                         tool_call=call, emit=h.emit, sink=h.sink)
         error_type = "PermissionError"
     if problem:
@@ -111,6 +111,7 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
         return result
     started = await _tool_started(run, call)
     result = await _invoke_tool(run, tool, call)
+    result = await h.notify_addons("after_tool", tool_name=call.name, tool_call=call, result=result) or result
     await _tool_completed(run, call, result, started)
     return result
 
