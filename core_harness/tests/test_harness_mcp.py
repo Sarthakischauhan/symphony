@@ -4,6 +4,7 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
 from core_ai.types import StreamEvent
 
 from core_harness import CoreHarness, HarnessConfig, McpAddon, MemoryPersistence, PersistenceAddon
@@ -79,3 +80,37 @@ def test_a_server_that_cannot_start_contributes_no_tools() -> None:
 
     assert asyncio.run(run()) == "failed"
     assert registry.offered == [[]]
+
+
+def test_logs_and_tokens_go_where_the_consumer_says(tmp_path: Path) -> None:
+    async def run():
+        async with CoreHarness(registry=Registry(), model_id="fake:m", system_prompt="s", config=HarnessConfig(),
+                               mcp_servers=_SERVERS, mcp_state_dir=tmp_path) as harness:
+            await harness.run("go")
+            return harness.find_addon(McpAddon).manager.get("calc")
+
+    connection = asyncio.run(run())
+
+    assert connection.auth_root == tmp_path.resolve() / "auth"
+    assert connection.stderr_path == tmp_path.resolve() / "logs" / "calc.log"
+    assert connection.stderr_path.exists()
+
+
+def test_an_approved_call_stays_paused_while_its_server_is_down() -> None:
+    registry, store = Registry(("mcp__calc__add", '{"a": 1, "b": 1}')), MemoryPersistence()
+
+    def harness(servers) -> CoreHarness:
+        addons = [PersistenceAddon(store), McpAddon(servers, requires_approval=True)]
+        return CoreHarness(registry=registry, model_id="fake:m", system_prompt="s", config=HarnessConfig(),
+                           addons=addons)
+
+    async def run():
+        async with harness(_SERVERS) as first:
+            await first.run("go", session_id="s")
+        async with harness({"calc": {"command": "/nonexistent/server"}}) as down:
+            with pytest.raises(ValueError, match="still paused"):
+                await down.resume({"mcp__calc__add": True}, session_id="s")
+        async with harness(_SERVERS) as back:
+            return await back.resume({"mcp__calc__add": True}, session_id="s")
+
+    assert _results(asyncio.run(run())) == ["2"]

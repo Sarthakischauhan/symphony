@@ -53,16 +53,22 @@ class McpAddon(Addon):
     Servers connect at the first run and stay connected until ``aclose``. A
     server that fails to connect contributes no tools; its state is reported in
     the ``mcp_status`` event and on ``manager``.
+
+    Server logs and OAuth tokens go under ``state_dir`` (``logs/`` and
+    ``auth/``), by default ``~/.symphony/mcp``.
     """
 
     name = "mcp"
 
     def __init__(self, servers: Union[McpConfig, Mapping[str, Any]], *, workspace: Optional[Path] = None,
-                 requires_approval: Approval = False) -> None:
+                 requires_approval: Approval = False, state_dir: Union[str, Path, None] = None) -> None:
         self.config = servers if isinstance(servers, McpConfig) else McpConfig(servers={
             name: server if isinstance(server, McpServerConfig) else McpServerConfig.model_validate(server)
             for name, server in servers.items()})
-        self.manager = McpManager(self.config, workspace=Path(workspace or Path.cwd()))
+        root = None if state_dir is None else Path(state_dir).expanduser().resolve()
+        self.manager = McpManager(self.config, workspace=Path(workspace or Path.cwd()),
+                                  auth_root=None if root is None else root / "auth",
+                                  logs=None if root is None else root / "logs")
         self.requires_approval = requires_approval
         self._harness: Any = None
         self._registered: List[str] = []

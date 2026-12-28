@@ -7,6 +7,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from itertools import count
+from pathlib import Path
 from typing import (
     Any,
     AsyncIterator,
@@ -20,6 +21,7 @@ from typing import (
     Tuple,
     Type,
     TypeVar,
+    Union,
 )
 
 from core_ai.content import text_from_content
@@ -108,7 +110,8 @@ class CoreHarness:
                  addons: Optional[Sequence[Addon]] = None, agent_id: Optional[str] = None,
                  parent_id: Optional[str] = None, spawn_depth: int = 0,
                  model_settings: Optional[ModelSettings] = None, output_type: Any = None,
-                 mcp_servers: Optional[Mapping[str, Any]] = None) -> None:
+                 mcp_servers: Optional[Mapping[str, Any]] = None,
+                 mcp_state_dir: Union[str, Path, None] = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
@@ -153,7 +156,7 @@ class CoreHarness:
         for addon in addons or []:
             self.register_addon(addon)
         if mcp_servers:
-            self.register_addon(McpAddon(mcp_servers))
+            self.register_addon(McpAddon(mcp_servers, state_dir=mcp_state_dir))
         if self.state.compactor is None:
             compaction_from_config(config).attach(self)
 
@@ -500,6 +503,8 @@ class _Run:
         h._active_run_started_ts, h._event_seq = None, 0
         await h.inbox.begin_run(self.session_id, automatic=False)
         await h.notify_addons("prepare", emit=h.emit)
+        if gone := [call.name for call in calls if approvals.get(call.id) is True and call.name not in h.tools]:
+            raise ValueError(f"approved tool is not available: {', '.join(gone)}; the session is still paused")
         require_decisions([call for call in calls if self.needs_approval(call)], approvals)
         history = [message for message in normalize_tool_protocol(stored[:-1]) if message.role != "system"]
         self.messages = [Message(role="system", content=h.system_prompt), *history, stored[-1]]

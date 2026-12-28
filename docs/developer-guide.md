@@ -290,7 +290,7 @@ MCP tools run without approval by default. A stdio entry starts a local program,
 McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
 ```
 
-`read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted under `~/.symphony/mcp`.
+`read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted. Tokens and server logs live under `~/.symphony/mcp`; pass `mcp_state_dir=` to `CoreHarness` or `state_dir=` to `McpAddon` to put them elsewhere. If a server is down when you `resume()` a call you approved, `resume()` raises and the session stays paused.
 
 ### Limits and fallback
 
