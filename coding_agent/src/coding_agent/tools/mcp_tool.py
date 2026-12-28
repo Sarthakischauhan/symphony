@@ -11,14 +11,14 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Literal, Optional
 
+from core_harness.mcp_client.manager import McpConnection, McpManager, describe_error
 from pydantic import Field, model_validator
 
 from coding_agent.config.config import McpConfig
-from coding_agent.mcp_client.manager import McpConnection, McpManager, describe_error
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 
 if TYPE_CHECKING:
-    from coding_agent.mcp_client.results import ToolOutput
+    from core_harness.mcp_client.results import ToolOutput
 
 LIST_WAIT_SECONDS = 20.0
 _LIST_DESCRIPTION_CHARS = 160
@@ -183,7 +183,7 @@ class McpTool(WorkspaceTool):
         return "\n\n".join(parts)
 
     async def _call(self, connection: McpConnection, tool: str, arguments: Dict[str, Any]) -> "ToolOutput":
-        from coding_agent.mcp_client.results import convert_result
+        from core_harness.mcp_client.results import convert_result
 
         if connection.tool(tool) is None:
             names = ", ".join(t.name for t in connection.status.tools) or "none"

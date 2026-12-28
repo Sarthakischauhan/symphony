@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     )
     from core_ai.providers.vercel import VercelProvider
     from core_ai.registry import ModelRegistry
-    from core_ai.types import Content, Message, StreamEvent
+    from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
 _LAZY_EXPORTS = {
     "Content": "core_ai.types",
@@ -77,6 +77,7 @@ _LAZY_EXPORTS = {
     "provider_is_configured": "core_ai.providers.credentials",
     "ModelRegistry": "core_ai.registry",
     "Message": "core_ai.types",
+    "ModelSettings": "core_ai.types",
     "StreamEvent": "core_ai.types",
     "AnthropicProvider": "core_ai.providers.anthropic",
     "GeminiProvider": "core_ai.providers.gemini",
@@ -99,6 +100,7 @@ __all__ = [
     "IMAGE_MIME_BY_SUFFIX",
     "LocalProvider",
     "Message",
+    "ModelSettings",
     "MissingProviderCredentials",
     "ModelAPI",
     "ModelCatalog",

@@ -13,6 +13,7 @@ from core_ai.content import text_from_content
 from core_ai.models import get_model
 from core_ai.registry import ModelRegistry
 from core_ai.types import Message
+from core_harness.context import is_turn_context
 
 from coding_agent.addons.learning.sanitize import sanitize_text
 from core_harness import HarnessResult
@@ -36,7 +37,7 @@ RECAP_KIND = "turn_recap"
 def recap_evidence(result: HarnessResult) -> str:
     task = next(
         (text_from_content(message.content) for message in reversed(result.messages)
-         if message.role == "user"), ""
+         if message.role == "user" and not is_turn_context(message)), ""
     )
     return json.dumps({
         "request": sanitize_text(task, max_chars=1000),
