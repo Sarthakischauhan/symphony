@@ -8,7 +8,7 @@ import httpx
 
 from core_ai.models import get_model
 from core_ai.providers.openai import OpenAIProvider
-from core_ai.types import Message, StreamEvent
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 
 class GrokProvider(OpenAIProvider):
@@ -39,6 +39,7 @@ class GrokProvider(OpenAIProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         headers = dict(extra_headers or {})
         if not any(key.lower() == "x-grok-conv-id" for key in (*self.extra_headers, *headers)):
@@ -54,6 +55,7 @@ class GrokProvider(OpenAIProvider):
             max_output_tokens,
             reasoning_effort,
             headers,
+            settings,
         ):
             yield event
 

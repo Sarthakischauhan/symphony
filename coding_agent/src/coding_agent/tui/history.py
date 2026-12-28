@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core_ai.content import text_from_content
+from core_harness.context import is_turn_context
 
 from coding_agent.addons.artifacts.store import Manifest
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
@@ -183,7 +184,7 @@ def _history_widgets(
         if index in notifications:
             continue
         if message.role == "user":
-            if text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK):
+            if text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK) or is_turn_context(message):
                 continue
             envelope = parse_envelope(text_from_content(message.content))
             if envelope is not None:

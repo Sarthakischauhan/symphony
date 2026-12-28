@@ -13,7 +13,7 @@ from core_ai.providers.listing import (
 )
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.providers.openai_compat import gateway_effort, openai_compat_base_url
-from core_ai.types import Message, StreamEvent
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 __all__ = [
     "DISCOVER_TIMEOUT",
@@ -85,6 +85,7 @@ class VercelProvider(OpenAIProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         if is_evaluation_model(model_name):
             async for event in stream_with_retries(
@@ -108,6 +109,7 @@ class VercelProvider(OpenAIProvider):
             max_output_tokens,
             reasoning_effort,
             extra_headers,
+            settings,
         ):
             yield event
 
