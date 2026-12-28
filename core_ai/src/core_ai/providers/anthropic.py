@@ -16,7 +16,8 @@ from core_ai.providers.http import (
     iter_sse_json,
     stream_with_retries,
 )
-from core_ai.types import Message, StreamEvent
+from core_ai.providers.settings import apply_anthropic
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 DEFAULT_MAX_TOKENS = 8192
 EFFORT_MAX_TOKENS = 64_000
@@ -57,6 +58,7 @@ class AnthropicProvider(BaseProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         del extra_headers
 
@@ -68,6 +70,7 @@ class AnthropicProvider(BaseProvider):
                     tools,
                     max_output_tokens=max_output_tokens,
                     reasoning_effort=reasoning_effort,
+                    settings=settings,
                 ):
                     yield event
             except Exception as exc:
@@ -79,6 +82,7 @@ class AnthropicProvider(BaseProvider):
                     tools,
                     max_output_tokens=max_output_tokens,
                     reasoning_effort=reasoning_effort,
+                    settings=settings,
                 ):
                     yield event
 
@@ -105,6 +109,7 @@ class AnthropicProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> Dict[str, Any]:
         system, payload_messages, _ = self._messages_payload(messages, self._seed(messages, tools))
         effort = _effort_value(model_name, reasoning_effort)
@@ -132,7 +137,7 @@ class AnthropicProvider(BaseProvider):
                 for tool in tools
             ]
             payload["tools"][-1]["cache_control"] = _EPHEMERAL
-        return payload
+        return apply_anthropic(payload, settings)
 
     async def _stream_once(
         self,
@@ -141,6 +146,7 @@ class AnthropicProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         payload = self._build_stream_payload(
             model_name,
@@ -148,6 +154,7 @@ class AnthropicProvider(BaseProvider):
             tools,
             max_output_tokens=max_output_tokens,
             reasoning_effort=reasoning_effort,
+            settings=settings,
         )
         parser = _AnthropicStreamParser(self._request_digest(messages, tools))
         async with self._client.stream(

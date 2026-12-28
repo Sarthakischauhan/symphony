@@ -105,6 +105,7 @@ class SubagentAddon(Addon):
                 "max_tool_calls": None, "max_runtime_seconds": None, "max_tokens": None,
             }),
             reasoning_effort=parent.reasoning_effort,
+            model_settings=parent.model_settings and parent.model_settings.model_copy(update={"tool_choice": None}),
             tools=tools,
             sink=identity.sink,
             session_id=identity.agent_id,

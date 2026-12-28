@@ -268,6 +268,16 @@ Browser verification is a product-level plugin, not a separate agent or harness.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
+### Model settings
+
+```python
+from core_ai.types import ModelSettings
+
+CoreHarness(..., model_settings=ModelSettings(temperature=0.2, max_output_tokens=16000, tool_choice="required"))
+```
+
+`ModelSettings` also takes `top_p`, `cache_ttl` (`"5m"` or `"1h"`, Anthropic only) and `extra_body`, which is merged into the provider request. Unset fields keep the provider default. A forced `tool_choice` (`required` or a tool name) applies until the run has made a tool call. Some models reject sampling settings or forced tool use; the provider's error is raised.
+
 ### Compaction
 
 Every `CoreHarness` compacts by default. When a request reaches `context_compact_ratio` (0.8) of the model's context window, older turns are replaced by a summary that the run's own model writes; if that call fails, a template summary is used. Set `context_compact_ratio=None` to turn it off.

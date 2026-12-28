@@ -26,7 +26,7 @@ from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
 from core_ai.providers.http import RequestTooLargeError
 from core_ai.registry import ModelRegistry
-from core_ai.types import Content, Message, StreamEvent
+from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
 from core_harness.addons import HOOKS, Addon, compaction_from_config
 from core_harness.context import (
@@ -86,11 +86,13 @@ class CoreHarness:
                  reasoning_effort: Optional[str] = None, tools: Optional[List[Tool]] = None,
                  sink: Optional[EventSink] = None, session_id: Optional[str] = None,
                  addons: Optional[Sequence[Addon]] = None, agent_id: Optional[str] = None,
-                 parent_id: Optional[str] = None, spawn_depth: int = 0) -> None:
+                 parent_id: Optional[str] = None, spawn_depth: int = 0,
+                 model_settings: Optional[ModelSettings] = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
         self.reasoning_effort = reasoning_effort
+        self.model_settings = model_settings
         self.system_prompt = system_prompt
         self.sink = sink or EventSink()
         self.persistence = NullPersistence()
@@ -668,6 +670,8 @@ class _Run:
         options: Dict[str, Any] = {}
         if h.reasoning_effort is not None:
             options["reasoning_effort"] = h.reasoning_effort
+        if h.model_settings is not None:
+            options["settings"] = _unforced(h.model_settings) if self.tool_calls else h.model_settings
         if self.session_id and str(h.model_id).startswith("grok:"):
             options["extra_headers"] = {"x-grok-conv-id": self.session_id}
         events = h.registry.stream(h.model_id, request, self.tool_schemas, **options)
@@ -703,6 +707,13 @@ class _Run:
             "turn": self.turn, "prompt_tokens": prompt, "completion_tokens": completion,
             "total_tokens": prompt + completion, "cumulative_tokens": self.usage.total_tokens, "estimated": True,
             "model_id": self.h.model_id, "cost_usd": cost, "session_cost": cost})
+
+def _unforced(settings: ModelSettings) -> ModelSettings:
+    """Drop a forced tool choice, which would otherwise make every turn call a tool."""
+    if settings.tool_choice in (None, "auto", "none"):
+        return settings
+    return settings.model_copy(update={"tool_choice": None})
+
 
 def _exception_chain(exc: BaseException) -> list[BaseException]:
     chain = [exc]
