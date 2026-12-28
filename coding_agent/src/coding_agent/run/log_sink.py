@@ -19,6 +19,8 @@ LOGGED_EVENTS = frozenset(
         "inbox_wake_suppressed",
         "inbox_failed",
         "compaction_completed",
+        "model_retry_scheduled",
+        "response_interrupted",
         "run_completed",
         "run_failed",
         "run_cancelled",

@@ -44,7 +44,8 @@ TOOL_KINDS = {"read_file": "read", "read_thread": "read", "write_file": "edit", 
 OPTION_KINDS = {"allow once": "allow_once", "allow": "allow_once", "allow for session": "allow_always",
                 "always allow": "allow_always",
                 "deny": "reject_once", "decline": "reject_once"}
-STOP_FOR_LIMIT = {"max_turns": "max_turn_requests", "max_tokens": "max_tokens"}
+STOP_FOR_LIMIT = {"max_turns": "max_turn_requests", "max_tokens": "max_tokens", "max_cost_usd": "max_tokens"}
+STOP_FOR_RESULT = {"max_output_tokens": "max_tokens", "context_window_exceeded": "max_tokens", "refusal": "refusal"}
 
 
 def _text(text: Any) -> Dict[str, Any]:
@@ -299,8 +300,8 @@ class Server:
 
     async def _run(self, session: Session, text: str, request_id: Any) -> None:
         try:
-            await session.agent.run(prepare_turn(session.agent, text))
-            stop = "end_turn"
+            result = await session.agent.run(prepare_turn(session.agent, text))
+            stop = STOP_FOR_RESULT.get(result.stop_reason, "end_turn")
         except (HarnessCancelled, asyncio.CancelledError):
             stop = "cancelled"
         except HarnessLimitExceeded as exc:

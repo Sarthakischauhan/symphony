@@ -33,7 +33,7 @@ uv run --package symphony-code symphony run --unattended "Fix the failing test" 
   --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
 ```
 
-The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials or a raised run error; success does not establish that the task or tests passed. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials, a raised run error, a run limit, or a tool call waiting for approval; success does not establish that the task or tests passed. At a run limit such as `harness.max_cost_usd`, it prints the text produced so far before the reason. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
 
 `--detach` starts a background process and prints its pid, log path, and session id. It returns after spawning, **not** after the task succeeds. Inspect the printed log for progress and errors; the session directory also contains `run.json` with the pid, workspace, command and start time. Stop the process with `kill <pid>`; it is not managed by a daemon service. Treat logs and metadata as private: they can contain prompts, code and command arguments. Headless sessions are stored under `~/.symphony/sessions/v2/`, separate from the TUI session picker.
 
