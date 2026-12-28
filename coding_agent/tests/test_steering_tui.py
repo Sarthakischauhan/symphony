@@ -614,7 +614,7 @@ def test_mcp_stop_returns_when_cancelled_task_swallows_cancellation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coding_agent.config.config import McpServerConfig
-    from coding_agent.mcp_client.manager import McpConnection
+    from core_harness.mcp_client.manager import McpConnection
 
     async def main() -> None:
         conn = McpConnection(
@@ -648,8 +648,8 @@ def test_mcp_stop_returns_when_cancelled_task_swallows_cancellation(
         async def fast_wait(fs, *, timeout=None, **kwargs):
             return await orig_wait(fs, timeout=0.05 if timeout == 5 else timeout, **kwargs)
 
-        monkeypatch.setattr("coding_agent.mcp_client.manager.asyncio.wait_for", fast_wait_for)
-        monkeypatch.setattr("coding_agent.mcp_client.manager.asyncio.wait", fast_wait)
+        monkeypatch.setattr("core_harness.mcp_client.manager.asyncio.wait_for", fast_wait_for)
+        monkeypatch.setattr("core_harness.mcp_client.manager.asyncio.wait", fast_wait)
 
         await orig_wait_for(conn.stop(), timeout=1.0)
         release.set()
