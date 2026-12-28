@@ -238,7 +238,16 @@ def show_installed(app: CodingAgentApp) -> None:
 
 
 async def reload_project(app: CodingAgentApp) -> None:
+    from coding_agent.agent import CodingAgent
+
     previous_agent = app._agent
+    previous_config = app.config
+    previous_model_options = app._model_options
+    previous_session_id = app.session_id
+    previous_model_id = app._ui_state.model_id
+    previous_context_limit = app._ui_state.metrics.context_limit
+    reloaded_agent = None
+    closed_previous_inbox = False
     session_id = previous_agent.session_id if previous_agent is not None else app.session_id
     try:
         load_provider_env(app.workspace)
@@ -265,10 +274,17 @@ async def reload_project(app: CodingAgentApp) -> None:
             previous_agent.dispose_user_addons()
         else:
             previous_addons = frozenset()
+        if previous_agent is not None:
+            closed_previous_inbox = True
+            await previous_agent.harness.inbox.close()
         app._agent = reloaded_agent
+        if isinstance(reloaded_agent, CodingAgent):
+            app.sink.fields.bind(reloaded_agent)
         app.config = reloaded_config
         app._model_options = model_options(reloaded_agent.registry.namespaces())
         app.session_id = reloaded_agent.session_id
+        reloaded_agent.harness.inbox.serve(app)
+        app.schedule_inputs_refresh()
 
         if previous_agent is not None and previous_agent.learning_loop is not None:
             previous_agent.learning_loop.cancel()
@@ -280,9 +296,9 @@ async def reload_project(app: CodingAgentApp) -> None:
         app._set_status("")
         app.invalidate_workspace_caches()
         if previous_agent is not None:
-            await previous_agent.harness.inbox.close()
-            await previous_agent.mcp.aclose()
-        reloaded_agent.harness.inbox.serve(app)
+            app.run_worker(previous_agent.mcp.aclose(), exclusive=False, group="mcp-cleanup")
+            if isinstance(previous_agent, CodingAgent) and previous_agent.inbox_store is not None:
+                previous_agent.inbox_store.close()
         reloaded_agent.start_mcp()
         app.add_update("Configuration reloaded.")
         surface = reloaded_agent.user_addons.surface
@@ -292,6 +308,26 @@ async def reload_project(app: CodingAgentApp) -> None:
         app.query_one("#prompt").focus()
     except Exception as exc:  # noqa: BLE001
         app._agent = previous_agent
+        app.config = previous_config
+        app._model_options = previous_model_options
+        app.session_id = previous_session_id
+        app._ui_state.set_model(previous_model_id)
+        app._ui_state.set_context_limit(previous_context_limit)
+        app._set_status("")
+        if previous_agent is not None:
+            if isinstance(previous_agent, CodingAgent):
+                app.sink.fields.bind(previous_agent)
+            if closed_previous_inbox:
+                previous_agent.harness.inbox.serve(app)
+        if reloaded_agent is not None:
+            await reloaded_agent.harness.inbox.close()
+            if isinstance(reloaded_agent, CodingAgent):
+                if reloaded_agent.inbox_store is not None:
+                    reloaded_agent.inbox_store.close()
+                try:
+                    await reloaded_agent.registry.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
         app.add_notice(f"Reload failed · {exc}", "error")
 
 

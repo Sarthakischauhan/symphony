@@ -8,7 +8,7 @@ from typing import Awaitable, Callable
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.commands import fork_session, resume_session, start_new_session
+from coding_agent.tui.commands import fork_session, reload_project, resume_session, start_new_session
 from coding_agent.tui.composer import PromptInput, SlashMenu
 from coding_agent.tui.images import ImageAttachment
 from coding_agent.tui.transcript import Notice, UserMessage
@@ -515,3 +515,143 @@ def test_quitting_while_history_loads_is_clean(running, monkeypatch: pytest.Monk
         await reading.wait()
 
     running(scenario)
+
+
+def test_reload_with_slow_mcp_close_keeps_follow_up_queue_working(
+    running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+
+        mcp_release = asyncio.Event()
+
+        async def stalled_aclose() -> None:
+            await mcp_release.wait()
+
+        monkeypatch.setattr(app._agent.mcp, "aclose", stalled_aclose)
+
+        reloaded_registry = GatedRegistry()
+        reloaded_registry.namespaces = lambda: ()  # type: ignore[attr-defined]
+
+        def fake_build_agent(**kwargs) -> CodingAgent:
+            return CodingAgent(
+                registry=reloaded_registry,
+                model_id="fake:test",
+                workspace=kwargs["workspace"],
+                sink=kwargs["sink"],
+                session_id=kwargs["session_id"],
+                config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
+            )
+
+        monkeypatch.setattr("coding_agent.tui.commands.build_agent", fake_build_agent)
+
+        await reload_project(app)
+
+        await _send(app, pilot, PROMPT)
+        await _wait_for(pilot, lambda: len(reloaded_registry.calls) == 1)
+        await _send(app, pilot, "queued after reload")
+        reloaded_registry.gate.set()
+        await _wait_for(pilot, lambda: len(reloaded_registry.calls) == 3 and not app._busy)
+        assert _user_texts(reloaded_registry.calls[-1])[-2:] == [PROMPT, "queued after reload"]
+        assert not app._pending_inputs
+        mcp_release.set()
+
+    running(scenario)
+
+
+def test_failed_reload_restores_previous_inbox_dispatcher(
+    running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(app, pilot, registry) -> None:
+        registry.gate.set()
+        await _wait_for(pilot, lambda: not app._busy)
+
+        previous = app._agent
+        previous_config = app.config
+        previous_model_options = app._model_options
+        previous_session_id = app.session_id
+        previous_model_id = app._ui_state.model_id
+        previous_context_limit = app._ui_state.metrics.context_limit
+        registry.namespaces = lambda: ()  # type: ignore[attr-defined]
+        closed_registries: list[bool] = []
+
+        async def _aclose() -> None:
+            closed_registries.append(True)
+
+        registry.aclose = _aclose  # type: ignore[attr-defined]
+
+        def fake_build_agent(**kwargs) -> CodingAgent:
+            return CodingAgent(
+                registry=registry,
+                model_id="fake:reloaded",
+                workspace=kwargs["workspace"],
+                sink=kwargs["sink"],
+                session_id="reloaded-session",
+                config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
+            )
+
+        def fail_caches() -> None:
+            raise RuntimeError("boom during reload")
+
+        monkeypatch.setattr("coding_agent.tui.commands.build_agent", fake_build_agent)
+        monkeypatch.setattr(app, "invalidate_workspace_caches", fail_caches)
+
+        await reload_project(app)
+        assert app._agent is previous
+        assert app.config is previous_config
+        assert app._model_options == previous_model_options
+        assert app.session_id == previous_session_id
+        assert app._ui_state.model_id == previous_model_id
+        assert app._ui_state.metrics.context_limit == previous_context_limit
+        assert closed_registries == [True]
+        assert previous.harness.inbox._dispatcher is not None and not previous.harness.inbox._dispatcher.done()
+
+    running(scenario)
+
+
+def test_mcp_stop_returns_when_cancelled_task_swallows_cancellation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coding_agent.config.config import McpServerConfig
+    from core_harness.mcp_client.manager import McpConnection
+
+    async def main() -> None:
+        conn = McpConnection(
+            "stuck",
+            McpServerConfig(type="http", url="https://example.invalid/mcp"),
+            workspace=tmp_path,
+            logs=tmp_path,
+            auth_root=tmp_path,
+            oauth_port=0,
+            on_change=lambda _status: asyncio.sleep(0),
+            opener=lambda _url: False,
+        )
+        release = asyncio.Event()
+
+        async def stubborn() -> None:
+            while not release.is_set():
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    continue
+
+        conn._task = asyncio.create_task(stubborn())
+        conn._stop = asyncio.Event()
+
+        orig_wait_for = asyncio.wait_for
+        orig_wait = asyncio.wait
+
+        async def fast_wait_for(aw, timeout):
+            return await orig_wait_for(aw, 0.05 if timeout == 10 else timeout)
+
+        async def fast_wait(fs, *, timeout=None, **kwargs):
+            return await orig_wait(fs, timeout=0.05 if timeout == 5 else timeout, **kwargs)
+
+        monkeypatch.setattr("core_harness.mcp_client.manager.asyncio.wait_for", fast_wait_for)
+        monkeypatch.setattr("core_harness.mcp_client.manager.asyncio.wait", fast_wait)
+
+        await orig_wait_for(conn.stop(), timeout=1.0)
+        release.set()
+
+    asyncio.run(main())

@@ -210,6 +210,7 @@ class ComposerSurface:
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "queued-send-now":
             await self.send_next_queued()
+            self.query_one("#prompt", PromptInput).focus()
         elif event.button.id == "queued-edit":
             if self.query_one("#prompt", PromptInput).text:
                 self.add_notice("Clear the composer before editing a queued message.")
