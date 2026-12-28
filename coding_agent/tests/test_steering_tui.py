@@ -568,15 +568,26 @@ def test_failed_reload_restores_previous_inbox_dispatcher(
         await _wait_for(pilot, lambda: not app._busy)
 
         previous = app._agent
+        previous_config = app.config
+        previous_model_options = app._model_options
+        previous_session_id = app.session_id
+        previous_model_id = app._ui_state.model_id
+        previous_context_limit = app._ui_state.metrics.context_limit
         registry.namespaces = lambda: ()  # type: ignore[attr-defined]
+        closed_registries: list[bool] = []
+
+        async def _aclose() -> None:
+            closed_registries.append(True)
+
+        registry.aclose = _aclose  # type: ignore[attr-defined]
 
         def fake_build_agent(**kwargs) -> CodingAgent:
             return CodingAgent(
                 registry=registry,
-                model_id="fake:test",
+                model_id="fake:reloaded",
                 workspace=kwargs["workspace"],
                 sink=kwargs["sink"],
-                session_id=kwargs["session_id"],
+                session_id="reloaded-session",
                 config=CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True),
             )
 
@@ -588,6 +599,59 @@ def test_failed_reload_restores_previous_inbox_dispatcher(
 
         await reload_project(app)
         assert app._agent is previous
+        assert app.config is previous_config
+        assert app._model_options == previous_model_options
+        assert app.session_id == previous_session_id
+        assert app._ui_state.model_id == previous_model_id
+        assert app._ui_state.metrics.context_limit == previous_context_limit
+        assert closed_registries == [True]
         assert previous.harness.inbox._dispatcher is not None and not previous.harness.inbox._dispatcher.done()
 
     running(scenario)
+
+
+def test_mcp_stop_returns_when_cancelled_task_swallows_cancellation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coding_agent.config.config import McpServerConfig
+    from coding_agent.mcp_client.manager import McpConnection
+
+    async def main() -> None:
+        conn = McpConnection(
+            "stuck",
+            McpServerConfig(type="http", url="https://example.invalid/mcp"),
+            workspace=tmp_path,
+            logs=tmp_path,
+            auth_root=tmp_path,
+            oauth_port=0,
+            on_change=lambda _status: asyncio.sleep(0),
+            opener=lambda _url: False,
+        )
+        release = asyncio.Event()
+
+        async def stubborn() -> None:
+            while not release.is_set():
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    continue
+
+        conn._task = asyncio.create_task(stubborn())
+        conn._stop = asyncio.Event()
+
+        orig_wait_for = asyncio.wait_for
+        orig_wait = asyncio.wait
+
+        async def fast_wait_for(aw, timeout):
+            return await orig_wait_for(aw, 0.05 if timeout == 10 else timeout)
+
+        async def fast_wait(fs, *, timeout=None, **kwargs):
+            return await orig_wait(fs, timeout=0.05 if timeout == 5 else timeout, **kwargs)
+
+        monkeypatch.setattr("coding_agent.mcp_client.manager.asyncio.wait_for", fast_wait_for)
+        monkeypatch.setattr("coding_agent.mcp_client.manager.asyncio.wait", fast_wait)
+
+        await orig_wait_for(conn.stop(), timeout=1.0)
+        release.set()
+
+    asyncio.run(main())
