@@ -175,6 +175,8 @@ class CoreHarness:
             if hook in ("before_tool", "check_input", "check_output") and outcome:
                 return outcome
             if hook == "after_tool" and outcome is not None:
+                if isinstance(outcome, str):
+                    outcome = payload["result"].model_copy(update={"content": outcome})
                 replaced = payload["result"] = outcome
         return replaced
 
