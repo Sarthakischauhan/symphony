@@ -554,8 +554,10 @@ class _Run:
                 return await self.pause(text)
             answer = None if calls else (text, budget, sizes)
             if h.output is not None:
-                answer = (h.output.text(), budget, sizes) if h.output.done else None
                 rejected = any(call.name == OUTPUT_TOOL_NAME and call.result_status != "success" for call in calls)
+                if rejected:  # an earlier value in this turn must not end the run
+                    h.output.clear()
+                answer = (h.output.text(), budget, sizes) if h.output.done else None
                 if answer is None and (not calls or rejected):
                     reminders += 1
                     self.remind(reminders, rejected)
