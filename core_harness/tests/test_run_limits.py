@@ -63,3 +63,17 @@ def test_other_errors_do_not_fall_back() -> None:
     with pytest.raises(RuntimeError, match="invalid request"):
         asyncio.run(_harness(registry, fallback_model_id="openai:backup").run("go"))
     assert registry.models == [_PRICED]
+
+
+def test_the_failed_attempts_usage_is_not_carried_into_the_fallback() -> None:
+    class FailsAfterUsage:
+        async def stream(self, model_id, messages, tools):
+            yield StreamEvent(type="usage", prompt_tokens=1000, completion_tokens=1, total_tokens=1001)
+            if model_id == _PRICED:
+                raise httpx.ConnectError("down")
+            yield StreamEvent(type="text_delta", delta="ok")
+            yield StreamEvent(type="done")
+
+    result = asyncio.run(_harness(FailsAfterUsage(), fallback_model_id="openai:backup").run("go"))
+
+    assert result.usage.total_tokens == 1001 and result.usage.cost_usd == 0

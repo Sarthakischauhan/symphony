@@ -396,17 +396,21 @@ class StreamedTurn:
             pending.arguments_json = event.delta
             await emit("tool_call_arguments", {"turn": turn, "tool_call_id": pending.id, "arguments": event.delta})
 
+    def reset(self, usage: UsageTotals) -> None:
+        """Forget an attempt that is about to be replaced, including what it added to ``usage``."""
+        usage.add(self.attempt_usage, -1)
+        self.assistant_text, self.saw_usage, self.saw_done = "", False, False
+        self.incomplete_reason = self.interruption = None
+        self.reasoning_texts.clear()
+        self.pending_calls.clear()
+        self.provider_state = None
+        self.attempt_usage = UsageTotals()
+        self.budget_tokens = self.estimated_message_tokens
+
     async def _fold_retry(self, event: StreamEvent, *, turn: int, usage: UsageTotals,
                           emit: Callable[..., Awaitable[None]]) -> None:
         if event.retry_resets_stream:
-            usage.add(self.attempt_usage, -1)
-            self.assistant_text, self.saw_usage, self.saw_done = "", False, False
-            self.incomplete_reason = self.interruption = None
-            self.reasoning_texts.clear()
-            self.pending_calls.clear()
-            self.provider_state = None
-            self.attempt_usage = UsageTotals()
-            self.budget_tokens = self.estimated_message_tokens
+            self.reset(usage)
         await emit("model_retry_scheduled", {"turn": turn, "retry_after": event.retry_after or 0.0,
                                              "attempt": event.retry_attempt or 1,
                                              "reason": event.retry_reason or "rate_limit",
@@ -854,6 +858,7 @@ class _Run:
             if not streamed.started:
                 if not await self.fall_back(exc):
                     raise
+                streamed.reset(self.usage)
                 return projected, request, first_output_ms
             streamed.interruption = _interruption_reason(exc)
             return projected, None, first_output_ms
