@@ -9,7 +9,7 @@ from core_harness.addons import Addon
 from core_harness.events import EventLog
 from core_harness.types import UsageTotals
 
-CheckpointStatus = Literal["running", "completed", "failed", "cancelled"]
+CheckpointStatus = Literal["running", "completed", "failed", "cancelled", "paused"]
 
 
 class Checkpoint(BaseModel):
