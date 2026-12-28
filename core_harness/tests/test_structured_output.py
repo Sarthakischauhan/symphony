@@ -14,6 +14,7 @@ from core_harness import (
     HarnessConfig,
     OutputNotProduced,
     SubagentAddon,
+    Tool,
 )
 
 
@@ -115,3 +116,32 @@ def test_a_failed_final_output_after_a_valid_one_does_not_end_the_run() -> None:
     result = asyncio.run(_harness(Both(), Verdict).run("review"))
 
     assert result.output == Verdict(passed=False, reasons=[])
+
+
+def test_a_final_output_answered_by_resume_ends_the_run() -> None:
+    class Once:
+        turns = 0
+
+        async def stream(self, model_id, messages, tools):
+            self.turns += 1
+            if self.turns == 1:
+                for index, (name, arguments) in enumerate([("act", "{}"), ("final_output", '{"result": 1}')]):
+                    yield StreamEvent(type="toolcall_start", content_index=index, tool_call_id=name, tool_name=name)
+                    yield StreamEvent(type="toolcall_delta", content_index=index, delta=arguments)
+            else:
+                yield StreamEvent(type="text_delta", delta="done")
+            yield StreamEvent(type="done")
+
+    def act() -> str:
+        return "acted"
+
+    registry = Once()
+    harness = CoreHarness(registry=registry, model_id="fake:m", system_prompt="s", config=HarnessConfig(),
+                          output_type=int, tools=[Tool(act, name="act", requires_approval=True)])
+
+    async def run():
+        await harness.run("go", session_id="s")
+        return await harness.resume({"act": True}, session_id="s")
+
+    assert asyncio.run(run()).output == 1
+    assert registry.turns == 1

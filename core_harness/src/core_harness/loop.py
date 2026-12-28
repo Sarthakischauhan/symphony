@@ -498,6 +498,8 @@ class _Run:
         elif user_input is None and not await self.h.inbox.has_waking(self.session_id):
             return HarnessResult(output_text="", messages=[])
         started_at = await self._load(user_input, conversation, opening)
+        if self.h.output is not None:
+            self.h.output.clear()
         try:
             await self._begin_run(user_input, opening, started_at)
             return await self._run_turns()
@@ -521,11 +523,18 @@ class _Run:
         history = [message for message in normalize_tool_protocol(stored[:-1]) if message.role != "system"]
         self.messages = [Message(role="system", content=h.system_prompt), *history, stored[-1]]
         self.decisions = approvals
+        if h.output is not None:
+            h.output.clear()
         try:
             await self._begin_run(None, None, time.time(), origin="resume")
             self.tool_calls.extend(calls)
             await run_tools(self, calls)
             await self.persist("running")
+            if h.output is not None:
+                self.void_failed_output(calls)
+                if h.output.done and not await h.inbox.has_waking(self.session_id):
+                    sizes = message_size_breakdown(self.messages)
+                    return await self.complete(h.output.text(), sum(item["tokens"] for item in sizes), sizes)
             return await self._run_turns()
         except (asyncio.CancelledError, Exception) as exc:
             await self._handle_run_error(exc)
@@ -568,8 +577,6 @@ class _Run:
         h = self.h
         answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
         reminders = 0
-        if h.output is not None:
-            h.output.clear()
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_budget()
@@ -592,9 +599,7 @@ class _Run:
                 return await self.pause(text)
             answer = None if calls else (text, budget, sizes)
             if h.output is not None:
-                rejected = any(call.name == OUTPUT_TOOL_NAME and call.result_status != "success" for call in calls)
-                if rejected:  # an earlier value in this turn must not end the run
-                    h.output.clear()
+                rejected = self.void_failed_output(calls)
                 answer = (h.output.text(), budget, sizes) if h.output.done else None
                 if answer is None and (not calls or rejected):
                     reminders += 1
@@ -628,6 +633,13 @@ class _Run:
         return HarnessResult(output_text=text, messages=self.messages, tool_calls=self.tool_calls, usage=self.usage,
                              context_limit=self.context_limit, context_left=self.context_left,
                              stop_reason=self.stop_reason, approvals=self.pending)
+
+    def void_failed_output(self, calls: List[ToolCall]) -> bool:
+        """A failed ``final_output`` voids an earlier value from the same turn."""
+        failed = any(call.name == OUTPUT_TOOL_NAME and call.result_status != "success" for call in calls)
+        if failed:
+            self.h.output.clear()
+        return failed
 
     def remind(self, reminders: int, rejected: bool) -> None:
         if reminders > MAX_OUTPUT_REMINDERS:
