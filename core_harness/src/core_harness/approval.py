@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import List, Mapping, Union
+from typing import Any, Dict, List, Mapping, Union
 
 from core_ai.types import Message
 
@@ -23,10 +23,19 @@ def unanswered_calls(messages: List[Message]) -> List[ToolCall]:
     metadata = messages[-1].tool_call_metadata or {}
     return [
         ToolCall(id=call["id"], name=call["function"]["name"],
-                 arguments=json.loads(call["function"].get("arguments") or "{}"),
+                 arguments=_arguments(call["function"].get("arguments")),
                  metadata=dict(metadata.get(call["id"], {})))
         for call in messages[-1].tool_calls
     ]
+
+
+def _arguments(raw: str | None) -> Dict[str, Any]:
+    """The arguments of a stored call; history written elsewhere may not hold an object."""
+    try:
+        arguments = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        arguments = None
+    return arguments if isinstance(arguments, dict) else {"_decode_error": f"Invalid tool arguments: {raw}"}
 
 
 def close_unanswered(messages: List[Message]) -> List[Message]:

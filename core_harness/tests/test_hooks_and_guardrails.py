@@ -75,3 +75,15 @@ def test_guardrails_fail_the_run_and_keep_the_text_out_of_history(prompt, stage,
     assert caught.value.stage == stage and len(registry.requests) == calls
     asyncio.run(harness.run("next"))
     assert registry.requests[-1] == (["s", "next"] if stage == "input" else ["s", "leak", "next"])
+
+
+def test_after_tool_may_return_just_the_new_content() -> None:
+    class Redact(Addon):
+        name = "redact"
+
+        async def after_tool(self, **payload):
+            return "redacted"
+
+    result = asyncio.run(_harness(Registry(), Redact()).run("use"))
+
+    assert [m.content for m in result.messages if m.role == "tool"] == ["redacted"]

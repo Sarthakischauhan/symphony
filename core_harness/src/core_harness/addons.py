@@ -37,7 +37,7 @@ class Addon:
         """Return a reason to deny the call. Changes to ``arguments`` reach the tool."""
 
     async def after_tool(self, **payload: Any) -> Optional[ToolResult]:
-        """Return a replacement for ``result``."""
+        """Return a replacement for ``result``, or a string to replace only its content."""
 
     async def check_output(self, **payload: Any) -> Optional[str]:
         """Return a reason to reject the final ``output_text``."""
