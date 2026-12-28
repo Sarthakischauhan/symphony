@@ -119,7 +119,8 @@ class CoreHarness:
                  parent_id: Optional[str] = None, spawn_depth: int = 0,
                  model_settings: Optional[ModelSettings] = None, output_type: Any = None,
                  mcp_servers: Optional[Mapping[str, Any]] = None,
-                 mcp_state_dir: Union[str, Path, None] = None) -> None:
+                 mcp_state_dir: Union[str, Path, None] = None,
+                 approver: Optional[Callable[[ToolCall], Awaitable[Decision]]] = None) -> None:
         self.config = config = resolve_harness_config(config)
         self.registry = registry
         self.model_id = model_id
@@ -140,6 +141,7 @@ class CoreHarness:
         self.parent_id = parent_id
         self.spawn_depth = spawn_depth
         self.budget_parent: Optional[CoreHarness] = None
+        self.approver = approver
         self.spent = UsageTotals()
         self.max_spawn_depth = config.max_spawn_depth
         self.state = HarnessState(context_limits=config.context_limits,
@@ -798,7 +800,8 @@ class _Run:
                                              "tokens_used": budget, "context_left": self.context_left,
                                              "threshold": h.state.context_warn_threshold})
         calls = build_tool_calls(streamed.pending_calls)
-        gated = [call for call in calls if h.spawn_depth == 0 and self.needs_approval(call)]
+        pauses = h.spawn_depth == 0 and h.approver is None
+        gated = [call for call in calls if pauses and self.needs_approval(call)]
         for call in gated:
             call.metadata[APPROVAL_OF] = fingerprint(h.tools[call.name])
         h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,

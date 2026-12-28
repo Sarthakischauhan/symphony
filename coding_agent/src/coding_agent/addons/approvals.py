@@ -251,6 +251,7 @@ class ApprovalAddon(Addon):
         self.unattended = unattended
         self.deny_only = deny_only
         self.session_rules: list[PolicyRule] = []
+        self._answered: set[str] = set()
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
@@ -296,6 +297,34 @@ class ApprovalAddon(Addon):
         if self.unattended:
             await emit(AUTO_DECISION, {"kind": "approval", "tool": tool_name, "decision": "allow", "rule": "unattended"})
             return None
+        if not await self._ask(approvals, tool_name, arguments, prompt, tool_call, sink=sink, emit=emit):
+            return "tool call denied by user"
+        if tool_call is not None:
+            self._answered.add(tool_call.id)
+        return None
+
+    async def approve(self, call: ToolCall, *, sink: EventSink, emit: Any) -> bool:
+        """Answer for a tool that declares ``requires_approval``; ``before_tool`` has already run."""
+        approvals = self.approvals or ApprovalConfig()
+        if call.id in self._answered:
+            return True
+        decision = self.policy.evaluate(approvals, call.name, call.arguments, session_rules=self.session_rules)
+        if decision.action == "allow" and decision.rule:
+            return True
+        prompt = self.policy.question_for(call.name, call.arguments, decision.reason)
+        return await self._ask(approvals, call.name, call.arguments, prompt, call, sink=sink, emit=emit)
+
+    async def _ask(
+        self,
+        approvals: ApprovalConfig,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        prompt: str,
+        tool_call: Optional[ToolCall],
+        *,
+        sink: Optional[EventSink],
+        emit: Any,
+    ) -> bool:
         ask_on = sink or self.plane
         answer = await ask_on.interaction.request_user_input(
             question=prompt,
@@ -312,9 +341,7 @@ class ApprovalAddon(Addon):
                 self.session_rules.append(scoped)
         if promote:
             await self.set_mode("always_allow", emit=emit)
-        if not allowed:
-            return "tool call denied by user"
-        return None
+        return allowed
 
     async def set_mode(self, mode: str, *, persist: bool = False, emit: Any = None) -> None:
         current = self.approvals or ApprovalConfig()

@@ -308,6 +308,8 @@ if result.approvals:
 
 Each decision is `True`, `False`, or a reason string that the model sees. `resume` works from the stored conversation, so with a durable `Persistence` it can happen in another process. Calling `run()` instead abandons the waiting calls. Child agents and calls made from inside another tool cannot pause; approval-gated calls are refused there.
 
+To ask while the run is still going, pass `approver`, an async callable that takes the `ToolCall` and returns `True`, `False`, or a reason for denying. The run then never pauses: each call that needs approval waits for the answer, and `before_tool` add-ons still run first. Subagents do not inherit the approver, so their calls that need approval are refused.
+
 ### Structured output
 
 ```python

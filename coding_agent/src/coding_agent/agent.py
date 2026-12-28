@@ -52,6 +52,7 @@ from core_harness import (
     PersistenceAddon,
     SubagentAddon,
     Tool,
+    ToolCall,
 )
 
 
@@ -188,6 +189,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             session_id=self.session_id,
             agent_id=self.session_id,
             addons=addons,
+            approver=None if self.unattended else self._approve,
         )
         for tool in self.tools:
             if isinstance(tool, CreateArtifactTool):
@@ -211,6 +213,9 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self._active_runs = 0
         self.turn_recap = TurnRecap(registry)
         self.apply_system_prompt()
+
+    async def _approve(self, call: ToolCall) -> bool:
+        return await self.approval.approve(call, sink=self.harness.sink, emit=self.harness.emit)
 
     async def _mcp_changed(self, servers: list[dict[str, Any]]) -> None:
         await self.sink.emit(ControlPlaneEventType.MCP_STATUS, {"servers": servers})
