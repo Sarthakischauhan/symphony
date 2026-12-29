@@ -292,6 +292,26 @@ McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
 
 `read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted. Tokens and server logs live under `~/.symphony/mcp`; pass `mcp_state_dir=` to `CoreHarness` or `state_dir=` to `McpAddon` to put them elsewhere. If a server is down, or a tool's definition changed, when you `resume()` a call you approved, `resume()` raises and the session stays paused.
 
+#### Events from a server
+
+A server that offers the [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) extension can report what happens on its side. With an `McpAddon` named `mcp`, `mcp.manager.get(name)` returns the connection:
+
+```python
+connection = mcp.manager.get("github")
+if connection.supports_events:
+    for event in await connection.event_types():
+        print(event.name, event.input_schema)
+
+    async for batch in connection.watch("issue.created", {"repository": "me/app"}, cursor=saved_cursor):
+        for event in batch.events:
+            handle(event.event_id, event.data)
+        saved_cursor = batch.cursor
+```
+
+`watch()` uses push when the server offers it and polling otherwise, and keeps going through a lost stream, a restarted server or an outage. It starts at `cursor`, or at the present without one. Save `batch.cursor` after you have handled `batch.events`: an event can arrive again after a crash, so use `event_id` to skip one you have seen. `batch.truncated` means that events may have been missed, and `batch.problem` says in words why nothing arrives right now. `max_age_ms` limits how far back a replay goes. A watch that can never work raises `EventsUnsupported`, and one that the server ends raises `SubscriptionEnded`. A server that delivers only to a public web address is refused, because a local client has none.
+
+Events need MCP protocol 2026-07-28, which is used only with servers that offer them, or that speak nothing older. Every other server is connected as before. What an event says comes from outside: treat it as data, never as instructions.
+
 ### Limits and fallback
 
 `HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.

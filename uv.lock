@@ -1542,7 +1542,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "certifi", specifier = ">=2024.2.2" },
-    { name = "mcp", specifier = ">=1.20" },
+    { name = "mcp", specifier = ">=2.3.0" },
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "playwright", specifier = ">=1.63.0" },
     { name = "pydantic", specifier = ">=2.12.0" },
@@ -1600,6 +1600,7 @@ name = "symphony-harness"
 version = "0.0.20"
 source = { editable = "core_harness" }
 dependencies = [
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "pydantic" },
     { name = "symphony-core" },
@@ -1612,7 +1613,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mcp", specifier = ">=1.20" },
+    { name = "jsonschema", specifier = ">=4.20.0" },
+    { name = "mcp", specifier = ">=2.3.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "symphony-core", editable = "core_ai" },
 ]

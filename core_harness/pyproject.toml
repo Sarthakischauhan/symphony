@@ -14,7 +14,9 @@ dependencies = [
     "symphony-core>=0.0.15",
     "pydantic>=2.0.0",
     # core_harness.mcp_client, imported only when a server is configured.
-    "mcp>=1.20",
+    "mcp>=2.3.0",
+    # Checks the filters of an MCP event subscription; mcp needs it as well.
+    "jsonschema>=4.20.0",
 ]
 
 [project.urls]
