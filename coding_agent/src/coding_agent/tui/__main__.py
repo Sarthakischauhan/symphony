@@ -8,9 +8,17 @@ from __future__ import annotations
 
 import argparse
 
+from coding_agent.cli import subcommand_help
+
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Symphony coding agent TUI")
+    parser = argparse.ArgumentParser(
+        prog="symphony",
+        usage="%(prog)s [options]\n       %(prog)s COMMAND [options]",
+        description="Open the Symphony coding agent in this terminal, or run one of the commands below.",
+        epilog=subcommand_help(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--workspace",
         default=None,

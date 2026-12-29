@@ -15,7 +15,7 @@ from coding_agent.addons.skills.install import (
 )
 from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
 from coding_agent.commands.cli_support import main as run_main
-from coding_agent.commands.installed import discover, saved_config, skills_report
+from coding_agent.commands.installed import diagnostics_report, discover, saved_config, skills_report
 
 
 def build_parser(prog: str = "symphony skills") -> Parser:
@@ -52,7 +52,8 @@ def execute(arguments: argparse.Namespace, context: Context) -> Outcome:
             return Outcome("\n".join(lines), changed=True)
         case "list":
             skills, _ = discover(workspace)
-            return Outcome(skills_report(skills, saved_config(workspace).skills.max_context_tokens))
+            report = skills_report(skills, saved_config(workspace).skills.max_context_tokens)
+            return Outcome("\n\n".join(part for part in (report, diagnostics_report(skills.diagnostics)) if part))
         case "remove":
             return Outcome(f"Removed {remove_skill(arguments.name, workspace=workspace)}", changed=True)
         case "enable" | "disable":

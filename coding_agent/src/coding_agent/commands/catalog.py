@@ -14,6 +14,7 @@ class SlashCommand:
     name: str
     description: str
     argument: str = ""
+    terminal_only: bool = False
 
     @property
     def usage(self) -> str:
@@ -152,31 +153,28 @@ def effort_label(model_id: str, effort: str | None) -> str:
 SLASH_COMMANDS = (
     SlashCommand("model", "View or switch the active model", "[model]"),
     SlashCommand("personality", "View or switch the agent personality", "[id]"),
-    SlashCommand("theme", "Preview and switch the color theme", "[name]"),
+    SlashCommand("theme", "Preview and switch the color theme", "[name]", terminal_only=True),
     SlashCommand("effort", "Set model reasoning effort", "[level]"),
-    SlashCommand("login", "Sign in or add a model provider", "[name]"),
-    SlashCommand("perf", "View latest run latency and prompt-cache usage"),
-    SlashCommand("stats", "View yearly token usage, activity heatmap, and streaks", "[year]"),
-    SlashCommand("usage", "View provider subscription usage"),
-    SlashCommand("new", "Start a fresh conversation"),
-    SlashCommand("fork", "Copy this conversation through its latest completed turn into a new session"),
-    SlashCommand("addon", "Create or improve a Symphony user addon", "[idea]"),
+    SlashCommand("login", "Sign in or add a model provider", "[name]", terminal_only=True),
+    SlashCommand("stats", "View yearly token usage, activity heatmap, and streaks", "[year]", terminal_only=True),
+    SlashCommand("usage", "View provider subscription usage", terminal_only=True),
+    SlashCommand("new", "Start a fresh conversation", terminal_only=True),
+    SlashCommand(
+        "fork", "Copy this conversation through its latest completed turn into a new session", terminal_only=True
+    ),
     SlashCommand("reload", "Reload configuration, skills, plugins, user addons, and MCP servers"),
     SlashCommand("addons", "List loaded and failed user addons"),
     SlashCommand("compact", "Keep recent messages and compact saved context"),
     SlashCommand("status", "Show session, model, and context details"),
     SlashCommand("dashboard", "Show live agents and their CPU, memory, and disk"),
     SlashCommand("context", "Inspect active model context"),
-    SlashCommand("session", "Inspect session images, compactions, memory, and recorded events"),
     SlashCommand("learning", "Browse curated memory topics and pending captures"),
-    SlashCommand("installed", "View installed skills and plugins"),
     SlashCommand("mcp", "View MCP servers and tools; sign in or reconnect", "[action server]"),
     SlashCommand("skills", "List or manage skills: add, remove, enable, disable, mode, update", "[command]"),
     SlashCommand("plugins", "List or manage plugins: add, remove, enable, disable, update, marketplace", "[command]"),
     SlashCommand("diff", "Open the current workspace diff in a modal"),
-    SlashCommand("clear", "Clear the visible transcript"),
     SlashCommand("help", "Show available slash commands"),
-    SlashCommand("quit", "Exit Symphony"),
+    SlashCommand("quit", "Exit Symphony", terminal_only=True),
 )
 
 

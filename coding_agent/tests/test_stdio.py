@@ -97,7 +97,7 @@ def test_model_list_request_includes_provider_and_context(monkeypatch):
     }]
 
 
-def test_command_catalog_is_the_tui_catalog(monkeypatch):
+def test_command_catalog_lists_only_commands_a_host_can_run(monkeypatch):
     from coding_agent.commands.catalog import SLASH_COMMANDS
 
     frames = []
@@ -113,8 +113,20 @@ def test_command_catalog_is_the_tui_catalog(monkeypatch):
     assert asyncio.run(stdio.serve(Path("."), None, None)) == 0
     assert frames[1]["request_id"] == "commands-1"
     assert {item["name"] for item in frames[1]["commands"]} == {
-        item.name for item in SLASH_COMMANDS
+        item.name for item in SLASH_COMMANDS if not item.terminal_only
     }
+
+
+@pytest.mark.parametrize("name", ["login", "theme", "stats", "usage", "new", "fork", "quit"])
+def test_terminal_only_commands_answer_without_calling_the_model(name):
+    from coding_agent.protocols import commands
+
+    agent = SimpleNamespace(user_addons=no_user_addons())
+    assert commands.slash_command(agent, f"/{name}") == f"/{name}"
+    assert asyncio.run(commands.execute(agent, f"/{name}")) == (
+        f"/{name} is only available in the Symphony terminal app."
+    )
+    assert f"/{name}" not in asyncio.run(commands.execute(agent, "/help")).split()
 
 
 def test_slash_command_does_not_call_the_model(monkeypatch):
@@ -466,34 +478,3 @@ def test_tool_execution_started_frame_carries_started_at(monkeypatch):
     assert isinstance(payload["started_at"], float)
     assert before <= payload["started_at"] <= time.time()
     assert payload["call_id"] == "call-1"
-
-
-@pytest.mark.parametrize(
-    ("usage", "cache_line"),
-    [
-        ({"cache_read_tokens": 200}, "200 read · unknown written"),
-        ({"cache_read_tokens": 200, "cache_write_tokens": 0}, "200 read · 0 written"),
-    ],
-)
-def test_perf_reports_the_latest_journaled_run(tmp_path, usage, cache_line):
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
-    from coding_agent.protocols import commands
-
-    async def scenario():
-        store = JsonlPersistence(tmp_path / "sessions")
-        agent = SimpleNamespace(persistence=store, session_id="session-test")
-        events = [
-            ("run_started", {}),
-            ("turn_completed", {"first_output_ms": 20, "duration_ms": 80}),
-            ("usage", usage),
-            ("run_completed", {"duration_ms": 100}),
-        ]
-        for seq, (event, payload) in enumerate(events, 1):
-            await store.append_event(event_type=event, payload={
-                "session_id": agent.session_id, "run_id": "one", "seq": seq, **payload,
-            })
-        report = await commands.execute(agent, "/perf")
-        assert "First model output · 1 samples · avg 20 ms" in report
-        assert cache_line in report
-
-    asyncio.run(scenario())

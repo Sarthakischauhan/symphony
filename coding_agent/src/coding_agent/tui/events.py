@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Mapping, Optiona
 from textual.message import Message
 
 from coding_agent.addons.persistence.collection import is_collected
-from coding_agent.commands.performance import RunPerformance
 from coding_agent.tui.tools import choose_completion_verb, string_field
 from coding_agent.tui.transcript import decision_text, preview_text
 from coding_agent.tui.widgets.call import ToolOutcome
@@ -398,7 +397,6 @@ class EventPresenter:
         self._model_turns: set[int] = set()
         self._tool_executions: set[str] = set()
         self._usage_estimated = False
-        self.performance = RunPerformance()
         self._handlers: dict[str, Callable[[Mapping[str, Any]], None]] = {
             "artifact_created": self._on_artifact_created,
             "artifact_updated": self._on_artifact_updated,
@@ -486,7 +484,6 @@ class EventPresenter:
         payload = payload or {}
         if event_type in {"collected", "run_completed_meta"} or is_collected(payload):
             return
-        self.performance.observe(event_type, payload)
         before = self._chrome_snapshot()
         observational = event_type in {"usage", "context", "tool_execution_output"}
         if event_type not in _BUFFERED_PAINT_EVENT_TYPES and not observational:

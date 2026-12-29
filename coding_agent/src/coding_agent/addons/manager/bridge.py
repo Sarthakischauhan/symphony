@@ -37,7 +37,7 @@ class AddonSurface:
 
 
 BUILTIN_COMMAND_NAMES: frozenset[str] = frozenset(
-    {item.name for item in SLASH_COMMANDS} | {"exit", "extensions", "plugins", "skills"}
+    {item.name for item in SLASH_COMMANDS} | {"exit"}
 )
 
 

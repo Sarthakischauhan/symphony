@@ -102,20 +102,22 @@ def test_a_disabled_plugin_is_shown_with_its_reason_not_raised(tmp_path: Path, w
     install_plugin(str(addon_plugin_tree(tmp_path / "coded")), cwd=tmp_path)
     set_enabled("coded", False, workspace)
     agent = _agent(workspace)
-    text = asyncio.run(stdio_commands.execute(agent, "/installed"))
+    text = asyncio.run(stdio_commands.execute(agent, "/plugins"))
     assert "coded" in text and "addon not loaded: plugin disabled" in text
     agent.reload_extensions()
-    assert "disabled" in asyncio.run(stdio_commands.execute(agent, "/installed"))
+    assert "disabled" in asyncio.run(stdio_commands.execute(agent, "/plugins"))
 
 
-def test_broken_plugins_and_skills_never_stop_the_agent_and_show_in_installed(workspace: Path) -> None:
+def test_broken_plugins_and_skills_never_stop_the_agent_and_show_in_the_lists(workspace: Path) -> None:
     write_json(workspace / ".symphony" / "plugins" / "bad" / "plugin.json", {"name": "bad name"})
     broken = workspace / ".agents" / "skills" / "broken"
     broken.mkdir(parents=True)
     (broken / "SKILL.md").write_text("no front matter")
     agent = _agent(workspace)
-    text = asyncio.run(stdio_commands.execute(agent, "/installed"))
-    assert "Notices (2)" in text and "bad" in text and "broken" in text
+    plugins = asyncio.run(stdio_commands.execute(agent, "/plugins"))
+    assert "Notices (1)" in plugins and "bad" in plugins
+    skills = asyncio.run(stdio_commands.execute(agent, "/skills"))
+    assert "Notices (1)" in skills and "broken" in skills
     assert [item.level for item in agent.extension_diagnostics] == ["error", "error"]
 
 

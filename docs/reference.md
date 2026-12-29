@@ -114,14 +114,13 @@ It reports one line per check: ✓ fine, · worth knowing, ! warning, ✗ broken
 | Check | What a fix does |
 | --- | --- |
 | Install | Offers the newer PyPI release with `uv tool install` (the same step as `symphony update`); names TLS certificate failures |
-| Home | Creates `~/.symphony` (or `SYMPHONY_HOME`) when it is missing |
 | Config | Renames a `config.json` that does not load to `config.json.broken-<time>` and writes defaults; resets a theme no enabled plugin provides |
 | Theme | Renames a `~/.symphony/theme.toml` that does not load, so the built-in theme applies |
 | Sign-in | Renames an unreadable OAuth token; an expired one that cannot refresh asks you to run `/login` |
 | Secrets | Restricts `~/.symphony/.env` and OAuth tokens to your user (`chmod 600`) |
 | Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, and tidies unused lock files once they pile up |
 
-It also reports, without changing anything, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
+It also reports, without changing anything, whether `~/.symphony` (or `SYMPHONY_HOME`) is usable, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
 
 ### Other commands
 
@@ -185,19 +184,17 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | --- | --- |
 | `/model [id]` | List configured models or switch the active model |
 | `/login [name]` | Add or switch provider credentials (`/provider` remains an alias) |
-| `/perf` | View the latest observed run’s latency and prompt-cache usage |
 | `/usage` | View provider-reported account usage; Ctrl+R refreshes |
+| `/stats [year]` | View yearly token usage, an activity heatmap, and streaks |
 | `/effort [level]` | Open the effort slider, or set a level directly, when the model supports it |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
 | `/mcp [reload \| login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); `reload` fetches MCP servers saved since startup; other actions run on one server |
-| `/installed` | View installed skills (state and token cost) and plugins (enabled state, skipped parts, notices) |
-| `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen |
+| `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen (skill state and token cost, plugin state, skipped parts, notices) |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
 | `/compact` | Summarize older conversation context |
 | `/context` | Inspect context usage |
 | `/status` | Show session and model information |
-| `/session` | Inspect session images, compactions, memory, and recorded events |
 | `/learning` | Browse curated memory topics and pending captures |
 | `/dashboard` | Show active Symphony agents |
 | `/diff` | Inspect the workspace diff |
@@ -205,10 +202,11 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/fork` | Copy this conversation through its latest completed turn into a new session |
 | `/reload` | Reload provider environment, skills, plugins, user addons, and MCP servers ([guide](developer-guide.md#user-addons)) |
 | `/addons` | List loaded and failed user addons |
-| `/clear` | Clear the visible transcript |
 | `/help` | Show available commands and invocable skills |
 | `/<skill> [request]` | Force a loaded skill for this turn. Plugin skills are `/<plugin>:<skill>`. Up to six may lead one message. Commands such as `/skills` keep their names |
 | `/quit` | Exit the application (`/exit` also works) |
+
+`/login`, `/theme`, `/usage`, `/stats`, `/new`, `/fork` and `/quit` work only in the terminal UI. Stdio hosts do not list them. To write a user addon, use the bundled `/addon-authoring [request]` skill.
 
 `/skills` and `/plugins` take the same arguments as `symphony skills` and `symphony plugins` and reload the running session after a change (they are unavailable while a turn is running). The installed command and TUI keyboard controls are documented in the [CLI reference](#command-line-reference) and [TUI guide](user-guide.md#use-the-terminal-interface).
 

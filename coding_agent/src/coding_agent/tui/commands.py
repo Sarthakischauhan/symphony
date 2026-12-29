@@ -8,13 +8,10 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 
 from core_ai.providers.credentials import configured_provider_ids
 from core_ai.providers.spec import PROVIDERS
-from textual.containers import Container
-from textual.widgets import Static
 
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.sessions import session_images
 from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
 from coding_agent.child_threads import ChildRunning, UnknownChild
@@ -37,14 +34,12 @@ from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
 from coding_agent.protocols.commands import load_state, save_state
-from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.images import ImageAttachment, image_summary
 from coding_agent.tui.screens.diff import DiffModal
 from coding_agent.tui.screens.effort import EffortPickerScreen
 from coding_agent.tui.screens.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
 from coding_agent.tui.screens.onboard import ProviderOnboardScreen
-from coding_agent.tui.theme import CONTENT_MODAL_CSS, ThemePalette, palette_for, selected_palette
+from coding_agent.tui.theme import ThemePalette, palette_for, selected_palette
 from coding_agent.tui.transcript import TranscriptSkeleton
 from core_ai import find_provider, get_provider
 from core_harness import estimate_text_tokens
@@ -93,31 +88,6 @@ def show_theme_picker(app: CodingAgentApp) -> None:
 
 
 BUSY_SWITCH_NOTICE = "Finish or cancel the current run before opening another conversation."
-
-
-class SessionModal(ModalBase[None]):
-
-    CSS = CONTENT_MODAL_CSS
-
-    def __init__(self, report: str, root: Path | None = None) -> None:
-        super().__init__()
-        self.report = report
-        self.root = root
-
-    def compose(self):  # type: ignore[no-untyped-def]
-        with Container(id="content-pane", classes="modal-pane"):
-            yield ModalCloseButton("Esc", id="modal-close")
-            yield Static("Session archive", id="content-title")
-            with ModalScroll(id="content-body", classes="modal-body"):
-                yield Static(self.report, markup=False)
-                for index, path in enumerate(session_images(self.root) if self.root else [], 1):
-                    yield Static(f"Image {index} · {path.name}", markup=False)
-                    try:
-                        image = ImageAttachment.from_path(path, f"[Image {index}]")
-                        yield Static(image_summary(image), markup=False)
-                    except OSError:
-                        yield Static("Image is unavailable.")
-            yield Static("↑↓ scroll   ·   Esc close", classes="modal-footer")
 
 
 def select_model(app: CodingAgentApp, argument: str) -> None:
@@ -468,8 +438,6 @@ class CommandManager:
 
         if command in {"quit", "exit"}:
             app.exit()
-        elif command == "clear":
-            app.action_clear_transcript()
         elif command == "help":
             commands = SLASH_COMMANDS
             if app._agent is not None:
@@ -486,11 +454,6 @@ class CommandManager:
             app.add_notice("Slash commands\n" + "\n".join(lines))
         elif command == "status":
             show_status(app)
-        elif command == "perf":
-            if app._agent is None or app._presenter is None:
-                app.add_notice("No latency samples for this session yet.")
-            else:
-                app.add_notice(app._presenter.performance.report(app._agent.session_id))
         elif command == "dashboard":
             app.action_dashboard()
         elif command == "stats":
@@ -514,15 +477,6 @@ class CommandManager:
             app.push_screen(UsageScreen(model_id.split(":", 1)[0]))
         elif command == "context":
             await show_context(app)
-        elif command == "session":
-            if app._agent is None:
-                app.add_notice(OFFLINE_HINT, "error")
-            else:
-                from coding_agent.addons.sessions import session_report
-
-                store = app._agent.persistence
-                root = store.session_dir(app._agent.session_id) if isinstance(store, JsonlPersistence) else None
-                app.push_screen(SessionModal(await session_report(app._agent), root))
         elif command == "learning":
             agent = app._agent
             app.push_screen(LearningModal(
@@ -546,7 +500,7 @@ class CommandManager:
                     app.add_notice(await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp))
 
                 app.run_worker(mcp_command(), group="mcp-command")
-        elif command in {"installed", "extensions"} or (command in COMMANDS and not argument):
+        elif command in COMMANDS and not argument:
             show_installed(app)
         elif command == "effort":
             if argument and app._agent is not None and model_supports_effort(app._agent.harness.model_id):

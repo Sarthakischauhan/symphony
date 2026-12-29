@@ -357,3 +357,18 @@ def test_inbox_supported_schema_reports_ok_without_mutating(tmp_path: Path) -> N
     finding = _only(doctor.check_inbox(_ctx(tmp_path)), "Inbox")
     assert finding.status == "ok"
     assert f"schema {SCHEMA_VERSION}" in finding.detail
+
+
+def test_a_missing_home_is_normal_before_the_first_launch(tmp_path: Path) -> None:
+    ctx = doctor.DoctorContext(workspace=tmp_path, home=tmp_path / "fresh" / ".symphony", online=False)
+    (finding,) = doctor.check_home(ctx)
+    assert finding.status == "ok" and finding.fix is None
+    assert "not created yet" in finding.detail
+    assert not ctx.home.exists()
+
+
+def test_a_missing_home_that_cannot_be_created_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(doctor.os, "access", lambda *_args: False)
+    ctx = doctor.DoctorContext(workspace=tmp_path, home=tmp_path / ".symphony", online=False)
+    (finding,) = doctor.check_home(ctx)
+    assert finding.status == "fail" and str(tmp_path) in finding.detail
