@@ -111,8 +111,9 @@ def _history_widgets(
     batch: list[ToolCallSnapshot | ThoughtSnapshot] = []
     thoughts = _thoughts_from_events(events or [])
     event_calls = _tool_fields_from_events(events or [])
+    codemode_children = _codemode_children_from_events(events or [])
     collected_runs = _collected_run_ids(events or [])
-    run_completions = _run_completions_from_events(events or [])
+    run_completions_by_id, run_completions = _run_completions_from_events(events or [])
     recaps = _turn_recaps_from_events(events)
     current_run: list[Any] = []
     collecting = False
@@ -132,17 +133,14 @@ def _history_widgets(
         batch.append(snapshot)
 
     def flush_run() -> None:
-        nonlocal collecting
+        nonlocal collecting, active_run_id
         flush_batch()
         if current_run:
-            restored.extend(
-                _fold_collected_run(
-                    current_run,
-                    **(run_completions.pop(0) if run_completions else {}),
-                )
-            )
+            completion = _pop_run_completion(active_run_id, run_completions_by_id, run_completions)
+            restored.extend(_fold_collected_run(current_run, **completion))
             current_run.clear()
         collecting = False
+        active_run_id = ""
 
     def add_visible(widget: Any) -> None:
         if collecting:
@@ -179,6 +177,12 @@ def _history_widgets(
             add_visible(widget)
         else:
             add_snapshot(snapshot_from_call(**{key: value for key, value in fields.items() if key != "run_id"}))
+
+    def add_codemode_children(parent_call_id: str) -> None:
+        for child_id in codemode_children.pop(parent_call_id, ()):
+            child_fields = event_calls.pop(child_id, None)
+            if child_fields is not None:
+                add_call({"status": "done", **child_fields})
 
     for index, message in enumerate(messages):
         if index in notifications:
@@ -243,13 +247,11 @@ def _history_widgets(
                 "result": result,
                 "status": "failed" if result.startswith("error:") else "done",
             })
+            add_codemode_children(call_id)
 
     for fields in pending.values():
         add_call({"status": "done", **fields})
-    for leftover_fields in event_calls.values():
-        add_call({"status": "done", **leftover_fields})
-    for leftover in thoughts:
-        add_snapshot(leftover)
+        add_codemode_children(str(fields.get("call_id") or ""))
     flush_run()
     return restored
 
@@ -378,6 +380,34 @@ def _tool_fields_from_events(
     return calls
 
 
+def _codemode_children_from_events(
+    events: list[tuple[str, dict[str, Any]]],
+) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    active: dict[str, list[str]] = {}
+    for event_type, payload in events:
+        if event_type not in {"tool_execution_started", "tool_execution_completed"}:
+            continue
+        call_id = str(payload.get("tool_call_id") or "")
+        if not call_id:
+            continue
+        run_id = str(payload.get("run_id") or "")
+        tool_name = str(payload.get("tool_name") or "")
+        stack = active.setdefault(run_id, [])
+        if event_type == "tool_execution_started" and tool_name == "codemode":
+            if call_id not in stack:
+                stack.append(call_id)
+            continue
+        if event_type == "tool_execution_completed" and call_id in stack:
+            stack.remove(call_id)
+            continue
+        if stack:
+            nested = children.setdefault(stack[-1], [])
+            if call_id not in nested:
+                nested.append(call_id)
+    return children
+
+
 def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> dict[str, Any]:
     merged = dict(fallback)
     for key, value in preferred.items():
@@ -409,8 +439,9 @@ def _turn_recaps_from_events(
 
 def _run_completions_from_events(
     events: list[tuple[str, dict[str, Any]]],
-) -> list[dict[str, str]]:
-    completions: list[dict[str, str]] = []
+) -> tuple[dict[str, dict[str, str]], list[tuple[str, dict[str, str]]]]:
+    by_id: dict[str, dict[str, str]] = {}
+    ordered: list[tuple[str, dict[str, str]]] = []
     started: dict[str, float] = {}
     fallback_started: float | None = None
     for event_type, payload in events:
@@ -435,15 +466,39 @@ def _run_completions_from_events(
             if isinstance(start, (int, float)) and isinstance(end, (int, float)):
                 duration = _duration(max(0.0, float(end) - float(start)))
         verb = str(payload.get("completion_verb") or "").strip()
-        if event_type == "run_completed_meta" and completions:
-            current = completions[-1]
-            if verb:
-                current["verb"] = verb
-            if duration:
-                current["duration"] = duration
-            continue
-        completions.append({"verb": verb, "duration": duration})
-    return completions
+        if event_type == "run_completed_meta":
+            current = by_id.get(run_id) if run_id else (ordered[-1][1] if ordered else None)
+            if current is not None:
+                if verb:
+                    current["verb"] = verb
+                if duration:
+                    current["duration"] = duration
+                continue
+        entry = {"verb": verb, "duration": duration}
+        if run_id:
+            by_id[run_id] = entry
+        ordered.append((run_id, entry))
+    return by_id, ordered
+
+
+def _pop_run_completion(
+    run_id: str,
+    by_id: dict[str, dict[str, str]],
+    ordered: list[tuple[str, dict[str, str]]],
+) -> dict[str, str]:
+    if run_id and run_id in by_id:
+        entry = by_id.pop(run_id)
+        for index, (item_id, item) in enumerate(ordered):
+            if item_id == run_id and item is entry:
+                ordered.pop(index)
+                break
+        return entry
+    if not run_id and ordered:
+        item_id, entry = ordered.pop(0)
+        if item_id and by_id.get(item_id) is entry:
+            by_id.pop(item_id, None)
+        return entry
+    return {}
 
 
 def _folds_on_completion(item: Any) -> bool:
