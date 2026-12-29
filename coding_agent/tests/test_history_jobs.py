@@ -281,3 +281,44 @@ def test_history_matches_run_completion_metadata_by_run_id():
     assert len(summaries) == 1
     assert summaries[0].render().plain == "Orbited for 15s"
 
+
+def test_history_preserves_recorded_codemode_nested_calls_and_drops_orphan_codemode():
+    messages = [
+        Message(role="user", content="Scan files with codemode"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "cm-1",
+                    "function": {"name": "codemode", "arguments": json.dumps({"code": "await tools.read_file(path='a.py')"})},
+                }
+            ],
+        ),
+        Message(role="tool", tool_call_id="cm-1", content="done"),
+        Message(role="assistant", content="Scanned a.py and b.py."),
+    ]
+    events = [
+        ("tool_execution_started", {"run_id": "orphan-run", "tool_call_id": "cm-orphan", "tool_name": "codemode", "collected": True}),
+        ("tool_execution_started", {"run_id": "orphan-run", "tool_call_id": "orphan-nested", "tool_name": "read_file", "arguments": {"path": "ghost.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-run", "tool_call_id": "orphan-nested", "tool_name": "read_file", "status": "success", "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-run", "tool_call_id": "cm-orphan", "tool_name": "codemode", "status": "success", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "cm-1", "tool_name": "codemode", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "nested-1", "tool_name": "read_file", "arguments": {"path": "a.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "nested-1", "tool_name": "read_file", "status": "success", "result": "ok", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "nested-2", "tool_name": "read_file", "arguments": {"path": "b.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "nested-2", "tool_name": "read_file", "status": "success", "result": "ok", "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "cm-1", "tool_name": "codemode", "status": "success", "collected": True}),
+        ("run_completed", {"run_id": "real-run", "completion_verb": "Percolated", "duration": "6s"}),
+    ]
+    widgets = _history_widgets(messages, events)
+    assert [type(widget).__name__ for widget in widgets] == [
+        "UserMessage",
+        "CompletedRunSummary",
+        "AssistantMessage",
+    ]
+    summary = next(widget for widget in widgets if isinstance(widget, CompletedRunSummary))
+    assert summary.render().plain == "Percolated for 6s"
+    assert summary.call_ids == ["cm-1", "nested-1", "nested-2"]
+
+

@@ -111,6 +111,7 @@ def _history_widgets(
     batch: list[ToolCallSnapshot | ThoughtSnapshot] = []
     thoughts = _thoughts_from_events(events or [])
     event_calls = _tool_fields_from_events(events or [])
+    codemode_children = _codemode_children_from_events(events or [])
     collected_runs = _collected_run_ids(events or [])
     run_completions_by_id, run_completions = _run_completions_from_events(events or [])
     recaps = _turn_recaps_from_events(events)
@@ -177,6 +178,12 @@ def _history_widgets(
         else:
             add_snapshot(snapshot_from_call(**{key: value for key, value in fields.items() if key != "run_id"}))
 
+    def add_codemode_children(parent_call_id: str) -> None:
+        for child_id in codemode_children.pop(parent_call_id, ()):
+            child_fields = event_calls.pop(child_id, None)
+            if child_fields is not None:
+                add_call({"status": "done", **child_fields})
+
     for index, message in enumerate(messages):
         if index in notifications:
             continue
@@ -240,9 +247,11 @@ def _history_widgets(
                 "result": result,
                 "status": "failed" if result.startswith("error:") else "done",
             })
+            add_codemode_children(call_id)
 
     for fields in pending.values():
         add_call({"status": "done", **fields})
+        add_codemode_children(str(fields.get("call_id") or ""))
     flush_run()
     return restored
 
@@ -369,6 +378,34 @@ def _tool_fields_from_events(
             elif status:
                 current["status"] = "done"
     return calls
+
+
+def _codemode_children_from_events(
+    events: list[tuple[str, dict[str, Any]]],
+) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    active: dict[str, list[str]] = {}
+    for event_type, payload in events:
+        if event_type not in {"tool_execution_started", "tool_execution_completed"}:
+            continue
+        call_id = str(payload.get("tool_call_id") or "")
+        if not call_id:
+            continue
+        run_id = str(payload.get("run_id") or "")
+        tool_name = str(payload.get("tool_name") or "")
+        stack = active.setdefault(run_id, [])
+        if event_type == "tool_execution_started" and tool_name == "codemode":
+            if call_id not in stack:
+                stack.append(call_id)
+            continue
+        if event_type == "tool_execution_completed" and call_id in stack:
+            stack.remove(call_id)
+            continue
+        if stack:
+            nested = children.setdefault(stack[-1], [])
+            if call_id not in nested:
+                nested.append(call_id)
+    return children
 
 
 def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> dict[str, Any]:
