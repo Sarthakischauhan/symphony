@@ -263,6 +263,9 @@ class McpConnection:
             if done and not task.cancelled():
                 with contextlib.suppress(BaseException):
                     task.exception()
+        except asyncio.CancelledError:
+            if not task.cancelled():
+                raise
         except BaseException:
             pass
 

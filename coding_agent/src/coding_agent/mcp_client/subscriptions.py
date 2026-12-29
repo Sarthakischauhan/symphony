@@ -39,6 +39,7 @@ ITEM_CHARS = 32_000
 MESSAGE_CHARS = 4_000
 KEY_CHARS = 256
 RETRY_SECONDS = 30.0
+SAVE_AGAIN_SECONDS = 2.0
 REQUEST = "What the user asked you to do when this event arrives: "
 MISSED = "Events before this one may have been missed."
 TERMINAL_ONLY = "Watching events works only in the Symphony terminal app."
@@ -75,7 +76,6 @@ class Listener:
     quiet: bool = False
     state: ListenerState = "starting"
     trouble: str = ""
-    cursor_held: bool = False
     connection: Optional[McpConnection] = None
     task: Optional[asyncio.Task[None]] = None
     servers_changed: asyncio.Event = field(default_factory=asyncio.Event)
@@ -103,7 +103,6 @@ class EventSubscriptions:
         self.live = False
         self._subscriptions: dict[str, Subscription] = {}
         self._listeners: dict[str, Listener] = {}
-        self._unsaved_keys: set[str] = set()
         self._unreadable = ""
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -295,7 +294,7 @@ class EventSubscriptions:
             await self._trouble(listener, f"No MCP server named {server} is configured.")
             return None
         status = connection.status
-        if status.state == "connected":
+        if status.state in {"connected", "failed"}:
             return connection
         listener.state = "waiting"
         listener.trouble = f"{server}: {STATE_LABELS.get(status.state, status.state)}"
@@ -310,8 +309,7 @@ class EventSubscriptions:
             await self.announce(f"{subscription.label} · some events may have been missed", "warning")
         for occurrence in batch.events:
             await self._post(listener, occurrence)
-        if not listener.cursor_held:
-            subscription.cursor = batch.cursor
+        subscription.cursor = batch.cursor
         if (subscription.cursor, subscription.missed) != before:
             await self._save_progress(subscription)
         if batch.problem:
@@ -325,9 +323,6 @@ class EventSubscriptions:
 
     async def _post(self, listener: Listener, occurrence: Occurrence) -> None:
         subscription = listener.subscription
-        key = event_key(subscription.id, occurrence.event_id)
-        if key in self._unsaved_keys:
-            return
         item = InboxItem(
             session_id=self.session_id,
             kind=EVENT_ITEM,
@@ -335,19 +330,20 @@ class EventSubscriptions:
             origin="automated",
             wake=True,
             source_id=subscription.server,
-            key=key,
+            key=event_key(subscription.id, occurrence.event_id),
             payload={"subscription": subscription.id, "event": occurrence.name, "event_id": occurrence.event_id,
                      "timestamp": occurrence.timestamp},
         )
-        try:
-            result = await self.inbox.post(item)
-        except InboxConflict:
-            return
-        if not result.durable:
-            self._unsaved_keys.add(key)
-            listener.cursor_held = True
-        if result.accepted:
-            subscription.missed = False
+        while True:
+            try:
+                await self.inbox.post(item, keep_unsaved=False)
+                break
+            except InboxConflict:
+                return
+            except Exception as exc:
+                await self._trouble(listener, f"An event could not be saved, so nothing starts on it yet: {exc}")
+                await asyncio.sleep(SAVE_AGAIN_SECONDS)
+        subscription.missed = False
 
     async def _save_progress(self, subscription: Subscription) -> None:
         try:

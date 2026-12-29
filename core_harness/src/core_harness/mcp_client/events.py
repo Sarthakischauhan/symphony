@@ -166,21 +166,25 @@ class StreamTap:
     @contextlib.asynccontextmanager
     async def open(self, send: Any) -> AsyncIterator[tuple[_Stream, "asyncio.Task[Any]"]]:
         stream = _Stream()
-        async with self._lock:
-            self._opening = stream
-            call = asyncio.create_task(send())
-            sent = asyncio.create_task(stream.sent.wait())
-            try:
-                await asyncio.wait({call, sent}, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                self._opening = None
-                sent.cancel()
+        call: Optional["asyncio.Task[Any]"] = None
         try:
+            async with self._lock:
+                self._opening = stream
+                call = asyncio.create_task(send())
+                sent = asyncio.create_task(stream.sent.wait())
+                try:
+                    await asyncio.wait({call, sent}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    self._opening = None
+                    sent.cancel()
             yield stream, call
         finally:
-            self._streams.pop(stream.request_id, None)
-            call.cancel()
-            await asyncio.gather(call, return_exceptions=True)
+            try:
+                if call is not None:
+                    call.cancel()
+                    await asyncio.gather(call, return_exceptions=True)
+            finally:
+                self._streams.pop(stream.request_id, None)
 
     def _incoming(self, item: Any) -> bool:
         from mcp.shared.message import SessionMessage

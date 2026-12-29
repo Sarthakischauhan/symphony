@@ -183,30 +183,65 @@ def test_two_subscriptions_both_receive_the_same_event_id(tmp_path: Path) -> Non
     asyncio.run(scenario())
 
 
-def test_the_cursor_stays_put_while_the_inbox_cannot_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_event_that_cannot_be_saved_starts_nothing_until_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(subscriptions_module, "SAVE_AGAIN_SECONDS", 0.01)
+
     async def scenario() -> None:
         github = FakeEventServer()
         agent = _agent(tmp_path, FakeEventManager(github))
         agent.subscriptions.start()
         await _command(agent, "watch github issue.created")
-        github.push(Batch((occurrence("e1"),), cursor="c1"))
-        await _until(lambda: _saved(agent)[0]["cursor"] == "c1")
+        inbox = agent.harness.inbox
+        with monkeypatch.context() as patch:
+            tries: list[str] = []
 
+            async def full(item: Any) -> Any:
+                tries.append(item.payload["event_id"])
+                raise OSError("disk full")
+
+            patch.setattr(inbox.store, "put", full)
+            github.push(Batch((occurrence("e1"), occurrence("e2")), cursor="c1"))
+            await _until(lambda: len(tries) > 2)
+            assert set(tries) == {"e1"} and not inbox._volatile and not inbox._armed
+            assert _saved(agent)[0]["cursor"] is None
+            assert agent.subscriptions.rows()[0]["state"] == "retrying" and "disk full" in _news(agent)[-1]
+        await _until(lambda: _saved(agent)[0]["cursor"] == "c1")
+        assert [item.payload["event_id"] for item in await _items(agent)] == ["e1", "e2"]
+        assert len(inbox._armed) == 2 and agent.subscriptions.rows()[0]["state"] == "listening"
+        await agent.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_an_event_that_was_never_saved_is_sent_again_after_a_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        github = FakeEventServer()
+        first = _agent(tmp_path, FakeEventManager(github))
+        first.subscriptions.start()
+        await _command(first, "watch github issue.created")
+        github.push(Batch(cursor="c0"))
+        await _until(lambda: _saved(first)[0]["cursor"] == "c0")
         with monkeypatch.context() as patch:
             async def full(_item: Any) -> Any:
                 raise OSError("disk full")
 
-            patch.setattr(agent.harness.inbox.store, "put", full)
-            github.push(Batch((occurrence("e2"),), cursor="c2"))
-            await _until(lambda: agent.harness.inbox._volatile)
-        github.push(Batch((occurrence("e2"), occurrence("e3")), cursor="c3"))
-        for _ in range(500):
-            if len(await _items(agent)) == 2:
-                break
-            await asyncio.sleep(0.005)
-        assert [item.payload["event_id"] for item in await _items(agent)] == ["e1", "e3"]
-        assert _saved(agent)[0]["cursor"] == "c1"
-        await agent.shutdown()
+            patch.setattr(first.harness.inbox.store, "put", full)
+            github.push(Batch((occurrence("e1"),), cursor="c1"))
+            await _until(lambda: first.subscriptions.rows()[0]["state"] == "retrying")
+            await first.shutdown()
+
+        second = _agent(tmp_path, FakeEventManager(github))
+        second.subscriptions.start()
+        await _until(lambda: github.open)
+        assert github.watches[-1][2] == "c0"
+        github.push(Batch((occurrence("e1"),), cursor="c1"))
+        await _until(lambda: _saved(second)[0]["cursor"] == "c1")
+        assert len(await _items(second)) == 1
+        await second.shutdown()
 
     asyncio.run(scenario())
 

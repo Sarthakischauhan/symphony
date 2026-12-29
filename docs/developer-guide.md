@@ -1364,6 +1364,8 @@ cancelled. An MCP event the user watches posts one waking `mcp_event` item, keye
 `mcp:<subscription id>:<event id>`, with `subscription`, `event`, `event_id` and
 `timestamp`. Its stream cursor is saved only after the item is stored, so an
 event that a server sends again after a crash is a duplicate and starts nothing.
+If the item can't be stored, no run starts and the cursor stays where it is.
+Symphony tries again until it can.
 
 ## Skills and plugins
 

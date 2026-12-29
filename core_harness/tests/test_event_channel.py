@@ -273,3 +273,57 @@ def test_a_stdio_server_pushes_and_is_started_again_when_it_dies(tmp_path: Path)
             await watch.aclose()
 
     asyncio.run(run())
+
+
+def test_a_cancelled_opening_takes_its_request_with_it() -> None:
+    async def run(cancel_at: str) -> None:
+        tap, going = mcp_events.StreamTap(), asyncio.Event()
+        running: set[str] = set()
+
+        async def send() -> None:
+            running.add("call")
+            going.set()
+            try:
+                if cancel_at == "sent":
+                    tap._opening.sent.set()  # type: ignore[union-attr]
+                await asyncio.Event().wait()
+            finally:
+                running.discard("call")
+
+        async def listen() -> None:
+            async with tap.open(send):
+                await asyncio.Event().wait()
+
+        listening_task = asyncio.create_task(listen())
+        await going.wait()
+        listening_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await listening_task
+        assert not running and not tap._streams and tap._opening is None
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    for moment in ("unsent", "sent"):
+        asyncio.run(run(moment))
+
+
+def test_a_cancelled_restart_can_be_tried_again(tmp_path: Path) -> None:
+    server = EventServer()
+
+    async def run() -> None:
+        async with connected(tmp_path, {"url": http.url}) as connection:
+            real, held = connection._task, asyncio.create_task(asyncio.Event().wait())
+            connection._task = held
+            restart = asyncio.create_task(connection.restart())
+            await asyncio.sleep(0.01)
+            restart.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await restart
+            held.cancel()
+            await asyncio.wait({real}, timeout=5)
+            connection.status.state = "failed"
+            watch = connection.watch("issue.created", HARBOR)
+            await listening(watch)
+            await watch.aclose()
+
+    with HttpFixture(server) as http:
+        asyncio.run(run())
