@@ -344,7 +344,7 @@ The `skills` and `plugins` sections of `config.json`:
 }
 ```
 
-- `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/installed` shows each skill's token cost and what was trimmed.
+- `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/skills` shows each skill's token cost and what was trimmed.
 - `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed until you invoke it with `/<skill>`). `symphony skills mode` edits it.
 - `disabled` skills are not loaded. `symphony skills disable` edits it.
 - `plugins.enabled: false` turns every plugin off.
@@ -367,7 +367,7 @@ Open the interactive session picker:
 symphony --resume
 ```
 
-You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
+You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
 
 ### Fork a conversation
 
@@ -716,7 +716,7 @@ A `themes/` directory holds color themes: `*.json` in the Claude theme format, o
 
 ### What else is ignored
 
-Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. To use a plugin's MCP server, add it with `symphony mcp add` (see [MCP servers](#mcp-servers)). `symphony plugins list` and `/installed` show each skipped part and why. The plugin's skills and Symphony addon still load.
+Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. To use a plugin's MCP server, add it with `symphony mcp add` (see [MCP servers](#mcp-servers)). `symphony plugins list` and `/plugins` show each skipped part and why. The plugin's skills and Symphony addon still load.
 
 ### Make one locally
 

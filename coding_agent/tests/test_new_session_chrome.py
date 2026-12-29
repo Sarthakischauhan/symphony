@@ -153,7 +153,7 @@ def test_clear_dismisses_previous_artifact_view(monkeypatch: pytest.MonkeyPatch,
             assert app.screen.__class__.__name__ == "ArtifactsScreen"
             assert any(getattr(widget, "title", None) == "Report" for widget in app.screen.query(".artifact"))
 
-            await app._run_slash_command("/clear")
+            app.action_clear_transcript()
             await pilot.pause()
 
             assert app.screen.__class__.__name__ != "ArtifactsScreen"

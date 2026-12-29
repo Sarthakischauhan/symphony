@@ -16,7 +16,6 @@ from coding_agent.commands.catalog import (
     personality_matches,
 )
 from coding_agent.config.credentials import OFFLINE_HINT
-from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.tui.chrome import DEFAULT_HINT, ComposerOverlay
 from coding_agent.tui.composer.input import PromptInput, QueuedPrompt, QueuedTurn
 from coding_agent.tui.composer.menu import SlashMenu
@@ -425,26 +424,6 @@ class ComposerSurface:
         prompt.focus()
 
     async def _run_slash_command(self, value: str) -> None:
-        command, _, argument = value[1:].partition(" ")
-        if command.lower() == "addon":
-            if self._busy:
-                self.add_notice("/addon is unavailable while a turn is running.", "warning")
-                return
-            if self._agent is None:
-                self.add_notice(OFFLINE_HINT, "error")
-                return
-            skill_path = BUNDLED_SKILLS / "addon-authoring" / "SKILL.md"
-            prompt = (
-                "Read the Symphony addon-authoring skill at the path below with read_file and follow it, then create or improve a "
-                "user addon for this request. Use the supported addon API and user addon "
-                "directory documented here. Do not modify Symphony's built-in source unless "
-                "I explicitly ask.\n\n"
-                f"{skill_path}"
-            )
-            if argument.strip():
-                prompt += f"\n\nAddon request: {argument.strip()}"
-            self._start_turn(QueuedTurn(prompt, prompt, (), ()))
-            return
         await self._command_manager.run(value)
 
     def add_update(self, text: str, hint: str = "", *, sticky: bool = False) -> None:

@@ -19,11 +19,12 @@ from coding_agent.commands.catalog import (
     supported_effort,
 )
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
-from coding_agent.commands.installed import installed_report
-from coding_agent.commands.performance import RunPerformance
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
+
+HOST_COMMANDS = tuple(item for item in SLASH_COMMANDS if not item.terminal_only)
+TERMINAL_ONLY = frozenset(item.name for item in SLASH_COMMANDS if item.terminal_only)
 
 
 def catalog(
@@ -37,17 +38,11 @@ def catalog(
         ],
         "effort": [{"value": item.id, "label": item.label, "description": item.description} for item in EFFORT_CATALOG],
     }
-    descriptions = {
-        "provider": "Show provider setup instructions",
-        "clear": "Show how to clear the transcript in Zeron",
-        "quit": "Show how to exit Zeron",
-        "dashboard": "List active Symphony agents",
-        "reload": "Reload configuration, skills, plugins, user addons, and MCP servers",
-    }
+    descriptions = {"dashboard": "List active Symphony agents"}
     return [
         {"name": item.name, "description": descriptions.get(item.name, item.description),
          "inputHint": item.argument, "options": choices.get(item.name, [])}
-        for item in (*SLASH_COMMANDS, *extra)
+        for item in (*HOST_COMMANDS, *extra)
     ]
 
 
@@ -55,7 +50,7 @@ def slash_command(agent: Any, prompt: str) -> str | None:
     stripped = prompt.lstrip()
     parts = stripped[1:].split(None, 1) if stripped.startswith("/") else []
     name = parts[0].lower() if parts else ""
-    names = {item["name"].lower() for item in catalog(extra=agent.user_addons.surface.slash_commands)}
+    names = {item.name.lower() for item in (*SLASH_COMMANDS, *agent.user_addons.surface.slash_commands)}
     return stripped if name in names else None
 
 
@@ -110,25 +105,16 @@ async def execute(agent: Any, value: str) -> str:
     command = parts[0].lower() if parts else ""
     argument = parts[1].strip() if len(parts) > 1 else ""
     if command in {"help"}:
-        commands = (*SLASH_COMMANDS, *agent.user_addons.surface.slash_commands)
+        commands = (*HOST_COMMANDS, *agent.user_addons.surface.slash_commands)
         return "\n".join(f"{item.usage} — {item.description}" for item in commands)
+    if command in TERMINAL_ONLY:
+        return f"/{command} is only available in the Symphony terminal app."
     if command == "status":
         return (
             f"Model: {agent.harness.model_id}\nSession: {agent.session_id}\n"
             f"Personality: {agent.config.personality}\n"
             f"Effort: {agent.harness.reasoning_effort or 'default'}"
         )
-    if command == "perf":
-        performance = RunPerformance()
-        store = agent.persistence
-        if isinstance(store, JsonlPersistence):
-            for event, payload in await store.load_events(session_id=agent.session_id):
-                performance.observe(event, payload)
-        return performance.report(agent.session_id)
-    if command == "session":
-        from coding_agent.addons.sessions import session_report
-
-        return await session_report(agent)
     if command == "context":
         report = await agent.context_report()
         return str(report)
@@ -171,8 +157,6 @@ async def execute(agent: Any, value: str) -> str:
         from coding_agent.mcp_client.commands import run_mcp_command
 
         return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp)
-    if command in {"installed", "extensions"}:
-        return installed_report(agent.skills, agent.plugins, agent.config.skills.max_context_tokens)
     if command in COMMANDS:
         outcome = await run_extension_slash(command, argument, agent.workspace, agent)
         if not outcome.ok:
@@ -199,14 +183,6 @@ async def execute(agent: Any, value: str) -> str:
         )
     if command == "addons":
         return addons_report(agent.user_addons.surface, agent.user_addons.hook_failures)
-    if command == "provider":
-        return "Configure a provider with its API key in Symphony's environment, then use /model."
-    if command == "new":
-        return "Use Zeron's /zeron:new to open a fresh conversation."
-    if command == "clear":
-        return "Use Zeron's conversation controls to clear the visible transcript."
-    if command == "quit":
-        return "Close the Zeron window to exit."
     reply = await agent.user_addons.run_command(command, argument)
     if reply is not None:
         return reply

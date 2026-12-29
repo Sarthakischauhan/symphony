@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `symphony --help` lists the commands (`run`, `web`, `doctor`, `mcp`, …), not only the options.
+- `symphony doctor` no longer reports a problem on a fresh install because `~/.symphony` does not exist yet. It still fails when the folder cannot be created.
+- **Breaking:** the composer has five fewer slash commands. `/installed` is `/skills` or `/plugins`, `/addon` is the `/addon-authoring` skill, and `/clear` is `Ctrl+L`. The debug views `/perf` and `/session` are gone; the footer shows the prompt-cache hit rate and session files stay on disk. The hidden `/extensions` alias is gone too.
+- Stdio hosts no longer list commands that only work in the terminal UI (`/login`, `/theme`, `/usage`, `/stats`, `/new`, `/fork`, `/quit`). Typing one says so instead of failing.
+- `symphony skills list` and `/skills list` show notices for broken or shadowed skills, as `plugins list` already did.
+
 ## 0.0.20
 
 Release: `symphony-code` 0.0.20, `symphony-core` 0.0.15, `symphony-harness` 0.0.20. `symphony-server` stays at 0.0.4.

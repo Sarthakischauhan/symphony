@@ -59,7 +59,7 @@ TIPS: tuple[tuple[str, str], ...] = (
     ("/compact", "frees context and keeps recent messages"),
     ("shift+enter", "adds a new line without sending"),
     ("/theme", "previews color themes live"),
-    ("/installed", "lists the skills and plugins in use"),
+    ("/skills", "lists the skills and plugins in use"),
     ("symphony doctor", "finds and fixes setup problems"),
 )
 

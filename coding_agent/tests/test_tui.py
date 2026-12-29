@@ -27,7 +27,6 @@ from coding_agent.commands.catalog import (
     personality_matches,
 )
 from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig
-from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.base import ContentModal
 from coding_agent.tui.blocks import Block
@@ -44,7 +43,7 @@ from coding_agent.tui.chrome import (
     render_footer,
     topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, QueuedPrompt, QueuedTurn, SlashMenu
+from coding_agent.tui.composer import PromptInput, QueuedPrompt, SlashMenu
 from coding_agent.tui.events import ControlPlaneEvent, RunMetrics, UiRunState
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui.images import (
@@ -2652,32 +2651,6 @@ def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: py
     assert [thought.title for thought in surface.mounted] == ["Thought 4.0s", "Thought 2.5s"]
 
 
-def test_addon_slash_command_points_the_model_at_the_authoring_skill(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-
-            app._agent = SimpleNamespace(
-                harness=SimpleNamespace(child_tasks={}, shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit),
-                shutdown=_no_children,
-            )
-            started: list[QueuedTurn] = []
-            app._start_turn = started.append  # type: ignore[method-assign]
-            await app._run_slash_command("/addon make a greeting command")
-            assert len(started) == 1
-            assert str(BUNDLED_SKILLS / "addon-authoring" / "SKILL.md") in started[0].text
-            assert "read_file" in started[0].text
-            assert "make a greeting command" in started[0].text
-            assert "Do not modify Symphony's built-in source" in started[0].text
-
-    asyncio.run(_run())
-
-
 def test_slash_command_discovery_and_model_resolution() -> None:
     assert [command.name for command in command_matches("/mo")] == ["model"]
     assert "personality" in [command.name for command in SLASH_COMMANDS]
@@ -2687,8 +2660,8 @@ def test_slash_command_discovery_and_model_resolution() -> None:
     assert "effort" in [command.name for command in SLASH_COMMANDS]
     assert "context" in [command.name for command in SLASH_COMMANDS]
     assert "dashboard" in [command.name for command in SLASH_COMMANDS]
-    assert "addon" in [command.name for command in SLASH_COMMANDS]
-    assert [command.name for command in command_matches("/add")] == ["addon", "addons"]
+    assert not {"addon", "clear", "installed", "perf", "session"} & {command.name for command in SLASH_COMMANDS}
+    assert [command.name for command in command_matches("/add")] == ["addons"]
     assert [command.name for command in command_matches("/dash")] == ["dashboard"]
     assert [command.name for command in command_matches("/lea")] == ["learning"]
     assert [model.id for model in model_matches("5.6-luna")] == [

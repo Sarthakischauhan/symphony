@@ -1,7 +1,7 @@
-"""The text report of what is installed: skills with their catalog cost, plugins, skipped parts, notices.
+"""Text reports of what is installed: skills with their catalog cost, plugins, skipped parts, notices.
 
-``/installed`` in stdio and ``symphony skills|plugins list`` use it; the TUI shows the
-same data in ``ExtensionsModal``.
+``symphony skills|plugins list`` and the same slash commands in stdio use them; the TUI
+shows the same data in ``ExtensionsModal``.
 """
 
 from __future__ import annotations
@@ -80,12 +80,7 @@ def diagnostics_report(diagnostics: tuple[Diagnostic, ...]) -> str:
     return "Notices (%d)\n" % len(diagnostics) + "\n".join(f"  {item.level}: {item.render()}" for item in diagnostics)
 
 
-def installed_report(skills: SkillSet, plugins: PluginSet, budget: int) -> str:
-    parts = [skills_report(skills, budget), plugins_report(plugins), diagnostics_report(plugins.diagnostics + skills.diagnostics)]
-    return "\n\n".join(part for part in parts if part)
-
-
 __all__ = [
-    "STATE_LABEL", "diagnostics_report", "discover", "installed_report", "plugin_details", "plugin_state",
+    "STATE_LABEL", "diagnostics_report", "discover", "plugin_details", "plugin_state",
     "plugins_report", "saved_config", "skills_report",
 ]

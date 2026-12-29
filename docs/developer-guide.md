@@ -1337,9 +1337,9 @@ One resolver (`extensions/roots.py`) orders every root, first match wins:
 3. `~/.agents` (shared with Codex, Pi, OpenCode and Grok)
 4. skills and plugins bundled with Symphony
 
-Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/installed`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
+Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/skills` and `/plugins`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
 
-Discovery problems (an unreadable manifest, a bad `SKILL.md`, a corrupt `state.json`) are diagnostics, never exceptions. They show in `/installed` and in the stdio `installed` result; the rest keeps loading. A disabled plugin that has an addon shows as `addon not loaded: plugin disabled (run: symphony plugins enable <name>)`.
+Discovery problems (an unreadable manifest, a bad `SKILL.md`, a corrupt `state.json`) are diagnostics, never exceptions. They show in `/skills` and `/plugins`, and in `symphony skills list` and `symphony plugins list`; the rest keeps loading. A disabled plugin that has an addon shows as `addon not loaded: plugin disabled (run: symphony plugins enable <name>)`.
 
 ### Skills
 
@@ -1362,7 +1362,7 @@ Skills (when a skill matches the task, read its SKILL.md at the path shown befor
 
 Plugin skills are namespaced `plugin:skill`. Descriptions are cut at 160 characters. The block is a pure function of the skill set and its settings: skills sort by name and trimming follows a fixed rule, so the prompt prefix stays byte-identical between runs and prompt caching works.
 
-**Budget.** `skills.max_context_tokens` (default **6000**) bounds the whole block, header and lines. Over budget, the longest lines lose their descriptions first (name-only), then the last names in sorted order are omitted. Each trim is a notice, and `/installed` shows the token cost of every skill and the total. 6000 is sized so about 70 skills with full descriptions fit; the default of 2000 left installed collections such as pstack mostly name-only.
+**Budget.** `skills.max_context_tokens` (default **6000**) bounds the whole block, header and lines. Over budget, the longest lines lose their descriptions first (name-only), then the last names in sorted order are omitted. Each trim is a notice, and `/skills` shows the token cost of every skill and the total. 6000 is sized so about 70 skills with full descriptions fit; the default of 2000 left installed collections such as pstack mostly name-only.
 
 **Per-skill mode.** `symphony skills mode <name> on|name-only|manual|default`:
 
@@ -1401,7 +1401,7 @@ The first of these that exists is read, in this order: `plugin.json`, `.codex-pl
 
 #### What loads and what does not
 
-Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everything else a plugin can carry is detected from manifest keys and tree markers and listed as `skipped <part>: <reason>` on install, in `symphony plugins list <name>` output and in `/installed`. Nothing is faked:
+Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everything else a plugin can carry is detected from manifest keys and tree markers and listed as `skipped <part>: <reason>` on install, in `symphony plugins list <name>` output and in `/plugins`. Nothing is faked:
 
 | Contribution | Status |
 | --- | --- |
