@@ -174,11 +174,12 @@ def check_python(ctx: DoctorContext) -> Iterable[Finding]:
 def check_home(ctx: DoctorContext) -> Iterable[Finding]:
     home = ctx.home
     if not home.exists():
-        def create() -> str:
-            home.mkdir(parents=True, mode=0o700)
-            return f"Created {_display(home)}"
-
-        yield Finding("Home", "warn", f"{_display(home)} does not exist yet", fix=Fix(f"create {_display(home)}", create))
+        parent = next(path for path in home.parents if path.exists())
+        if not os.access(parent, os.W_OK | os.X_OK):
+            yield Finding("Home", "fail", f"cannot create {_display(home)}: {parent} is not writable by you",
+                          hint="Make that directory writable, or point SYMPHONY_HOME at one that is.")
+            return
+        yield Finding("Home", "ok", f"{_display(home)} not created yet; the first launch creates it")
         return
     if not home.is_dir():
         yield Finding("Home", "fail", f"{_display(home)} is not a directory",
