@@ -12,6 +12,7 @@ from core_harness.context import is_turn_context
 from coding_agent.addons.artifacts.store import Manifest
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.mcp_client.report import EVENT_ITEM, event_headline
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content
@@ -193,7 +194,10 @@ def _history_widgets(
             envelope = parse_envelope(text_from_content(message.content))
             if envelope is not None:
                 attributes, body = envelope
-                headline = body.strip().splitlines()[0] if body.strip() else attributes.get("kind", "inbox")
+                if attributes.get("kind") == EVENT_ITEM:
+                    headline = event_headline(body)
+                else:
+                    headline = body.strip().splitlines()[0] if body.strip() else attributes.get("kind", "inbox")
                 add_visible(LazyRow(Notice, (headline,)))
                 continue
             flush_run()

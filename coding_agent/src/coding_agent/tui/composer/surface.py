@@ -173,8 +173,9 @@ class ComposerSurface:
 
     def show_opening(self, payload: Mapping[str, Any]) -> None:
         opened = payload.get("input")
+        assert self._presenter is not None
         self._mount_transcript(
-            Notice("Background work finished · continuing") if opened is None
+            Notice(self._presenter.opening_notice()) if opened is None
             else _user_row(QueuedTurn.from_inbox(opened["content"], opened["payload"]))
         )
         self.set_thinking("Thinking…")

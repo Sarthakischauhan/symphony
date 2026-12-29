@@ -246,6 +246,8 @@ async def reload_project(app: CodingAgentApp) -> None:
             previous_addons = frozenset()
         if previous_agent is not None:
             closed_previous_inbox = True
+            if isinstance(previous_agent, CodingAgent):
+                await previous_agent.subscriptions.stop()
             await previous_agent.harness.inbox.close()
         app._agent = reloaded_agent
         if isinstance(reloaded_agent, CodingAgent):
@@ -270,6 +272,8 @@ async def reload_project(app: CodingAgentApp) -> None:
             if isinstance(previous_agent, CodingAgent) and previous_agent.inbox_store is not None:
                 previous_agent.inbox_store.close()
         reloaded_agent.start_mcp()
+        if isinstance(reloaded_agent, CodingAgent):
+            reloaded_agent.subscriptions.start()
         app.add_update("Configuration reloaded.")
         surface = reloaded_agent.user_addons.surface
         app.add_notice(f"Addons: {tool_change_notice(previous_addons, surface.tool_names)}")
@@ -277,6 +281,8 @@ async def reload_project(app: CodingAgentApp) -> None:
             app.add_notice(notice, "warning")
         app.query_one("#prompt").focus()
     except Exception as exc:  # noqa: BLE001
+        if isinstance(reloaded_agent, CodingAgent):
+            await reloaded_agent.subscriptions.stop()
         app._agent = previous_agent
         app.config = previous_config
         app._model_options = previous_model_options
@@ -289,6 +295,8 @@ async def reload_project(app: CodingAgentApp) -> None:
                 app.sink.fields.bind(previous_agent)
             if closed_previous_inbox:
                 previous_agent.harness.inbox.serve(app)
+                if isinstance(previous_agent, CodingAgent):
+                    previous_agent.subscriptions.start()
         if reloaded_agent is not None:
             await reloaded_agent.harness.inbox.close()
             if isinstance(reloaded_agent, CodingAgent):
@@ -497,7 +505,8 @@ class CommandManager:
                 agent = app._agent
 
                 async def mcp_command() -> None:
-                    app.add_notice(await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp))
+                    app.add_notice(await run_mcp_command(
+                        agent.mcp, argument, reload=agent.reload_mcp, subscriptions=agent.subscriptions))
 
                 app.run_worker(mcp_command(), group="mcp-command")
         elif command in COMMANDS and not argument:

@@ -31,7 +31,9 @@ from coding_agent.config.config import (
 )
 from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
+from coding_agent.events import CodingAgentEventType
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.mcp_client.subscriptions import ITEM_CHARS, EventSubscriptions
 from coding_agent.session import SessionRuntime
 from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
@@ -196,6 +198,14 @@ class CodingAgent(SessionRuntime, ChildThreads):
                 tool.index = self.artifacts
                 tool.owner = self.harness
         self.bash_jobs.bind(self.harness)
+        self.subscriptions = EventSubscriptions(
+            manager=self.mcp,
+            inbox=self.harness.inbox,
+            announce=self._subscription_news,
+            session_dir=self._session_dir,
+            session_id=self.session_id,
+            item_chars=min(ITEM_CHARS, self.harness.tool_result_max_chars or ITEM_CHARS),
+        )
         self.user_addons = UserAddonRuntime(
             builtin_tool_names={*self.harness.tools, "mcp"},
             reserved_names=tuple(addon.name for addon in self.harness.addons),
@@ -218,7 +228,13 @@ class CodingAgent(SessionRuntime, ChildThreads):
         return await self.approval.approve(call, sink=self.harness.sink, emit=self.harness.emit)
 
     async def _mcp_changed(self, servers: list[dict[str, Any]]) -> None:
+        self.subscriptions.servers_changed()
         await self.sink.emit(ControlPlaneEventType.MCP_STATUS, {"servers": servers})
+
+    async def _subscription_news(self, text: str, tone: str) -> None:
+        await self.sink.emit(CodingAgentEventType.MCP_SUBSCRIPTION, {
+            "session_id": self.session_id, "text": text, "tone": tone,
+            "subscriptions": self.subscriptions.rows()})
 
     def start_mcp(self) -> None:
         self.mcp.start()

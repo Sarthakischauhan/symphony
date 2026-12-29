@@ -1159,6 +1159,30 @@ configured server, so a client can replace its view on each event.
 `disabled` or `stopped`. `authorize_url` is set while a sign-in waits on the
 browser.
 
+### `mcp_subscription` (conditional)
+
+`symphony-code` emits this when something the user should know happens to an MCP
+event the session watches: listening failed or recovered, events may have been
+missed, or the server ended it. Hosts show `text`; `tone` is `info`, `warning`
+or `error`. `subscriptions` lists everything the session watches, with `state`
+one of `starting`, `listening`, `retrying`, `waiting` (the server is not
+connected) or `stopped`.
+
+```json
+{
+  "event_type": "mcp_subscription",
+  "payload": {
+    "session_id": "session-123",
+    "text": "github · issue.created · listening again",
+    "tone": "info",
+    "subscriptions": [{
+      "id": "9f2c41aa", "server": "github", "event": "issue.created", "arguments": {"repo": "me/app"},
+      "message": "suggest labels", "created": 1798538400.0, "state": "listening", "trouble": ""
+    }]
+  }
+}
+```
+
 ### Reserved event types
 
 These `ControlPlaneEventType` members exist for upcoming surfaces. The harness
@@ -1316,7 +1340,10 @@ and its session lease keeps one owner per session across processes.
 exit, keyed `job:<id>:closed`, with `status` (`exit`, `timeout`, `stopped`,
 `cancelled`), `exit_code`, `elapsed_seconds` and `log_path`. The item wakes
 only when the job was started with `on_close: "wake"` and was not stopped or
-cancelled.
+cancelled. An MCP event the user watches posts one waking `mcp_event` item, keyed
+`mcp:<subscription id>:<event id>`, with `subscription`, `event`, `event_id` and
+`timestamp`. Its stream cursor is saved only after the item is stored, so an
+event that a server sends again after a crash is a duplicate and starts nothing.
 
 ## Skills and plugins
 

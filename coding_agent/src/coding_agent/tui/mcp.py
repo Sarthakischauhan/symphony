@@ -101,6 +101,8 @@ def server_card(summary: Summary, *, selected: bool) -> Vertical:
     url = str(summary.get("authorize_url") or "")
     if url and state == "connecting":
         children.append(Static(f"Waiting for sign-in. If no browser opened, visit:\n{url}", classes="mcp-hint", markup=False))
+    if summary.get("events"):
+        children.append(Static(f"Sends events. See them with /mcp events {name}", classes="mcp-tool-row", markup=False))
     tools: Sequence[Summary] = summary.get("tools") or ()
     for tool in tools[:TOOL_ROWS]:
         hint = " · read-only" if tool.get("read_only") else (" · destructive" if tool.get("destructive") else "")

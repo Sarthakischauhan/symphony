@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A conversation in the terminal app can watch events from an MCP server and act on them: `/mcp watch github issue.created repo=me/app -- suggest labels`. `/mcp events <server>` lists what a server can send, and `/mcp watching` and `/mcp unwatch` manage the list. It is saved with the conversation, which catches up when you open it again if the server kept the events.
+- A run started by an event asks for the same approvals as any other, and Symphony waits for you after five automatic runs in a row. See [SECURITY.md](SECURITY.md) for what an event can start.
 - `symphony --help` lists the commands (`run`, `web`, `doctor`, `mcp`, …), not only the options.
 - `symphony doctor` no longer reports a problem on a fresh install because `~/.symphony` does not exist yet. It still fails when the folder cannot be created.
 - **Breaking:** the composer has five fewer slash commands. `/installed` is `/skills` or `/plugins`, `/addon` is the `/addon-authoring` skill, and `/clear` is `Ctrl+L`. The debug views `/perf` and `/session` are gone; the footer shows the prompt-cache hit rate and session files stay on disk. The hidden `/extensions` alias is gone too.

@@ -22,6 +22,7 @@ from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
+from coding_agent.mcp_client.subscriptions import EventSubscriptions
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from core_harness import (
@@ -80,6 +81,7 @@ class SessionRuntime:
     harness: CoreHarness
     user_addons: UserAddonRuntime
     mcp: McpManager
+    subscriptions: EventSubscriptions
     turn_recap: TurnRecap
     _active_runs: int
 
@@ -143,6 +145,7 @@ class SessionRuntime:
         self.turn_recap.cancel()
         self.session_id = session_id
         self.harness.session_id = session_id
+        self.subscriptions.bind(session_id)
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
 
     def _child_addons(self, parent: CoreHarness) -> list:
@@ -287,6 +290,7 @@ class SessionRuntime:
     async def shutdown(self) -> None:
         self.dispose_user_addons()
         await self.turn_recap.stop()
+        await self.subscriptions.stop()
         await self.mcp.aclose()
         await self.harness.inbox.close()
         await self.shutdown_learning()
