@@ -150,7 +150,7 @@ def apply_update(target: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, check=False, text=True, capture_output=True)
 
 
-def update_main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     argparse.ArgumentParser(description="Update the installed Symphony uv tool from PyPI").parse_args(argv)
