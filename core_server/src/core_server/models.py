@@ -7,7 +7,7 @@ from core_ai.types import Message
 from pydantic import BaseModel, ConfigDict, Field
 
 ThinkingLevel = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-RunStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+RunStatus = Literal["queued", "running", "waiting", "completed", "failed", "cancelled"]
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,8 @@ class RunRequest(BaseModel):
     session_id: Optional[str] = Field(default=None, min_length=1)
     model_id: Optional[str] = Field(default=None, min_length=1)
     reasoning_effort: Optional[ThinkingLevel] = None
+    start_at: Optional[float] = Field(default=None, gt=0, description=(
+        "Start the run at this Unix time. Only a server that stores its runs accepts it."))
 
 
 @dataclass(frozen=True)
@@ -92,3 +94,12 @@ class RunStatusResponse(BaseModel):
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
     error: Optional[str] = None
+    attempts: int = Field(default=0, description="Restarts and retries so far")
+    next_run_at: Optional[float] = Field(default=None, description="When a stored run is due to start or continue")
+
+
+class SignalReceived(BaseModel):
+    model_config = ConfigDict(json_schema_extra={
+        "description": "``accepted`` is false when the signal was already delivered, expired, or is no longer awaited."})
+
+    accepted: bool

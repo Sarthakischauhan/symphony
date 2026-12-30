@@ -27,15 +27,17 @@ from core_server.models import (
                                 ThinkingLevel,
 )
 from core_server.runs.backend import InProcessRunBackend, RunExecutor
+from core_server.runs.durable import DurableRunBackend
 from core_server.runs.manager import RunManager
 from core_server.runs.protocols import RunBackend, RunCapacityError, RunControl, RunState
+from core_server.runs.store import SQLiteRunStore
 from core_server.sse import encode_sse
 
 __all__ = [
-    "AddonFactory", "AnswerRequest", "DEFAULT_SYSTEM_PROMPT", "InProcessRunBackend", "ModelRegistryResponse",
+    "AddonFactory", "AnswerRequest", "DEFAULT_SYSTEM_PROMPT", "DurableRunBackend", "InProcessRunBackend", "ModelRegistryResponse",
     "PACKAGE_VERSION", "RegistryModel", "RegistryProvider", "RunAccepted", "RunAuthorizer", "RunBackend",
     "RunCapacityError", "RunContext", "RunContextResolver", "RunControl", "RunExecutor", "RunInterrupted",
     "RunManager", "RunRequest", "RunState", "RunStatus", "RunStatusResponse", "RunSubmission", "ServerConfig",
-    "SubagentFactory", "SupportedModel", "ThinkingLevel", "allow_run_access", "anonymous_run_context",
+    "SQLiteRunStore", "SubagentFactory", "SupportedModel", "ThinkingLevel", "allow_run_access", "anonymous_run_context",
     "build_config", "create_app", "create_router", "encode_sse", "install_middlewares",
 ]

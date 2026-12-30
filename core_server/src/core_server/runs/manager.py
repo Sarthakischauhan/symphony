@@ -14,8 +14,8 @@ from core_server.runs.protocols import RunCapacityError, RunNotFoundError
 
 RunCoroutine = Callable[[str, EventSink], Awaitable[None]]
 FINISHED = {"completed", "failed", "cancelled"}
-_TERMINAL_EVENTS: dict[str, RunStatus] = {"run_completed": "completed", "run_failed": "failed",
-                                          "run_cancelled": "cancelled", "run_limit_exceeded": "failed"}
+TERMINAL_EVENTS: dict[str, RunStatus] = {"run_completed": "completed", "run_failed": "failed",
+                                         "run_cancelled": "cancelled", "run_limit_exceeded": "failed"}
 
 
 @dataclass
@@ -40,14 +40,13 @@ class RunRecord:
         self.status, self.error, self.finished_at = status, error, time.time()
 
 
-class ManagedEventSink(EventSink):
-    def __init__(self, record: RunRecord) -> None:
+class RootEventSink(EventSink):
+    """Tells the events of a run's own agent from those of its subagents."""
+
+    def __init__(self) -> None:
         super().__init__()
-        self.record = record
         self.root_agent_id: Any = None
         self._root_known = False
-        self.terminal_status: Optional[RunStatus] = None
-        self.terminal_error: Optional[str] = None
 
     def from_root(self, event_type: str, payload: dict[str, Any]) -> bool:
         if payload.get("parent_id"):
@@ -57,10 +56,18 @@ class ManagedEventSink(EventSink):
             self.root_agent_id, self._root_known = agent_id, True
         return agent_id == self.root_agent_id if self._root_known else agent_id is None
 
+
+class ManagedEventSink(RootEventSink):
+    def __init__(self, record: RunRecord) -> None:
+        super().__init__()
+        self.record = record
+        self.terminal_status: Optional[RunStatus] = None
+        self.terminal_error: Optional[str] = None
+
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         async with self.record.condition:
             self.record.events.append(ControlPlaneEvent.typed(event_type, payload))
-            status = _TERMINAL_EVENTS.get(event_type)
+            status = TERMINAL_EVENTS.get(event_type)
             if self.from_root(event_type, payload) and status is not None:
                 self.terminal_status = status
                 if status == "failed":

@@ -8,6 +8,9 @@ from dotenv import load_dotenv
 
 from core_server.app import PACKAGE_VERSION, create_app
 from core_server.config import build_config
+from core_server.runs.backend import RunExecutor
+from core_server.runs.durable import DurableRunBackend
+from core_server.runs.store import SQLiteRunStore
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -19,6 +22,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--system-prompt", default=None, help="Override the default system prompt")
     parser.add_argument("--cors", action="append", default=[], metavar="ORIGIN",
                         help="Allowed CORS origin (repeat for multiple origins; default: none)")
+    parser.add_argument("--database", default=None, metavar="PATH",
+                        help="Store runs in this SQLite file and continue unfinished ones after a restart")
     args = parser.parse_args(argv)
     if "*" in args.cors:
         parser.error("--cors '*' would let any website start runs, and core-server has no authentication; "
@@ -26,4 +31,5 @@ def main(argv: Sequence[str] | None = None) -> None:
     load_dotenv(override=True)
     prompt = {} if args.system_prompt is None else {"system_prompt": args.system_prompt}
     config = build_config(model_id=args.model, cors_origins=args.cors, **prompt)
-    uvicorn.run(create_app(config), host=args.host, port=args.port)
+    backend = DurableRunBackend(RunExecutor(config), SQLiteRunStore(args.database)) if args.database else None
+    uvicorn.run(create_app(config, run_backend=backend), host=args.host, port=args.port)

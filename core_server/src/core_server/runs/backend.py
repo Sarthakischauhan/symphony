@@ -24,8 +24,9 @@ class RunExecutor:
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
 
-    def build(self, run_id: str, submission: RunSubmission, sink: EventSink) -> CoreHarness:
-        config, request, context = self.config, submission.request, submission.context
+    def build(self, run_id: str, submission: RunSubmission, sink: EventSink, *,
+              config: ServerConfig | None = None) -> CoreHarness:
+        config, request, context = config or self.config, submission.request, submission.context
         return CoreHarness(
             registry=config.registry, model_id=request.model_id or config.model_id,
             system_prompt=config.system_prompt, config=config.to_harness_config(),
