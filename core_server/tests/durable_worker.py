@@ -10,9 +10,10 @@ from typing import Any, List
 import uvicorn
 from core_ai.types import Message, StreamEvent
 from core_server.runs.backend import RunExecutor
+from run_storages import open_storage
 
 from core_harness import Tool
-from core_server import DurableRunBackend, ServerConfig, SQLiteRunStore, create_app
+from core_server import DurableRunBackend, ServerConfig, create_app
 
 
 class ReviewScript:
@@ -55,7 +56,7 @@ def main(database: str, log: str, port: int, hang: bool) -> None:
 
     config = ServerConfig(registry=ReviewScript(), model_id="fake:m",  # type: ignore[arg-type]
                           tools=[Tool(build), Tool(deploy), Tool(publish)])
-    backend = DurableRunBackend(RunExecutor(config), SQLiteRunStore(database, lease_seconds=1.0), poll_seconds=0.05)
+    backend = DurableRunBackend(RunExecutor(config), open_storage(Path(database)), lease_seconds=1.0, poll_seconds=0.05)
     uvicorn.run(create_app(config, run_backend=backend), port=port, log_level="warning")
 
 

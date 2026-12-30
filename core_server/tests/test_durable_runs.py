@@ -4,7 +4,6 @@ import asyncio
 import re
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
@@ -15,10 +14,9 @@ import httpx
 import pytest
 from core_ai.types import Message, StreamEvent
 from core_server.runs.backend import RunExecutor
-from core_server.runs.store import LeaseLost
 from fastapi.testclient import TestClient
+from run_storages import open_storage
 
-from core_harness import ControlPlaneEvent
 from core_server import (
     DurableRunBackend,
     RunCapacityError,
@@ -26,7 +24,6 @@ from core_server import (
     RunRequest,
     RunSubmission,
     ServerConfig,
-    SQLiteRunStore,
     create_app,
 )
 
@@ -56,7 +53,7 @@ def call(name: str, arguments: str = "{}") -> List[StreamEvent]:
 
 def backend(path: Path, reply: Reply, tools: Any = (), **options: Any) -> DurableRunBackend:
     config = ServerConfig(registry=Registry(reply), model_id="fake:m", tools=list(tools))  # type: ignore[arg-type]
-    return DurableRunBackend(RunExecutor(config), SQLiteRunStore(path / "runs.db", lease_seconds=0.6),
+    return DurableRunBackend(RunExecutor(config), open_storage(path / "runs.db"), lease_seconds=0.6,
                              poll_seconds=0.02, **options)
 
 
@@ -122,7 +119,7 @@ def test_a_killed_worker_is_replaced_and_a_webhook_sent_twice_continues_the_run_
 
     first, url = workers("hang")
     with httpx.Client(trust_env=False, timeout=20) as client:
-        run_id = client.post(f"{url}/runs", json={"message": "ship it"}).json()["run_id"]
+        run_id = client.post(f"{url}/runs", json={"message": "ship it", "session_id": "review"}).json()["run_id"]
         poll(lambda: done() == ["build", "deploy"])
         first.send_signal(signal.SIGKILL)
         first.wait()
@@ -147,8 +144,14 @@ def test_a_killed_worker_is_replaced_and_a_webhook_sent_twice_continues_the_run_
 
 
 def _saved(path: Path) -> str:
-    with sqlite3.connect(path / "runs.db") as db:
-        return "\n".join(row[0] for row in db.execute("SELECT messages FROM conversations"))
+    async def load() -> str:
+        storage = open_storage(path / "runs.db")
+        try:
+            return await storage.transaction(lambda tx: tx.get_document("conversation", "review")) or ""
+        finally:
+            await storage.close()
+
+    return asyncio.run(load())
 
 
 def test_shutdown_hands_the_run_back_and_the_next_backend_continues_it(tmp_path: Path) -> None:
@@ -181,22 +184,6 @@ def test_shutdown_hands_the_run_back_and_the_next_backend_continues_it(tmp_path:
     asyncio.run(scenario())
 
 
-def test_a_stale_worker_cannot_write(tmp_path: Path) -> None:
-    store = SQLiteRunStore(tmp_path / "runs.db", lease_seconds=0.05)
-    store.insert("r", submission())
-    old = store.claim("a")
-    assert old is not None and store.claim("b") is None
-    time.sleep(0.1)
-    new = store.claim("b")
-    assert new is not None and new.reason == "restart" and new.run.attempts == 1
-    event = ControlPlaneEvent.typed("run_completed", {})
-    for write in (lambda: store.renew(old), lambda: store.append_event(old, event),
-                  lambda: store.finish(old, "completed", event), lambda: store.release(old)):
-        with pytest.raises(LeaseLost):
-            write()
-    assert store.finish(new, "completed", event) == "completed"
-
-
 def test_a_transient_provider_error_is_retried_and_others_are_not(tmp_path: Path, monkeypatch: Any) -> None:
     async def scenario(error: Exception, status: str, session: str) -> Any:
         async def reply(messages: List[Message], count: int) -> List[StreamEvent]:
@@ -226,10 +213,10 @@ def test_a_run_that_keeps_stopping_its_worker_is_given_up(tmp_path: Path) -> Non
 
         server = backend(tmp_path, reply, max_attempts=2)
         server.store.lease_seconds = 0
-        run = server.store.insert("r", submission())
+        run = await server.store.insert("r", submission())
         for _ in range(3):
-            assert server.store.claim("crashing") is not None
-            time.sleep(0.01)
+            assert await server.store.claim("crashing") is not None
+            await asyncio.sleep(0.01)
         server.store.lease_seconds = 5
         await server.start()
         finished = await until(server, run.run_id, "failed")
@@ -261,7 +248,7 @@ def test_timers_and_scheduled_starts_survive_a_restart(tmp_path: Path) -> None:
         await until(second, run.run_id, "completed")
         assert (await names(second, run.run_id)).count("run_waiting") == 1
         await until(second, later.run_id, "waiting", "completed")
-        assert (await second.get(later.run_id)).started_at >= later.ready_at
+        assert (await second.get(later.run_id)).started_at >= later.due_at
         await second.shutdown()
 
     asyncio.run(scenario())
@@ -331,17 +318,15 @@ def test_capacity_and_routes(tmp_path: Path) -> None:
         return text("done")
 
     server = backend(tmp_path, reply, max_outstanding_runs=1)
-    server.store.insert("r", submission(start_at=time.time() + 60))
-    with pytest.raises(RunCapacityError):
-        asyncio.run(server.submit(submission()))
+
+    async def fill() -> None:
+        await server.store.insert("r", submission(start_at=time.time() + 60))
+        with pytest.raises(RunCapacityError):
+            await server.submit(submission())
+        await server.shutdown()
+
+    asyncio.run(fill())
     config = server.executor.config
     with TestClient(create_app(config)) as client:
         assert client.post("/runs", json={"message": "x", "start_at": time.time() + 60}).status_code == 422
         assert client.post("/signals/x").status_code == 404
-
-
-def test_the_store_refuses_a_file_from_a_newer_release(tmp_path: Path) -> None:
-    with sqlite3.connect(tmp_path / "runs.db") as db:
-        db.execute("PRAGMA user_version = 99")
-    with pytest.raises(ValueError, match="version 99"):
-        SQLiteRunStore(tmp_path / "runs.db")

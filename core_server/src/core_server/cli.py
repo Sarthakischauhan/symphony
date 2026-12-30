@@ -10,7 +10,7 @@ from core_server.app import PACKAGE_VERSION, create_app
 from core_server.config import build_config
 from core_server.runs.backend import RunExecutor
 from core_server.runs.durable import DurableRunBackend
-from core_server.runs.store import SQLiteRunStore
+from core_server.runs.sqlite import SQLiteRunStorage
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -31,5 +31,5 @@ def main(argv: Sequence[str] | None = None) -> None:
     load_dotenv(override=True)
     prompt = {} if args.system_prompt is None else {"system_prompt": args.system_prompt}
     config = build_config(model_id=args.model, cors_origins=args.cors, **prompt)
-    backend = DurableRunBackend(RunExecutor(config), SQLiteRunStore(args.database)) if args.database else None
+    backend = DurableRunBackend(RunExecutor(config), SQLiteRunStorage(args.database)) if args.database else None
     uvicorn.run(create_app(config, run_backend=backend), host=args.host, port=args.port)

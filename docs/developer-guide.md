@@ -269,15 +269,15 @@ uv run --package symphony-server core-server --database ~/.symphony/runs.db
 ```
 
 ```python
-from core_server import DurableRunBackend, RunExecutor, SQLiteRunStore, build_config, create_app
+from core_server import DurableRunBackend, RunExecutor, SQLiteRunStorage, build_config, create_app
 
 config = build_config()
-app = create_app(config, run_backend=DurableRunBackend(RunExecutor(config), SQLiteRunStore("runs.db")))
+app = create_app(config, run_backend=DurableRunBackend(RunExecutor(config), SQLiteRunStorage("runs.db")))
 ```
 
-`create_app` starts the backend with the application's lifespan. When you mount the router yourself, call `await backend.start()` and `await backend.shutdown()`. The store also holds each session's conversation, so `ServerConfig.persistence` is not used.
+`create_app` starts the backend with the application's lifespan. When you mount the router yourself, call `await backend.start()` and `await backend.shutdown()`. The storage also holds each session's conversation, so `ServerConfig.persistence` is not used.
 
-- **Restart.** A worker leases a run and renews the lease while it works. If the worker dies, any backend on the same file continues the run once the lease runs out (30 seconds by default), under the same run id and event stream. A normal shutdown hands runs back at once. Several processes on one host can share the file. A worker that lost its lease can no longer write.
+- **Restart.** A worker leases a run and renews the lease while it works. If the worker dies, any backend on the same storage continues the run once the lease runs out (30 seconds by default), under the same run id and event stream. A normal shutdown hands runs back at once. Several processes on one host can share a SQLite file. A worker that lost its lease can no longer write.
 - **Tool calls.** Finished results are kept. A call that was running is reported to the model as interrupted, with a warning that it may have partially run. It is not repeated, unless its tool is `replay_safe`.
 - **Retries.** When the provider still fails after its own retries, the run waits and tries again, up to 60 seconds apart. After 5 restarts or retries (`max_attempts`) it fails.
 - **Scheduled starts.** `POST /runs` accepts `start_at`, a Unix time.
@@ -286,7 +286,26 @@ app = create_app(config, run_backend=DurableRunBackend(RunExecutor(config), SQLi
 
 `GET /runs/{id}` adds the `waiting` status, `attempts` and `next_run_at`. The event stream adds `run_waiting` (`waits`), `run_resumed` (`reason`: `restart`, `retry`, `signal` or `timer`) and `run_retry_scheduled` (`attempt`, `delay_seconds`, `message`). A run that goes on to wait or retry does not send a final event first.
 
-Runs of one session start one at a time, but another run can use the session while one is waiting. Questions can only be answered through the process that is running the run. `SQLiteRunStore.prune(finished_before)` deletes old runs; nothing is deleted automatically.
+Runs of one session start one at a time, but another run can use the session while one is waiting. Questions can only be answered through the process that is running the run. `await backend.store.prune(finished_before)` deletes old runs; nothing is deleted automatically.
+
+#### Use another database
+
+`DurableRunBackend` takes any `RunStorage`, so you can swap SQLite for PostgreSQL, MongoDB or something else. SQLite is the one adapter that ships.
+
+An adapter has two methods, `transaction(work)` and `close()`. The transaction it passes to `work` reads and writes plain records: runs, events, waits and documents. Leases, retries, timers and signals are decided above it, so an adapter contains none of those rules. The full contract is in [`storage.py`](../core_server/src/core_server/runs/storage.py).
+
+- Store each record as JSON (`run.model_dump_json()`), next to the few fields that queries use: `run_id`, `session_id`, `mid_run`, `due_at`, `created_at` and `finished_at`. New fields then need no migration.
+- A transaction sees one snapshot, and two that write the same record must not both succeed. When the database reports a conflict, call `work` again. PostgreSQL's `REPEATABLE READ` is enough.
+- `lock_session` must make two transactions on one session conflict. Updating a row or document per session does that.
+- Workers on several hosts compare times, so keep their clocks in sync.
+
+Run the contract tests against your adapter before you use it. The factory gets a path that names the database:
+
+```sh
+SYMPHONY_RUN_STORAGE=my_package.storage:factory uv run pytest core_server/tests/test_run_storage.py core_server/tests/test_durable_runs.py
+```
+
+[`run_storages.py`](../core_server/tests/run_storages.py) has a complete in-memory adapter to start from.
 
 For endpoint details, session ownership, add-ons, and request policy, see the [core-server package README](../core_server/README.md).
 
