@@ -156,7 +156,7 @@ async def execute(agent: Any, value: str) -> str:
     if command == "mcp":
         from coding_agent.mcp_client.commands import run_mcp_command
 
-        return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp)
+        return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp, subscriptions=agent.subscriptions)
     if command in COMMANDS:
         outcome = await run_extension_slash(command, argument, agent.workspace, agent)
         if not outcome.ok:

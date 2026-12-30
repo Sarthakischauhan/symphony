@@ -193,7 +193,7 @@ class RecordingMcp:
 
 SUMMARIES = [
     {"name": "calculator", "transport": "stdio", "target": "python server.py", "state": "connected", "error": "",
-     "server_name": "fixture", "server_version": "9.9.9", "tool_count": 2, "authorize_url": "",
+     "server_name": "fixture", "server_version": "9.9.9", "tool_count": 2, "authorize_url": "", "events": True,
      "tools": [{"name": "add", "description": "Add two integers.", "read_only": True, "destructive": None},
                {"name": "wipe", "description": "Delete everything.\nCareful.", "read_only": None, "destructive": True}]},
     {"name": "linear", "transport": "http", "target": "https://mcp.linear.app/mcp", "state": "needs_auth",
@@ -222,6 +222,7 @@ def test_mcp_modal_lists_servers_updates_live_and_acts_on_the_selection(
             assert "1/2 connected · 1 need sign-in" in text
             assert "● calculator" in text and "CONNECTED · 2 TOOLS" in text
             assert "add · read-only — Add two integers." in text
+            assert text.count("Sends events.") == 1 and "/mcp events calculator" in text
             assert "wipe · destructive — Delete everything." in text
             assert "◐ linear" in text and "NEEDS SIGN-IN" in text and "Press l to sign in" in text
             _shot(app, "mcp-modal.svg")

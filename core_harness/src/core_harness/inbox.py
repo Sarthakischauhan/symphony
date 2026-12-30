@@ -276,7 +276,8 @@ class SessionInbox:
     def session_id(self) -> str:
         return self.harness.current_session_id
 
-    async def post(self, item: InboxItem) -> PutResult:
+    async def post(self, item: InboxItem, *, keep_unsaved: bool = True) -> PutResult:
+        """Queue an item. Without ``keep_unsaved``, one that can't be stored raises and starts nothing."""
         self._used = True
         if item.origin == "automated":
             item = item.model_copy(update={
@@ -286,10 +287,12 @@ class SessionInbox:
         except InboxConflict:
             raise
         except Exception as exc:
+            if not keep_unsaved:
+                raise
             self._volatile.append(item)
             result = PutResult(item, accepted=True, durable=False)
             await self._failed("put", exc, item.id)
-        if result.accepted:
+        if result.accepted or (result.item.id == item.id and result.item.state == "pending"):
             if item.wake:
                 self._armed.add(result.item.id)
             await self.harness.emit("inbox_item_received", self._describe(result.item, durable=result.durable))

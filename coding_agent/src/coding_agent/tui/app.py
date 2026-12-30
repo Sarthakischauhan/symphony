@@ -388,6 +388,7 @@ class CodingAgentApp(
         self._agent.harness.inbox.serve(self)
         self.schedule_inputs_refresh()
         self._agent.start_mcp()
+        self._agent.subscriptions.start()
         self._presenter.refresh_chrome()
         agent = self._agent
         self.welcome_summary = WelcomeSummary(

@@ -20,9 +20,22 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Iterable, List, Literal, Optional
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Literal,
+    Mapping,
+    Optional,
+)
 
 from core_harness.mcp_client.config import McpConfig, McpServerConfig, state_dir
+from core_harness.mcp_client.events import EVENTS_EXTENSION, Batch, EventChannel, EventType
 
 if TYPE_CHECKING:
     import mcp_types as types
@@ -123,6 +136,7 @@ class McpServerStatus:
     instructions: str = ""
     connected_at: Optional[float] = None
     authorize_url: str = ""
+    events: bool = False
 
     def summary(self) -> Dict[str, Any]:
         return {
@@ -136,6 +150,7 @@ class McpServerStatus:
             "tool_count": len(self.tools),
             "tools": [tool.summary() for tool in self.tools],
             "authorize_url": self.authorize_url,
+            "events": self.events,
         }
 
 
@@ -177,9 +192,28 @@ class McpConnection:
         self._stop: Optional[asyncio.Event] = None
         self._settled: Optional[asyncio.Event] = None
         self._refresh_task: Optional[asyncio.Task[None]] = None
+        self._listing_task: Optional[asyncio.Task[None]] = None
         self._oauth: Optional["OAuthSession"] = None
         self._http_status: Optional[int] = None
+        self._events = EventChannel(self)
+        self._protocol = "handshake" if config.transport == "sse" else ""
 
+    @property
+    def supports_events(self) -> bool:
+        return self.status.events
+
+    async def event_types(self, refresh: bool = False) -> List[EventType]:
+        return await self._events.types(refresh=refresh)
+
+    def watch(
+        self,
+        name: str,
+        arguments: Optional[Mapping[str, Any]] = None,
+        cursor: Optional[str] = None,
+        *,
+        max_age_ms: Optional[int] = None,
+    ) -> AsyncIterator[Batch]:
+        return self._events.watch(name, arguments, cursor, max_age_ms=max_age_ms)
 
     @property
     def stderr_path(self) -> Path:
@@ -229,6 +263,9 @@ class McpConnection:
             if done and not task.cancelled():
                 with contextlib.suppress(BaseException):
                     task.exception()
+        except asyncio.CancelledError:
+            if not task.cancelled():
+                raise
         except BaseException:
             pass
 
@@ -283,9 +320,6 @@ class McpConnection:
         return client
 
     async def _run(self, interactive: bool) -> None:
-        import mcp_types as types
-        from mcp.client.session import ClientSession
-
         from core_harness.mcp_client.auth import OAuthSession
 
         config = self.config
@@ -305,29 +339,27 @@ class McpConnection:
         budget = None if interactive else config.connect_timeout_seconds
         try:
             async with contextlib.AsyncExitStack() as stack:
-                read, write = await stack.enter_async_context(self._transport())
-                session = await stack.enter_async_context(ClientSession(
-                    read, write,
-                    message_handler=self._on_message,
-                    client_info=types.Implementation(name="symphony", version=self.client_version or "0"),
-                ))
-                async with asyncio.timeout(budget):
-                    init = await session.initialize()
-                    tools = await self._list_tools(session)
+                session, tools, ended = await self._open(stack, budget)
+                server, offered = session.server_info, session.server_capabilities
                 self.session = session
+                if session.discover_result is not None and offered and offered.tools and offered.tools.list_changed:
+                    self._listing_task = asyncio.create_task(self._follow_tools(session), name=f"mcp-tools:{self.name}")
                 await self._set(
                     state="connected",
                     error="",
                     tools=tools,
-                    server_name=init.server_info.name if init.server_info else "",
-                    server_version=init.server_info.version if init.server_info else "",
-                    instructions=(init.instructions or "").strip(),
+                    events=bool(offered and EVENTS_EXTENSION in (offered.extensions or {})),
+                    server_name=server.name if server else "",
+                    server_version=server.version if server else "",
+                    instructions=(session.instructions or "").strip(),
                     connected_at=time.time(),
                     authorize_url="",
                 )
                 assert self._settled is not None and self._stop is not None
                 self._settled.set()
-                await self._stop.wait()
+                await _first(self._stop, ended)
+                if not self._stop.is_set():
+                    raise ConnectionError("connection closed")
         except asyncio.CancelledError:
             raise
         except BaseException as exc:  # noqa: BLE001 - every transport failure lands here
@@ -339,6 +371,9 @@ class McpConnection:
                 await self._set(state="failed", error=self._error_text(exc), tools=[])
         finally:
             self.session = None
+            if self._listing_task is not None:
+                self._listing_task.cancel()
+                self._listing_task = None
             if self._oauth is not None:
                 await self._oauth.close()
                 self._oauth = None
@@ -397,6 +432,71 @@ class McpConnection:
             tools = [tool for tool in tools if tool.name in allowed]
         return tools
 
+    async def _open(
+        self, stack: contextlib.AsyncExitStack, budget: Optional[float]
+    ) -> "tuple[ClientSession, List[McpToolInfo], asyncio.Event]":
+        import mcp_types as types
+        from mcp.client.session import ClientSession
+        from mcp.shared.exceptions import MCPError
+
+        reopened = False
+        while True:
+            opened = await stack.enter_async_context(contextlib.AsyncExitStack())
+            read, write = await opened.enter_async_context(self._transport())
+            read, write, ended = self._events.tap.wrap(read, write)
+            session = await opened.enter_async_context(ClientSession(
+                read, write,
+                message_handler=self._on_message,
+                client_info=types.Implementation(name="symphony", version=self.client_version or "0"),
+                extensions={EVENTS_EXTENSION: {}},
+            ))
+            async with asyncio.timeout(budget):
+                try:
+                    if await self._negotiate(session):
+                        return session, await self._list_tools(session), ended
+                    self._protocol, reopened = "handshake", True
+                except MCPError:
+                    if not reopened or self._protocol != "handshake":
+                        raise
+                    self._protocol = "modern"
+            await opened.aclose()
+
+    async def _negotiate(self, session: "ClientSession") -> bool:
+        from mcp.shared.exceptions import MCPError
+        from pydantic import ValidationError
+
+        if self._protocol != "handshake":
+            try:
+                found = await session.discover()
+                return self._protocol == "modern" or EVENTS_EXTENSION in (found.capabilities.extensions or {})
+            except (MCPError, ValidationError, RuntimeError):
+                if self._protocol == "modern":
+                    raise
+        await session.initialize()
+        return True
+
+    async def _follow_tools(self, session: "ClientSession") -> None:
+        from mcp.client.subscriptions import ListenNotSupportedError, listen
+        from mcp.shared.exceptions import MCPError
+
+        delay = 1.0
+        while self.session is session:
+            opened = time.monotonic()
+            try:
+                async with listen(session, tools_list_changed=True) as changes:
+                    async for _ in changes:
+                        pass
+            except ListenNotSupportedError:
+                return
+            except MCPError as exc:
+                if exc.error.code in {-32600, -32601, -32602}:
+                    return
+            except Exception:
+                pass
+            delay = 1.0 if time.monotonic() - opened > 60.0 else min(delay * 2, 60.0)
+            await asyncio.sleep(delay)
+            await self.refresh_tools()
+
     async def _on_message(self, message: Any) -> None:
         import mcp_types as types
 
@@ -424,6 +524,15 @@ class McpConnection:
         return await session.call_tool(
             tool, arguments, read_timeout_seconds=float(self.config.timeout_seconds)
         )
+
+
+async def _first(*events: asyncio.Event) -> None:
+    waits = [asyncio.create_task(event.wait()) for event in events]
+    try:
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for wait in waits:
+            wait.cancel()
 
 
 @contextlib.asynccontextmanager

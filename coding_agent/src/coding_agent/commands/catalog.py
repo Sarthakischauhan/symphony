@@ -169,7 +169,7 @@ SLASH_COMMANDS = (
     SlashCommand("dashboard", "Show live agents and their CPU, memory, and disk"),
     SlashCommand("context", "Inspect active model context"),
     SlashCommand("learning", "Browse curated memory topics and pending captures"),
-    SlashCommand("mcp", "View MCP servers and tools; sign in or reconnect", "[action server]"),
+    SlashCommand("mcp", "View MCP servers and tools; sign in, reconnect, or watch events", "[action server]"),
     SlashCommand("skills", "List or manage skills: add, remove, enable, disable, mode, update", "[command]"),
     SlashCommand("plugins", "List or manage plugins: add, remove, enable, disable, update, marketplace", "[command]"),
     SlashCommand("diff", "Open the current workspace diff in a modal"),

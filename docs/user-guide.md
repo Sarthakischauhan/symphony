@@ -193,7 +193,8 @@ answers. When one finishes, its result reaches the agent in one of two ways:
   job the agent started with `on_close: "wake"`, start a new run when the
   session is idle. A notice reads `Background work finished · continuing`, and
   the run streams in the transcript like any other. Several results that are
-  already waiting arrive together in one run.
+  already waiting arrive together in one run. An
+  [event you watch](#watch-events-from-a-server) continues the session the same way.
 - **It waits for your next message.** A `bash` job started without
   `on_close: "wake"` (the default), or a job you or the agent stopped, shows a
   notice such as `Background job 3f2a1c9b7d10 exited 0 · delivered with the next turn`.
@@ -393,6 +394,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, artifact references and session memory |
+| `subscriptions.json` | The MCP events the session watches, and how far each one got |
 
 Background results that have not reached the agent yet are kept in
 `~/.symphony/inbox/inbox.sqlite3`, one row per result, keyed by session. The
@@ -553,6 +555,27 @@ symphony mcp list            # connect to each server and show its state and too
 - `/mcp` opens a panel with every server: its state, transport, tools (with read-only and destructive hints), and the error when it failed. `↑↓` select, `r` reconnects, `l` signs in, `x` signs out. `/mcp reconnect|login|logout <name>` do the same from the composer.
 - Each call shows as an `MCP server › tool` card with its arguments and result; open it for the full result, the arguments, the tool's input schema, and the raw call.
 - A call can change things in another system, so it asks first, like `bash` (listing and describing never ask). Rules match `mcp:<server>/<tool>`: `"allow": ["mcp:linear/list_*"]` skips the prompt for those tools and `"deny": ["mcp:github/*"]` blocks a server. `approvals.require_for_mcp: false` stops the prompt. Results are data from that server and can carry prompt injection.
+
+#### Watch events from a server
+
+Some MCP servers can tell you when something happens, for example when an issue is opened. In the terminal app, a conversation can watch such an event and act on it. Only you can start or stop watching; the agent has no tool for it.
+
+```text
+/mcp events github
+/mcp watch github issue.created repo=me/app -- read the issue and suggest labels
+/mcp watching
+/mcp unwatch issue.created
+```
+
+- `/mcp events <server>` lists the events and the filters each one takes. Servers that send events are marked `events` in the `/mcp` list and *Sends events* in the panel.
+- `/mcp watch <server> <event> [key=value ...] [-- what to do]` starts watching. A filter value is read as JSON when it can be (`count=5`, `open=true`, `label="needs triage"`), and as text otherwise. Write `id="5"` for a number that must stay text. A repeated key makes a list. What follows `--` goes to the agent with every event.
+- `/mcp watching` lists what this conversation watches and whether it is listening. `/mcp unwatch <id or event>` stops it.
+
+When an event arrives, a notice reads `github · issue.created arrived`. If the conversation is idle, a run starts, under a notice that reads `Event received · continuing`; if a run is going, the event joins it at the next model turn. Such a run has the same approval rules and limits as one you start. It counts as an automatic run, so after five in a row Symphony stops, says how many events are waiting, and delivers them with your next message. See [background work](#background-work).
+
+Symphony listens only while the conversation is open in the terminal app. It keeps its place, so when you open the conversation again it receives what happened meanwhile, if the server can replay it. If events may have been missed, a notice says so. When the server ends a subscription, Symphony stops and tells you why; run the same `/mcp watch` to try again. A fork does not copy what the original conversation watches. The list is saved in the session folder as `subscriptions.json`, readable only by your user.
+
+The text of an event can be written by anyone who can, say, open an issue. The agent is told to treat it as information. Read [what an event can start](../SECURITY.md#important-deployment-boundaries) before you watch one with approvals turned off.
 
 ### Add a tool to your agent
 

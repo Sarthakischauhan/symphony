@@ -190,6 +190,9 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
 | `/mcp [reload \| login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); `reload` fetches MCP servers saved since startup; other actions run on one server |
+| `/mcp events <server>` | List the events a server can send, with their filters |
+| `/mcp watch <server> <event> [key=value ...] [-- what to do]` | Start a run in this conversation when the event arrives (terminal app only). See [watch events](user-guide.md#watch-events-from-a-server) |
+| `/mcp watching`, `/mcp unwatch <id or event>` | List what this conversation watches, or stop watching it (terminal app only) |
 | `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen (skill state and token cost, plugin state, skipped parts, notices) |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
 | `/compact` | Summarize older conversation context |

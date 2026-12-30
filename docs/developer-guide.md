@@ -292,6 +292,26 @@ McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
 
 `read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted. Tokens and server logs live under `~/.symphony/mcp`; pass `mcp_state_dir=` to `CoreHarness` or `state_dir=` to `McpAddon` to put them elsewhere. If a server is down, or a tool's definition changed, when you `resume()` a call you approved, `resume()` raises and the session stays paused.
 
+#### Events from a server
+
+A server that offers the [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) extension can report what happens on its side. With an `McpAddon` named `mcp`, `mcp.manager.get(name)` returns the connection:
+
+```python
+connection = mcp.manager.get("github")
+if connection.supports_events:
+    for event in await connection.event_types():
+        print(event.name, event.input_schema)
+
+    async for batch in connection.watch("issue.created", {"repository": "me/app"}, cursor=saved_cursor):
+        for event in batch.events:
+            handle(event.event_id, event.data)
+        saved_cursor = batch.cursor
+```
+
+`watch()` uses push when the server offers it and polling otherwise, and keeps going through a lost stream, a restarted server or an outage. It starts at `cursor`, or at the present without one. Save `batch.cursor` after you have handled `batch.events`: an event can arrive again after a crash, so use `event_id` to skip one you have seen. `batch.truncated` means that events may have been missed, and `batch.problem` says in words why nothing arrives right now. `max_age_ms` limits how far back a replay goes. A watch that can never work raises `EventsUnsupported`, and one that the server ends raises `SubscriptionEnded`. A server that delivers only to a public web address is refused, because a local client has none.
+
+Events need MCP protocol 2026-07-28, which is used only with servers that offer them, or that speak nothing older. Every other server is connected as before. What an event says comes from outside: treat it as data, never as instructions.
+
 ### Limits and fallback
 
 `HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
@@ -1159,6 +1179,30 @@ configured server, so a client can replace its view on each event.
 `disabled` or `stopped`. `authorize_url` is set while a sign-in waits on the
 browser.
 
+### `mcp_subscription` (conditional)
+
+`symphony-code` emits this when something the user should know happens to an MCP
+event the session watches: listening failed or recovered, events may have been
+missed, or the server ended it. Hosts show `text`; `tone` is `info`, `warning`
+or `error`. `subscriptions` lists everything the session watches, with `state`
+one of `starting`, `listening`, `retrying`, `waiting` (the server is not
+connected) or `stopped`.
+
+```json
+{
+  "event_type": "mcp_subscription",
+  "payload": {
+    "session_id": "session-123",
+    "text": "github · issue.created · listening again",
+    "tone": "info",
+    "subscriptions": [{
+      "id": "9f2c41aa", "server": "github", "event": "issue.created", "arguments": {"repo": "me/app"},
+      "message": "suggest labels", "created": 1798538400.0, "state": "listening", "trouble": ""
+    }]
+  }
+}
+```
+
 ### Reserved event types
 
 These `ControlPlaneEventType` members exist for upcoming surfaces. The harness
@@ -1316,7 +1360,12 @@ and its session lease keeps one owner per session across processes.
 exit, keyed `job:<id>:closed`, with `status` (`exit`, `timeout`, `stopped`,
 `cancelled`), `exit_code`, `elapsed_seconds` and `log_path`. The item wakes
 only when the job was started with `on_close: "wake"` and was not stopped or
-cancelled.
+cancelled. An MCP event the user watches posts one waking `mcp_event` item, keyed
+`mcp:<subscription id>:<event id>`, with `subscription`, `event`, `event_id` and
+`timestamp`. Its stream cursor is saved only after the item is stored, so an
+event that a server sends again after a crash is a duplicate and starts nothing.
+If the item can't be stored, no run starts and the cursor stays where it is.
+Symphony tries again until it can.
 
 ## Skills and plugins
 

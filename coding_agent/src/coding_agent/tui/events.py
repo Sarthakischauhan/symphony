@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Mapping, Optiona
 from textual.message import Message
 
 from coding_agent.addons.persistence.collection import is_collected
+from coding_agent.mcp_client.report import EVENT_ITEM
 from coding_agent.tui.tools import choose_completion_verb, string_field
 from coding_agent.tui.transcript import decision_text, preview_text
 from coding_agent.tui.widgets.call import ToolOutcome
@@ -375,6 +376,8 @@ class EventPresenter:
         self.workspace = workspace
         self._schedule_flush = schedule_flush
         self._assistant_open = False
+        self._waking_kinds: dict[str, str] = {}
+        self._wakes_paused = False
         self._tool_names: dict[str, str] = {}
         self._tool_argument_chunks: dict[str, list[str]] = {}
         self._tool_argument_tails: dict[str, str] = {}
@@ -441,6 +444,7 @@ class EventPresenter:
             "config_changed": self._on_config_changed,
             "plugin_event": self._on_plugin_event,
             "mcp_status": self._on_mcp_status,
+            "mcp_subscription": self._on_mcp_subscription,
         }
 
     def _chrome_snapshot(self) -> ChromeSnapshot:
@@ -627,7 +631,11 @@ class EventPresenter:
             text += f" · {m.reasoning_tokens:,} reasoning"
         return text
 
+    def _on_mcp_subscription(self, payload: Mapping[str, Any]) -> None:
+        self.view.add_notice(str(payload.get("text") or ""), str(payload.get("tone") or "info"))
+
     def _on_run_started(self, payload: Mapping[str, Any]) -> None:
+        self._wakes_paused = False
         self._completed_run_ids.clear()
         self.state.reset_for_run(model_id=str(payload.get("model_id") or self.state.model_id))
         self._started_at = time.monotonic()
@@ -981,7 +989,13 @@ class EventPresenter:
         self.state.detail = "resumed"
         self.view.set_thinking("Resuming…")
 
+    def opening_notice(self) -> str:
+        kinds = set(self._waking_kinds.values())
+        self._waking_kinds.clear()
+        return "Event received · continuing" if kinds == {EVENT_ITEM} else "Background work finished · continuing"
+
     def _on_message_injected(self, payload: Mapping[str, Any]) -> None:
+        self._waking_kinds.pop(str(payload.get("inbox_id") or ""), None)
         if payload.get("source") == "subagent" or payload.get("origin") == "automated":
             return
         role = payload.get("role", "user")
@@ -992,6 +1006,8 @@ class EventPresenter:
         if payload.get("origin") == "user":
             return
         durable = payload.get("durable") is not False
+        if payload.get("wake"):
+            self._waking_kinds[str(payload.get("inbox_id") or "")] = str(payload.get("kind") or "")
         if payload.get("kind") == "subagent" and durable:
             return
         details = payload.get("payload") if isinstance(payload.get("payload"), Mapping) else {}
@@ -1000,9 +1016,14 @@ class EventPresenter:
             status = str(details.get("status") or "finished")
             outcome = f"exited {details.get('exit_code')}" if status == "exit" else status.replace("_", " ")
             subject = f"Background job {source} {outcome}"
+        elif payload.get("kind") == EVENT_ITEM:
+            subject = f"{source} · {details.get('event') or 'event'} arrived"
         else:
             subject = f"{str(payload.get('kind') or 'Inbox').capitalize()} result{f' from {source}' if source else ''}"
-        delivery = "continuing automatically" if payload.get("wake") else "delivered with the next turn"
+        if self._wakes_paused:
+            delivery = "waiting for your next message"
+        else:
+            delivery = "continuing automatically" if payload.get("wake") else "delivered with the next turn"
         suffix = "" if durable else " · not saved, kept for this session only"
         self.view.add_notice(f"{subject} · {delivery}{suffix}", "info" if durable else "warning")
 
@@ -1015,14 +1036,17 @@ class EventPresenter:
         pending = int(payload.get("pending") or 0) - int(payload.get("inputs") or 0)
         if not pending:
             return
-        noun = "result is" if pending == 1 else "results are"
+        self._wakes_paused = True
+        kinds = {self._waking_kinds.get(str(item)) for item in payload.get("inbox_ids") or ()}
+        what = "event" if kinds == {EVENT_ITEM} else "background result"
+        noun = f"{what} is" if pending == 1 else f"{what}s are"
         reason = str(payload.get("reason") or "")
         if reason == "budget":
             why = f"automatic follow-up paused after {payload.get('automatic_runs')} automatic runs"
         else:
             ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
             why = f"automatic follow-up paused because the last run {ended}"
-        self.view.add_notice(f"{pending} background {noun} waiting · {why}; send a message to continue", "warning")
+        self.view.add_notice(f"{pending} {noun} waiting · {why}; send a message to continue", "warning")
 
     def _on_waiting_for_children(self, payload: Mapping[str, Any]) -> None:
         count = len(payload.get("child_ids") or [])
