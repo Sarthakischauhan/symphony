@@ -356,16 +356,27 @@ CoreHarness(..., model_settings=ModelSettings(temperature=0.2, max_output_tokens
 
 ### Compaction
 
-Every `CoreHarness` compacts by default. When a request reaches `context_compact_ratio` (0.8) of the model's context window, older turns are replaced by a summary that the run's own model writes; if that call fails, a template summary is used. Set `context_compact_ratio=None` to turn it off.
+Every `CoreHarness` compacts by default. When a conversation reaches `context_compact_ratio` (0.8) of the model's context window, the model is asked to summarize it and the older turns are replaced by that summary. Set `context_compact_ratio=None` to turn it off, or call `harness.set_compact_ratio(0.5)` to change it during a session.
+
+The request is an ordinary turn with one more message at the end: same model, system prompt, tools and settings. The provider therefore reads everything before it from the prompt cache. The model sees any earlier summary in full and is asked to update it. A tool call in the reply is not run; the model is asked once more. If the conversation no longer fits, a shortened transcript is summarized instead. If that fails too, the earlier summary is kept with a list of the dropped work.
+
+After compaction the conversation holds, in order:
+
+1. The system prompt and the first user message.
+2. The user's later messages, word for word, newest first up to 20,000 tokens or an eighth of the context in use.
+3. The summary, with the subagents and jobs still running and where the full history is.
+4. The latest turns, up to `compaction_keep_recent_tools` tool results (32) or `context_target_tokens` (40,000, at most a quarter of the context in use), whichever comes first. The newest turn always stays.
 
 ```python
 from core_harness import CompactionAddon
 
-CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)  # tune the built-in
+CompactionAddon(prompt="Summarize ...", history=lambda session_id: f"/logs/{session_id}.jsonl")  # tune the built-in
 CompactionAddon(MyCompactor())  # or supply your own
 ```
 
-Pass either one in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` is the summary-without-a-model alternative.
+`history` tells the model where to look up what a summary leaves out, so pass it only if the agent has a tool that can read that place. Pass the add-on in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` compacts without a model call.
+
+Summary calls count toward the run's usage, cost and limits. Their `usage` events carry `"purpose": "summary"`.
 
 ## Extend the harness
 

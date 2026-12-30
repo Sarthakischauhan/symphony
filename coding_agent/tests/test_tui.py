@@ -3412,7 +3412,8 @@ def test_manual_compaction_persists_recent_messages(tmp_path: Path) -> None:
         tools=[],
     )
     messages = [Message(role="system", content="system")]
-    messages.extend(Message(role="user", content=f"message {i}") for i in range(12))
+    messages.append(Message(role="user", content="message 0"))
+    messages.extend(Message(role="assistant", content=f"message {i}") for i in range(1, 12))
 
     async def _run() -> None:
         await agent.persistence.save_conversation(
@@ -3432,9 +3433,10 @@ def test_manual_compaction_persists_recent_messages(tmp_path: Path) -> None:
     assert registry.model_ids == ["openai:gpt-4o-mini"]
     assert [event for event, _ in sink.events] == [
         "compaction_started",
+        "usage",
         "compaction_completed",
     ]
-    completed = sink.events[1][1]
+    completed = sink.events[-1][1]
     assert completed["manual"] is True
     assert completed["message_count_before"] == 13
     assert completed["message_count_after"] == 11

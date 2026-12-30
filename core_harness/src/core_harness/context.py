@@ -13,9 +13,10 @@ CLEARED_TOOL_RESULT_MARK = "[tool result cleared:"
 COMPACTED_CONTEXT_MARK = "[compacted earlier context]"
 TURN_CONTEXT_MARK = "[turn context]"
 COMPACTION_CONTINUATION = (
-    "Continue from the messages below. Do not re-fetch already observed "
-    "paths unless they changed. Do not ask the user to repeat dropped work."
+    "The user's messages above are word for word: what they ruled out still applies, and the summary says "
+    "which requests are done. Continue from the messages below without redoing finished work."
 )
+ENVELOPE_TAG = "inbox-item"
 DEFAULT_CONTEXT_LIMITS = context_limits()
 _REF_KEYS = ("path", "file", "filename", "target", "query", "pattern", "command")
 _ROLE_LABELS = {"system": "System", "user": "Messages", "assistant": "Assistant", "tool": "Tool results"}

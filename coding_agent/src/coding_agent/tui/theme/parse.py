@@ -101,9 +101,9 @@ ThemePickerScreen { align: center bottom; background: transparent; }
 #theme-sample { height: auto; padding: 0 $space-inset; background: $panel; }
 """
 
-EFFORT_PICKER_CSS = """
-EffortPickerScreen { align: center bottom; background: transparent; }
-#effort-pane {
+LEVEL_PICKER_CSS = """
+LevelPickerScreen { align: center bottom; background: transparent; }
+#level-pane {
     width: 100%;
     height: auto;
     margin: 0 $space-page;
@@ -111,10 +111,10 @@ EffortPickerScreen { align: center bottom; background: transparent; }
     background: $panel;
     border: round $panel-edge-focus;
 }
-#effort-title { height: 1; background: $panel; }
-#effort-slider { height: 3; margin: $space-block 0; background: $panel; }
-#effort-detail { height: auto; background: $panel; }
-#effort-hint { height: auto; margin-top: $space-block; color: $muted; background: $panel; }
+#level-title { height: 1; background: $panel; }
+#level-slider { height: 3; margin: $space-block 0; background: $panel; }
+#level-detail { height: auto; background: $panel; }
+#level-hint { height: auto; margin-top: $space-block; color: $muted; background: $panel; }
 """
 
 
@@ -181,7 +181,7 @@ class ThemeDocument:
 
     @property
     def app_css(self) -> str:
-        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS + EFFORT_PICKER_CSS)
+        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS + LEVEL_PICKER_CSS)
 
 
 def parse_theme_color(value: str) -> str | None:

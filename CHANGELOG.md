@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Compaction keeps what matters in long sessions. The model now summarizes the whole conversation, with any earlier summary in full, instead of a shortened copy that cut the earlier summary to 700 characters. Your messages stay word for word, and failed attempts get their own section.
+- The summary request is a normal turn with one more message, so providers serve it from the prompt cache. Its tokens and cost now count toward the session and `harness.max_cost_usd`.
+- `/autocompact`, or a click on the context usage in the footer, sets how full the context gets before it compacts. It is saved for later sessions.
+- After a compaction the agent is told where the session's full history is and which subagents and jobs are still running.
+- Compaction keeps at most 32 tool results or `harness.context_target_tokens` (now 40,000), whichever comes first. It used to keep 32 whatever their size.
+- `read_file` shows the start of a line that is over its size limit. It returned nothing and pointed back at the same line.
+- Messages kept through a compaction are no longer written to `messages.jsonl` again. An older Symphony that opens such a session does not see those messages after the last summary.
+- **Breaking:** `compaction.max_output_tokens` and `compaction.max_transcript_chars` are no longer read.
+- **Breaking (SDK):** `CompactionAddon` takes `prompt` and `history` in place of `model_id`, `max_output_tokens`, `max_transcript_chars` and `system_prompt`. `InferenceCompactor` takes a function that asks the model. `DEFAULT_SUMMARY_SYSTEM_PROMPT` is now `SUMMARY_PROMPT`, and `compaction_header` and `compaction_target` are gone.
+
 ## 0.0.21
 
 Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.

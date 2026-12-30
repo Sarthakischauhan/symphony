@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from core_harness.compaction import Compactor, KeepSystemRecentCompactor
-from core_harness.summary_compaction import (
-    DEFAULT_SUMMARY_MAX_OUTPUT_TOKENS,
-    DEFAULT_SUMMARY_SYSTEM_PROMPT,
-    DEFAULT_TRANSCRIPT_MAX_CHARS,
-    InferenceCompactor,
-)
+from core_harness.summary_compaction import SUMMARY_PROMPT, InferenceCompactor
 from core_harness.types import HarnessConfig, ToolResult
 
 HOOKS = ("prepare", "before_run", "check_input", "before_turn", "before_model", "before_tool", "after_tool", "after_turn",
@@ -58,41 +53,48 @@ class Addon:
 
 
 class CompactionAddon(Addon):
-    """Summarize older turns with the model, or delegate to a supplied compactor."""
+    """Summarize older turns with the model, or delegate to a supplied compactor.
+
+    ``history`` maps a session id to where its full message log is, such as a file
+    path, so a summary can say where to look up what it leaves out.
+    """
 
     name = "compaction"
 
     def __init__(self, compactor: Compactor | None = None, *, keep_recent_tools: int = 32,
-                 target_tokens: Optional[int] = None, model_id: Optional[str] = None,
-                 max_output_tokens: int = DEFAULT_SUMMARY_MAX_OUTPUT_TOKENS,
-                 max_transcript_chars: int = DEFAULT_TRANSCRIPT_MAX_CHARS,
-                 system_prompt: str = DEFAULT_SUMMARY_SYSTEM_PROMPT) -> None:
+                 target_tokens: Optional[int] = None, prompt: str = SUMMARY_PROMPT,
+                 history: Optional[Callable[[str], str]] = None) -> None:
         if isinstance(compactor, KeepSystemRecentCompactor):
             keep_recent_tools, target_tokens = compactor.keep_recent_tools, compactor.target_tokens
         self.compactor = compactor
         self._supplied = compactor
         self.keep_recent_tools, self.target_tokens = keep_recent_tools, target_tokens
-        self.model_id = model_id
-        self.max_output_tokens = max_output_tokens
-        self.max_transcript_chars = max_transcript_chars
-        self.system_prompt = system_prompt
+        self.prompt = prompt
+        self.history = history
 
     def attach(self, harness: Any) -> None:
+        history = self.history
+        locate = None if history is None else lambda: history(harness.current_session_id)
         self.compactor = self._supplied or InferenceCompactor(
-            registry=harness.registry, model_id=self.model_id or (lambda: str(harness.model_id)),
-            keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
-            max_output_tokens=self.max_output_tokens, max_transcript_chars=self.max_transcript_chars,
-            system_prompt=self.system_prompt)
+            harness.ask, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
+            prompt=self.prompt, footer=lambda: _footer(harness, locate))
         harness.state.compactor = self.compactor
 
     def fork_for_child(self, parent_harness: Any) -> "CompactionAddon":
         supplied = self._supplied
         if isinstance(supplied, KeepSystemRecentCompactor):
             supplied = KeepSystemRecentCompactor(supplied.keep_recent_tools, supplied.target_tokens)
-        return CompactionAddon(
-            supplied, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
-            model_id=self.model_id, max_output_tokens=self.max_output_tokens,
-            max_transcript_chars=self.max_transcript_chars, system_prompt=self.system_prompt)
+        return CompactionAddon(supplied, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
+                               prompt=self.prompt, history=self.history)
+
+
+def _footer(harness: Any, locate: Optional[Callable[[], str]]) -> str:
+    running = [f"{record.label or 'subagent'} ({record.child_id})" for record in harness.child_tasks.values()
+               if record.task is not None and not record.task.done()]
+    lines = [f"Still running, do not start again: {', '.join(running)}."] if running else []
+    if locate is not None:
+        lines.append(f"Full history, one JSON message per line: {locate()}")
+    return "\n".join(lines)
 
 
 def compaction_from_config(config: HarnessConfig) -> CompactionAddon:

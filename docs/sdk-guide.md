@@ -140,7 +140,7 @@ Pass a `HarnessConfig` when constructing `CoreHarness`. You can also load JSON w
 
 Handle `HarnessLimitExceeded` alongside provider and tool failures. The exception exposes `limit`, `value`, and `maximum`. An interrupt can raise `HarnessCancelled`. Check terminal events as well as handling exceptions. Cancellation and failure don't undo tool side effects; a run isn't a transaction.
 
-Model context is finite. The harness tracks context and can emit warnings. Register `CompactionAddon` to install a compactor, or use `compaction_from_config(config)` to create one from configuration. Compaction changes what the model sees and may lose details; it doesn't change the external world. Result length limits, token estimates, and context budgets don't replace provider-specific context limits. See [compaction events](developer-guide.md#compaction_started-conditional) and the [implementation](../core_harness/src/core_harness/compaction.py).
+Model context is finite. The harness tracks context and can emit warnings. It compacts at 80% of the window by default: the model summarizes the conversation and the summary replaces the older turns. Change the point with `context_compact_ratio` or `harness.set_compact_ratio(ratio)`, or pass your own `CompactionAddon`; see [compaction](developer-guide.md#compaction). Compaction changes what the model sees and may lose details; it doesn't change the external world. Result length limits, token estimates, and context budgets don't replace provider-specific context limits. See [compaction events](developer-guide.md#compaction_started-conditional) and the [implementation](../core_harness/src/core_harness/compaction.py).
 
 ## Extend the harness
 

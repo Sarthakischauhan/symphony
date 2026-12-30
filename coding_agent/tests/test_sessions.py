@@ -90,6 +90,22 @@ def test_compaction_keeps_history_and_resumes_from_the_boundary(tmp_path: Path) 
     assert len(run(store.load_compactions("a"))) == 1
 
 
+def test_messages_that_outlive_a_compaction_are_written_once(tmp_path: Path) -> None:
+    store = JsonlPersistence(tmp_path)
+    long = msgs(("system", "s"), ("user", "task"), ("assistant", "a"), ("user", "keep me"), ("assistant", "c"))
+    run(store.save_conversation(session_id="a", messages=long))
+    mark = ("user", f"{COMPACTED_CONTEXT_MARK}\nsummary")
+    compacted = msgs(("system", "s"), ("user", "task"), ("user", "keep me"), mark, ("assistant", "c"))[:4]
+    run(store.save_conversation(session_id="a", messages=compacted))
+    again = msgs(("system", "s"), ("user", "task"), ("user", "keep me"), mark, ("assistant", "new"))
+    run(store.save_conversation(session_id="a", messages=again))
+
+    assert run(JsonlPersistence(tmp_path).load_conversation(session_id="a")) == again
+    transcript = [m.content for m in run(store.load_transcript(session_id="a"))]
+    assert transcript.count("keep me") == 1 and transcript[-1] == "new"
+    assert any(record.get("kept") == 4 for record in lines(tmp_path / "a" / "messages.jsonl"))
+
+
 def test_events_skip_deltas_dedupe_and_collect_after_the_run(tmp_path: Path) -> None:
     store = JsonlPersistence(tmp_path)
 

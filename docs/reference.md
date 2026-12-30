@@ -196,6 +196,7 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen (skill state and token cost, plugin state, skipped parts, notices) |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
 | `/compact` | Summarize older conversation context |
+| `/autocompact [percent\|off]` | Open the auto-compact slider, or set the threshold directly |
 | `/context` | Inspect context usage |
 | `/status` | Show session and model information |
 | `/learning` | Browse curated memory topics and pending captures |
@@ -270,16 +271,14 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 | `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
 | `harness.context_limits` | built in | Context window in tokens by model name |
 | `harness.context_warn_threshold` | `32000` | Warn when this many tokens or fewer are left |
-| `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically |
-| `harness.compaction_keep_recent_tools` | `32` | Recent tool results kept word for word when compacting |
-| `harness.context_target_tokens` | `80000` | Size to compact to when the conversation has no tool results |
+| `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically. Set by `/autocompact` |
+| `harness.compaction_keep_recent_tools` | `32` | Most recent tool results kept word for word when compacting |
+| `harness.context_target_tokens` | `40000` | Most tokens of recent turns kept word for word when compacting, up to a quarter of the context in use |
 | `harness.inbox_wake_budget` | `5` | Automatic runs in a row before Symphony waits for you |
 | `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
 | `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
 | `harness.subagent_system_prompt` | built in | Base prompt for subagents |
 | `model_settings` | `null` | Request options for the run's model and its subagents: `temperature`, `top_p`, `max_output_tokens`, `tool_choice`, `cache_ttl` (`5m` or `1h`, Anthropic only) and `extra_body` (provider fields). Unset fields keep the provider's default |
-| `compaction.max_output_tokens` | `700` | Length of the summary written when compacting |
-| `compaction.max_transcript_chars` | `24000` | Characters of the dropped conversation that the summary is written from |
 
 ### Skills, plugins, MCP and memory
 
@@ -313,7 +312,7 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 
 ### Accepted but unused
 
-These keys are still accepted, and nothing reads them: `harness.max_spawn_depth`, `harness.spawn_max_turns`, `learning.context_limit`, `learning.context_max_chars`, `plugins.entries` and `plugins.authorized_roots`.
+These keys are still accepted, and nothing reads them: `harness.max_spawn_depth`, `harness.spawn_max_turns`, `learning.context_limit`, `learning.context_max_chars`, `compaction.max_output_tokens`, `compaction.max_transcript_chars`, `plugins.entries` and `plugins.authorized_roots`.
 
 ## Environment variables
 

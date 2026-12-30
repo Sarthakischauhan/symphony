@@ -734,30 +734,21 @@ def test_tool_protocol_normalization_matches_stringified_tool_ids() -> None:
     assert normalized == messages[:2]
 
 
-def test_compactor_pins_original_task_and_summarizes_dropped_turns() -> None:
-    messages = [Message(role="system", content="system")]
-    messages.append(Message(role="user", content="original task"))
-    messages.append(Message(role="assistant", content="ok"))
+def test_compactor_keeps_the_task_and_user_messages_and_summarizes_the_rest() -> None:
+    messages = [Message(role="system", content="system"), Message(role="user", content="original task")]
     for index in range(5):
-        messages.append(Message(role="user", content=f"follow-up {index}"))
         messages.append(Message(role="assistant", content=f"ack {index}"))
+        messages.append(Message(role="user", content=f"follow-up {index}"))
 
     compacted = asyncio.run(
         KeepSystemRecentCompactor(keep_recent_tools=3).compact(
-            messages,
-            turn=0,
-            context_limit=8_000,
-            tokens_used=400,
-            context_left=7_600,
-        )
+            messages, turn=0, context_limit=8_000, tokens_used=400, context_left=7_600)
     )
-    assert compacted[0].role == "system"
-    assert compacted[1].content == "original task"
-    assert str(compacted[2].content).startswith(COMPACTED_CONTEXT_MARK)
-    assert "follow-up 0" in str(compacted[2].content)
-    assert compacted[-2].content == "follow-up 4"
-    assert compacted[-1].content == "ack 4"
-    assert all(message.content != "follow-up 1" for message in compacted)
+
+    assert [m.content for m in compacted[:5]] == ["system", "original task", "follow-up 0", "follow-up 1",
+                                                  "follow-up 2"]
+    assert str(compacted[5].content).startswith(COMPACTED_CONTEXT_MARK)
+    assert [m.content for m in compacted[6:]] == ["follow-up 3", "ack 4", "follow-up 4"]
 
 
 def test_compactor_summarizes_dropped_tool_paths() -> None:
@@ -787,11 +778,12 @@ def test_compactor_summarizes_dropped_tool_paths() -> None:
         )
     )
     assert compacted[1].content == "original task"
-    summary = str(compacted[2].content)
+    summary = str(compacted[4].content)
     assert summary.startswith(COMPACTED_CONTEXT_MARK)
     assert "src/a.py" in summary
     assert "src/b.py" in summary
     assert "read_file" in summary
+    assert [m.content for m in compacted[2:4]] == ["follow-up 0", "follow-up 1"]
     tools = [message for message in compacted if message.role == "tool"]
     assert len(tools) == 1
     assert tools[0].content == "Z" * 200
@@ -851,7 +843,7 @@ def test_compactor_keeps_last_tool_results_in_one_user_tool_loop() -> None:
             messages,
             turn=0,
             context_limit=50_000,
-            tokens_used=400,
+            tokens_used=10_000,
             context_left=40_000,
         )
     )
@@ -875,59 +867,65 @@ def test_compactor_keeps_last_tool_results_in_one_user_tool_loop() -> None:
     )
 
 
-def test_plan_keep_drop_pins_leading_and_enforces_token_target() -> None:
+def test_plan_keep_drop_stops_at_the_token_cap_before_the_result_count() -> None:
     messages = [Message(role="system", content="system"), Message(role="user", content="task")]
-    for index in range(8):
-        messages.append(Message(role="user", content=f"follow-up {index} " * 30))
-        messages.append(Message(role="assistant", content=f"ack {index} " * 30))
+    for index in range(40):
+        messages.extend(_tool_group(f"c{index}", "read_file", "Z" * 4_000, arguments={"path": f"{index}.py"}))
 
-    plan = plan_keep_drop(messages, keep_recent_tools=6, target_tokens=400)
+    def kept(**options: Any) -> int:
+        plan = plan_keep_drop(messages, keep_recent_tools=32, tokens_used=160_000, **options)
+        return sum(message.role == "tool" for block in plan.kept for message in block)
 
-    assert plan.leading == messages[:2]
-    kept = [message for group in plan.kept for message in group]
-    assert kept[-1] == messages[-1]
-    assert len(kept) < 6
-    assert plan.dropped_messages == messages[2 : len(messages) - len(kept)]
-    assert plan.dropped_tokens > 0
-
-    custom = Message(role="user", content=f"{COMPACTED_CONTEXT_MARK} custom")
-    assembled = plan.assemble(custom)
-    assert assembled[:2] == messages[:2]
-    assert assembled[2] is custom
-    assert assembled[3:] == kept
-
-    template = plan.template_summary()
-    assert template is not None and str(template.content).startswith(COMPACTED_CONTEXT_MARK)
-    compacted = asyncio.run(
-        KeepSystemRecentCompactor(keep_recent_tools=6, target_tokens=400).compact(
-            messages, turn=0, context_limit=None, tokens_used=0, context_left=None
-        )
-    )
-    assert compacted == plan.assemble(template)
+    assert kept() == 32
+    assert kept(target_tokens=10_300) == 10
+    assert kept(target_tokens=1) == 1
 
 
-def test_plan_keep_drop_keeps_tool_groups_atomic_and_no_summary_when_nothing_dropped() -> None:
+def test_plan_keep_drop_caps_what_stays_by_how_much_is_in_use() -> None:
+    messages = [Message(role="system", content="system"), Message(role="user", content="task")]
+    for index in range(20):
+        messages.append(Message(role="assistant", content="a" * 400))
+        messages.append(Message(role="user", content=f"{index:02}" + "u" * 398))
+
+    plan = plan_keep_drop(messages, keep_recent_tools=32)
+
+    total = estimate_prompt_tokens(messages)
+    assert 0 < estimate_prompt_tokens([m for block in plan.kept for m in block]) <= total / 4
+    assert 0 < estimate_prompt_tokens(plan.pinned) <= total / 8
+    older = messages[2 : len(messages) - sum(map(len, plan.kept))]
+    assert plan.pinned == [m for m in older if m.role == "user"][-len(plan.pinned):]
+    assert all(message.role in {"assistant", "user"} for message in plan.dropped_messages)
+
+
+def test_plan_keep_drop_keeps_tool_groups_whole_and_drops_nothing_when_all_fits() -> None:
     messages = [
         Message(role="system", content="system"),
         Message(role="user", content="task"),
         Message(role="assistant", content="old"),
-        *_tool_group("call-x", "read_file", "body", arguments={"path": "x.py"}),
+        *_tool_group("call-1", "read_file", "body", arguments={"path": "x.py"}),
+        *_tool_group("call-2", "read_file", "body", arguments={"path": "y.py"}),
         Message(role="assistant", content="done"),
     ]
 
-    tight = plan_keep_drop(messages, keep_recent_tools=2)
-    assert [len(group) for group in tight.dropped] == [1]
-    assert [m.role for group in tight.kept for m in group] == ["assistant", "tool", "assistant"]
+    tight = plan_keep_drop(messages, keep_recent_tools=1, tokens_used=10_000)
+    assert [m.role for block in tight.dropped for m in block] == ["assistant", "assistant", "tool"]
+    assert [m.role for block in tight.kept for m in block] == ["assistant", "tool", "assistant"]
 
-    roomy = plan_keep_drop(messages, keep_recent_tools=3)
-    assert [len(group) for group in roomy.dropped] == [1]
-    assert [m.role for group in roomy.kept for m in group] == ["assistant", "tool", "assistant"]
+    roomy = plan_keep_drop(messages, keep_recent_tools=2, tokens_used=10_000)
+    assert roomy.dropped == []
 
-    short = plan_keep_drop(messages[:3], keep_recent_tools=10)
-    assert short.dropped == []
-    assert short.template_summary() is None
-    assert short.assemble(None) == messages[:3]
-    assert short.assemble(Message(role="user", content="ignored")) == messages[:3]
+
+def test_plan_keep_drop_does_not_mistake_reports_or_summaries_for_the_user() -> None:
+    report = Message(role="user", content='<inbox-item id="1" kind="job">\nexit 0\n</inbox-item>')
+    summary = Message(role="user", content=f"{COMPACTED_CONTEXT_MARK}\n<summary>\nold notes\n</summary>")
+    messages = [Message(role="system", content="s"), Message(role="user", content="task"), summary, report,
+                Message(role="user", content="never touch billing"), Message(role="assistant", content="ok " * 50)]
+
+    plan = plan_keep_drop(messages, keep_recent_tools=1, tokens_used=10_000)
+
+    assert [m.content for m in plan.pinned] == ["never touch billing"]
+    assert plan.previous is summary
+    assert plan.dropped_messages == [report]
 
 
 def test_compaction_addon_fork_uses_fresh_compactor_with_same_settings() -> None:
@@ -949,7 +947,7 @@ def test_state_compact_marks_manual_and_reports_context_limit() -> None:
         events.append((event_type, payload))
 
     messages = [Message(role="system", content="system")]
-    messages.extend(Message(role="user", content=f"m{index}") for index in range(6))
+    messages.extend(Message(role="assistant", content=f"m{index}") for index in range(6))
     state = HarnessState(compactor=KeepSystemRecentCompactor(keep_recent_tools=2))
 
     compacted = asyncio.run(

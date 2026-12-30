@@ -12,6 +12,8 @@ from core_harness.context import DEFAULT_CONTEXT_LIMITS, EmitEvent, estimate_pro
 from core_harness.events import with_ended
 from core_harness.types import ToolCall
 
+REGROWTH_CEILING = 0.9
+
 
 class HarnessState:
     def __init__(self, *, context_limits: Optional[Dict[str, int]] = None, context_warn_threshold: Optional[int] = None,
@@ -24,6 +26,7 @@ class HarnessState:
         self.context_compact_ratio = context_compact_ratio
         self.compactor = compactor
         self.context_target_tokens = context_target_tokens
+        self.settled_tokens = 0
 
     def add_user_message(self, messages: List[Message], content: Content, *, message_id: Optional[str] = None) -> None:
         messages.append(Message(role="user", content=content, id=message_id))
@@ -62,8 +65,17 @@ class HarnessState:
         return None not in (self.context_warn_threshold, context_left) and context_left <= self.context_warn_threshold
 
     def should_compact(self, estimated_tokens: Optional[int] = None, context_limit: Optional[int] = None) -> bool:
-        return (self.compactor is not None and None not in (self.context_compact_ratio, context_limit, estimated_tokens)
-                and estimated_tokens >= context_limit * self.context_compact_ratio)
+        """Past the threshold, and grown enough since the last compaction for another to be worth it."""
+        threshold = self.compact_threshold(context_limit)
+        if self.compactor is None or threshold is None or estimated_tokens is None:
+            return False
+        regrown = min(self.settled_tokens + threshold / 4, context_limit * REGROWTH_CEILING)
+        return estimated_tokens >= max(threshold, regrown if self.settled_tokens else 0)
+
+    def compact_threshold(self, context_limit: Optional[int]) -> Optional[float]:
+        if self.context_compact_ratio is None or context_limit is None:
+            return None
+        return context_limit * self.context_compact_ratio
 
     async def maybe_compact(self, messages: List[Message], *, turn: int, context_limit: Optional[int],
                             tokens_used: int, context_left: Optional[int], emit: EmitEvent) -> List[Message]:
@@ -83,9 +95,11 @@ class HarnessState:
                                           "context_left": context_left, "ratio": self.context_compact_ratio, **flag})
         compacted = await self.compactor.compact(messages, turn=turn, context_limit=context_limit,
                                                  tokens_used=tokens_used, context_left=context_left)
+        after = estimate_prompt_tokens(compacted)
+        self.settled_tokens = max(tokens_used - before["estimated_tokens_before"] + after, 1)
         await emit("compaction_completed", with_ended({
             "turn": turn, "message_count_before": before["message_count_before"],
             "message_count_after": len(compacted), "estimated_tokens_before": before["estimated_tokens_before"],
-            "estimated_tokens_after": estimate_prompt_tokens(compacted), "context_limit": context_limit, **flag,
+            "estimated_tokens_after": after, "context_limit": context_limit, **flag,
         }, started))
         return compacted

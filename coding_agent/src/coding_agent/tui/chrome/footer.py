@@ -202,14 +202,27 @@ class StatusBar(Static):
     class CostBreakdownRequested(Message):
         pass
 
+    class ContextClicked(Message):
+        pass
+
     def on_click(self, event: events.Click) -> None:
         hint = self._hint_text()
+        if self._over_context(event.x - self.styles.gutter.left, hint):
+            event.stop()
+            self.post_message(self.ContextClicked())
+            return
         if not hint.startswith("$"):
             return
         if event.x < self.content_size.width - len(hint) - 4:
             return
         event.stop()
         self.post_message(self.CostBreakdownRequested())
+
+    def _over_context(self, x: int, hint: str) -> bool:
+        line = self.render_line(0).text
+        word = line.rfind("context")
+        start = line.rfind("  ", 0, word) + 1
+        return word >= 0 and start <= x < len(line.rstrip()) - len(hint)
 
     def _hint_text(self) -> str:
         renderable = self.content
