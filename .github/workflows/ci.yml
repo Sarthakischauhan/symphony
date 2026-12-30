@@ -80,6 +80,9 @@ jobs:
             paths: core_harness/tests
           - suite: core-server
             paths: core_server/tests
+          - suite: core-server-postgres
+            paths: core_server/tests
+            postgres: true
           - suite: coding-agent-1
             paths: coding_agent/tests --ignore=coding_agent/tests/web --ignore=coding_agent/tests/test_browser_verification.py
             shard: 1/4
@@ -132,6 +135,14 @@ jobs:
         run: |
           uv run --no-sync playwright install --with-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Start PostgreSQL
+        if: matrix.postgres
+        run: |
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          timeout 60 sh -c 'until docker exec postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          echo "SYMPHONY_RUN_STORAGE=run_storages:postgres" >> "$GITHUB_ENV"
+          echo "SYMPHONY_TEST_POSTGRES=postgresql://postgres@127.0.0.1:5432/postgres" >> "$GITHUB_ENV"
 
       - name: Run tests
         env:
