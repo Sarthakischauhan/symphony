@@ -12,7 +12,7 @@ from core_ai.providers.anthropic import AnthropicProvider
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.gemini import GeminiProvider
 from core_ai.providers.grok import GrokProvider
-from core_ai.providers.http import iter_sse_json
+from core_ai.providers.http import STREAM_END, iter_sse_json
 from core_ai.providers.ollama import OllamaProvider
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.registry import ModelRegistry
@@ -44,7 +44,7 @@ ANTHROPIC_BODY = _sse(
     '{"type":"message_stop"}',
 )
 GEMINI_BODY = _sse(
-    '{"candidates":[{"content":{"parts":[{"text":"Hello"}]}}],'
+    '{"candidates":[{"content":{"parts":[{"text":"Hello"}]},"finishReason":"STOP"}],'
     '"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"totalTokenCount":12}}',
 )
 FRAMES = {
@@ -110,7 +110,7 @@ def test_sse_reads_to_the_end_after_done() -> None:
 
     frames, consumed = asyncio.run(run())
     assert consumed
-    assert len(frames) == 2
+    assert len(frames) == 3 and frames[-1] == STREAM_END
     assert "after done" not in json.dumps(frames)
 
 

@@ -63,6 +63,9 @@ _PAYLOAD_TOO_LARGE_MARKERS = (
 )
 
 
+STREAM_END: Dict[str, Any] = {"type": "[DONE]"}
+
+
 class ProviderAuthError(RuntimeError):
     def __init__(self, message: str, *, status_code: int) -> None:
         super().__init__(message)
@@ -269,6 +272,7 @@ async def iter_sse_json(response: httpx.Response) -> AsyncGenerator[Dict[str, An
         raw = line[6:]
         if raw == "[DONE]":
             done = True
+            yield STREAM_END
             continue
         if not raw:
             continue

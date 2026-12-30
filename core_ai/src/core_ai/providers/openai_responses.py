@@ -9,6 +9,7 @@ from core_ai.content import (
     text_from_content,
     to_openai_responses_content,
 )
+from core_ai.providers.http import STREAM_END
 from core_ai.types import Message, StreamEvent
 
 _MISSING_TOOL_OUTPUT = "No tool output was recorded for this function call."
@@ -133,6 +134,7 @@ class _ResponsesStreamParser:
         replay_scope: Optional[str] = None,
         input_items: Optional[List[Dict[str, Any]]] = None,
     ):
+        self._ended = False
         self._replay_scope = replay_scope
         self._input_items = input_items or []
         self._tool_indexes: Dict[str, int] = {}
@@ -169,12 +171,16 @@ class _ResponsesStreamParser:
             error = data.get("error") or (data.get("response") or {}).get("error") or {}
             message = error.get("message") if isinstance(error, dict) else str(error)
             raise RuntimeError(str(message or "OpenAI Responses stream failed"))
+        if data == STREAM_END:
+            self._ended = True
+            return []
         if event_type in {"response.completed", "response.incomplete"}:
+            self._ended = True
             return self._completed(str(event_type), data)
         return []
 
     def finish(self) -> List[StreamEvent]:
-        return [StreamEvent(type="done", content_index=0)]
+        return [StreamEvent(type="done", content_index=0)] if self._ended else []
 
     def _output_item_added(self, data: Dict[str, Any]) -> List[StreamEvent]:
         item = data.get("item") or {}
