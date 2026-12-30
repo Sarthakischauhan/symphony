@@ -379,6 +379,10 @@ tools = '''
     color: #d66b73;
 }
 
+.tool-call.status-cancelled .tool-call-label {
+    color: #9aa7b2;
+}
+
 .tool-call.status-preparing > CollapsibleTitle,
 .tool-call.status-running > CollapsibleTitle {
     color: #d7a84b;
@@ -390,6 +394,10 @@ tools = '''
 
 .tool-call.status-failed > CollapsibleTitle {
     color: #d66b73;
+}
+
+.tool-call.status-cancelled > CollapsibleTitle {
+    color: #9aa7b2;
 }
 
 .tool-call > Contents {
@@ -443,6 +451,10 @@ tools = '''
 
 .bash-tool.status-failed .bash-tool-label {
     color: #d66b73;
+}
+
+.bash-tool.status-cancelled .bash-tool-label {
+    color: #9aa7b2;
 }
 
 /* A running Bash card's streamed output tail, under its header. Its height
@@ -631,27 +643,28 @@ composer = '''
 #queued-prompt-row {
     display: none;
     width: 1fr;
-    height: 1;
+    height: auto;
     min-height: 1;
+    max-height: 8;
     margin: 0 $space-page;
     padding: 0;
     border: none;
     background: $background;
     layout: horizontal;
-    align: left middle;
+    align: left top;
 }
 
 #queued-prompt-text {
     width: 1fr;
-    height: 1;
+    height: auto;
     color: $muted;
-    overflow-x: hidden;
-    content-align: left middle;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #queued-send-now, #queued-edit {
     width: auto;
-    height: 1fr;
+    height: 1;
     min-width: 9;
     padding: 0 $space-inset;
     border: none;

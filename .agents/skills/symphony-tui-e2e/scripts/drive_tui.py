@@ -42,7 +42,6 @@ DYNAMIC_TARGETS = (
 
 
 def encode_mp4(frames_dir: Path, video_path: Path, *, framerate: int = 5) -> Path:
-    """Encode captured PNG frames as H.264 MP4 only; reject GIF or other formats."""
     if video_path.suffix.lower() != ".mp4":
         raise ValueError(f"Only .mp4 video output is supported (got {video_path.name!r}); GIF is not supported.")
     if not shutil_which_ffmpeg():
@@ -85,10 +84,9 @@ def publish_html_player(
     subtitle: str,
     artifact_name: str,
 ) -> tuple[Path, int]:
-    """Package an MP4 inside an HTML <video> player folder and version it (no GIFs)."""
     if video.suffix.lower() != ".mp4":
         raise ValueError(f"HTML video player only accepts .mp4 recordings (got {video.name!r}).")
-    player = output / "player"
+    player = output / ".symphony/artifacts" / artifact_name
     if player.exists():
         shutil.rmtree(player)
     player.mkdir(parents=True, exist_ok=True)
@@ -105,19 +103,15 @@ def publish_html_player(
     )
     if list(player.rglob("*.gif")):
         raise RuntimeError("GIF files are forbidden in the MP4 HTML player folder.")
-    from coding_agent.addons.artifacts.capture import snapshot_site
-    from coding_agent.addons.artifacts.store import ArtifactStore, artifact_id
+    from coding_agent.addons.artifacts.kinds import ArtifactKind
+    from coding_agent.addons.artifacts.store import ArtifactIndex
 
-    store = ArtifactStore(output / "versions")
-    captured = snapshot_site(player, output, title)
-    saved = store.save(artifact_name, captured, "pty-e2e")
-    manifest = saved.manifest if saved else store.get(artifact_name, artifact_id(captured.kind, captured.source))
-    artifact = store.folder(artifact_name, manifest.id) / f"v{manifest.version}"
-    return artifact, manifest.version
+    index = ArtifactIndex(output / "sessions", output)
+    manifest, _ = index.present(artifact_name, str(player.resolve() / "index.html"), ArtifactKind.HTML, title)
+    return player, manifest.version
 
 
 def child_subagent(workspace: Path, log: Path) -> None:
-    """Launch the unmodified TUI and inject only a deterministic provider."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -170,7 +164,7 @@ RECAPS = (
 def child_recap(workspace: Path, log: Path) -> None:
     import asyncio
 
-    from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+    from coding_agent.addons import recap
     from coding_agent.agent import CodingAgent
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -199,7 +193,7 @@ def child_recap(workspace: Path, log: Path) -> None:
                 output.write(json.dumps(record) + "\n")
 
         async def stream(self, model_id, messages, tools=None, **kwargs):
-            if messages[0].content == RECAP_SYSTEM_PROMPT:
+            if messages[0].content == recap.RECAP_SYSTEM_PROMPT:
                 assert not tools and not self.active_recap
                 self.active_recap = True
                 turn = self.turn
@@ -237,8 +231,8 @@ def child_recap(workspace: Path, log: Path) -> None:
         return agent
 
     tui_app.build_agent = agent_module.build_agent = build_agent
-    # Expose startup errors from the injected provider rather than the generic login hint.
     tui_app.has_configured_provider = lambda: True
+    recap.RECAP_IDLE_SECONDS = 1.0
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
 
 
@@ -246,8 +240,8 @@ def child_usage(workspace: Path, log: Path) -> None:
     from datetime import datetime, timedelta, timezone
 
     import httpx
-    from coding_agent.tui import modals
     from coding_agent.tui.app import CodingAgentApp
+    from coding_agent.tui.screens import modals
     from core_ai.oauth.types import OAuthToken
 
     from core_ai import quota
@@ -256,8 +250,6 @@ def child_usage(workspace: Path, log: Path) -> None:
     today = now.date().isoformat()
     daily = [{"start_date": (now.date() - timedelta(days=offset)).isoformat(), "tokens": 450000 if offset == 0 else 220000}
              for offset in range(31)]
-    # Only fake the network and credentials; exercise the actual quota service
-    # and all the real TUI controls. No inference or provider access.
     quota.load_token = quota.load_valid_token = lambda provider: OAuthToken(
         access_token=f"test-{provider}", account_id=f"test-{provider}-account")
     quota.provider_auth_preference = lambda _: "oauth"
@@ -298,7 +290,6 @@ def child_usage(workspace: Path, log: Path) -> None:
 
     modals.quota_service = quota.QuotaService(transport=httpx.MockTransport(answer))
     CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False).run()
-
 
 
 def child_wake(workspace: Path, log: Path) -> None:
@@ -351,8 +342,53 @@ def child_wake(workspace: Path, log: Path) -> None:
     tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False, unattended=True).run()
 
 
+STEER_PROMPT = "Hash the passwords in auth.py."
+STEER_NOW = "Use bcrypt, it is already a dependency."
+STEER_LATER = "Then update the README."
+STEER_CANCELLED = "Skip the changelog."
+
+
+def child_steer(workspace: Path, log: Path) -> None:
+    import asyncio
+
+    sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
+    from coding_agent.tui import app as tui_app
+    from core_ai.content import text_from_content
+    from core_ai.models import list_models
+    from scripted_registry import ScriptedRegistry
+
+    from coding_agent import CodingAgent
+    from coding_agent import agent as agent_module
+
+    class Registry(ScriptedRegistry):
+        def __init__(self):
+            super().__init__({STEER_PROMPT: [[("bash", {"command": "echo auth.py updated"})]]})
+
+        def namespaces(self):
+            return ("openai",)
+
+        def models(self, provider=None):
+            return list_models(provider)
+
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            users = [text_from_content(m.content) for m in messages if m.role == "user"]
+            with log.open("a", encoding="utf-8") as output:
+                output.write(json.dumps({"users": users}) + "\n")
+            release = log.with_name(f"release-{len(self.calls) + 1}")
+            while not release.exists():
+                await asyncio.sleep(.05)
+            async for event in super().stream(model_id, messages, tools, **kwargs):
+                yield event
+
+    def build_agent(**kwargs):
+        return CodingAgent(registry=Registry(), model_id=PARENT_MODEL, workspace=workspace,
+                           sink=kwargs["sink"], config=kwargs["config"])
+
+    tui_app.build_agent = agent_module.build_agent = build_agent
+    tui_app.CodingAgentApp(workspace=workspace, model_id=PARENT_MODEL, enable_learning=False, unattended=True).run()
+
+
 def child_mcp(workspace: Path, log: Path) -> None:
-    """The unmodified TUI with real MCP servers from config.json and a scripted model."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import list_models
@@ -394,7 +430,6 @@ def child_mcp(workspace: Path, log: Path) -> None:
 
 
 def child_dynamic_models(workspace: Path, log: Path) -> None:
-    """Launch the unmodified TUI with real live models.dev background discovery."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from coding_agent.tui import app as tui_app
     from core_ai.models import get_model, list_models, unregister_model
@@ -403,8 +438,6 @@ def child_dynamic_models(workspace: Path, log: Path) -> None:
     from coding_agent import CodingAgent
     from coding_agent import agent as agent_module
 
-    # Remove target latest models before launch so the run proves live
-    # https://models.dev/api.json discovery registers them at runtime.
     for provider, model_id in DYNAMIC_TARGETS:
         unregister_model(provider, model_id)
         assert get_model(provider, model_id) is None
@@ -517,6 +550,24 @@ def _build_env(root: Path) -> dict[str, str]:
     return env
 
 
+def _claim_terminal() -> None:
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def _spawn_child(
+    scenario: str, root: Path, workspace: Path, log: Path, *, cols: int, rows: int
+) -> tuple[subprocess.Popen[bytes], int]:
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--child", scenario, str(workspace), str(log)],
+        stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
+        preexec_fn=_claim_terminal,
+    )
+    os.close(slave)
+    return proc, master
+
+
 def _terminate_child(proc: subprocess.Popen[bytes], master: int) -> None:
     if proc.poll() is None:
         try:
@@ -540,13 +591,7 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "models.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "subagent", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("subagent", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -577,7 +622,7 @@ def _run_subagent(args: argparse.Namespace, cols: int, rows: int, output: Path) 
                 if state == "startup" and "Ask Symphony" in text and now - start > 1:
                     os.write(master, PROMPT.encode() + b"\r")
                     state, last_action = "running", now
-                elif state == "running" and "Subagent Auth completed" in text and "all done" in text:
+                elif state == "running" and "Subagent Auth" in text and "all done" in text:
                     if now - last_action > 1:
                         os.write(master, b"\x07")
                         state, last_action = "inspector", now
@@ -629,13 +674,7 @@ def _run_recap(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "recap", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("recap", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -707,19 +746,99 @@ def _run_recap(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
     return 0
 
 
+def _run_steer(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-steer-") as tmp:
+        root = Path(tmp)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "requests.jsonl"
+        proc, master = _spawn_child("steer", root, workspace, log, cols=cols, rows=rows)
+        screen = pyte.Screen(cols, rows)
+        stream = pyte.ByteStream(screen)
+        face = font()
+        frames = root / "frames"
+        frames.mkdir()
+        captures: list[str] = []
+        start = time.monotonic()
+        steps = iter((
+            ("composer", lambda text, calls: "Ask Symphony" in text, STEER_PROMPT.encode() + b"\r"),
+            ("first model call", lambda text, calls: calls == 1, STEER_NOW.encode() + b"\r"),
+            ("one queued", lambda text, calls: f"Queued: {STEER_NOW}" in text, STEER_LATER.encode() + b"\r"),
+            ("two queued", lambda text, calls: f"2. {STEER_LATER}" in text, b"\r"),
+            ("steering", lambda text, calls: f"Steering: {STEER_NOW}" in text, "release-1"),
+            ("steer delivered", lambda text, calls: calls == 2 and "Steering:" not in text, "release-2"),
+            ("queued run", lambda text, calls: calls == 3 and "Queued" not in text,
+             STEER_CANCELLED.encode() + b"\x1b[13;5u"),
+            ("ctrl+enter steering", lambda text, calls: f"Steering: {STEER_CANCELLED}" in text, b"\x18"),
+            ("kept after cancel", lambda text, calls: "Cancelled" in text and f"Steering: {STEER_CANCELLED}" in text,
+             b"\x1b[A"),
+            ("back in composer", lambda text, calls: STEER_CANCELLED in text and "Steering" not in text, b""),
+        ))
+        state, reached, action = next(steps)
+        reached_at = 0.0
+        last_frame = 0.0
+        try:
+            while time.monotonic() - start < args.timeout:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        stream.feed(os.read(master, 65536))
+                    except OSError:
+                        pass
+                now = time.monotonic()
+                text = "\n".join(screen.display)
+                if now - last_frame >= 0.2:
+                    render(screen, face).save(frames / f"{len(captures):05}.png")
+                    captures.append(text)
+                    last_frame = now
+                requests = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+                if not reached(text, len(requests)):
+                    reached_at = 0.0
+                elif not reached_at:
+                    reached_at = now
+                elif now - reached_at > 1.4:
+                    render(screen, face).save(output / f"steer-{state.replace(' ', '-')}.png")
+                    if isinstance(action, str):
+                        (root / action).touch()
+                    else:
+                        os.write(master, action)
+                    step = next(steps, None)
+                    if step is None:
+                        break
+                    state, reached, action = step
+                    reached_at = 0.0
+                if proc.poll() is not None:
+                    raise RuntimeError(f"TUI exited unexpectedly ({proc.returncode}):\n{text}")
+            else:
+                raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
+            assert [request["users"] for request in requests] == [
+                [STEER_PROMPT], [STEER_PROMPT, STEER_NOW], [STEER_PROMPT, STEER_NOW, STEER_LATER],
+            ]
+            (output / "steer.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
+            video = encode_mp4(frames, output / "steer.mp4")
+            artifact, version = publish_html_player(
+                output, video, title="Symphony TUI: steer and queue",
+                subtitle="Real terminal interaction with a scripted provider: queue, steer, cancel, recover and edit.",
+                artifact_name="tui-e2e-steer",
+            )
+            print(json.dumps({"scenario": "steer", "video": str(video), "artifact": str(artifact),
+                              "version": version, "frames": len(captures), "requests": requests}, indent=2))
+        except Exception:
+            (output / "steer-failure.txt").write_text(f"state: {state}\n\n" + "\n".join(screen.display))
+            raise
+        finally:
+            _terminate_child(proc, master)
+            os.close(master)
+    return 0
+
+
 def _run_usage(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-usage-") as tmp:
         root = Path(tmp)
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "usage", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("usage", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -794,20 +913,13 @@ def _run_usage(args: argparse.Namespace, cols: int, rows: int, output: Path) -> 
     return 0
 
 
-
 def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="symphony-tui-e2e-wake-") as tmp:
         root = Path(tmp)
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "wake", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("wake", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -836,7 +948,7 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
                     captures.append(text)
                     last_frame = now
                 for marker in ("all done", "exited 0 · continuing automatically",
-                               "Background work finished · continuing", "build-ok"):
+                               "Background · finished · continuing", "build-ok"):
                     if marker in text:
                         seen.add(marker)
                 if state == "startup" and "Ask Symphony" in text and now - start > 1:
@@ -857,7 +969,7 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
             assert len(requests) == 3, requests
             assert requests[0]["inbox"] is None and requests[1]["inbox"] is None
             assert "build-ok" in requests[2]["inbox"] and "exit=0" in requests[2]["inbox"]
-            assert {"all done", "exited 0 · continuing automatically", "Background work finished · continuing"} <= seen
+            assert {"all done", "exited 0 · continuing automatically", "Background · finished · continuing"} <= seen
             (output / "wake.txt").write_text("\n\n--- frame ---\n\n".join(captures), encoding="utf-8")
             video = encode_mp4(frames, output / "wake.mp4")
             artifact, version = publish_html_player(
@@ -891,7 +1003,6 @@ def _run_wake(args: argparse.Namespace, cols: int, rows: int, output: Path) -> i
 
 
 def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> int:
-    """Real stdio and SSE MCP servers, an approval, the MCP widgets and the /mcp modal."""
     sys.path.insert(0, str(ROOT / "coding_agent" / "tests"))
     from mcp_servers import FIXTURE, serving
 
@@ -906,13 +1017,7 @@ def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> in
             "github": {"command": "github-mcp-server-not-installed", "args": ["stdio"]},
         }}}), encoding="utf-8")
         log = root / "requests.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "mcp", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("mcp", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -983,7 +1088,6 @@ def _run_mcp(args: argparse.Namespace, cols: int, rows: int, output: Path) -> in
             else:
                 raise TimeoutError(f"TUI scenario timed out in {state}:\n{text}")
             requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-            # The idle turn recap sends its own request, without tool results, after the turn.
             results = [request["tool_results"] for request in requests if request["tool_results"]][-1]
             assert results[0].startswith("calculator (stdio) — connected, 6 tools"), results
             assert results[1].startswith("calculator/add"), results
@@ -1023,13 +1127,7 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "events.jsonl"
-        master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--child", "dynamic-models", str(workspace), str(log)],
-            stdin=slave, stdout=slave, stderr=slave, cwd=workspace, env=_build_env(root), start_new_session=True,
-        )
-        os.close(slave)
+        proc, master = _spawn_child("dynamic-models", root, workspace, log, cols=cols, rows=rows)
         screen = pyte.Screen(cols, rows)
         stream = pyte.ByteStream(screen)
         face = font()
@@ -1067,7 +1165,6 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
                     if "gpt-6.2-astra" in text:
                         astra_menu_seen = True
                         if now - last_action > 1.2:
-                            # Clear the prompt line before typing an unambiguous filter.
                             os.write(master, b"\x15")
                             state, last_action = "type_astra_exact", now
                     elif now - last_nudge > 1.0:
@@ -1167,10 +1264,10 @@ def _run_dynamic_models(args: argparse.Namespace, cols: int, rows: int, output: 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "mcp", "recap", "usage"), default="subagent")
+    parser.add_argument("--scenario", choices=("subagent", "dynamic-models", "wake", "mcp", "recap", "usage", "steer"), default="subagent")
     parser.add_argument("--size", default="100x32")
     parser.add_argument("--timeout", type=float, default=35, help="Scenario deadline in seconds")
-    parser.add_argument("--output", type=Path, default=Path("artifacts/tui-e2e"))
+    parser.add_argument("--output", type=Path, default=Path(".symphony/artifacts/tui-e2e"))
     parser.add_argument("--child", nargs=3, metavar=("SCENARIO", "WORKSPACE", "LOG"))
     args = parser.parse_args()
     if args.child:
@@ -1183,6 +1280,8 @@ def main() -> int:
             child_mcp(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "recap":
             child_recap(Path(workspace_arg), Path(log_arg))
+        elif scenario_name == "steer":
+            child_steer(Path(workspace_arg), Path(log_arg))
         elif scenario_name == "usage":
             child_usage(Path(workspace_arg), Path(log_arg))
         else:
@@ -1206,6 +1305,8 @@ def main() -> int:
         return _run_mcp(args, cols, rows, output)
     if args.scenario == "recap":
         return _run_recap(args, cols, rows, output)
+    if args.scenario == "steer":
+        return _run_steer(args, cols, rows, output)
     if args.scenario == "usage":
         return _run_usage(args, cols, rows, output)
     return _run_subagent(args, cols, rows, output)

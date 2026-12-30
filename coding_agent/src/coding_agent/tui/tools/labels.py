@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.widgets.call import ToolCallWidget
 
 
-EXPLORE_TOOLS = frozenset({"read_file", "search", "web_search"})
+EXPLORE_TOOLS = frozenset({"read_file", "read_thread", "search", "web_search"})
 
 VISIBLE_ROWS = 10
 
@@ -28,6 +28,7 @@ TOOL_LABELS = {
     "generate_image": ("Image", "└"),
     "patch": ("Update", "±"),
     "read_file": ("Read", "└"),
+    "read_thread": ("Read Thread", "#"),
     "save_artifact": ("Save Artifact", "◆"),
     "mcp": ("MCP", "◇"),
 }
@@ -88,6 +89,7 @@ class Kind:
 
 _KINDS: dict[str, Kind] = {
     "read_file": Kind("Read", "Reading", "file", "files"),
+    "read_thread": Kind("Read", "Reading", "thread", "threads"),
     "search": Kind("Searched", "Searching", "pattern", "patterns"),
     "web_search": Kind("Searched", "Searching", "web query", "web queries"),
     "patch": Kind("Edited", "Editing", "file", "files"),
@@ -195,6 +197,8 @@ def tool_detail(
         return str(args.get("command") or raw_arguments)
     if tool_name in {"search", "web_search"}:
         return str(args.get("query") or args.get("pattern") or compact_json(args))
+    if tool_name == "read_thread":
+        return str(args.get("thread") or string_field(raw_arguments, "thread") or "")
     if tool_name == "patch":
         return patch_path(args, raw_arguments)
     if tool_name == "mcp":

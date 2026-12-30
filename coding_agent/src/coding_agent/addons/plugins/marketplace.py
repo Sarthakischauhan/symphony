@@ -28,7 +28,6 @@ MAX_MARKETPLACE_BYTES = 1_000_000
 
 
 class SourceSpec(BaseModel):
-    """The object form of a plugin source."""
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -64,7 +63,6 @@ class MarketplaceManifest(BaseModel):
 
 @dataclass(frozen=True)
 class PluginOrigin:
-    """Where one marketplace entry's plugin comes from, with an optional commit pin."""
 
     source: Source
     sha: str = ""
@@ -88,7 +86,6 @@ def read_marketplace(root: Path) -> MarketplaceManifest:
 
 
 def plugin_origin(entry: MarketplacePlugin, marketplace_root: Path) -> PluginOrigin:
-    """Turn an entry's ``source`` into a concrete source. Relative paths stay inside the marketplace."""
     spec = entry.source
     if isinstance(spec, str):
         return PluginOrigin(_inside(marketplace_root, spec))

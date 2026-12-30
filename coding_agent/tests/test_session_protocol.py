@@ -39,17 +39,6 @@ def test_state_is_saved_and_loaded_within_session_bundle(tmp_path, monkeypatch, 
     assert resumed.harness.reasoning_effort == "high"
 
 
-def test_session_command_delegates_to_report(tmp_path, monkeypatch):
-    from coding_agent.addons import sessions
-
-    report = AsyncMock(return_value="Session archive report")
-    monkeypatch.setattr(sessions, "session_report", report)
-    agent = make_agent(tmp_path)
-
-    assert asyncio.run(commands.execute(agent, "/session")) == "Session archive report"
-    report.assert_awaited_once_with(agent)
-
-
 def test_learning_command_uses_agent_store_including_mock(tmp_path, monkeypatch):
     from coding_agent.addons.learning import store
 

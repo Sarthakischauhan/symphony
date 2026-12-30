@@ -61,6 +61,7 @@ it("hides the gauge without a limit and shows reasoning only when reported", () 
 
 const session = (id: string, first: string): Session => ({
   session_id: id,
+  handle: `thread-${id}`,
   first_message: first,
   updated_at: "2026-10-17T10:00:00Z",
   message_count: 2,
@@ -89,7 +90,6 @@ it("searches titles first, then message content with a snippet", () => {
 });
 
 it("opens with Ctrl+K, filters by content, navigates with arrows and opens on Enter", async () => {
-  // jsdom has no layout, so scrolling the highlighted row is a no-op here.
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal(
     "fetch",

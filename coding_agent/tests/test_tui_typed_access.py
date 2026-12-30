@@ -19,7 +19,6 @@ import coding_agent.tui
 TUI_ROOT = Path(coding_agent.tui.__file__).parent
 PROBES = frozenset({"getattr", "hasattr"})
 
-# (path relative to coding_agent/tui, enclosing function or "<module>") -> reason.
 ALLOWED: dict[tuple[str, str], str] = {}
 
 
@@ -35,7 +34,6 @@ def _probe_name(call: ast.Call) -> str | None:
 def find_probes(
     source: str, relative: str, allowed: dict[tuple[str, str], str] = ALLOWED
 ) -> list[tuple[str, int, str]]:
-    """Return ``(path, line, function)`` for each getattr/hasattr call not in ``allowed``."""
     found: list[tuple[str, int, str]] = []
 
     def visit(node: ast.AST, scope: str) -> None:

@@ -49,7 +49,6 @@ def test_headless_module_does_not_load_textual_or_the_tui(module: str) -> None:
 
 @pytest.mark.parametrize("command", ["web", "stdio", "acp", "bench", "run", "doctor"])
 def test_symphony_subcommands_do_not_load_textual_or_the_tui(command: str) -> None:
-    # Parsing --help imports the subcommand's module and exits before any work.
     script = (
         "import sys\n"
         "from coding_agent.cli import main\n"
@@ -107,7 +106,6 @@ def test_importing_core_ai_loads_no_provider_or_http_client() -> None:
     assert done.stdout.strip() == ""
 
 
-# Loaded with the agent or on first use, never for the TUI's first paint.
 AFTER_FIRST_PAINT = ("pydantic", "core_harness", "markdown_it", "pygments", "httpx")
 
 

@@ -89,7 +89,6 @@
   width: 0.75rem;
   height: 0.75rem;
 }
-/* Status in plain text: no capsule, no dot. */
 .status-badge {
   flex: 0 0 auto;
   font-size: var(--text-label-13);
@@ -106,7 +105,6 @@
   color: var(--gray-900);
   white-space: nowrap;
 }
-/* The SDK's dark-mode filter misses catalog images with this class. */
 .chat-root[data-theme="dark"]
   img.chat-provider-logo:is(
     [src^="https://models.dev/logos/"],
@@ -123,8 +121,6 @@
   color: var(--gray-1000);
 }
 
-/* Context gauge: the ring is data. Neutral until 60%, amber then red, always
-   with the percentage beside it. */
 .context-meter {
   --level: var(--gray-1000);
   position: relative;
@@ -173,7 +169,6 @@
 .context-ring-fill {
   stroke: var(--level);
 }
-/* Menu material. */
 .context-popover {
   position: absolute;
   bottom: calc(100% + var(--space-2));
@@ -479,7 +474,6 @@
   color: var(--gray-1000);
 }
 
-/* Error banner: icon plus text, one hairline, no side rail. */
 .banner {
   display: flex;
   align-items: center;

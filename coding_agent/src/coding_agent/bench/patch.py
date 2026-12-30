@@ -25,7 +25,6 @@ def git_head(workspace: Path) -> str | None:
 
 
 def workspace_diff(workspace: Path, start_ref: str | None = None) -> str:
-    """Unified diff of tracked and untracked files versus ``start_ref`` (default HEAD)."""
     workspace = workspace.resolve()
     ref = start_ref or git_head(workspace)
     if ref is None:

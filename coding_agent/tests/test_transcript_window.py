@@ -29,7 +29,9 @@ ROWS = 300
 
 def _app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodingAgentApp:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    return CodingAgentApp(workspace=tmp_path)
+    app = CodingAgentApp(workspace=tmp_path)
+    monkeypatch.setattr(app, "_start_agent", lambda: None)
+    return app
 
 
 def _history(count: int) -> list[Widget]:
@@ -225,7 +227,8 @@ def test_resume_swaps_the_skeleton_for_every_row_in_order(monkeypatch: pytest.Mo
         async with app.run_test(size=SIZE) as pilot:
             await pilot.pause()
             await app.workers.wait_for_complete()
-            agent = SimpleNamespace(session_id="resumed", harness=SimpleNamespace(shutdown_children=no_subagents, inbox=FakeInbox()))
+            agent = SimpleNamespace(session_id="resumed", harness=SimpleNamespace(
+                child_tasks={}, shutdown_children=no_subagents, inbox=FakeInbox()))
             app._agent = agent  # type: ignore[assignment]
             monkeypatch.setattr(app, "restore_subagents", no_subagents)
             app.clear_transcript(TranscriptSkeleton())

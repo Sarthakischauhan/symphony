@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import pytest
+from coding_agent.tui.chrome import cache_hit_percent
 from coding_agent.tui.events import EventPresenter, UiRunState
 
 
@@ -132,7 +133,6 @@ def test_completed_metrics_use_run_usage_and_unique_call_counts() -> None:
     presenter.handle("run_started", {"ts": 100.0})
     for turn in range(44):
         presenter.handle("turn_started", {"turn": turn})
-    # Replayed starts and streaming fragments must not inflate the counters.
     presenter.handle("turn_started", {"turn": 43})
     for index in range(56):
         call = {"tool_call_id": str(index), "tool_name": "read_file"}
@@ -150,7 +150,6 @@ def test_completed_metrics_use_run_usage_and_unique_call_counts() -> None:
     assert view.finished_process[-1] == (
         "3m 12s (↑1.62M ↓7.03k) · 44 model calls · 56 tool calls"
     )
-    # Exact values remain available to context/status consumers.
     assert presenter.state.metrics.prompt_tokens == 1620916
     assert presenter.state.metrics.reasoning_tokens == 2137
     assert presenter.state.metrics.tokens_used == 42030
@@ -170,7 +169,6 @@ def test_completed_metrics_reset_and_use_monotonic_time_without_timestamps(monke
     presenter.handle("run_started", {})
     presenter.handle("turn_started", {"turn": 0})
     presenter.handle("model_retry_scheduled", {"attempt": 2, "retry_after": 1})
-    # Logical model calls count turns; retries do not count as extra turns.
     presenter.handle("run_completed", {
         "usage": {"prompt_tokens": 1, "completion_tokens": 53, "total_tokens": 54},
     })
@@ -209,7 +207,7 @@ def test_collected_events_are_ignored_by_the_presenter() -> None:
     assert view.assistant[-1] == ("final", False)
 
 
-def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
+def test_first_text_paints_immediately_and_later_deltas_coalesce() -> None:
     scheduled: list = []
     presenter, view, chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "openai:test"})
@@ -220,7 +218,8 @@ def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
     for index in range(20):
         presenter.handle("text_delta", {"delta": f"x{index}"})
 
-    assert view.assistant == []
+    assert view.assistant == [("x0", True)]
+    view.assistant.clear()
     assert len(scheduled) == 1
     assert len(chrome) == 1
     assert "phase=streaming" in chrome[0]
@@ -228,7 +227,7 @@ def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
     scheduled[0]()
     assert len(view.assistant) == 1
     text, is_new = view.assistant[0]
-    assert is_new
+    assert not is_new
     assert text.startswith("x0")
     assert text.endswith("x19")
     assert text.count("x") == 20
@@ -240,6 +239,17 @@ def test_text_deltas_coalesce_to_one_scheduled_paint() -> None:
     assert len(view.assistant) == 2
     assert view.assistant[-1][0].endswith("y")
     assert view.assistant[-1][1] is False
+
+
+def test_followup_starts_a_fresh_assistant_message() -> None:
+    presenter, view, _ = _presenter(schedule=[])
+    for answer in ("first", "second"):
+        presenter.handle("run_started")
+        presenter.handle("turn_started", {"turn": 0})
+        presenter.handle("text_delta", {"delta": answer})
+        assert view.assistant[-1] == (answer, True)
+        presenter.handle("run_completed")
+    assert view.finished_assistant == 2
 
 
 def test_reasoning_deltas_coalesce_to_one_scheduled_paint() -> None:
@@ -271,15 +281,11 @@ def test_reasoning_deltas_coalesce_to_one_scheduled_paint() -> None:
 
     presenter.handle("text_delta", {"delta": "Done."})
     assert view.finished_reasoning == 1
-    assert len(scheduled) == 2
+    assert view.assistant == [("Done.", True)]
+    assert len(scheduled) == 1
 
 
 def test_gemini_thought_parts_stay_visible_when_index_repeats() -> None:
-    """Gemini reports every thought part at summary index 0.
-
-    A later part must not replace an unpainted earlier one, or the transcript
-    shows only the last fragment and looks like the model never reasoned.
-    """
     scheduled: list = []
     presenter, view, _chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "gemini:gemini-3.8-flash"})
@@ -363,7 +369,6 @@ def test_tool_argument_snapshots_replace_deltas_without_notices(prefix) -> None:
     if prefix is not None:
         presenter.handle("tool_call_delta", {**call, "delta": prefix})
     raw = '{"command":"git diff --stat"}'
-    # OpenAI emits both function_call_arguments.done and output_item.done.
     for _ in range(2):
         presenter.handle("tool_call_arguments", {**call, "arguments": raw})
     assert view.notices == []
@@ -378,15 +383,13 @@ def test_tool_argument_snapshots_replace_deltas_without_notices(prefix) -> None:
 
 
 def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
-    # A scheduler is required to observe buffering: without one the presenter
-    # paints deltas immediately (the intended fallback for non-Textual hosts).
     scheduled: list = []
     presenter, view, _chrome = _presenter(schedule=scheduled)
     presenter.handle("run_started", {"model_id": "openai:test"})
     presenter.handle("turn_started", {"turn": 0})
     for chunk in ("Hello ", "world"):
         presenter.handle("text_delta", {"delta": chunk})
-    assert view.assistant == []
+    assert view.assistant == [("Hello ", True)]
     assert view.tools == []
     assert len(scheduled) == 1
 
@@ -394,13 +397,12 @@ def test_tool_start_flushes_buffered_assistant_before_add_tool() -> None:
         "tool_call_started",
         {"tool_call_id": "read-1", "tool_name": "read_file"},
     )
-    assert view.assistant == [("Hello world", True)]
+    assert view.assistant == [("Hello ", True), ("Hello world", False)]
     assert view.tools == []
     assert view.finished_reasoning == 0
 
-    # The deferred paint is now a no-op: the buffer was drained before add_tool.
     scheduled[0]()
-    assert view.assistant == [("Hello world", True)]
+    assert view.assistant == [("Hello ", True), ("Hello world", False)]
 
 
 def test_stream_deltas_paint_immediately_without_scheduler() -> None:
@@ -539,6 +541,33 @@ def test_context_only_schedules_footer_paint() -> None:
     assert presenter.state.metrics.tokens_used == 42
 
 
+def test_usage_events_repaint_footer_with_session_cache_rate() -> None:
+    scheduled: list = []
+    presenter, _view, chrome = _presenter(schedule=scheduled)
+    presenter.handle("run_started")
+    chrome.clear()
+    presenter.handle("usage", {"prompt_tokens": 10_000, "cache_read_tokens": 0, "cache_write_tokens": 8_000})
+    scheduled.pop()()
+    presenter.handle("usage", {"prompt_tokens": 10_500, "cache_read_tokens": 8_000, "cache_write_tokens": 2_000})
+    scheduled.pop()()
+    assert len(chrome) == 2
+    assert cache_hit_percent(presenter.state.metrics) == 76
+    presenter.handle("run_completed", {"usage": {"prompt_tokens": 20_500, "cache_read_tokens": 8_000}})
+    assert cache_hit_percent(presenter.state.metrics) == 76
+
+
+def test_cache_usage_identifies_model_when_not_yet_selected() -> None:
+    presenter, _view, _chrome = _presenter()
+    presenter.handle("run_started")
+    presenter.handle("usage", {"model_id": "anthropic:claude", "prompt_tokens": 100, "cache_read_tokens": 75})
+    assert presenter.state.model_id == "anthropic:claude"
+    assert cache_hit_percent(presenter.state.metrics) == 75
+    presenter.handle("usage", {"model_id": "openai:gpt", "prompt_tokens": 100, "cache_read_tokens": 0})
+    assert cache_hit_percent(presenter.state.metrics) == 75
+    presenter.state.set_model("openai:gpt")
+    assert cache_hit_percent(presenter.state.metrics) is None
+
+
 def test_usage_burst_coalesces_footer_repaints() -> None:
     scheduled: list = []
     presenter, _view, chrome = _presenter(schedule=scheduled)
@@ -567,12 +596,14 @@ def test_observations_share_one_tick_with_stream_paints(stream: str) -> None:
         presenter.handle("tool_execution_output", {"tool_call_id": "b", "delta": str(index)})
     assert presenter.state.metrics.completion_tokens == 3
     assert presenter.state.metrics.tokens_used == 3
-    assert view.assistant == view.reasoning == view.tool_output == view.thinking == []
+    assert view.assistant == ([("first ", True)] if stream == "text" else [])
+    assert view.reasoning == view.tool_output == view.thinking == []
     assert len(scheduled) == 1
 
     scheduled[0]()
     paints = view.assistant if stream == "text" else view.reasoning
-    assert paints == [("first second third", True)]
+    assert paints == ([("first ", True), ("first second third", False)] if stream == "text"
+                      else [("first second third", True)])
     assert view.tool_output == [("a", "first second third"), ("b", "123")]
     assert view.thinking == ["Thinking · 10 in / 3 out"]
 
@@ -653,10 +684,11 @@ def test_run_start_discards_pending_paints_and_invalidates_old_tick() -> None:
     presenter.handle("tool_execution_output", {"delta": "new output"})
     assert len(scheduled) == 2
     scheduled[0]()
-    assert view.assistant == view.tool_output == []
+    assert view.assistant == [("old", True), ("new", True)]
+    assert view.tool_output == []
     assert view.thinking == ["Thinking…"]
     scheduled[1]()
-    assert view.assistant == [("new", True)]
+    assert view.assistant == [("old", True), ("new", True)]
     assert view.tool_output == [("tool", "new output")]
     assert view.thinking == ["Thinking…", "Thinking · 1 in / 0 out"]
 
@@ -717,31 +749,6 @@ def test_auto_decision_is_one_typed_line(payload: dict[str, Any], text: str) -> 
     assert "{" not in view.notices[0]
 
 
-def test_performance_report_is_scoped_to_the_latest_run_and_session() -> None:
-    presenter, _, _ = _presenter()
-    presenter.handle("run_started", {"session_id": "first"})
-    presenter.handle("usage", {"cache_read_tokens": 200, "cache_write_tokens": 10})
-    presenter.handle("turn_completed", {"duration_ms": 80, "first_output_ms": 20})
-    presenter.handle("turn_completed", {"duration_ms": 120, "first_output_ms": 40})
-    presenter.handle("run_completed", {"duration_ms": 240})
-    report = presenter.performance.report("first")
-    assert "First model output · 2 samples · avg 30 ms · max 40 ms" in report
-    assert "Model turn · 2 samples · avg 100 ms · max 120 ms" in report
-    assert "200 read · 10 written" in report
-    assert "No latency samples" in presenter.performance.report("other")
-    presenter.handle("run_started", {"session_id": "first"})
-    assert "No latency samples" in presenter.performance.report("first")
-
-
-def test_performance_report_marks_missing_cache_usage() -> None:
-    presenter, _, _ = _presenter()
-    presenter.handle("run_started", {"session_id": "first"})
-    presenter.handle("usage", {"cache_read_tokens": 12, "cache_write_tokens": None})
-    presenter.handle("usage", {"cache_read_tokens": None, "cache_write_tokens": None})
-    presenter.handle("turn_completed", {"duration_ms": 10})
-    assert "12+ read · unknown written" in presenter.performance.report("first")
-
-
 def test_config_changed_shows_a_short_notice_not_the_raw_payload() -> None:
     presenter, view, _ = _presenter()
     presenter.handle("config_changed", {"approvals": {"mode": "always_allow"}, "run_id": "r", "seq": 22})
@@ -762,4 +769,22 @@ def test_turn_recap_only_for_latest_completed_run_and_never_twice() -> None:
     presenter.handle("run_summary", first)
     presenter.handle("run_completed", {"run_id": "two", "output_text": "Next answer"})
     presenter.handle("run_summary", first)
-    assert view.run_summaries == [("Turn recap", "Done.", "turn_recap")]
+    presenter.handle("run_summary", {**first, "run_id": "two", "summary": "Next done."})
+    assert view.run_summaries == [
+        ("Turn recap", "Done.", "turn_recap"), ("Turn recap", "Next done.", "turn_recap"),
+    ]
+
+
+def test_fallback_model_is_announced_without_a_retry_countdown() -> None:
+    presenter, view, _ = _presenter()
+    presenter.handle("run_started", {"ts": 100.0})
+    presenter.handle("turn_started", {"turn": 0})
+
+    presenter.handle("model_retry_scheduled", {
+        "reason": "fallback_model", "retry_after": 0.0, "attempt": 1,
+        "message": "The model is unavailable; continuing this run with b:two.",
+    })
+
+    assert presenter.state.detail == "using fallback model"
+    assert view.notices == ["The model is unavailable; continuing this run with b:two."]
+    assert view.working[-1] == "Continuing with the fallback model"

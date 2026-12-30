@@ -16,7 +16,6 @@ from coding_agent.extensions.roots import extension_roots
 
 @dataclass(frozen=True)
 class SkillSet:
-    """What one agent knows about skills: all of them, what the prompt lists, and what went wrong."""
 
     registry: SkillRegistry
     catalog: SkillCatalog
@@ -28,7 +27,6 @@ def skill_sources(
     config: SkillsConfig,
     plugin_sources: Iterable[SkillSource] = (),
 ) -> list[SkillSource]:
-    """Precedence order: project, user, ~/.agents, configured roots, plugins, bundled."""
     roots = extension_roots(workspace)
     sources = [SkillSource(root.scope, root.skills) for root in roots if root.scope != "bundled"]
     sources += [SkillSource("configured", root) for root in config.roots]

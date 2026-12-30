@@ -41,7 +41,6 @@ def _origin(state: PluginState, record_marketplace: str, name: str) -> PluginOri
 
 
 def _delete_cached(relative: str) -> None:
-    """Delete a cached version, then the plugin and marketplace folders if that left them empty."""
     path = plugins_dir() / relative
     shutil.rmtree(path, ignore_errors=True)
     for parent in (path.parent, path.parent.parent):
@@ -50,7 +49,6 @@ def _delete_cached(relative: str) -> None:
 
 
 def _install(state: PluginState, origin: PluginOrigin, *, marketplace: str, via: str) -> PluginRecord:
-    """Stage, validate, then move into the cache. Nothing is written if validation fails."""
     plugins_dir().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=plugins_dir(), prefix=".staging-") as scratch:
         staged = Path(scratch) / "plugin"
@@ -77,7 +75,6 @@ def _install(state: PluginState, origin: PluginOrigin, *, marketplace: str, via:
 
 
 def install_plugin(text: str, *, cwd: Path, subdir: str = "") -> PluginRecord:
-    """Install ``text``: a path, git URL[@ref], owner/repo, or plugin@marketplace."""
     source = parse_source(text, cwd=cwd, subdir=subdir)
     state = load_state()
     if source.kind == "marketplace":
@@ -90,7 +87,6 @@ def install_plugin(text: str, *, cwd: Path, subdir: str = "") -> PluginRecord:
 
 
 def update_plugins(name: str | None = None) -> list[UpdateResult]:
-    """Re-fetch installed plugins from where they came from. Enabled stays enabled."""
     state = load_state()
     installed = {key: record for key, record in sorted(state.plugins.items()) if record.installed}
     if name is not None:
@@ -123,7 +119,6 @@ def remove_plugin(reference: str, workspace: Path) -> ResolvedPlugin:
 
 
 def _record(state: PluginState, plugin: ResolvedPlugin) -> PluginRecord:
-    """The state entry for ``plugin``; a plugin found in place gets one the first time it is changed."""
     return state.plugins.get(plugin.key) or PluginRecord(name=plugin.name, path=str(plugin.root))
 
 

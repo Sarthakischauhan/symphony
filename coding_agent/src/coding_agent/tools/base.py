@@ -20,24 +20,16 @@ def _strip_path(value: str) -> str:
     return stripped
 
 
-# A path argument with surrounding whitespace removed. Use it on models that
-# keep str_strip_whitespace off so file content stays whitespace-exact.
 NonEmptyPath = Annotated[str, AfterValidator(_strip_path)]
 
 
 class WorkspaceTool(Tool, ABC):
-    """File/shell tool. Relative paths start at the working directory."""
 
     name: str
     description: str
     args_model: ClassVar[Type[BaseModel]]
 
     def __init__(self, workspace: str | Path, *, parallel: bool = False) -> None:
-        """``parallel`` marks a read-only tool the harness may batch with others.
-
-        The harness caps a batch at ``max_parallel_tool_calls``; tools that write
-        or run commands must leave this ``False`` so they stay serial.
-        """
         self.workspace = Path(workspace).expanduser().resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         super().__init__(
@@ -48,7 +40,6 @@ class WorkspaceTool(Tool, ABC):
         )
 
     def resolve_path(self, path: str) -> Path:
-        """Resolve ``path``. Absolute and ``~`` paths are used as-is; others join the working directory."""
         if not isinstance(path, str):
             raise TypeError(f"path must be a string, got {type(path).__name__}")
         stripped = path.strip()
@@ -60,7 +51,6 @@ class WorkspaceTool(Tool, ABC):
         return candidate.resolve()
 
     def parameters_schema(self) -> Dict[str, Any]:
-        """JSON Schema for tool arguments. ``activity.verb`` and ``reason`` are required."""
         schema = self.args_model.model_json_schema()
         schema.pop("title", None)
         schema.setdefault("type", "object")
@@ -100,20 +90,12 @@ class WorkspaceTool(Tool, ABC):
         return schema
 
     def validate_args(self, **kwargs: Any) -> BaseModel:
-        """Validate and coerce tool kwargs with the tool's pydantic args model."""
         try:
             return self.args_model.model_validate(kwargs)
         except ValidationError as exc:
             raise ValueError(f"invalid {self.name} arguments: {exc}") from exc
 
     def prepare_args(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        """Drop the activity label before validation.
-
-        A model call must carry activity.verb and activity.reason; the harness
-        checks that before it reaches here. A direct call may omit it. The tool
-        body never sees the label, and a flattened verb or reason at the top
-        level does not count as one.
-        """
         prepared = dict(args)
         for key in ("activity", "verb", "reason", "goal", "group"):
             prepared.pop(key, None)
@@ -121,7 +103,7 @@ class WorkspaceTool(Tool, ABC):
 
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> str | list[dict[str, Any]]:
-        """Execute the tool and return a string or multimodal content for the model."""
+        pass
 
     async def execute(self, *, sink: Any, args: Dict[str, Any]) -> Any:
         run_signature = inspect.signature(self.run)
@@ -129,7 +111,6 @@ class WorkspaceTool(Tool, ABC):
         validated = self.validate_args(**self.prepare_args(args))
         kwargs = {**validated.model_dump(), **({"sink": sink} if accepts_sink else {})}
         if self.parallel and not inspect.iscoroutinefunction(self.run):
-            # Parallel tools run off the event loop so a batch actually overlaps.
             result = await asyncio.to_thread(self.run, **kwargs)
         else:
             result = self.run(**kwargs)
@@ -138,11 +119,9 @@ class WorkspaceTool(Tool, ABC):
         return result
 
     def as_harness_tool(self) -> Tool:
-        """Return ``self`` — these tools already are harness tools."""
         return self
 
 
 class ToolArgsModel(BaseModel):
-    """Strict base for tool argument models."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

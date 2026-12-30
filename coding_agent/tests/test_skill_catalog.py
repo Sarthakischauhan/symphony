@@ -70,7 +70,6 @@ def test_frontmatter_invocation_manual_keeps_a_skill_out_of_the_catalog(tmp_path
     found = discover_skills(tmp_path, SkillsConfig(roots=[root]))
     states = {entry.skill.name: entry.state for entry in found.catalog.entries if entry.skill.origin == "configured"}
     assert states == {"quiet": "manual", "loud": "full"}
-    # An explicit setting beats the front matter.
     found = discover_skills(tmp_path, SkillsConfig(roots=[root], settings={"quiet": "on"}))
     assert "- quiet:" in found.catalog.text
 

@@ -81,9 +81,6 @@ class ReadFileTool(WorkspaceTool):
         config: ReadFileConfig = DEFAULT_READ_FILE_CONFIG,
     ) -> None:
         self.config = config
-        # The file line each numbered text read starts at (its ``offset``),
-        # keyed by tool_call_id. EventFields reads it for the protocol
-        # summary's ``start_line``, the way it reads ``PatchTool.start_lines``.
         self.start_lines: dict[str, int] = {}
         super().__init__(workspace, parallel=True)
 
@@ -139,8 +136,6 @@ class ReadFileTool(WorkspaceTool):
             if len(payload) > MAX_IMAGE_INPUT_BYTES:
                 return f"error: image input exceeds {MAX_IMAGE_INPUT_BYTES:,} bytes: {path}"
             size = len(payload)
-            # Treat Pillow's decompression-bomb warning as an error, without
-            # changing its process-wide pixel limit (tools may run in parallel).
             with warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)
                 with Image.open(BytesIO(payload)) as image:
@@ -148,7 +143,10 @@ class ReadFileTool(WorkspaceTool):
                     needs_resize = max(image.size) > 2048
                     needs_encoding = size > self.config.max_image_bytes or media_type in ("image/bmp", "image/tiff")
                     if needs_resize or needs_encoding:
-                        animated = getattr(image, "n_frames", 1) > 1
+                        try:
+                            animated = image.n_frames > 1
+                        except AttributeError:
+                            animated = False
                         image.seek(0)
                         frame = ImageOps.exif_transpose(image)
                         frame.thumbnail((2048, 2048), Image.Resampling.LANCZOS)

@@ -10,6 +10,8 @@ from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
 from core_ai.content import text_from_content
 from core_ai.types import Message, StreamEvent
 
+from core_harness import InteractionPort
+
 Turn = list[tuple[str, dict]]
 
 
@@ -24,8 +26,14 @@ def first_user_text(messages: list[Message]) -> str:
     )
 
 
+class NoQuestions(InteractionPort):
+    """Fails the call that asks, so a test notices a prompt nobody would see."""
+
+    async def request_user_input(self, **question: object) -> str:
+        raise AssertionError(f"unexpected prompt: {question.get('question')}")
+
+
 class ScriptedRegistry:
-    """Keyed by the conversation's first user prompt; each call for a key plays its next turn."""
 
     def __init__(self, scripts: dict[str, list[Turn]], *, delay: float = 0.0) -> None:
         self.scripts = scripts

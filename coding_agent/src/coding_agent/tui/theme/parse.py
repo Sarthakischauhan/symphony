@@ -101,6 +101,22 @@ ThemePickerScreen { align: center bottom; background: transparent; }
 #theme-sample { height: auto; padding: 0 $space-inset; background: $panel; }
 """
 
+EFFORT_PICKER_CSS = """
+EffortPickerScreen { align: center bottom; background: transparent; }
+#effort-pane {
+    width: 100%;
+    height: auto;
+    margin: 0 $space-page;
+    padding: 0 $space-inset-wide;
+    background: $panel;
+    border: round $panel-edge-focus;
+}
+#effort-title { height: 1; background: $panel; }
+#effort-slider { height: 3; margin: $space-block 0; background: $panel; }
+#effort-detail { height: auto; background: $panel; }
+#effort-hint { height: auto; margin-top: $space-block; color: $muted; background: $panel; }
+"""
+
 
 @dataclass(frozen=True)
 class SlotMapping:
@@ -165,7 +181,7 @@ class ThemeDocument:
 
     @property
     def app_css(self) -> str:
-        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS)
+        return glue_css(glue_css(glue_css(self.chrome_css, self.tools_css), self.composer_css), THEME_PICKER_CSS + EFFORT_PICKER_CSS)
 
 
 def parse_theme_color(value: str) -> str | None:
@@ -238,7 +254,6 @@ def load_theme(path: Path | None = None, *, palette: Mapping[str, str] | None = 
     modal_css = {name: _css_string(modal, name, source=source, label=f"css.modal.{name}") for name in MODAL_SECTIONS}
     chrome = textual_variable_block(colors, variables) + spacing_variable_block(spacing) + sections["chrome"]
     if ".turn-recap" not in sections["chrome"]:
-        # Pre-recap user themes still need a card, including themes without a spacing scale.
         block = spacing.get("block", 1)
         gutter = spacing.get("gutter", 3)
         inset = spacing.get("inset-wide", 2)

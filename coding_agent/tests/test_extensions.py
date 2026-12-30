@@ -1,4 +1,4 @@
-"""The /installed screen: skill state and cost, plugin state, skipped parts and notices."""
+"""The installed screen: skill state and cost, plugin state, skipped parts and notices."""
 
 import asyncio
 from pathlib import Path
@@ -16,7 +16,7 @@ from textual.widgets import Static
 
 
 class Host(PaletteVariables, App[None]):
-    """A bare app that supplies the palette variables modal CSS names."""
+    pass
 
 
 def _plugin(base: Path, name: str, **fields: object) -> ResolvedPlugin:

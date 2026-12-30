@@ -53,7 +53,7 @@ def test_child_screen_reuses_main_composer_and_replies_while_running(monkeypatch
             await pilot.press("enter")
             await pilot.pause()
             assert app.screen is screen
-            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).waking == 1
+            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).pending == 1
             assert prompt.text == ""
             assert [m.message_text for m in screen.query(UserMessage)][-1] == "Focus on the queue"
             registry.release.set()
@@ -86,7 +86,7 @@ def test_finished_child_hides_composer_and_f_forks_into_new_session(monkeypatch,
             await pilot.pause()
             assert agent.harness.child_tasks[child_id].task is task
             assert registry.child_calls == calls
-            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).waking == 0
+            assert (await agent.harness.child_tasks[child_id].child.inbox.stats()).pending == 0
 
             await pilot.press("f")
             await _wait_for(pilot, lambda: app.session_id != parent_session)
@@ -141,6 +141,7 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
             agent = gated_agent(tmp_path, registry, sink=app.sink)
             app._agent = agent
             app.session_id = agent.session_id
+            agent.harness.inbox.serve(app)
             await agent.run("Parent task")
             store = agent.session_store
             parent_session = agent.session_id
@@ -169,13 +170,13 @@ def test_slash_fork_is_refused_while_a_turn_runs_and_holds_busy_while_forking(mo
             assert busy_during_fork == [True]
             assert app.session_id != parent_session and not app._busy
             assert any(f"Forked · {app.session_id[:8]}" in text for text in _notices(app))
-            assert [turn.text for turn in app._queued_turns] == ["Follow up"]
+            assert [item.text for item in app._pending_inputs] == ["Follow up"]
             assert app.query_one("#queued-prompt-row").display
             assert any(QUEUED_AFTER_FORK_NOTICE in text for text in _notices(app))
             assert all(message.message_text != "Follow up" for message in app.query(UserMessage))
             await pilot.pause()
             await pilot.click("#queued-send-now")
-            await _wait_for(pilot, lambda: not app._busy and not app._queued_turns)
+            await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
             assert "Follow up" in [message.message_text for message in app.query(UserMessage)]
             sent = await store.load_transcript(session_id=app.session_id)
             assert [m.content for m in sent if m.role == "user"][-1] == "Follow up"

@@ -21,14 +21,12 @@ MAX_SKILL_WALK_DEPTH = 4
 
 
 class SkillRegistry:
-    """The skills found across all sources; the earliest source keeps a contested name."""
 
     def __init__(self, skills: Iterable[Skill] = ()) -> None:
         self._skills = {skill.name: skill for skill in skills}
 
     @property
     def skills(self) -> tuple[Skill, ...]:
-        """Sorted by name, so every consumer sees one stable order."""
         return tuple(sorted(self._skills.values(), key=lambda skill: skill.name))
 
     def get(self, name: str) -> Skill | None:
@@ -41,7 +39,6 @@ class SkillRegistry:
         *,
         max_skills: int = 100,
     ) -> tuple["SkillRegistry", tuple[Diagnostic, ...]]:
-        """Load every SKILL.md under ``sources``; a broken skill becomes a diagnostic, never a crash."""
         found: dict[str, Skill] = {}
         diagnostics: list[Diagnostic] = []
         for source in sources:
@@ -71,12 +68,6 @@ class SkillRegistry:
 
 
 def skill_directories(root: Path, *, max_depth: int = MAX_SKILL_WALK_DEPTH) -> list[Path]:
-    """Directories under ``root`` that contain ``SKILL.md``.
-
-    A root that is itself a skill is returned alone. Otherwise walk downward,
-    bounded by ``max_depth``, so ``~/.symphony/skills/<name>`` and a nested
-    collection such as ``skills/team/<name>`` both load. Symlinks are skipped.
-    """
     if (root / "SKILL.md").is_file():
         return [root]
     found: list[Path] = []

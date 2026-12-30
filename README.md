@@ -17,7 +17,9 @@
 <p align="center">
   <a href="docs/user-guide.md#install-symphony">Install</a> ·
   <a href="docs/user-guide.md#your-first-coding-task">Quickstart</a> ·
-  <a href="docs/README.md">Docs</a> ·
+  <a href="https://symphony.sarchauhan.dev/docs/">Docs</a> ·
+  <a href="#build-your-own-agent">Python harness</a> ·
+  <a href="coding_agent/README.md#connect-an-acp-editor">ACP editors</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -25,7 +27,7 @@
 
 **Symphony Code** is a coding agent that runs in your terminal. Describe a
 change and it reads the project, edits files, and runs your tests. It asks
-before running shell commands or overwriting files.
+before overwriting files or running shell commands that can change things.
 
 Use any model you have: an API key, a ChatGPT, Claude, or Grok subscription, or a
 model running locally.
@@ -34,6 +36,14 @@ model running locally.
 curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/install.sh | sh
 ```
 
+## What can I build with Symphony Harness?
+
+Install `pip install symphony-harness` for the Python runtime alone.
+[Start with a single tool](core_harness/README.md#minimal-example), then see how
+[Garmrr](https://github.com/Sarthakischauhan/garmrr) investigates GitHub pull requests
+or how [Osmo](https://github.com/Sarthakischauhan/osmo) keeps a voice conversation
+going while an agent works in the background.
+
 ## Why Symphony
 
 - **Any model.** Anthropic, OpenAI, Gemini, Grok, OpenRouter, Vercel AI Gateway,
@@ -41,8 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/Sarthakischauhan/symphony/main/inst
   mid-session with `/model`.
 - **Use your subscription.** Sign in with ChatGPT, Claude, or Grok through
   `/login` instead of paying per token.
-- **You stay in control.** Approval prompts before shell commands, file
-  overwrites, web searches, and MCP tool calls. Inspect the workspace diff any time with `/diff`.
+- **You stay in control.** Approval prompts before shell commands that can
+  change things, file overwrites, web searches, and MCP tool calls. Inspect the workspace diff any time with `/diff`.
 - **Sessions that last.** Every conversation is saved. Resume one with
   `--resume`, or let an interrupted run pick up from its checkpoint.
 - **It learns how you work.** Corrections and preferences are kept as memory you
@@ -117,7 +127,7 @@ have nothing to do with code. Each layer is published on its own:
 | [`symphony-core`](docs/developer-guide.md#symphony-core) | `core_ai` | Provider adapters and one model-neutral streaming API |
 | [`symphony-harness`](docs/developer-guide.md#symphony-harness) | `core_harness` | The agent runtime: tool calling, subagents, context compaction, session persistence, run limits, add-on hooks, typed events |
 | [`symphony-code`](docs/developer-guide.md#symphony-code) | `coding_agent` | The coding agent, its workspace tools, sessions, and terminal UI |
-| [`core-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE *(source only)* |
+| [`symphony-server`](docs/developer-guide.md#core-server) | `core_server` | Harness runs and events over HTTP/SSE |
 
 A tool-using agent in a few lines:
 
@@ -168,7 +178,7 @@ When you're developing, use `uv run` from the checkout instead of
 `uv tool install -e .`, because an editable tool install makes your global
 `symphony` point at whatever branch you have checked out. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org/). Read
-[AGENTS.md](AGENTS.md) for the full workflow and [plan.md](plan.md) for the roadmap.
+[AGENTS.md](AGENTS.md) for the full workflow.
 
 ## License
 

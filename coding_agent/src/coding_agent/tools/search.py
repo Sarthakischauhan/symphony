@@ -28,12 +28,11 @@ DEFAULT_SEARCH_CONFIG = SearchConfig()
 
 
 def find_rg() -> Optional[str]:
-    """Path to ripgrep, or ``None`` so search falls back to the Python walker."""
     return shutil.which("rg")
 
 
 class RgUnavailable(Exception):
-    """ripgrep could not run this query; use the Python walker instead."""
+    pass
 
 
 class SearchArgs(ToolArgsModel):
@@ -71,10 +70,6 @@ class SearchArgs(ToolArgsModel):
 
 
 class SearchHit(TypedDict):
-    """One search result: a file path, plus its line and text in content mode.
-
-    Files mode has no line (``None``) and an empty ``text``.
-    """
 
     path: str
     line: int | None
@@ -82,7 +77,6 @@ class SearchHit(TypedDict):
 
 
 def hit_text(hit: SearchHit) -> str:
-    """The result line the model reads: ``path`` or ``path:line:text``."""
     if hit["line"] is None:
         return hit["path"]
     return f"{hit['path']}:{hit['line']}:{hit['text']}"
@@ -117,9 +111,6 @@ class SearchTool(WorkspaceTool):
         config: SearchConfig = DEFAULT_SEARCH_CONFIG,
     ) -> None:
         self.config = config
-        # Each finished search's results, keyed by tool_call_id. EventFields
-        # reads them for the protocol's ``search_results`` and
-        # ``summary.matches``, the way it reads ``BashTool.exit_codes``.
         self.hits: dict[str, list[SearchHit]] = {}
         super().__init__(workspace, parallel=True)
         properties = self.parameters["properties"]
@@ -198,12 +189,6 @@ class SearchTool(WorkspaceTool):
         limit: int,
         line_cap: int,
     ) -> list[SearchHit]:
-        """Search ``root`` (a directory) with ripgrep. Output matches the Python walker.
-
-        ripgrep already skips hidden files, binary files, and gitignored paths;
-        ``--no-require-git`` applies .gitignore outside a git checkout too, and
-        the default skip directories are excluded explicitly.
-        """
         command = [rg, "--color=never", "--sort=path", "--no-require-git", "--no-messages"]
         for name in sorted(DEFAULT_SKIP_DIRS):
             command += ["--glob", f"!{name}/"]
@@ -258,8 +243,6 @@ class SearchTool(WorkspaceTool):
                 process.kill()
             process.stdout.close()
             code = process.wait()
-        # 0 = matches, 1 = no matches. Anything else (e.g. a regex ripgrep
-        # does not support) falls back to Python's re semantics.
         if not capped and code not in (0, 1):
             raise RgUnavailable(f"rg exited with {code}")
         return results
@@ -302,7 +285,6 @@ class SearchTool(WorkspaceTool):
         if root.is_file():
             yield from self._yield_file(root, glob_pattern, base)
             return
-        # Depth-first in path order, the same order as ``rg --sort=path``.
         try:
             children = sorted(root.iterdir(), key=lambda path: path.name)
         except OSError:
@@ -354,8 +336,6 @@ class SearchTool(WorkspaceTool):
             if b"\x00" in sample:
                 return
             with path.open("r", encoding="utf-8") as handle:
-                # Preserve the existing all-or-nothing treatment of invalid UTF-8
-                # without holding the whole decoded file and its lines in memory.
                 while handle.read(64 * 1024):
                     pass
                 handle.seek(0)

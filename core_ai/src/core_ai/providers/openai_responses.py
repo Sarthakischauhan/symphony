@@ -74,7 +74,7 @@ def responses_payload(
     if max_output_tokens is not None and not codex:
         payload["max_output_tokens"] = max_output_tokens
     if tools:
-        payload["tools"] = [{"type": "function", **tool} for tool in tools]
+        payload["tools"] = [{"type": "function", "strict": False, **tool} for tool in tools]
     if cache_key is not None:
         payload["prompt_cache_key"] = cache_key
     return payload, input_items

@@ -387,3 +387,47 @@ def test_anthropic_does_not_generate_images() -> None:
         assert "does not support image generation" in str(exc)
     else:
         raise AssertionError("expected NotImplementedError")
+
+
+def _sent_payload(model_name: str, **options: object) -> dict[str, object]:
+    sent: list[dict[str, object]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, text=_sse('{"type":"message_stop"}'))
+
+    async def drain() -> None:
+        provider = AnthropicProvider(api_key="test", transport=httpx.MockTransport(handler))
+        async for _event in provider.stream(model_name, [Message(role="user", content="Hi")], **options):
+            pass
+
+    asyncio.run(drain())
+    return sent[0]
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_anthropic_sends_the_requested_effort_with_room_to_think(effort: str) -> None:
+    payload = _sent_payload("claude-sonnet-5-5", reasoning_effort=effort)
+    assert payload["output_config"] == {"effort": effort}
+    assert payload["max_tokens"] == 64_000
+
+
+def test_anthropic_keeps_an_explicit_output_limit_with_effort() -> None:
+    payload = _sent_payload("claude-sonnet-5-5", reasoning_effort="low", max_output_tokens=1024)
+    assert payload["output_config"] == {"effort": "low"}
+    assert payload["max_tokens"] == 1024
+
+
+@pytest.mark.parametrize(
+    ("model_name", "effort"),
+    [
+        pytest.param("claude-sonnet-5-5", None, id="not-requested"),
+        pytest.param("claude-sonnet-5-5", "none", id="level-without-a-provider-value"),
+        pytest.param("claude-sonnet-4-6", "xhigh", id="level-missing-on-this-model"),
+        pytest.param("claude-not-in-catalog", "high", id="unknown-model"),
+    ],
+)
+def test_anthropic_omits_effort_the_model_does_not_accept(model_name: str, effort: str | None) -> None:
+    payload = _sent_payload(model_name, reasoning_effort=effort)
+    assert "output_config" not in payload
+    assert payload["max_tokens"] == 8192

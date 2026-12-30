@@ -43,7 +43,6 @@ class Personality:
 
 
 def discover_personalities_path(start: Path | None = None) -> Path | None:
-    """Nearest ``personalities.json`` above ``start``, else the packaged catalog."""
     try:
         current = (Path.cwd() if start is None else start).resolve()
     except OSError:
@@ -63,7 +62,6 @@ def discover_personalities_path(start: Path | None = None) -> Path | None:
 
 
 def load_personalities(path: Path | None = None) -> tuple[Personality, ...]:
-    """Read the catalog. Missing or invalid files yield an empty catalog."""
     source = path if path is not None else discover_personalities_path()
     if source is None or not source.is_file():
         logger.debug("personality catalog empty source=%s", source)
@@ -103,7 +101,6 @@ def get(
     personality_id: str | None,
     personalities: Iterable[Personality] | None = None,
 ) -> Personality | None:
-    """Look up a catalog row. Blank or unknown ids return ``None`` (stock)."""
     if not personality_id or not str(personality_id).strip():
         return None
     catalog = (
@@ -121,12 +118,6 @@ def compose_system_prompt(
     personality_id: str | None = None,
     **segments: str,
 ) -> str:
-    """Compose ``base`` plus named segments.
-
-    Personality is the one swappable catalog segment: looked up by id, replaced
-    in place, and always last. Other ``**segments`` (skills, jev, …) are
-    appended when non-empty, then the personality heading follows.
-    """
     found = get(personality_id)
     addon = found.system_addon if found is not None else None
     prompt = _PERSONALITY_BLOCK.sub("", base).rstrip()
@@ -147,11 +138,6 @@ PROJECT_ROOT_MARKERS = ("pyproject.toml", ".git", CATALOG_FILE)
 
 
 def project_root(start: Path | None = None) -> Path | None:
-    """Return the nearest project directory above ``start``, or ``None``.
-
-    ``start`` defaults to the current working directory. A file path uses its
-    parent. The walk stops at the filesystem root and will not loop.
-    """
     try:
         current = (Path.cwd() if start is None else start).resolve()
     except OSError:

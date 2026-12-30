@@ -15,7 +15,9 @@ from core_harness import (
     CoreHarness,
     EventSink,
     HarnessConfig,
+    InferenceCompactor,
     KeepSystemRecentCompactor,
+    MemoryPersistence,
     NullPersistence,
     PersistenceAddon,
     SubagentAddon,
@@ -85,15 +87,16 @@ def ping() -> str:
     return "pong"
 
 
-def test_bare_harness_does_not_auto_build_compactor() -> None:
+def test_bare_harness_mounts_the_builtin_compactor() -> None:
     harness = CoreHarness(
         registry=ScriptedRegistry([_text_turn()]),  # type: ignore[arg-type]
         model_id="fake:test",
         system_prompt="system",
         config=HarnessConfig(context_compact_ratio=0.8, context_target_tokens=50),
     )
-    assert harness.state.compactor is None
-    assert isinstance(harness.persistence, NullPersistence)
+    assert isinstance(harness.state.compactor, InferenceCompactor)
+    assert harness.addons == []
+    assert isinstance(harness.persistence, MemoryPersistence)
     result = asyncio.run(harness.run("hi"))
     assert result.output_text == "ok"
     assert "compaction_started" not in [event.event_type for event in harness.sink.events]
@@ -239,7 +242,7 @@ def test_children_do_not_inherit_persistence_by_default() -> None:
         CoreHarness.__init__ = orig_init  # type: ignore[method-assign]
     assert result.output_text == "child"
     assert isinstance(harness.persistence, MemoryStore)
-    assert stores and all(isinstance(item, NullPersistence) for item in stores)
+    assert stores and all(isinstance(item, MemoryPersistence) for item in stores)
     assert all(item is not store for item in stores)
 
 
@@ -276,7 +279,6 @@ def test_custom_addon_does_not_inherit_without_fork() -> None:
 
 
 def test_parallel_children_get_distinct_compaction_addon_instances() -> None:
-    """Two concurrent spawns must not share one CompactionAddon object."""
     parent_compaction = CompactionAddon()
     child_compactions: list[CompactionAddon] = []
     orig_init = CoreHarness.__init__

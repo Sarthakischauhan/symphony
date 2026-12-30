@@ -45,7 +45,6 @@ def _agent(workspace: Path, registry: ScriptedRegistry | None = None) -> CodingA
 
 
 def _read_turn(agent: CodingAgent, registry: ScriptedRegistry, skill: str) -> str:
-    """Run a scripted turn in which the model reads ``skill``'s SKILL.md with read_file; return what it got back."""
     path = next(item.path for item in agent.skill_registry.skills if item.name == skill)
     registry.scripts["use it"] = [[("read_file", {"path": str(path)})]]
     asyncio.run(agent.run("use it"))
@@ -106,10 +105,11 @@ def test_the_claude_plugin_works_the_same_and_installed_lists_what_was_skipped(
     agent = _agent(workspace, registry)
     assert {"pstack:bro", "pstack:interrogate", "pstack:principle-fix-root-causes"} <= {s.name for s in agent.skill_registry.skills}
     assert "name: bro" in _read_turn(agent, registry, "pstack:bro")
-    report = asyncio.run(stdio_commands.execute(agent, "/installed"))
+    report = asyncio.run(stdio_commands.execute(agent, "/plugins"))
     assert "skipped agents: plugin-defined agents are not supported" in report
     assert "skipped hooks: hooks are not supported" in report
-    assert "pstack:bro" in report and "plugin:pstack" in report
+    listed = asyncio.run(stdio_commands.execute(agent, "/skills"))
+    assert "pstack:bro" in listed and "plugin:pstack" in listed
 
 
 def test_what_pstack_adds_beyond_skills_never_runs_or_loads(repos: dict[str, Path], workspace: Path, tmp_path: Path) -> None:

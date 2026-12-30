@@ -12,7 +12,7 @@ import time
 
 from _common import CONN, install_connection_counters, pct
 
-FALLBACK_PRICES = {"gpt-4o-mini": (0.15, 0.60, 0.075)}  # $/1M in, out, cached-in
+FALLBACK_PRICES = {"gpt-4o-mini": (0.15, 0.60, 0.075)}
 ANSWER_PROMPT = "In about 60 words, explain why HTTP keep-alive matters for streaming LLM clients."
 TOOL_SYSTEM = "You are a coding agent. Always use the tools to inspect files; never guess file contents. Be brief."
 TOOL_PROMPT = "What is the project name in /repo/README.md? Read the file first."
@@ -84,11 +84,10 @@ def model_facts(model):
              "catalog_reasoning": info.reasoning if info else None,
              "symphony_routes_to": "chat_completions" if OpenAIProvider._uses_chat_completions(model) else "responses",
              "symphony_is_reasoning_model": OpenAIProvider._is_reasoning_model(model),
-             "symphony_sends_reasoning_param": OpenAIProvider._is_reasoning_model(model)}  # gate in _stream_responses
+             "symphony_sends_reasoning_param": OpenAIProvider._is_reasoning_model(model)}
     return facts
 
 
-# ---------------- clients ----------------
 class Result(dict):
     pass
 
@@ -197,7 +196,6 @@ class OpenAISDKClient:
             {"type": "function_call_output", "call_id": call_id, "output": TOOL_RESULT}], TOOLS, effort)
 
 
-# ---------------- runner ----------------
 async def _timed(budget, kind, coro_fn):
     budget.check(EST_IN[kind])
     c0 = CONN["n"]
@@ -207,7 +205,7 @@ async def _timed(budget, kind, coro_fn):
         err = None
     except BudgetExceeded:
         raise
-    except Exception as exc:  # recorded, not fatal
+    except Exception as exc:
         r, err = Result(usage=None), f"{type(exc).__name__}: {str(exc)[:300]}"
     e = time.perf_counter()
     row = {"kind": kind, "total_ms": (e - s) * 1e3, "new_conns": CONN["n"] - c0, "error": err}
@@ -218,7 +216,6 @@ async def _timed(budget, kind, coro_fn):
                    first_arg_ms=(r["first_arg"] - s) * 1e3 if r["first_arg"] else None,
                    args_done_ms=(r["args_done"] - s) * 1e3 if r["args_done"] else None,
                    tool_called=r["call"][1] if r["call"] else None,
-                   # Symphony yields no usage/stop signal on response.incomplete (openai.py:303), so missing usage == incomplete
                    incomplete=r.get("incomplete", not r["usage"]),
                    text_chars=len(r["text"]))
         visible = (u.get("out") or 0) - (u.get("reasoning") or 0)
@@ -251,7 +248,7 @@ async def run_model(key, model, efforts, rounds, budget, seed=1):
                             rows.append({**base, **row})
                             pos += 1
                             continue
-                        budget.check(EST_IN["tool"], EST_IN["final"])  # whole loop must fit
+                        budget.check(EST_IN["tool"], EST_IN["final"])
                         s = time.perf_counter()
                         row1, r1 = await _timed(budget, "tool", lambda: c.tool_step(eff))
                         rows.append({**base, **row1})
@@ -315,7 +312,7 @@ def run(models, budget_usd, rounds, efforts, price_override=None):
         price = prices_for(model, price_override)
         if budget is None:
             budget = Budget(budget_usd, price)
-        else:  # one global budget across models; switch the price table
+        else:
             budget.pin, budget.pout, budget.pcache = price
         print(f"live: {model} prices $/1M in={price[0]} out={price[1]} cached={price[2]}", flush=True)
         res = asyncio.run(run_model(key, model, efforts, rounds, budget))

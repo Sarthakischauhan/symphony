@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import traceback
@@ -26,14 +27,15 @@ from coding_agent.tui.composer import (
     PromptInput,
     QuestionSurface,
     QueuedPrompt,
-    QueuedTurn,
     SlashMenu,
 )
 from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
+from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
+from coding_agent.tui.screens.threads import ThreadOption
 from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
 from coding_agent.tui.theme import (
@@ -61,7 +63,7 @@ if TYPE_CHECKING:
     from coding_agent.tui.subagents import SubagentRecord
     from coding_agent.tui.theme import ThemeDocument, ThemePalette
     from coding_agent.tui.widgets.call import ToolCallSummary, ToolCallWidget
-    from core_harness import Op
+    from core_harness import InboxItem, Op
 
 
 def _paste_might_be_images(text: str) -> bool:
@@ -153,11 +155,13 @@ class CodingAgentApp(
 ):
 
     CSS = APP_CSS
+    HORIZONTAL_BREAKPOINTS = BREAKPOINTS
     ALLOW_SELECT = True
 
     BINDINGS = [
         Binding("ctrl+g", "subagents", "Subagents", show=False),
         Binding("ctrl+b", "dashboard", "Agents", show=False),
+        Binding("ctrl+t", "effort", "Effort", show=False),
         Binding("ctrl+d", "quit", "Quit", show=False),
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+l", "clear_transcript", "Clear", show=False),
@@ -193,23 +197,19 @@ class CodingAgentApp(
             overrides["unattended"] = True
         self._config_overrides = overrides or None
         self._agent: Optional[CodingAgent] = None
+        self._startup: asyncio.Task[CodingAgent] | None = None
+        self._startup_submission: tuple[PromptInput.Submitted, str, tuple] | None = None
         self._session_lease: SessionLease | None = None
         self._busy = False
         self._forking = False
         self.welcome_summary: WelcomeSummary | None = None
         self._escape_confirm_until = 0.0
         self._reload_queued = False
-        self._queued_turns: list[QueuedTurn] = []
+        self._pending_inputs: list[InboxItem] = []
+        self._inputs_read = 0
+        self._opening = False
+        self._editing_input = False
         self._init_runtime_state()
-
-    def queue_turn(self, turn: QueuedTurn) -> None:
-        self._queued_turns.append(turn)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-
-    def pop_queued_turn(self) -> QueuedTurn:
-        turn = self._queued_turns.pop(0)
-        self.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue(self._queued_turns)
-        return turn
 
     def _init_runtime_state(self) -> None:
         self._ui_state = UiRunState()
@@ -225,19 +225,21 @@ class CodingAgentApp(
         self._subagents: dict[str, SubagentRecord] = {}
         self._session_artifacts: dict[Path, tuple[str, str, Path]] = {}
         self._file_index = WorkspaceFileIndex(self.workspace)
+        self._thread_options: tuple[ThreadOption, ...] | None = None
         self._pending_question_id: str | None = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
         self._continuation_pending = False
-        self._model_options = model_options()
+        self._model_options = ()
         self._stream_flush_timer: Optional[Timer] = None
         self._stream_flush_callback: Optional[Callable[[], None]] = None
         self._run_generation = 0
-        self._topbar_model: Optional[str] = None
+        self._topbar_shown: tuple[str, str] | None = None
         self._theme_signature = theme_signature()
         self._theme_timer = None
         self._palette: ThemePalette | None = None
         self._applied_css = APP_CSS
+        self.stylesheet.add_source(NARROW_CSS, read_from=(__file__, "narrow"))
 
     @cached_property
     def config(self) -> CodingAgentConfig:
@@ -318,9 +320,24 @@ class CodingAgentApp(
         self.call_after_refresh(self._start_agent)
 
     def _start_agent(self) -> None:
-        topbar = self.query_one("#topbar", TopBar)
-        from coding_agent.addons.persistence.jsonl import JsonlPersistence
+        self._startup = asyncio.create_task(asyncio.to_thread(self._build_agent))
+        self.run_worker(self._finish_startup(self._startup), group="startup")
+
+    def _build_agent(self) -> CodingAgent:
         from coding_agent.agent import build_agent
+
+        return build_agent(
+            workspace=self.workspace,
+            sink=self.sink,
+            model_id=self.model_id,
+            session_id=self.session_id,
+            enable_learning=self.enable_learning,
+            config=self.config,
+            client="tui",
+            profile_name=self.profile_name,
+        )
+
+    async def _finish_startup(self, startup: asyncio.Task[CodingAgent]) -> None:
         from coding_agent.tui.events import EventPresenter
 
         self._presenter = EventPresenter(
@@ -331,23 +348,17 @@ class CodingAgentApp(
             schedule_flush=self._schedule_stream_flush,
             saved_costs=self.saved_costs,
         )
-        config = self.config
         try:
-            self._agent = build_agent(
-                workspace=self.workspace,
-                sink=self.sink,
-                model_id=self.model_id,
-                session_id=self.session_id,
-                enable_learning=self.enable_learning,
-                config=config,
-                client="tui",
-                profile_name=self.profile_name,
-            )
-            from coding_agent.protocols.commands import load_state
+            self._agent = await asyncio.shield(startup)
+            self._startup = None
+            from coding_agent.addons.persistence.jsonl import JsonlPersistence
+            from coding_agent.tui.commands import restore_effort
 
-            load_state(self._agent)
+            restore_effort(self._agent, self.config.last_effort)
             self.sink.fields.bind(self._agent)
         except Exception as exc:
+            self._startup = None
+            self._startup_submission = None
             self._agent = None
             self._set_status("")
             if "explicitly start a fresh session" in str(exc):
@@ -356,10 +367,9 @@ class CodingAgentApp(
                 self.add_notice(f"Offline · {exc}. {OFFLINE_HINT}", "error")
             else:
                 self.add_notice(OFFLINE_HINT, "error")
-            self.query_one("#prompt", PromptInput).focus()
             return
 
-        self._ui_state.model_id = self._agent.harness.model_id
+        self._ui_state.set_model(self._agent.harness.model_id)
         self._model_options = model_options(self._agent.registry.namespaces())
         self.run_worker(self._refresh_model_catalog(), exclusive=True, group="model-catalog")
         self._ui_state.metrics.context_limit = self._agent.harness.state.context_limit(
@@ -376,8 +386,9 @@ class CodingAgentApp(
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
         self._agent.harness.inbox.serve(self)
+        self.schedule_inputs_refresh()
         self._agent.start_mcp()
-        topbar.set_context(self.workspace, self._ui_state.model_id)
+        self._agent.subscriptions.start()
         self._presenter.refresh_chrome()
         agent = self._agent
         self.welcome_summary = WelcomeSummary(
@@ -391,7 +402,9 @@ class CodingAgentApp(
         self._theme_timer = self.set_interval(0.5, self._reload_theme_if_changed)
         if self.session_id and self._resumed:
             self.load_session_history()
-        self.query_one("#prompt", PromptInput).focus()
+        self.show_active_thread_mention()
+        if self._startup_submission is not None:
+            self.call_later(self._submit_startup_draft)
 
     def mcp_status_changed(self, servers: list[dict[str, Any]]) -> None:
         if self._mcp_tracker is None:
@@ -446,6 +459,11 @@ class CodingAgentApp(
             return
         show_model_picker(self)
 
+    def action_effort(self) -> None:
+        from coding_agent.tui.commands import open_effort_picker
+
+        open_effort_picker(self)
+
     def submit_op(self, op: Op) -> bool:
         if self._agent is not None:
             return bool(self._agent.harness.submit(op))
@@ -497,7 +515,7 @@ class CodingAgentApp(
                 self.add_update(*banner)
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
-        prompt.disabled = False
+        prompt.disabled = self._editing_input
         self._update_composer_hint()
         prompt.focus()
 
@@ -540,6 +558,11 @@ class CodingAgentApp(
             held.release()
 
     async def on_unmount(self) -> None:
+        if self._startup is not None:
+            result, = await asyncio.gather(self._startup, return_exceptions=True)
+            if not isinstance(result, BaseException):
+                self._agent = result
+            self._startup = None
         if self._session_lease is not None:
             self._session_lease.release()
             self._session_lease = None

@@ -6,7 +6,6 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@\//, replacement: fileURLToPath(new URL("./src/", import.meta.url)) },
-      // The chat SDK's Geist faces without their woff copies (see src/fonts).
       ...["sans", "mono"].map((face) => ({
         find: `@fontsource/geist-${face}/latin.css`,
         replacement: fileURLToPath(new URL(`./src/fonts/geist-${face}.css`, import.meta.url)),
@@ -19,8 +18,6 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      // RSC "use client" directives (and the sourcemap notes they cause) do
-      // not apply to this single-page bundle.
       onwarn(warning, warn) {
         if (warning.code === "MODULE_LEVEL_DIRECTIVE") return;
         if (warning.code === "SOURCEMAP_ERROR") return;

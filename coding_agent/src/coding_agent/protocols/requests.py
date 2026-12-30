@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING
 
 from core_ai.models import ModelInfo
 
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.persistence.active import active_session_ids
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.threads import thread_handle
 from coding_agent.config.config import ensure_spawn_settings
 
 if TYPE_CHECKING:
@@ -32,12 +33,10 @@ CAPABILITIES = [
 
 
 def model_id(agent: CodingAgent) -> str:
-    """The model the live harness runs with."""
     return agent.harness.model_id
 
 
 def git_branch(workspace: Path) -> str:
-    """Current branch name; empty outside a repository or on a detached HEAD."""
     try:
         result = subprocess.run(
             ["git", "branch", "--show-current"], cwd=workspace,
@@ -69,18 +68,20 @@ def _store(agent: CodingAgent) -> JsonlPersistence:
 
 
 async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
-    """Parent sessions of the store's client, newest first, each marked ``active`` while a process holds it."""
     active = active_session_ids()
     return [
-        {**asdict(item), "active": item.session_id in active}
+        {
+            **asdict(item),
+            "handle": thread_handle(item.session_id, item.first_message),
+            "active": item.session_id in active,
+        }
         for item in await store.list_sessions()
         if item.client == store.client
     ]
 
 
 async def session_records(store: JsonlPersistence, session_id: str) -> dict[str, object]:
-    """Transcript, journal events, and subagent children of one session."""
-    store.session_dir(session_id)  # Validates the id before any read.
+    store.session_dir(session_id)
     transcript = await store.load_transcript(session_id=session_id)
     return {
         "messages": [message.model_dump(mode="json") for message in transcript],
@@ -119,14 +120,13 @@ async def session_history(agent: CodingAgent, request_id: str, session_id: str) 
     }
 
 
-def _artifacts(agent: CodingAgent) -> ArtifactStore:
+def _artifacts(agent: CodingAgent) -> ArtifactIndex:
     if agent.artifacts is None:
         raise ValueError("this session store does not keep artifacts")
-    return agent.artifacts.store
+    return agent.artifacts
 
 
 def artifact_list(agent: CodingAgent, request_id: str, session_id: str) -> Frame:
-    """Every artifact's latest manifest, in creation order."""
     return {
         "type": "artifacts",
         "request_id": request_id,
@@ -136,22 +136,20 @@ def artifact_list(agent: CodingAgent, request_id: str, session_id: str) -> Frame
 
 
 def artifact_get(agent: CodingAgent, request_id: str, session_id: str, artifact_id: str) -> Frame:
-    """One artifact's manifest, its folder on disk and its latest version's files."""
     store = _artifacts(agent)
     manifest = store.get(session_id, artifact_id)
-    folder = store.folder(session_id, artifact_id)
+    entry = store.file(session_id, artifact_id, manifest.entry)
     return {
         "type": "artifact",
         "request_id": request_id,
         "session_id": session_id,
         "artifact": manifest.to_json(),
-        "path": str(folder / manifest.entry),
-        "files": store.files(session_id, manifest),
+        "path": str(entry),
+        "files": store.files(manifest, entry),
     }
 
 
 def switch_model(agent: CodingAgent, selected: str) -> ModelInfo:
-    """Switch the live harness to ``selected``, as the TUI model picker does, and remember it."""
     namespaces = agent.registry.namespaces()
     known = {item.full_id: item for item in agent.registry.models() if item.provider in namespaces}
     info = known.get(selected)

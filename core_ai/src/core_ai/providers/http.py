@@ -54,6 +54,12 @@ _PAYLOAD_TOO_LARGE_MARKERS = (
 )
 
 
+class ProviderAuthError(RuntimeError):
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class RequestTooLargeError(httpx.HTTPStatusError):
     def __init__(self, response: httpx.Response) -> None:
         super().__init__(
@@ -113,7 +119,10 @@ def apply_refreshed_credentials(provider: Any, refreshed: Any) -> bool:
     if not isinstance(refreshed, dict):
         return False
     api_key = str(refreshed.get("api_key") or "")
-    current = str(getattr(provider, "api_key", "") or "")
+    try:
+        current = str(provider.api_key or "")
+    except AttributeError:
+        current = ""
     if not api_key or api_key == current:
         return False
     provider.api_key = api_key
@@ -121,13 +130,15 @@ def apply_refreshed_credentials(provider: Any, refreshed: Any) -> bool:
     if isinstance(headers, dict):
         provider.extra_headers = {str(key): str(value) for key, value in headers.items()}
     base_url = refreshed.get("base_url")
-    if isinstance(base_url, str) and base_url.strip() and hasattr(provider, "base_url"):
+    if isinstance(base_url, str) and base_url.strip() and "base_url" in vars(provider):
         provider.base_url = base_url.rstrip("/")
     return True
 
 
 def is_auth_failure(exc: BaseException) -> bool:
     for item in _exception_chain(exc):
+        if isinstance(item, ProviderAuthError):
+            return True
         status = _http_status(item)
         if status in {401, 403}:
             return True
@@ -139,6 +150,10 @@ def is_auth_failure(exc: BaseException) -> bool:
                 "invalid api key",
                 "invalid token",
                 "token expired",
+                "token is expired",
+                "token has expired",
+                "expired token",
+                "access token expired",
                 "no auth context",
             )
         ):

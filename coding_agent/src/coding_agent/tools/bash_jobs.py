@@ -6,11 +6,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from coding_agent.config.credentials import scrubbed_subprocess_env
 from coding_agent.tools.bash import decode_capped, stop_process_group
 from core_harness import ChildTask, InboxItem
 
 WAKE_TAIL_BYTES = 2048
-# A distinct status keeps jobs out of the running-subagent concurrency count.
 JOB_STATUS = "background"
 CLOSE_POLICIES = ("notify", "wake")
 
@@ -23,7 +23,6 @@ def log_tail(path: Path, cap: int) -> str:
 
 
 class BashJobs:
-    """Registry of background processes, owned by ``CodingAgent``, bound to its harness."""
 
     def __init__(self, log_dir: Path, *, max_seconds: int) -> None:
         self.log_dir = log_dir
@@ -37,7 +36,6 @@ class BashJobs:
         self.harness = harness
 
     def running(self) -> dict[str, int]:
-        """Live jobs as ``{job_id: pid}``; the pid is also the job's process-group id."""
         return {job_id: proc.pid for job_id, proc in self.procs.items() if proc.returncode is None}
 
     async def start(self, command: str, cwd: Path, *, on_close: str = "notify") -> str:
@@ -56,6 +54,7 @@ class BashJobs:
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
                     cwd=cwd,
+                    env=scrubbed_subprocess_env(),
                     start_new_session=True,
                 )
         except OSError as exc:
@@ -67,7 +66,7 @@ class BashJobs:
         wake = on_close == "wake"
         record.task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
         self.harness.child_tasks[job_id] = record
-        await asyncio.sleep(0)  # enter the watcher so a cancel always reaches its cleanup
+        await asyncio.sleep(0)
         delivery = (
             "When it exits, its exit status and output tail are delivered and the session continues automatically."
             if wake
@@ -86,7 +85,8 @@ class BashJobs:
         if job_id not in self.procs:
             return f"error: unknown background job {job_id!r}"
         self.stopped.add(job_id)
-        await stop_process_group(self.procs[job_id])
+        if self.procs[job_id].returncode is None:
+            await stop_process_group(self.procs[job_id])
         return f"stopped background job {job_id}"
 
     async def _watch(

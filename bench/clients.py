@@ -28,7 +28,7 @@ def symphony(kind, base):
     msgs = [Message(role="system", content=SYSTEM)] + [Message(role=r, content=c) for r, c in HISTORY]
     if kind == "openai":
         p = importlib.import_module("core_ai.providers.openai").OpenAIProvider(api_key="sk-test", base_url=base + "/v1")
-        model = "o4-mini"  # catalog api=chat_completions -> exercises /chat/completions + [DONE]
+        model = "o4-mini"
     elif kind == "anthropic":
         p = importlib.import_module("core_ai.providers.anthropic").AnthropicProvider(api_key="sk-ant-test", base_url=base)
         model = "claude-sonnet-4-5"

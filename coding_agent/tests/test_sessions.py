@@ -79,7 +79,7 @@ def test_compaction_keeps_history_and_resumes_from_the_boundary(tmp_path: Path) 
     run(store.save_conversation(session_id="a", messages=long))
     compacted = msgs(("system", "s"), ("user", f"{COMPACTED_CONTEXT_MARK}\nsummary"), ("assistant", "c"))
     run(store.save_conversation(session_id="a", messages=compacted))
-    run(store.save_conversation(session_id="a", messages=compacted))  # stable on resave
+    run(store.save_conversation(session_id="a", messages=compacted))
 
     records = lines(tmp_path / "a" / "messages.jsonl")
     boundaries = [record for record in records if "compaction" in record]
@@ -99,13 +99,13 @@ def test_events_skip_deltas_dedupe_and_collect_after_the_run(tmp_path: Path) -> 
     emit("run_started", 1)
     emit("text_delta", 2, delta="x")
     emit("tool_execution_started", 3)
-    emit("tool_execution_started", 3)  # replay of the same event
+    emit("tool_execution_started", 3)
     emit("run_completed", 4)
 
     events = run(store.load_events(session_id="a"))
     assert [kind for kind, _ in events] == ["run_started", "tool_execution_started", "run_completed"]
     assert events[1][1]["collected"] is True and "collected" not in events[0][1]
-    assert run(store.collect_run_events(session_id="a", run_id="r")) == []  # already collected
+    assert run(store.collect_run_events(session_id="a", run_id="r")) == []
 
 
 def test_usage_costs_and_children(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ def test_usage_costs_and_children(tmp_path: Path) -> None:
     assert store.session_costs("a") == {"m": 0.75}
     [child] = run(store.load_children(parent_session_id="a"))
     assert (child["label"], child["status"], child["output_text"]) == ("x", "completed", "ok")
-    assert [row.session_id for row in run(store.list_sessions())] == ["a"]  # children are not listed
+    assert [row.session_id for row in run(store.list_sessions())] == ["a"]
 
 
 def test_listing_reads_manifests_newest_first(tmp_path: Path) -> None:
@@ -179,7 +179,7 @@ def test_torn_line_and_another_writer(tmp_path: Path) -> None:
     store = JsonlPersistence(tmp_path)
     run(store.save_conversation(session_id="a", messages=msgs(("user", "one"))))
     with (tmp_path / "a" / "messages.jsonl").open("a") as handle:
-        handle.write('{"seq": 2, "mess')  # a crash mid-append
+        handle.write('{"seq": 2, "mess')
     other = JsonlPersistence(tmp_path)
     run(other.save_conversation(session_id="a", messages=msgs(("user", "one"), ("assistant", "two"))))
     assert [m.content for m in run(store.load_conversation(session_id="a"))] == ["one", "two"]
@@ -216,7 +216,7 @@ def test_one_writer_per_session_across_processes(tmp_path: Path) -> None:
         threading.Timer(0.3, release.set).start()
         started = time.monotonic()
         run(JsonlPersistence(tmp_path).save_conversation(session_id="a", messages=msgs(("user", "x"))))
-        assert time.monotonic() - started >= 0.25  # waited for the other process to let go
+        assert time.monotonic() - started >= 0.25
     finally:
         release.set()
         holder.join(10)
@@ -237,7 +237,6 @@ def test_disk_work_runs_off_the_event_loop_and_survives_cancellation(tmp_path: P
 
 
 class EchoRegistry:
-    """Answers every request with "hello" and records what it was sent."""
 
     def __init__(self) -> None:
         self.calls: list[list[Message]] = []
@@ -258,7 +257,7 @@ def test_harness_resumes_from_the_store(tmp_path: Path) -> None:
                            session_id="a")
 
     run(harness().run("one"))
-    run(harness().run("two"))  # a new process would build a new harness
+    run(harness().run("two"))
     assert [(m.role, m.content) for m in registry.calls[1]] == [
         ("system", "sys"), ("user", "one"), ("assistant", "hello"), ("user", "two")]
 
@@ -309,7 +308,6 @@ def test_child_sessions_share_store_and_restore_transcripts_by_id(tmp_path: Path
 
 
 def test_fork_of_a_finished_child_session_opens_as_a_listed_session(tmp_path: Path) -> None:
-    """Children write to the parent's store, so ``fork_session`` copies one unchanged."""
 
     async def scenario() -> None:
         store = JsonlPersistence(tmp_path)

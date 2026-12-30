@@ -140,3 +140,161 @@ def test_reload_updates_file_values_but_preserves_process_overrides(tmp_path, mo
     load_provider_env(tmp_path, reload=True)
     assert os.environ["OPENAI_API_KEY"] == "second"
     assert os.environ["ANTHROPIC_API_KEY"] == "process"
+
+
+def test_encrypted_global_env_roundtrip_and_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coding_agent.config.credentials import (
+        migrate_global_env_encryption,
+        plaintext_global_env_keys,
+        save_provider_auth,
+    )
+    from core_ai.secrets.crypto import is_encrypted_value
+    from core_ai.secrets.keychain import set_keychain_backend_for_testing
+
+    class _MemKeychain:
+        name = "mem"
+        key: bytes | None = None
+
+        def available(self) -> bool:
+            return True
+
+        def get_key(self) -> bytes | None:
+            return self.key
+
+        def set_key(self, key: bytes) -> None:
+            self.key = key
+
+    monkeypatch.setenv("SYMPHONY_CREDENTIAL_STORE", "auto")
+    set_keychain_backend_for_testing(_MemKeychain())
+
+    save_provider_key("openai", "sk-live-secret")
+    save_provider_auth("openai", "key")
+
+    text = global_env_path().read_text(encoding="utf-8")
+    assert "sk-live-secret" not in text
+    assert "OPENAI_API_KEY=enc:v1:" in text
+    assert "SYMPHONY_OPENAI_AUTH=key" in text
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    load_provider_env(tmp_path, reload=True)
+    assert os.environ["OPENAI_API_KEY"] == "sk-live-secret"
+
+    with global_env_path().open("a", encoding="utf-8") as handle:
+        handle.write("ANTHROPIC_API_KEY=sk-ant-legacy\n")
+    assert plaintext_global_env_keys() == ["ANTHROPIC_API_KEY"]
+    assert migrate_global_env_encryption() == 1
+    assert plaintext_global_env_keys() == []
+    updated = global_env_path().read_text(encoding="utf-8")
+    assert "sk-ant-legacy" not in updated
+    for line in updated.splitlines():
+        if line.startswith("ANTHROPIC_API_KEY="):
+            assert is_encrypted_value(line.split("=", 1)[1])
+
+
+def test_scrubbed_subprocess_env_hides_global_env_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coding_agent.config.credentials import scrubbed_subprocess_env
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    global_path = global_env_path()
+    global_path.parent.mkdir(parents=True, exist_ok=True)
+    global_path.write_text("OPENAI_API_KEY=from-global\nOLLAMA_BASE_URL=http://localhost:11434/v1\n", encoding="utf-8")
+    workspace_env_path(workspace).write_text("WORKSPACE_TOKEN=from-ws\n", encoding="utf-8")
+    monkeypatch.setenv("SHELL_EXPORTED_API_KEY", "from-shell")
+
+    load_provider_env(workspace, reload=True)
+    assert os.environ["OPENAI_API_KEY"] == "from-global"
+
+    child_env = scrubbed_subprocess_env()
+    assert "OPENAI_API_KEY" not in child_env
+    assert child_env["OLLAMA_BASE_URL"] == "http://localhost:11434/v1"
+    assert child_env["WORKSPACE_TOKEN"] == "from-ws"
+    assert child_env["SHELL_EXPORTED_API_KEY"] == "from-shell"
+
+
+def test_mcp_file_token_storage_encrypts_when_keychain_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    import json
+
+    from core_ai.secrets.crypto import is_encrypted_json
+    from core_ai.secrets.keychain import set_keychain_backend_for_testing
+    from core_harness.mcp_client.auth import FileTokenStorage
+    from mcp.shared.auth import OAuthToken as McpOAuthToken
+
+    class _MemKeychain:
+        name = "mem"
+        key: bytes | None = None
+
+        def available(self) -> bool:
+            return True
+
+        def get_key(self) -> bytes | None:
+            return self.key
+
+        def set_key(self, key: bytes) -> None:
+            self.key = key
+
+    monkeypatch.setenv("SYMPHONY_CREDENTIAL_STORE", "auto")
+    set_keychain_backend_for_testing(_MemKeychain())
+
+    storage = FileTokenStorage("demo", "https://mcp.example.com", root=tmp_path)
+    asyncio.run(storage.set_tokens(McpOAuthToken(access_token="mcp-secret-token")))
+    raw_text = storage.path.read_text(encoding="utf-8")
+    assert "mcp-secret-token" not in raw_text
+    assert is_encrypted_json(json.loads(raw_text))
+
+    loaded = asyncio.run(storage.get_tokens())
+    assert loaded is not None
+    assert loaded.access_token == "mcp-secret-token"
+
+
+def test_mcp_file_token_storage_refuses_overwrite_when_keychain_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from core_ai.secrets.crypto import SecretDecryptionError
+    from core_ai.secrets.keychain import reset_key_cache, set_keychain_backend_for_testing
+    from core_harness.mcp_client.auth import FileTokenStorage
+    from mcp.shared.auth import OAuthClientInformationFull
+    from mcp.shared.auth import OAuthToken as McpOAuthToken
+
+    class _ToggleKeychain:
+        name = "toggle"
+        key: bytes | None = None
+        is_available = True
+
+        def available(self) -> bool:
+            return self.is_available
+
+        def get_key(self) -> bytes | None:
+            return self.key
+
+        def set_key(self, key: bytes) -> None:
+            self.key = key
+
+    backend = _ToggleKeychain()
+    monkeypatch.setenv("SYMPHONY_CREDENTIAL_STORE", "auto")
+    set_keychain_backend_for_testing(backend)
+
+    storage = FileTokenStorage("demo", "https://mcp.example.com", root=tmp_path)
+    asyncio.run(storage.set_tokens(McpOAuthToken(access_token="keep-this-token")))
+    original_disk = storage.path.read_text(encoding="utf-8")
+
+    backend.is_available = False
+    reset_key_cache()
+    with pytest.raises(SecretDecryptionError):
+        asyncio.run(storage.set_client_info(OAuthClientInformationFull(client_id="cid")))
+    assert storage.path.read_text(encoding="utf-8") == original_disk
+
+    backend.is_available = True
+    reset_key_cache()
+    loaded = asyncio.run(storage.get_tokens())
+    assert loaded is not None
+    assert loaded.access_token == "keep-this-token"

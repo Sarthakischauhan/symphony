@@ -3,13 +3,12 @@ import asyncio
 import pytest
 from core_ai.models import ModelInfo, ModelPrice, register_model, unregister_model
 from core_ai.types import StreamEvent
-from core_harness.harness import StreamedTurn, dispatch_stream_event
+from core_harness.loop import StreamedTurn, dispatch_stream_event
 
 from core_harness import UsageTotals
 
 
-def test_usage_cost_bills_cached_input_at_the_cache_rates() -> None:
-    """The footer's session_cost prices cache reads and writes at their rates."""
+def test_usage_cost_bills_cached_input_at_the_cache_rates_and_reasoning_once() -> None:
     register_model(
         ModelInfo(
             id="priced-footer",
@@ -25,11 +24,11 @@ def test_usage_cost_bills_cached_input_at_the_cache_rates() -> None:
         async def emit(event_type: str, payload: dict) -> None:
             emitted.append((event_type, payload))
 
-        # 1M prompt tokens: 600k read from cache, 100k written, 300k fresh.
         event = StreamEvent(
             type="usage",
             prompt_tokens=1_000_000,
             completion_tokens=100_000,
+            reasoning_tokens=60_000,
             total_tokens=1_100_000,
             cache_read_tokens=600_000,
             cache_write_tokens=100_000,

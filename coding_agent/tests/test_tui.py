@@ -27,7 +27,6 @@ from coding_agent.commands.catalog import (
     personality_matches,
 )
 from coding_agent.config.config import ApprovalConfig, CodingAgentConfig, LearningConfig
-from coding_agent.extensions.roots import BUNDLED_SKILLS
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.base import ContentModal
 from coding_agent.tui.blocks import Block
@@ -35,6 +34,7 @@ from coding_agent.tui.chrome import (
     ComposerOverlay,
     SessionChrome,
     TopBar,
+    cache_hit_percent,
     context_percent,
     display_workspace_path,
     footer_hint,
@@ -43,7 +43,7 @@ from coding_agent.tui.chrome import (
     render_footer,
     topbar_text,
 )
-from coding_agent.tui.composer import PromptInput, QueuedTurn, SlashMenu
+from coding_agent.tui.composer import PromptInput, QueuedPrompt, SlashMenu
 from coding_agent.tui.events import ControlPlaneEvent, RunMetrics, UiRunState
 from coding_agent.tui.history import load_session_history
 from coding_agent.tui.images import (
@@ -98,6 +98,7 @@ from textual.widgets import OptionList, Static
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
     HarnessResult,
+    InboxItem,
     build_context_report,
     estimate_prompt_tokens,
 )
@@ -181,202 +182,6 @@ def test_tui_escape_stops_in_flight_turn(
                     break
             else:
                 raise AssertionError("escape did not stop the in-flight turn")
-
-    asyncio.run(_run())
-
-
-def test_queued_send_now_adds_to_active_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    finished: list[str] = []
-    concurrent = 0
-    max_concurrent = 0
-    gate = asyncio.Event()
-    submitted: list[object] = []
-
-    def submit(op: object) -> bool:
-        submitted.append(op)
-        return True
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            nonlocal concurrent, max_concurrent
-            label = str(user_input)
-            started.append(label)
-            concurrent += 1
-            max_concurrent = max(max_concurrent, concurrent)
-            try:
-                if label == "first":
-                    await gate.wait()
-                return HarnessResult(output_text=label, messages=[])
-            finally:
-                concurrent -= 1
-                finished.append(label)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            app.query_one("#queued-send-now").press()
-            await pilot.pause()
-            assert len(submitted) == 1
-            assert submitted[0].content == "second"
-            assert started == ["first"] and not finished
-            assert not app._queued_turns
-            assert not app.sink.cancelled
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if finished:
-                    break
-            assert finished == ["first"]
-            assert max_concurrent == 1
-
-    asyncio.run(_run())
-
-
-def test_queued_follow_up_starts_after_current_run_finishes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-    gate = asyncio.Event()
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            label = str(user_input)
-            started.append(label)
-            if label == "first":
-                await gate.wait()
-            return HarnessResult(output_text=label, messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.pause()
-            assert started == ["first"]
-            gate.set()
-            for _ in range(40):
-                await pilot.pause()
-                if started == ["first", "second"]:
-                    break
-            else:
-                raise AssertionError(f"queued follow-up did not start: {started!r}")
-
-    asyncio.run(_run())
-
-
-def test_escape_keeps_queued_follow_up(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-    started: list[str] = []
-
-    class FakeAgent:
-        user_addons = no_user_addons()
-        learning_store = None
-        async def shutdown(self) -> None:
-            return None
-
-        harness = SimpleNamespace(child_tasks={}, model_id="", shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit)
-        async def run(self, user_input: object, **kwargs: object) -> HarnessResult:
-            del kwargs
-            started.append(str(user_input))
-            await asyncio.sleep(30)
-            return HarnessResult(output_text="late", messages=[])
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._agent = FakeAgent()  # type: ignore[assignment]
-            app._busy = True
-            app._run_generation = 1
-            app.run_agent("first")
-            await pilot.pause()
-            app.queue_turn(QueuedTurn("second", "second", (), ()))
-            await pilot.press("escape", "escape")
-            for _ in range(20):
-                await pilot.pause()
-                if not app._busy:
-                    break
-            else:
-                raise AssertionError("escape did not stop the in-flight turn")
-            assert started == ["first"]
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "second"
-
-    asyncio.run(_run())
-
-
-def test_approval_keeps_composer_follow_up_and_queued_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            prompt = app.query_one("#prompt", PromptInput)
-            prompt.load_text("then run the linter")
-            app.queue_turn(QueuedTurn("queued", "queued follow-up", (), ()))
-            await pilot.pause()
-            app.sink.interaction.expect("approval-keep")
-            app._busy = True
-            app._show_question(
-                {
-                    "request_id": "approval-keep",
-                    "question": "Allow bash command once?\n`uv run pytest`",
-                    "choices": ["Allow once", "Deny"],
-                    "default": "Allow once",
-                    "kind": "approval",
-                    "tool_name": "bash",
-                }
-            )
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert app.query_one("#queued-prompt-row").display
-
-            menu = app.query_one("#approval-menu", SlashMenu)
-            app.choose_menu_option(menu, submit=True)
-            await pilot.pause()
-            assert prompt.value == "then run the linter"
-            assert app._queued_turns
-            assert app._queued_turns[0].text == "queued follow-up"
-            assert not prompt.disabled
 
     asyncio.run(_run())
 
@@ -527,8 +332,10 @@ def test_topbar_rebudgets_columns_after_terminal_resize(tmp_path: Path) -> None:
             await pilot.pause()
             topbar = app.query_one(TopBar)
             rendered = _render_plain(topbar.content, width=26).rstrip("\n")
-            assert "feature" in rendered
-            assert "anthropic" in rendered
+            assert "respons" in rendered
+            assert "feature" not in rendered
+            assert "claude" in rendered
+            assert "anthropic" not in rendered
             assert len(rendered) <= 26
 
     asyncio.run(_run())
@@ -673,6 +480,41 @@ def test_render_footer_shows_context_meter_and_right_aligned_hint() -> None:
     assert "65% context" in streaming
 
 
+def test_cache_hit_rate_accumulates_like_opencode_and_survives_runs() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 1_000, "cache_read_tokens": None, "cache_write_tokens": None})
+    assert cache_hit_percent(state.metrics) is None
+    state.record_cache({"prompt_tokens": 10_000, "cache_read_tokens": 0, "cache_write_tokens": 8_000})
+    assert cache_hit_percent(state.metrics) == 0
+    state.record_cache({"prompt_tokens": 10_500, "cache_read_tokens": 8_000, "cache_write_tokens": 2_000})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (8_000, 10_500)
+    assert cache_hit_percent(state.metrics) == 76
+    state.reset_for_run(model_id="claude-opus-4-5")
+    assert cache_hit_percent(state.metrics) == 76
+    state.restore_session(tokens_used=0, context_limit=None, costs={})
+    assert cache_hit_percent(state.metrics) is None
+
+
+def test_usage_event_updates_footer_cache_rate_live() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    state.metrics = RunMetrics(context_limit=200_000, tokens_used=130_000)
+    plain = _render_plain(render_footer(state, hint="esc cancel"), width=120)
+    assert "cache" not in plain
+    state.record_cache({"prompt_tokens": 4_000, "cache_read_tokens": 3_000, "cache_write_tokens": 0})
+    line = _render_plain(render_footer(state, hint="esc cancel"), width=120).rstrip("\n")
+    assert "130,000/200,000   |   75% cache" in line
+    assert line.endswith("$0.00")
+    narrow = _render_plain(render_footer(state, hint="esc cancel"), width=40).rstrip("\n")
+    assert "65% context" in narrow
+    assert "75% cache" not in narrow
+    assert narrow.endswith("$0.00")
+    state.set_model("openai:other")
+    assert "cache" not in _render_plain(render_footer(state, hint="esc cancel"), width=120)
+    state.record_cache({"model_id": "openai:other", "prompt_tokens": 4_000, "cache_read_tokens": 0})
+    assert "0% cache" in _render_plain(render_footer(state, hint="esc cancel"), width=120)
+
+
 def test_footer_separates_usage_from_hint_with_long_workspace() -> None:
     state = UiRunState(model_id="gpt-5.6")
     state.metrics = RunMetrics(context_limit=400_000, tokens_used=22_082)
@@ -696,10 +538,11 @@ def test_footer_preserves_context_and_hint_at_narrow_widths() -> None:
     ).rstrip("\n")
     medium = _render_plain(
         render_footer(state, hint="esc cancel", workspace="~/a/very/long/workspace"),
-        width=40,
+        width=60,
     ).rstrip("\n")
 
     assert "6% context" in narrow
+    assert "22,082" not in narrow
     assert narrow.endswith("$0.00")
     assert "22,082/400,000" in medium
     assert medium.endswith("$0.00")
@@ -1141,6 +984,7 @@ def test_history_loader_returns_every_row_without_mounting() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1185,6 +1029,7 @@ def test_uncollected_foreground_bash_stays_mountable() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1225,6 +1070,7 @@ def test_history_hides_compaction_summary() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1282,6 +1128,7 @@ def test_history_uses_compacted_projection_for_context_metrics() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             self.metrics = (session.tokens_used, session.context_limit)
@@ -1339,6 +1186,7 @@ def test_history_resume_folds_tools_into_explored() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1422,6 +1270,7 @@ def test_history_resume_splits_explored_on_interleaved_assistant_text() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1553,6 +1402,7 @@ def test_history_resume_honours_collected_mid_run_events() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1663,6 +1513,7 @@ def test_history_resume_uses_persisted_protocol_arguments() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -1730,6 +1581,7 @@ def test_history_resume_restores_thoughts_as_compact_snapshots() -> None:
             pass
 
         _tools: dict[str, Any] = {}
+        is_running = True
 
         def reset_session_chrome(self, session: SessionChrome) -> None:
             pass
@@ -2660,7 +2512,8 @@ def test_reasoning_and_queued_prompt_render_markup_literally(
                 {"turn": 0, "summary_index": 0, "delta": content, "text": content},
             )
             app._presenter.flush_stream_paints()
-            app.queue_turn(QueuedTurn(content, content, (), ()))
+            app.query_one("#queued-prompt-row", QueuedPrompt).refresh_queue([InboxItem(
+                session_id="s1", kind="user", origin="user", content=content, delivery="queue")], busy=True)
             await pilot.pause()
 
             thought = app.query_one(ReasoningWidget)
@@ -2798,32 +2651,6 @@ def test_whole_thought_is_timed_from_turn_start_to_its_last_text(monkeypatch: py
     assert [thought.title for thought in surface.mounted] == ["Thought 4.0s", "Thought 2.5s"]
 
 
-def test_addon_slash_command_points_the_model_at_the_authoring_skill(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    app = CodingAgentApp(workspace=tmp_path)
-
-    async def _run() -> None:
-        async with app.run_test() as pilot:
-            await pilot.pause()
-
-            app._agent = SimpleNamespace(
-                harness=SimpleNamespace(child_tasks={}, shutdown_children=_no_children, inbox=FakeInbox(), submit=_no_submit),
-                shutdown=_no_children,
-            )
-            started: list[QueuedTurn] = []
-            app._start_turn = started.append  # type: ignore[method-assign]
-            await app._run_slash_command("/addon make a greeting command")
-            assert len(started) == 1
-            assert str(BUNDLED_SKILLS / "addon-authoring" / "SKILL.md") in started[0].text
-            assert "read_file" in started[0].text
-            assert "make a greeting command" in started[0].text
-            assert "Do not modify Symphony's built-in source" in started[0].text
-
-    asyncio.run(_run())
-
-
 def test_slash_command_discovery_and_model_resolution() -> None:
     assert [command.name for command in command_matches("/mo")] == ["model"]
     assert "personality" in [command.name for command in SLASH_COMMANDS]
@@ -2833,8 +2660,8 @@ def test_slash_command_discovery_and_model_resolution() -> None:
     assert "effort" in [command.name for command in SLASH_COMMANDS]
     assert "context" in [command.name for command in SLASH_COMMANDS]
     assert "dashboard" in [command.name for command in SLASH_COMMANDS]
-    assert "addon" in [command.name for command in SLASH_COMMANDS]
-    assert [command.name for command in command_matches("/add")] == ["addon", "addons"]
+    assert not {"addon", "clear", "installed", "perf", "session"} & {command.name for command in SLASH_COMMANDS}
+    assert [command.name for command in command_matches("/add")] == ["addons"]
     assert [command.name for command in command_matches("/dash")] == ["dashboard"]
     assert [command.name for command in command_matches("/lea")] == ["learning"]
     assert [model.id for model in model_matches("5.6-luna")] == [
@@ -2846,6 +2673,7 @@ def test_slash_command_discovery_and_model_resolution() -> None:
     assert [effort.id for effort in EFFORT_CATALOG] == [
         "default",
         "none",
+        "minimal",
         "low",
         "medium",
         "high",
@@ -3069,8 +2897,10 @@ def test_approval_enter_submits_highlighted_always_allow(
                 raise AssertionError("approval menu did not appear")
 
             menu = app.query_one("#approval-menu", SlashMenu)
-            assert menu._questions == ("Allow once", "Always allow", "Deny")
+            assert menu._questions == ("Allow once", "Allow for session", "Always allow", "Deny")
             assert menu.selected_value == "Allow once"
+            menu.move_selection(1)
+            assert menu.selected_value == "Allow for session"
             menu.move_selection(1)
             assert menu.selected_value == "Always allow"
 
@@ -3360,6 +3190,7 @@ def test_slash_menu_and_commands(
     async def _run() -> None:
         async with app.run_test() as pilot:
             await pilot.pause()
+            await app.workers.wait_for_complete()
             fake = FakeAgent()
             app._agent = fake  # type: ignore[assignment]
             app._model_options = (
@@ -3425,8 +3256,9 @@ def test_slash_menu_and_commands(
 
             await app._run_slash_command("/effort")
             await pilot.pause()
-            assert prompt.value == "/effort "  # type: ignore[attr-defined]
-            assert menu.selected_value == "/effort xhigh"
+            assert app.screen.choice.id == "xhigh"
+            await pilot.press("escape")
+            await pilot.pause()
 
             await app._run_slash_command("/effort default")
             assert fake.harness.reasoning_effort is None
@@ -3772,7 +3604,6 @@ def test_dropped_image_paths_detects_quoted_and_file_urls(tmp_path: Path) -> Non
 
 
 def test_dropped_image_paths_ignores_tilde_when_home_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A traceback paste like ``~/.local/bin`` is text when home cannot be resolved."""
     monkeypatch.delenv("HOME", raising=False)
     monkeypatch.delenv("USERPROFILE", raising=False)
     assert dropped_image_paths('File "~/.local/bin/symphony", line 10\n^C') == []

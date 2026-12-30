@@ -18,7 +18,6 @@ CHILD_PROMPT = "Child task"
 
 
 class GatedChildRegistry:
-    """The child's run waits on ``release``; every other call answers at once."""
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
@@ -50,7 +49,6 @@ def gated_agent(workspace: Path, registry: GatedChildRegistry, *, sink: Optional
 
 
 async def spawn_child(agent: CodingAgent, registry: GatedChildRegistry) -> str:
-    """Start the background child and wait until its model call is in flight."""
     response = await agent.harness.tools["spawn_agent"].execute(
         sink=agent.sink, args={"prompt": CHILD_PROMPT, "label": "Inspector"})
     await registry.started.wait()

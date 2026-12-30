@@ -77,7 +77,7 @@ class ToolCallModal(ModalBase[None]):
         self._view = 0
 
     def compose(self):  # type: ignore[no-untyped-def]
-        status = "failed" if self.tool.status == "failed" else "done"
+        status = self.tool.status if self.tool.status in {"failed", "cancelled"} else "done"
         with Container(id="content-pane", classes=f"modal-pane status-{status}"):
             with Horizontal(id="detail-head"):
                 yield Static(self._title(), id="content-title", markup=False)
@@ -118,10 +118,16 @@ class ToolCallModal(ModalBase[None]):
         self.query_one("#tool-detail", Static).update(self._body())
 
     def _paint(self) -> None:
-        failed = self.tool.status == "failed"
+        accent = (
+            "keyword"
+            if self.tool.status == "failed"
+            else "muted"
+            if self.tool.status == "cancelled"
+            else "string"
+        )
         pane = self.query_one("#content-pane")
         pane.styles.background = textual_color(colour("background"))
-        pane.styles.border_left = ("outer", textual_color(colour("keyword" if failed else "string")))
+        pane.styles.border_left = ("outer", textual_color(colour(accent)))
         edge = textual_color(colour("edge"))
         self.query_one("#detail-tabs").styles.border_bottom = ("solid", edge)
         self.query_one(".modal-footer").styles.border_top = ("solid", edge)
@@ -175,9 +181,14 @@ class ToolCallModal(ModalBase[None]):
         return Group(*(rows(self._wrap) or [note("No details yet.")]))
 
     def _title(self) -> Content:
-        failed = self.tool.status == "failed"
-        tint = textual_color(colour("keyword" if failed else "string"))
-        badge = (" FAILED " if failed else " DONE ", f"bold {textual_color(colour('background'))} on {tint}")
+        if self.tool.status == "failed":
+            label, token = " FAILED ", "keyword"
+        elif self.tool.status == "cancelled":
+            label, token = " CANCELLED ", "muted"
+        else:
+            label, token = " DONE ", "string"
+        tint = textual_color(colour(token))
+        badge = (label, f"bold {textual_color(colour('background'))} on {tint}")
         return Content.assemble(badge, "  ", self.tool.detail_title())
 
     def _facts(self) -> Text:

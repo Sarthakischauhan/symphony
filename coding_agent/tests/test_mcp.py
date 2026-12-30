@@ -30,13 +30,13 @@ from coding_agent.config.config import (
     ToolsConfig,
     load_coding_agent_config,
 )
-from coding_agent.mcp_client.auth import FileTokenStorage
 from coding_agent.mcp_client.commands import run_mcp_command
-from coding_agent.mcp_client.manager import McpManager, expand_env
 from coding_agent.mcp_client.report import call_label, count_label, servers_report
-from coding_agent.mcp_client.results import convert_result
 from coding_agent.tools.mcp_tool import McpTool, McpToolError
 from coding_agent.tools.toolset import build_tools
+from core_harness.mcp_client.auth import FileTokenStorage
+from core_harness.mcp_client.manager import McpConnection, McpManager, expand_env
+from core_harness.mcp_client.results import convert_result
 from mcp_servers import FIXTURE, serving, stdio_server
 from scripted_registry import ScriptedRegistry
 
@@ -48,9 +48,6 @@ PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0
 def manager(tmp_path: Path, servers: dict[str, dict], **kwargs: Any) -> McpManager:
     config = McpConfig.model_validate({"servers": servers, **kwargs.pop("config", {})})
     return McpManager(config, workspace=tmp_path, logs=tmp_path / "logs", auth_root=tmp_path / "auth", **kwargs)
-
-
-# -- config -------------------------------------------------------------------
 
 
 def test_server_transport_is_inferred_and_aliases_normalize() -> None:
@@ -128,9 +125,6 @@ def test_the_sdk_loads_only_when_a_server_connects() -> None:
     assert done.stdout.strip() == "False"
 
 
-# -- results --------------------------------------------------------------------
-
-
 def test_results_convert_text_images_resources_and_structured() -> None:
     result = types.CallToolResult(content=[
         types.TextContent(type="text", text="hello"),
@@ -150,9 +144,6 @@ def test_results_convert_text_images_resources_and_structured() -> None:
     assert is_error and text.startswith("xxxxxxxxxx\n… output truncated (50 chars")
 
 
-# -- approvals ------------------------------------------------------------------
-
-
 def test_only_calls_need_approval_and_rules_match_server_slash_tool(tmp_path: Path) -> None:
     policy = ApprovalPolicy(tmp_path)
     config = ApprovalConfig()
@@ -163,14 +154,10 @@ def test_only_calls_need_approval_and_rules_match_server_slash_tool(tmp_path: Pa
     assert rule_subjects("mcp", call, tmp_path) == {"mcp:github/create_issue"}
     assert matching_rule(["mcp:github/*"], "mcp", call, tmp_path) == "mcp:github/*"
     assert matching_rule(["mcp:linear/*"], "mcp", call, tmp_path) is None
-    # A bash rule cannot allow an MCP call.
     assert matching_rule(["*"], "mcp", {"action": "list"}, tmp_path) is None
     allowed = ApprovalConfig(allow=["mcp:github/create_*"])
     assert policy.prompt_for(allowed, "mcp", call) == ""
     assert policy.prompt_for(ApprovalConfig(require_for_mcp=False), "mcp", call) == ""
-
-
-# -- reports --------------------------------------------------------------------
 
 
 def test_reports_label_calls_and_counts() -> None:
@@ -186,9 +173,6 @@ def test_reports_label_calls_and_counts() -> None:
     report = servers_report(summaries)
     assert "● a  stdio  connected · 2 tools" in report and "◐ b  http  needs sign-in · sign-in required" in report
     assert "No MCP servers configured" in servers_report([])
-
-
-# -- live servers ---------------------------------------------------------------
 
 
 @pytest.mark.slow
@@ -234,7 +218,6 @@ def test_stdio_server_lists_calls_and_follows_list_changes(tmp_path: Path, capfd
     states = [[server["state"] for server in change] for change in changes]
     assert states[0] == ["connecting"] and ["connected"] in states and states[-1] == ["stopped"]
     assert changes[-2][0]["tool_count"] == 7
-    # Server stderr goes to its log file, never through to the terminal.
     assert "noisy wrote this" not in capfd.readouterr().err
     assert "noisy wrote this" in (tmp_path / "logs" / "local.log").read_text()
 
@@ -335,11 +318,140 @@ def test_tool_allowlist_and_reconnect(tmp_path: Path) -> None:
         assert "local: connected · 1 tools" == await run_mcp_command(mcp, "reconnect local")
         assert mcp.get("local").session is not first
         assert await run_mcp_command(mcp, "reconnect nope") == "No MCP server named 'nope' (servers: local)."
+        calls: list[str] = []
+
+        async def reload() -> str:
+            calls.append("reload")
+            return "MCP configuration reloaded."
+
+        assert await run_mcp_command(mcp, "reload", reload=reload) == "MCP configuration reloaded."
+        assert calls == ["reload"]
+        assert (await run_mcp_command(mcp, "reload extra", reload=reload)).startswith("Usage: /mcp")
         assert (await run_mcp_command(mcp, "bogus")).startswith("Usage: /mcp")
         assert "● local  stdio  connected · 1 tools" in await run_mcp_command(mcp, "")
         await mcp.aclose()
 
     asyncio.run(scenario())
+
+
+def test_apply_adds_changes_and_removes_servers_without_restarting_unchanged(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "local": stdio_server(),
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        mcp.start()
+        await mcp.wait_settled(30)
+        original = mcp.get("local")
+        assert original is not None and original.status.state == "connected"
+        added = McpConfig.model_validate({"servers": {
+            "local": stdio_server(),
+            "renamed": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        }}).servers
+        names = await mcp.apply(mcp.config.model_copy(update={"servers": added}))
+        assert names == ["renamed"]
+        assert mcp.get("local") is original and original.status.state == "connected"
+        assert mcp.get("old") is None and mcp.get("renamed") is not None
+        await mcp.wait_settled(30)
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_disables_and_reenables_without_leaving_servers_stopped(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": stdio_server()})
+        mcp.start()
+        await mcp.wait_settled(30)
+        disabled = mcp.config.model_copy(update={"enabled": False})
+        assert await mcp.apply(disabled) == []
+        assert mcp.get("local").status.state == "stopped"
+        assert not mcp.started
+        held = mcp.config.model_copy(update={
+            "enabled": False,
+            "servers": {**mcp.config.servers, "added": McpServerConfig.model_validate(stdio_server())},
+        })
+        assert await mcp.apply(held) == []
+        assert mcp.get("added").status.state == "stopped"
+        enabled = held.model_copy(update={"enabled": True})
+        assert await mcp.apply(enabled) == ["local", "added"]
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        assert mcp.get("added").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_releases_a_replaced_server_before_starting_it(tmp_path: Path) -> None:
+    marker = tmp_path / "held"
+    script = (
+        "import pathlib, sys, time; "
+        f"path = pathlib.Path({str(marker)!r}); "
+        "path.touch(); "
+        "time.sleep(30)"
+    )
+    replacement = "\n".join((
+        "import pathlib, runpy, time",
+        f"path = pathlib.Path({str(marker)!r})",
+        "while path.exists():",
+        "    time.sleep(0.01)",
+        f"runpy.run_path({str(FIXTURE)!r}, run_name='__main__')",
+    ))
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {"local": {"command": sys.executable, "args": ["-c", script]}})
+        mcp.start()
+        for _ in range(100):
+            if marker.exists():
+                break
+            await asyncio.sleep(0.05)
+        assert marker.exists()
+        changed = McpConfig.model_validate({"servers": {"local": {
+            "command": sys.executable, "args": ["-c", replacement],
+        }}})
+        await mcp.apply(changed)
+        marker.unlink()
+        await mcp.wait_settled(30)
+        assert mcp.get("local").status.state == "connected"
+        await mcp.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_overlapping_apply_waits_for_the_replaced_server(tmp_path: Path) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original_stop = McpConnection.stop
+
+    async def paused_stop(self: McpConnection) -> None:
+        if self.name == "old":
+            entered.set()
+            await release.wait()
+        await original_stop(self)
+
+    async def scenario() -> None:
+        mcp = manager(tmp_path, {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]},
+        })
+        first = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(31)"]},
+        }})))
+        await entered.wait()
+        second = asyncio.create_task(mcp.apply(McpConfig.model_validate({"servers": {
+            "old": {"command": sys.executable, "args": ["-c", "import time; time.sleep(32)"]},
+        }})))
+        await asyncio.sleep(0)
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(31)"]
+        release.set()
+        await first
+        await second
+        assert mcp.get("old").config.args == ["-c", "import time; time.sleep(32)"]
+        await mcp.aclose()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(McpConnection, "stop", paused_stop)
+        asyncio.run(scenario())
 
 
 @pytest.mark.slow
@@ -363,19 +475,13 @@ def test_stopping_the_manager_ends_the_server_process(tmp_path: Path) -> None:
         os.kill(pid, 0)
 
 
-# -- OAuth ----------------------------------------------------------------------
-
-
 @pytest.mark.slow
 def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
-    """Discovery, dynamic registration, PKCE and the browser redirect, for real."""
     from mcp_servers import free_port
 
     opened: list[str] = []
 
     async def browser(url: str) -> None:
-        # Stands in for the user's browser: the fixture approves at once and
-        # redirects to Symphony's local callback.
         opened.append(url)
         async with httpx.AsyncClient(follow_redirects=True) as client:
             response = await client.get(url)
@@ -387,7 +493,6 @@ def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
         mcp = manager(tmp_path, servers, opener=browser, config=config)
         mcp.start()
         await mcp.wait_settled(30)
-        # A background connect never opens a browser on its own.
         assert mcp.get("secure").status.state == "needs_auth" and opened == []
 
         status = await mcp.login("secure", timeout=30)
@@ -401,7 +506,6 @@ def test_oauth_sign_in_end_to_end(tmp_path: Path) -> None:
         saved = json.loads(token_file.read_text())
         assert saved["url"] == f"http://127.0.0.1:{port}/mcp" and saved["tokens"]["access_token"]
 
-        # The next start reuses the saved token without a browser.
         again = manager(tmp_path, servers, opener=browser, config=config)
         again.start()
         await again.wait_settled(30)
@@ -425,9 +529,6 @@ def test_token_storage_is_bound_to_the_url(tmp_path: Path) -> None:
         assert await FileTokenStorage("s", "https://b/mcp", tmp_path).get_tokens() is None
 
     asyncio.run(scenario())
-
-
-# -- CLI ------------------------------------------------------------------------
 
 
 def test_cli_adds_lists_toggles_and_removes(tmp_path: Path) -> None:
@@ -469,9 +570,6 @@ def test_cli_list_connects_and_reports(tmp_path: Path) -> None:
     assert outcome.ok
     assert "MCP servers · 1/1 connected" in outcome.text
     assert "echo, add, pixel, explode, noisy, grow" in outcome.text
-
-
-# -- the agent, end to end --------------------------------------------------------
 
 
 @pytest.mark.slow
@@ -531,7 +629,6 @@ int(total) + 1
 
     assert [q["metadata"]["target"] for q in questions] == ["local/add", "local/echo"]
     assert questions[0]["question"] == 'Allow MCP tool call once?\nlocal/add\n{"a": 20, "b": 22}'
-    # The model saw the result of the approved call.
     last_messages = registry.calls[-1]
     if codemode:
         assert [m.content for m in last_messages if m.role == "tool"] == ["43"]

@@ -149,11 +149,17 @@ class QuotaService:
             return QuotaResult(provider, message=message)
         return await self._oauth_usage(provider, refresh=refresh)
 
-    async def _api_key_usage(self, provider: str, key: str, *, refresh: bool) -> QuotaResult:
-        fingerprint = hashlib.sha256(key.encode()).hexdigest()
+    def _cached(self, provider: str, fingerprint: str, *, refresh: bool) -> QuotaResult | None:
         cached = self._cache.get(provider)
         if not refresh and cached and cached[0] == fingerprint and time.monotonic() - cached[1] < 60:
             return cached[2]
+        return None
+
+    async def _api_key_usage(self, provider: str, key: str, *, refresh: bool) -> QuotaResult:
+        fingerprint = hashlib.sha256(key.encode()).hexdigest()
+        cached = self._cached(provider, fingerprint, refresh=refresh)
+        if cached is not None:
+            return cached
         url = (
             "https://openrouter.ai/api/v1/key"
             if provider == "openrouter"
@@ -189,9 +195,9 @@ class QuotaService:
                 message="Usage unavailable without a subscription login. See the provider dashboard.",
             )
         fingerprint = _token_fingerprint(stored)
-        cached = self._cache.get(provider)
-        if not refresh and cached and cached[0] == fingerprint and time.monotonic() - cached[1] < 60:
-            return cached[2]
+        cached = self._cached(provider, fingerprint, refresh=refresh)
+        if cached is not None:
+            return cached
         try:
             token = await asyncio.to_thread(load_valid_token, provider)
         except (ValueError, OSError, TypeError):

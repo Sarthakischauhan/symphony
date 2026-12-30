@@ -78,7 +78,7 @@ class GenerateImageWidget(ToolCallWidget):
     def open_preview(self) -> bool:
         workspace = self.workspace
         path = str(self.arguments.get("path") or "")
-        if workspace is None or not path or self.status == "failed":
+        if workspace is None or not path or self.status != "done":
             return False
         try:
             root = workspace.resolve()

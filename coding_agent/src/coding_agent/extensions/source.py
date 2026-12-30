@@ -28,7 +28,6 @@ _SCP_LIKE = re.compile(r"^[\w.-]+@[\w.-]+:[^\s]+$")
 
 @dataclass(frozen=True)
 class Source:
-    """A parsed source. ``location`` is an absolute path, a git URL, or a plugin name."""
 
     kind: Literal["local", "git", "marketplace"]
     location: str
@@ -51,7 +50,6 @@ def _split_ref(text: str) -> tuple[str, str]:
 
 
 def parse_source(text: str, *, cwd: Path, subdir: str = "", marketplaces: bool = True) -> Source:
-    """Classify ``text``. An existing path always wins over the other readings."""
     text = text.strip()
     if not text:
         raise ValueError("a source is required")
@@ -106,7 +104,6 @@ def _checked_subdir(root: Path, subdir: str) -> Path:
 
 
 def _copy_tree(source: Path, destination: Path) -> None:
-    """Copy regular files and directories only: no ``.git``, no symlinks, bounded size."""
     total = 0
     destination.mkdir(parents=True, exist_ok=True)
     for directory, names, files in os.walk(source):
@@ -124,10 +121,6 @@ def _copy_tree(source: Path, destination: Path) -> None:
 
 
 def stage(source: Source, destination: Path, *, sha: str = "") -> str:
-    """Copy ``source`` into the empty directory ``destination``; return the git revision or ``""``.
-
-    ``sha`` pins a git source: staging fails if the checked-out commit does not start with it.
-    """
     if source.kind == "marketplace":
         raise ValueError("resolve a plugin@marketplace source to its own source before staging")
     if source.kind == "local":

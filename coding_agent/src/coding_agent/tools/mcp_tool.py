@@ -11,21 +11,21 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Literal, Optional
 
+from core_harness.mcp_client.manager import McpConnection, McpManager, describe_error
 from pydantic import Field, model_validator
 
 from coding_agent.config.config import McpConfig
-from coding_agent.mcp_client.manager import McpConnection, McpManager, describe_error
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 
 if TYPE_CHECKING:
-    from coding_agent.mcp_client.results import ToolOutput
+    from core_harness.mcp_client.results import ToolOutput
 
 LIST_WAIT_SECONDS = 20.0
 _LIST_DESCRIPTION_CHARS = 160
 
 
 class McpToolError(RuntimeError):
-    """An MCP call failed; the message is what the model reads."""
+    pass
 
 
 class McpArgs(ToolArgsModel):
@@ -77,15 +77,16 @@ class McpTool(WorkspaceTool):
     def __init__(self, workspace: str | Path, *, manager: McpManager, config: Optional[McpConfig] = None) -> None:
         self.manager = manager
         self.config = config or manager.config
-        # Serial: a call can need approval and can change external state.
         super().__init__(workspace)
-        names = ", ".join(sorted(manager.names()))
-        if names:
-            self.description = f"{type(self).description} Configured servers: {names}."
+        self.refresh_description()
+
+    def refresh_description(self) -> None:
+        names = ", ".join(sorted(self.manager.names()))
+        base = type(self).description
+        self.description = f"{base} Configured servers: {names}." if names else base
 
     def prepare_args(self, args: Dict[str, Any]) -> Dict[str, Any]:
         prepared = super().prepare_args(args)
-        # Some models send the arguments object as a JSON string.
         raw = prepared.get("arguments")
         if isinstance(raw, str):
             try:
@@ -97,7 +98,6 @@ class McpTool(WorkspaceTool):
             prepared.pop("arguments", None)
         return prepared
 
-    # -- actions -----------------------------------------------------------
 
     async def run(
         self,
@@ -183,7 +183,7 @@ class McpTool(WorkspaceTool):
         return "\n\n".join(parts)
 
     async def _call(self, connection: McpConnection, tool: str, arguments: Dict[str, Any]) -> "ToolOutput":
-        from coding_agent.mcp_client.results import convert_result
+        from core_harness.mcp_client.results import convert_result
 
         if connection.tool(tool) is None:
             names = ", ".join(t.name for t in connection.status.tools) or "none"

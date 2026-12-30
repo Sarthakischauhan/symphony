@@ -19,7 +19,6 @@ from core_server import InProcessRunBackend, RunControl, RunExecutor, ServerConf
 
 
 class AskAddon(Addon):
-    """Asks before every tool and allows it only on "yes"."""
 
     name = "ask"
 
@@ -57,7 +56,6 @@ def _read_until(lines: Any, event_type: str) -> dict[str, Any]:
 
 @contextmanager
 def serve(app: Any) -> Iterator[str]:
-    """Run the app on a real loopback port; TestClient buffers whole SSE bodies."""
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -132,7 +130,6 @@ def test_interrupt_route_stops_the_active_turn() -> None:
 
 
 class RoutesOnlyBackend:
-    """A RunBackend that is not a RunControl, like an application's durable backend."""
 
     def __init__(self, inner: InProcessRunBackend) -> None:
         self.inner = inner

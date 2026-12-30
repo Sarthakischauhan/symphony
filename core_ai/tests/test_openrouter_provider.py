@@ -71,7 +71,7 @@ def test_openrouter_stream_uses_chat_completions_and_attribution_headers(
     assert payload["stream_options"] == {"include_usage": True}
     assert payload["max_tokens"] == 64
     assert "max_completion_tokens" not in payload
-    assert "reasoning_effort" not in payload
+    assert payload["reasoning_effort"] == "high"
     assert "cache_control" not in payload
     assert headers["http-referer"] == "https://example.com"
     assert headers["x-title"] == "Example App"

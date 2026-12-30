@@ -10,7 +10,6 @@ import pytest
 CORE_AI = Path(__file__).resolve().parents[1]
 SCRIPT = CORE_AI / "scripts" / "generate_voice_models.py"
 
-# The parts of https://docs.x.ai/voice-realtime.ws.json the script reads.
 FORMAT = {
     "type": "object",
     "properties": {
@@ -48,7 +47,6 @@ def _pcm_option(rates: list[int]) -> dict:
     return {"properties": {"type": {"enum": ["audio/pcm"]}, "rate": {"enum": rates}}}
 
 
-# The parts of OpenAI's openapi.json the script reads.
 OPENAI_SPEC = {
     "components": {
         "schemas": {
@@ -93,7 +91,6 @@ OPENAI_SPEC = {
         }
     }
 }
-# Recorded from https://ai-gateway.vercel.sh/v1/models (trimmed).
 GATEWAY_MODELS = {
     "data": [
         {
@@ -119,7 +116,6 @@ GATEWAY_MODELS = {
         {"id": "openai/gpt-5", "type": "language", "tags": []},
     ]
 }
-# Recorded from https://models.dev/api.json (trimmed).
 MODELS_DEV = {
     "openai": {
         "models": {
@@ -139,21 +135,17 @@ MODELS_DEV = {
             "gemini-flash-tts": {"type": "speech"},
         }
     },
-    # models.dev lists no xAI realtime model: the realtime spec supplies them.
     "xai": {"models": {"grok-4": {"reasoning_options": []}}},
-    # models.dev's Sarvam models are text models: the AsyncAPI spec supplies the realtime ones.
     "sarvam": {"models": {"sarvam-30b": {}}},
     "vercel": {
         "models": {
             "openai/gpt-realtime-2": {"type": "realtime"},
             "google/gemini-live": {"type": "realtime"},
-            # Not tagged websocket-realtime by the gateway: skipped.
             "openai/gpt-realtime-mini": {"type": "realtime"},
             "fish/tts": {"type": "speech"},
         }
     },
 }
-# Recorded from https://ai.google.dev/gemini-api/docs/speech-generation.md.txt (trimmed).
 GEMINI_TTS_DOC = """### Prebuilt voices
 
 |---|---|---|
@@ -161,14 +153,11 @@ GEMINI_TTS_DOC = """### Prebuilt voices
 
 ### Extended Voice Library and filtering
 """
-# Recorded from https://ai.google.dev/gemini-api/docs/live-guide.md.txt (trimmed).
 GEMINI_LIVE_DOC = """Audio data in the Live API is always raw, little-endian,
 16-bit PCM. Audio output always uses a sample rate of 24kHz. Input audio
 is natively 16kHz, but the Live API will resample if needed
 """
-# GET https://api.x.ai/v1/tts/voices response shape (trimmed).
 XAI_VOICES = {"voices": [{"voice_id": "eve", "name": "Eve"}, {"voice_id": "ara", "name": "Ara"}]}
-# The text-to-speech guide's voice table, trimmed to the markup the parser reads.
 XAI_TTS_DOC = """
 <tbody>
 <tr><td><code>ara</code></td><td><div>Warm and friendly</div></td><td>voice_ara.mp3</td></tr>
@@ -176,7 +165,6 @@ XAI_TTS_DOC = """
 <tr><td><code>rex</code></td><td><div>Confident and clear</div></td><td>voice_rex.mp3</td></tr>
 </tbody>
 """
-# GET https://generativelanguage.googleapis.com/v1beta/voices and /models response shapes.
 GEMINI_VOICES = {"voices": [{"id": "Zephyr", "displayName": "Zephyr"}, {"id": "Achird", "displayName": "Achird"}]}
 GEMINI_MODELS_PAGES = [
     {
@@ -187,7 +175,6 @@ GEMINI_MODELS_PAGES = [
 ]
 
 
-# The parts of https://docs.sarvam.ai/asyncapi.json the script reads (trimmed).
 def _sarvam_ref(name: str) -> dict:
     return {"$ref": f"#/components/schemas/speechToTextRealtimeStreaming_{name}"}
 
@@ -219,7 +206,6 @@ SARVAM_ASYNCAPI = {
     },
 }
 SARVAM_GUIDE_URL = "https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices"
-# The ``speaker`` description of https://docs.sarvam.ai/openapi/apis.json (trimmed).
 SARVAM_SPEAKER_DESCRIPTION = f"""The speaker voice to be used for the output audio.
 
 **Default:** shubh (for bulbul:v3), anushka (for bulbul:v2), shubh_enhi_ads (for bulbul:v4-flash).
@@ -283,7 +269,6 @@ SARVAM_OPENAPI = {
         }
     },
 }
-# Recorded from the Voices guide's ``.md`` version (trimmed).
 SARVAM_VOICES_DOC = """## Bulbul v3 Male Voices
 
 ## Bulbul v4 Flash Voices
@@ -310,7 +295,6 @@ def load_generate_voice_models():
     spec = importlib.util.spec_from_file_location("generate_voice_models", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    # Registered first: its dataclasses resolve their module while being defined.
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
@@ -326,7 +310,6 @@ def test_parse_realtime_spec_keeps_implemented_formats_and_orders_efforts() -> N
 
 
 def serve_fixtures(gen, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Answer the generator's fetches from the recorded fixtures; returns the URLs it asked for."""
     asked: list[str] = []
     documents = {
         gen.XAI_SPEC_URL: SPEC,
@@ -501,7 +484,6 @@ def test_parse_openai_spec_keeps_ga_realtime_aliases() -> None:
 
 
 def test_the_published_xai_voice_table_parses() -> None:
-    """A verbatim excerpt of the real text-to-speech guide's voice table."""
     gen = load_generate_voice_models()
     html = (Path(__file__).parent / "fixtures/xai_tts_voice_table.html").read_text()
     voices = gen.parse_xai_voice_table(html)

@@ -32,7 +32,6 @@ def git(repo: Path, *args: str) -> str:
 
 
 def commit_all(repo: Path, message: str = "commit") -> str:
-    """Make ``repo`` a git repository if it is not one, commit everything, return the commit sha."""
     if not (repo / ".git").exists():
         git(repo, "init", "--quiet", "--initial-branch=main")
     git(repo, "add", "-A")
@@ -41,7 +40,6 @@ def commit_all(repo: Path, message: str = "commit") -> str:
 
 
 def plugin_tree(root: Path, name: str = "demo", *, version: str = "1.0.0", skills: tuple[str, ...] = ("alpha",)) -> Path:
-    """A minimal Claude-format plugin: ``.claude-plugin/plugin.json`` plus skills."""
     write_json(root / ".claude-plugin" / "plugin.json", {"name": name, "version": version, "description": f"{name} plugin"})
     for skill in skills:
         write_skill(root / "skills" / skill, skill, f"{skill} from {name}.")
@@ -49,7 +47,6 @@ def plugin_tree(root: Path, name: str = "demo", *, version: str = "1.0.0", skill
 
 
 def addon_plugin_tree(root: Path, name: str = "coded") -> Path:
-    """A plugin with skills and an addon registering a command, declared under ``extensions.symphony``."""
     plugin_tree(root, name)
     write_json(
         root / ".claude-plugin" / "plugin.json",
@@ -67,7 +64,6 @@ def addon_plugin_tree(root: Path, name: str = "coded") -> Path:
 
 
 def claude_marketplace(root: Path, name: str = "market", plugins: tuple[str, ...] = ("demo",)) -> Path:
-    """A Claude-format marketplace whose plugins live under ``plugins/<name>``."""
     entries = []
     for plugin in plugins:
         plugin_tree(root / "plugins" / plugin, plugin)

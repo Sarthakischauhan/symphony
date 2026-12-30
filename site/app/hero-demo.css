@@ -4,7 +4,6 @@
   padding: clamp(56px, 8vw, 104px) clamp(28px, 8vw, 120px);
 }
 .demo-stage .demo-window {
-  /* Match the capture's 100-column grid using the terminal font, not the page font. */
   --demo-inline-padding: 0px;
   font: 400 13px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   width: calc(100ch + 2 * var(--demo-inline-padding));

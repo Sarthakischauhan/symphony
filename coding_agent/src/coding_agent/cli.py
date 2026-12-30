@@ -1,26 +1,51 @@
 """The ``symphony`` command: route subcommands, else open the TUI.
 
 Each subcommand is imported only when chosen, so ``web``, ``stdio``, ``acp``,
-``bench``, ``run``, ``skills``, ``plugins``, ``mcp`` and ``themes`` never load Textual or ``coding_agent.tui``.
+``bench``, ``run``, ``skills``, ``plugins``, ``mcp`` and ``themes`` skip the TUI on their normal paths.
+``acp --setup`` loads the provider wizard in a separate terminal process.
 ``doctor`` loads the theme parser only when ``~/.symphony/theme.toml`` exists.
 ``--version`` and ``--help`` import neither Textual nor the agent.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
+from typing import NamedTuple
 
 DIST_INFO_PREFIX = "symphony_code-"
 DIST_INFO_SUFFIX = ".dist-info"
 
 
-def dist_info_version() -> str:
-    """symphony-code's version, read from its ``.dist-info`` folder name.
+class Subcommand(NamedTuple):
+    name: str
+    summary: str
+    module: str
 
-    ``importlib.metadata`` imports the ``email`` package to parse metadata
-    files; that import alone costs more than the rest of ``--version``.
-    """
+
+SUBCOMMANDS = (
+    Subcommand("run", "run one task headless, with no human", "coding_agent.run.cli"),
+    Subcommand("web", "open Symphony in your browser", "coding_agent.web.server"),
+    Subcommand("doctor", "check the install and repair what can be repaired", "coding_agent.doctor"),
+    Subcommand("update", "update to the latest release", "coding_agent.updates"),
+    Subcommand("mcp", "add, list and sign in to MCP servers", "coding_agent.commands.mcp_cli"),
+    Subcommand("skills", "add, list and manage skills", "coding_agent.commands.skills_cli"),
+    Subcommand("plugins", "add, list and manage plugins", "coding_agent.commands.plugins_cli"),
+    Subcommand("themes", "list color themes and choose one", "coding_agent.commands.themes_cli"),
+    Subcommand("acp", "serve the Agent Client Protocol to an editor", "coding_agent.protocols.acp"),
+    Subcommand("stdio", "serve the JSONL protocol to a host app", "coding_agent.protocols.stdio"),
+    Subcommand("bench", "run a benchmark task and write its patch", "coding_agent.bench.cli"),
+)
+
+
+def subcommand_help() -> str:
+    width = max(len(item.name) for item in SUBCOMMANDS)
+    lines = [f"  {item.name:<{width}}  {item.summary}" for item in SUBCOMMANDS]
+    return "\n".join(("commands:", *lines, "", "Run 'symphony COMMAND --help' for a command's options."))
+
+
+def dist_info_version() -> str:
     for entry in sys.path:
         try:
             names = os.listdir(entry or ".")
@@ -45,55 +70,12 @@ def main() -> None:
     from setproctitle import setproctitle
 
     setproctitle("symphony")
-    # Library imports no longer read .env; the command loads the same file
-    # importing a provider used to (core_ai/.env in a checkout).
     from core_ai.env_files import load_checkout_env
 
     load_checkout_env()
-    if command == "update":
-        from coding_agent.updates import update_main
-
-        raise SystemExit(update_main(sys.argv[2:]))
-    if command == "doctor":
-        from coding_agent.doctor import main as doctor_main
-
-        raise SystemExit(doctor_main(sys.argv[2:]))
-    if command == "web":
-        from coding_agent.web.server import main as web_main
-
-        raise SystemExit(web_main(sys.argv[2:]))
-    if command == "stdio":
-        from coding_agent.protocols.stdio import main as stdio_main
-
-        raise SystemExit(stdio_main(sys.argv[2:]))
-    if command == "acp":
-        from coding_agent.protocols.acp import main as acp_main
-
-        raise SystemExit(acp_main(sys.argv[2:]))
-    if command == "bench":
-        from coding_agent.bench.cli import main as bench_main
-
-        raise SystemExit(bench_main(sys.argv[2:]))
-    if command == "run":
-        from coding_agent.run.cli import main as run_main
-
-        raise SystemExit(run_main(sys.argv[2:]))
-    if command == "skills":
-        from coding_agent.commands.skills_cli import main as skills_main
-
-        raise SystemExit(skills_main(sys.argv[2:]))
-    if command == "plugins":
-        from coding_agent.commands.plugins_cli import main as plugins_main
-
-        raise SystemExit(plugins_main(sys.argv[2:]))
-    if command == "mcp":
-        from coding_agent.commands.mcp_cli import main as mcp_main
-
-        raise SystemExit(mcp_main(sys.argv[2:]))
-    if command == "themes":
-        from coding_agent.commands.themes_cli import main as themes_main
-
-        raise SystemExit(themes_main(sys.argv[2:]))
+    selected = next((item for item in SUBCOMMANDS if item.name == command), None)
+    if selected is not None:
+        raise SystemExit(importlib.import_module(selected.module).main(sys.argv[2:]))
     from coding_agent.tui.__main__ import main as tui_main
 
     tui_main()

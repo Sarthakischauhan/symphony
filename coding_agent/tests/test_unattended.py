@@ -87,8 +87,6 @@ def test_unattended_run_never_prompts_and_denies_in_parent_and_child(tmp_path: P
     assert (tmp_path / "keep").is_dir()
     parent_results = _tool_results(registry, "PARENT")
     assert "parent-ran" in parent_results[0]
-    # The auto-answer is a failed call; the model still reads the hints and the
-    # run goes on to the next tool.
     assert parent_results[1].startswith(
         "[tool:error] AskUserFailed: no human available; pick the safest reasonable option"
     )
@@ -142,8 +140,9 @@ def test_deny_rules_apply_even_in_always_allow_and_survive_restart(tmp_path: Pat
     assert asyncio.run(gate("git status")) is None
     ask = reloaded.approvals.model_copy(update={"mode": "ask"})
     assert addon.policy.prompt_for(ask, "bash", {"command": "ls -la"}) == ""
-    assert addon.policy.prompt_for(ask, "bash", {"command": "pwd"})
-    assert addon.fork_for_child(None) is None
+    assert addon.policy.prompt_for(ask, "bash", {"command": "touch x"})
+    child = addon.fork_for_child(None)
+    assert child is not None and child.deny_only and not child.unattended
 
 
 def test_unattended_flag_is_runtime_only(tmp_path: Path) -> None:
@@ -171,4 +170,4 @@ def test_path_deny_rules_match_the_resolved_path(tmp_path: Path) -> None:
     assert gate("write_file", "notes/etc/passwd") is None
     ask = approvals.model_copy(update={"mode": "ask", "require_for_overwrite": True})
     (tmp_path / "a" / "outside.txt").write_text("old", encoding="utf-8")
-    assert addon.policy.prompt_for(ask, "write_file", {"path": "src/../../outside.txt"})  # allow src/* not dodged
+    assert addon.policy.prompt_for(ask, "write_file", {"path": "src/../../outside.txt"})

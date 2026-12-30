@@ -5,12 +5,11 @@ from pathlib import Path
 from typing import Any, Callable, Collection, List, Optional, Union
 
 from core_ai.registry import ModelRegistry
+from core_harness.mcp_client.manager import McpManager
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.artifacts.addon import ArtifactsAddon
-from coding_agent.addons.artifacts.store import ArtifactStore
+from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.compaction.addon import ai_compaction_from_config
-from coding_agent.addons.heap.store import JsonlContextHeap
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 from coding_agent.addons.learning.addon import LearningAddon
 from coding_agent.addons.learning.loop import LearningLoop
@@ -30,18 +29,21 @@ from coding_agent.config.config import (
     ensure_spawn_settings,
     resolve_coding_agent_config,
 )
+from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
+from coding_agent.events import CodingAgentEventType
 from coding_agent.extensions.diagnostics import Diagnostic
-from coding_agent.mcp_client.manager import McpManager
+from coding_agent.mcp_client.subscriptions import ITEM_CHARS, EventSubscriptions
 from coding_agent.session import SessionRuntime
+from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.create_artifact import CreateArtifactTool
+from coding_agent.tools.mcp_tool import McpTool
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
 from core_harness import (
     EMPTY_SNAPSHOT,
-    ContextHeap,
-    ContextHeapAddon,
     ControlPlaneEventType,
     CoreHarness,
     EventSink,
@@ -52,6 +54,7 @@ from core_harness import (
     PersistenceAddon,
     SubagentAddon,
     Tool,
+    ToolCall,
 )
 
 
@@ -64,15 +67,12 @@ def default_addons(
     include_subagent: bool = True,
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
-    heap: Optional[ContextHeap] = None,
 ) -> list:
     compaction = compaction or CompactionConfig()
     addons: list = [
         PersistenceAddon(persistence),
         ai_compaction_from_config(harness_config, compaction),
     ]
-    if heap is not None:
-        addons.append(ContextHeapAddon(heap))
     if include_subagent:
         addons.append(SubagentAddon(configure=spawn_configure, background=True, exclude_tools=("spawn_agent", "message_agent", "browser")))
     if learning is not None:
@@ -96,6 +96,8 @@ class CodingAgent(SessionRuntime, ChildThreads):
         tools: Optional[List[Tool]] = None,
         profile: Optional[AgentProfile] = None,
     ) -> None:
+        self._explicit_tools = tools is not None
+        self._explicit_mcp = any(isinstance(tool, McpTool) for tool in tools or ())
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         loaded = None if config is None else resolve_coding_agent_config(config)
@@ -104,7 +106,11 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.registry = registry
         self.model_id = model_id
         self.session_id = session_id or str(uuid.uuid4())
-        self.persistence = persistence or JsonlPersistence(sessions_dir())
+        self.persistence = persistence or JsonlPersistence(
+            sessions_dir(),
+            stats_file=stats_path(),
+            stats_roots=default_session_roots(),
+        )
         self.goal = ""
         if isinstance(self.persistence, JsonlPersistence):
             self.persistence.checkpoint_metadata = self._checkpoint_metadata
@@ -131,9 +137,6 @@ class CodingAgent(SessionRuntime, ChildThreads):
             if self.config.learning.enabled
             else None
         )
-        self.heap: Optional[JsonlContextHeap] = (
-            JsonlContextHeap(self._session_dir(self.session_id)) if self.config.compaction.heap else None
-        )
         self.discover_extensions()
         self.bash_jobs = BashJobs(
             sessions_dir() / "jobs",
@@ -150,7 +153,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             bash_jobs=self.bash_jobs,
             learning_store=self.learning_store,
             mcp_manager=self.mcp,
-            heap=self.heap,
+            thread_store=self.session_store,
         )
         for tool in self.tools:
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
@@ -163,41 +166,48 @@ class CodingAgent(SessionRuntime, ChildThreads):
             spawn_configure=self._spawn_child_config if include_subagent else None,
             include_subagent=include_subagent,
             learning=self.learning_loop,
-            heap=self.heap,
         )
         self.approval = ApprovalAddon(
             self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended
         )
         addons.append(self.approval)
-        self.artifacts: Optional[ArtifactsAddon] = (
-            ArtifactsAddon(ArtifactStore(self.persistence.root), self.workspace)
+        self.artifacts = (
+            ArtifactIndex(self.persistence.root, self.workspace)
             if isinstance(self.persistence, JsonlPersistence) else None
         )
-        if self.artifacts is not None:
-            addons.append(self.artifacts)
         self.inbox_store: Optional[SqliteInboxStore] = (
             SqliteInboxStore(inbox_path()) if isinstance(self.persistence, JsonlPersistence) else None
         )
         if self.inbox_store is not None:
             addons.append(InboxAddon(self.inbox_store))
-        from coding_agent.tools.artifacts import ArtifactTool
-        for tool in self.tools:
-            if isinstance(tool, ArtifactTool):
-                tool.addon = self.artifacts
         self.harness = CoreHarness(
             registry=registry,
             model_id=model_id,
             system_prompt=self.base_system_prompt + "\n",
             config=self.config.harness,
+            model_settings=self.config.model_settings,
             tools=self.tools,
             sink=self.sink,
             session_id=self.session_id,
             agent_id=self.session_id,
             addons=addons,
+            approver=None if self.unattended else self._approve,
         )
+        for tool in self.tools:
+            if isinstance(tool, CreateArtifactTool):
+                tool.index = self.artifacts
+                tool.owner = self.harness
         self.bash_jobs.bind(self.harness)
+        self.subscriptions = EventSubscriptions(
+            manager=self.mcp,
+            inbox=self.harness.inbox,
+            announce=self._subscription_news,
+            session_dir=self._session_dir,
+            session_id=self.session_id,
+            item_chars=min(ITEM_CHARS, self.harness.tool_result_max_chars or ITEM_CHARS),
+        )
         self.user_addons = UserAddonRuntime(
-            builtin_tool_names=tuple(self.harness.tools),
+            builtin_tool_names={*self.harness.tools, "mcp"},
             reserved_names=tuple(addon.name for addon in self.harness.addons),
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
@@ -214,12 +224,32 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.turn_recap = TurnRecap(registry)
         self.apply_system_prompt()
 
+    async def _approve(self, call: ToolCall) -> bool:
+        return await self.approval.approve(call, sink=self.harness.sink, emit=self.harness.emit)
+
     async def _mcp_changed(self, servers: list[dict[str, Any]]) -> None:
+        self.subscriptions.servers_changed()
         await self.sink.emit(ControlPlaneEventType.MCP_STATUS, {"servers": servers})
 
+    async def _subscription_news(self, text: str, tone: str) -> None:
+        await self.sink.emit(CodingAgentEventType.MCP_SUBSCRIPTION, {
+            "session_id": self.session_id, "text": text, "tone": tone,
+            "subscriptions": self.subscriptions.rows()})
+
     def start_mcp(self) -> None:
-        """Connect to the configured MCP servers in the background (idempotent)."""
         self.mcp.start()
+
+    async def reload_mcp(self) -> str:
+        """Re-read saved MCP servers and connect additions without restarting."""
+        saved = ensure_spawn_settings(self.workspace)
+        self.config.mcp = saved.mcp
+        names = await self.mcp.apply(saved.mcp)
+        self._sync_mcp_tool()
+        if not saved.mcp.enabled:
+            return "MCP is disabled."
+        if not names:
+            return "MCP configuration reloaded."
+        return "MCP configuration reloaded · connecting " + ", ".join(names) + "."
 
     def discover_extensions(self) -> None:
         self.plugins = (
@@ -246,6 +276,29 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.discover_extensions()
         self.apply_system_prompt()
         return self.reload_user_addons()
+
+    def _sync_mcp_tool(self) -> None:
+        profile_allows = self.profile is None or self.profile.tools is None or "mcp" in self.profile.tools
+        explicit_allows = not self._explicit_tools or self._explicit_mcp
+        allowed = profile_allows and explicit_allows
+        current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
+        if not allowed or not self.mcp.enabled:
+            if current is not None:
+                self.harness.tools.pop(current.name, None)
+                self.tools[:] = [tool for tool in self.tools if tool is not current]
+            return
+        if current is None:
+            existing = self.harness.tools.get("mcp")
+            if existing is not None:
+                self.harness.tools.pop("mcp", None)
+                self.tools[:] = [tool for tool in self.tools if tool is not existing]
+            current = McpTool(self.workspace, manager=self.mcp)
+            self.harness.register_tool(current)
+            self.tools.append(current)
+            return
+        current.manager = self.mcp
+        current.config = self.mcp.config
+        current.refresh_description()
 
     def _install_addon_tools(self) -> None:
         for tool in self.user_addons.surface.tools:
@@ -300,7 +353,11 @@ def build_agent(
         overrides=overrides or None,
     )
     profile = load_agent_profile(workspace, profile_name) if profile_name else None
-    store = JsonlPersistence(sessions_dir(client=client))
+    store = JsonlPersistence(
+        sessions_dir(client=client),
+        stats_file=stats_path(),
+        stats_roots=default_session_roots(),
+    )
     agent = CodingAgent(
         registry=registry,
         model_id=default_model_id(registry, model_id or (profile.model if profile else "") or resolved.last_model),

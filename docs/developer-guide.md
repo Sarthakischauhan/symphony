@@ -18,7 +18,7 @@ Both consumers depend on both core packages.
 - **`coding_agent`** supplies workspace tools, approvals, sessions, learning, and the terminal interface. It is a consumer of the harness, not the harness itself.
 - **`core_server`** exposes harness runs and events over HTTP/SSE.
 
-The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md#build-with-the-harness).
+The current checkout is a uv workspace; package purposes and guides are listed in the [docs index](README.md).
 
 ### What happens during a run
 
@@ -41,22 +41,22 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 
 `coding_agent/src/coding_agent/tui/` is grouped by role. Lower rows never import higher ones, and the first paint imports neither `core_harness` nor pydantic.
 
-| Module | Owns |
+| Module / package | Owns |
 | --- | --- |
-| `theme.py`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
-| `base.py`, `images.py`, `tools.py`, `blocks.py`, `thinking.py` | Modal base, image attachments, tool labels and code views, streamed text blocks and the selectable `Static`, the thinking renderer |
-| `transcript.py`, `tool_views.py`, `welcome.py` | Message rows, scrolling, tool-call widgets and drawer, the start card |
+| `theme/`, `theme.toml`, `syntax.py` | Palette, CSS, plugin themes, Rich and Pygments styles |
+| `base.py`, `images.py`, `tools/`, `blocks.py`, `thinking.py`, `mermaid.py` | Base helpers, image attachments, tool labels and renderers, streamed text blocks, thinking and Mermaid renderers |
+| `transcript/`, `widgets/`, `welcome.py` | Message rows, scrolling, tool-call and modal widgets, the start card |
+| `process.py`, `events.py`, `sink.py`, `mcp.py`, `subagents.py` | Run process block, event presenter and UI state, Textual event sink, MCP and subagent views |
+| `composer/`, `chrome/`, `screens/`, `history.py` | Prompt and menus, top bar and footer, modal/full-screen panels, session history |
+| `runs.py`, `commands.py`, `app.py` | Turn and subagent mixins, slash commands, and the main Textual app |
 
-Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the last blank line outside a code fence is settled: it mounts once as a `Block` of up to about 1,000 characters, which Textual renders and caches. Only the unfinished tail renders again on each paint, so a paint costs the same at the end of a long reply as at its start. Resuming shows a `TranscriptSkeleton` in place of the start card while `history.load_session_history` reads the session; it returns every row, oldest first, without mounting any, and `TranscriptScroll.restore` swaps the skeleton for them inside one `batch_update`, so the restored transcript appears in a single frame. Only the newest `PAGE_ROWS` rows mount. Older rows wait in `TranscriptScroll.earlier`, most as `LazyRow` descriptions that build their widget only when shown, until the reader scrolls near the top; a `BlockStream` creates its blocks on compose, and a mounted row is never unmounted. Tool cards stay real widgets, because a late update finds them through `_tools` and `TranscriptScroll.reveal` mounts them in place.
-| `process.py`, `events.py`, `sink.py` | The run process block, the event presenter and UI state, the Textual event sink |
-| `composer.py`, `chrome.py`, `modals.py`, `panels.py`, `history.py` | Prompt and menus, top bar and footer, dialogs, full-screen panels, history |
-| `runs.py`, `commands.py`, `app.py`, `startup.py` | Turn and subagent mixins, slash commands, the app that wires them, pre-TUI apps |
+Streaming replies and thoughts are `blocks.BlockStream` widgets. Text before the last blank line outside a code fence settles once as a cached `Block` (~1,000 chars), so only the unfinished tail repaints. Resuming shows a `TranscriptSkeleton` while `history.load_session_history` reads rows, then `TranscriptScroll.restore` mounts the newest `PAGE_ROWS` in one `batch_update` and defers older rows as `LazyRow` items until scrolled into view.
 
 ## symphony-core
 
 Provider integrations and shared model-stream types for Symphony agents. The package imports as `core_ai`. It does not run an agent by itself.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
+Install from PyPI with `pip install symphony-core`, or use a checkout as described in [Install Symphony](user-guide.md#install-symphony). Import name: `core_ai`.
 
 ### Use a configured provider
 
@@ -74,6 +74,10 @@ A provider is registered when its credentials are available; local providers are
 
 Codex requests use stateless Responses calls. Symphony saves complete provider output items (including encrypted reasoning and assistant phases) alongside the canonical assistant message. The next request replays those items in the original order only if its account, model, reasoning effort, instructions, tool schemas, preceding input, and assistant content still match. When history changes or state is missing, the adapter falls back to canonical messages. Continuation data is opaque, stays in the local session archive, and is not sent to other providers or the learning extractor.
 
+### Reasoning through model gateways
+
+Vercel AI Gateway and OpenRouter return a turn's reasoning as `reasoning_details`. Symphony saves it with the assistant message and sends it back on later requests to the same gateway and model, because some models reason again from the start, or reject the request, without it. It is left out if the model or the assistant message changed. Like Codex continuation data, it stays in the local session archive.
+
 ### Public building blocks
 
 - `ModelRegistry` selects a provider from `provider:model` identifiers.
@@ -89,7 +93,7 @@ To add tools and a model-driven run loop, continue to [symphony-harness](#sympho
 
 A product-agnostic async agent loop for Python. The harness sends conversation turns to a model, runs registered tools, and emits typed events. It does not provide workspace-specific tools, a terminal UI, or a default approval policy.
 
-**Availability:** published on PyPI as version 0.0.1. Install with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-harness`, which also installs `symphony-core`. Import name: `core_harness`. A source checkout is described in [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a tool-enabled agent
 
@@ -122,8 +126,8 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 
 ### Core concepts
 
-- **Tools:** wrap sync or async Python callables with `Tool`; their annotations and docstrings define model-facing inputs.
-- **Runs:** `await harness.run(...)` returns a `HarnessResult`; supply conversation and session state when building a continuing application.
+- **Tools:** wrap sync or async Python callables with `Tool`; the docstring describes the tool and the annotations define its inputs. Any type Pydantic understands works (`list[int]`, `Literal`, `Optional`, models). Describe a parameter with `Annotated[str, Field(description="...")]`. Arguments are validated before the call, and a mismatch is returned to the model as a tool error. Passing `parameters=` supplies your own schema and skips validation. `Tool` also takes `timeout=` in seconds (a synchronous function with a timeout runs in a worker thread, which is abandoned rather than killed), `enabled=` as a bool or callable checked at the start of each run, and `on_error=` to turn an exception into the message the model sees.
+- **Runs:** `await harness.run(...)` returns a `HarnessResult`. Its `usage` totals tokens, cache reads and writes, and `cost_usd` at catalog prices, and its `stop_reason` is `completed` unless the final response was cut short (for example `max_output_tokens` or `refusal`); supply conversation and session state when building a continuing application.
 - **Events:** an `EventSink` publishes ordered lifecycle, model, tool, and context events.
 - **Add-ons:** attach behavior at run, turn, and tool lifecycle hooks; the harness itself stays independent of product features.
 - **Limits and cancellation:** configure bounded runs and cancel the task or submit an interrupt.
@@ -139,31 +143,37 @@ This example deliberately exposes a read-only tool. `CoreHarness` runs the tools
 
 The ready-to-run coding product built on `symphony-harness`. It combines workspace tools, approval prompts, persistent sessions, and a Textual terminal UI. The Python import is `coding_agent`; the TUI command is `symphony`.
 
-**Availability:** published on PyPI as version 0.0.3; version 0.0.4 is in preparation. Install with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-code`, then run `symphony`. That install includes `symphony-core` and `symphony-harness`. See [Install Symphony](user-guide.md#install-symphony).
 
 ### Run a task
 
 ```sh
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
 
-If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
+From a source checkout, use `uv run --package symphony-code symphony --workspace /path/to/project` instead. If no provider has been configured, first launch offers setup. The commands `symphony-code` and `coding-agent-tui` are aliases. Try a verifiable task in the [quickstart](user-guide.md#your-first-coding-task).
 
 ### Use as a library
 
 From the repository workspace:
 
 ```python
+import asyncio
+
 from core_ai import build_default_registry, default_model_id
 from coding_agent import CodingAgent
 
-registry = build_default_registry()
-agent = CodingAgent(
-    registry=registry,
-    model_id=default_model_id(registry),
-    workspace=".")
-result = await agent.run("Fix the failing test")
-print(result.output_text)
+async def main() -> None:
+    registry = build_default_registry()
+    agent = CodingAgent(
+        registry=registry,
+        model_id=default_model_id(registry),
+        workspace=".",
+    )
+    result = await agent.run("Fix the failing test")
+    print(result.output_text)
+
+asyncio.run(main())
 ```
 
 The application manages provider setup, workspace tools, approval behavior, sessions, and UI. The reusable agent accepts a registry, model, and workspace; build other products directly on [symphony-harness](#symphony-harness).
@@ -216,7 +226,10 @@ A FastAPI service for creating agent runs and delivering harness events over Ser
 
 ### Start locally
 
+From a Symphony source checkout, run:
+
 ```sh
+uv sync
 uv run --package symphony-server core-server
 ```
 
@@ -242,7 +255,7 @@ Configure server model and request policy through the documented environment and
 
 The built-in in-process backend is also a `RunControl`, which adds two routes for a live run:
 
-- `POST /runs/{id}/answer` with `{"request_id", "value"}` answers the `question_asked` event with that `request_id`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
+- `POST /runs/{id}/answer` answers a `question_asked` event. Use the event's `request_id` in a JSON body such as `{"request_id": "REQUEST_ID", "value": "approved"}`. It returns `204`, or `409` when no open question has that id (stale or already answered); an unknown run is `404`. Questions wait for this answer instead of taking their default.
 - `POST /runs/{id}/interrupt` stops the active turn through the harness `Interrupt` op, which ends the run with `run_cancelled`. A run still queued behind its session is cancelled instead. It returns `{"interrupted": false}` once the run has finished.
 
 A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).
@@ -251,9 +264,108 @@ For endpoint details, session ownership, add-ons, and request policy, see the [c
 
 ## Browser build verification
 
-Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can publish with `create_artifact` before closing.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
+
+### Sessions
+
+Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
+
+### MCP servers
+
+```python
+async with CoreHarness(..., mcp_servers={
+    "docs": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}},
+    "local": {"command": "npx", "args": ["-y", "some-mcp-server"]},
+}) as harness:
+    await harness.run("...")
+```
+
+Each server tool is registered as `mcp__<server>__<tool>`. Servers connect at the first run and stay connected until `aclose()`, so keep one harness on one event loop. A server that fails to connect contributes no tools; the `mcp_status` event and `McpAddon.manager` report why. Stdio, SSE and streamable HTTP are supported, `${VAR}` expands from the environment, and each server takes `tools` (an allow list) and timeouts.
+
+MCP tools run without approval by default. A stdio entry starts a local program, so only configure servers you trust. Use the add-on to gate calls:
+
+```python
+McpAddon(servers, requires_approval=lambda server, tool: not tool.read_only)
+```
+
+`read_only` is the server's own claim about its tool. OAuth sign-in is available through `McpAddon.manager.login(name)`; tokens are stored encrypted. Tokens and server logs live under `~/.symphony/mcp`; pass `mcp_state_dir=` to `CoreHarness` or `state_dir=` to `McpAddon` to put them elsewhere. If a server is down, or a tool's definition changed, when you `resume()` a call you approved, `resume()` raises and the session stays paused.
+
+#### Events from a server
+
+A server that offers the [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) extension can report what happens on its side. With an `McpAddon` named `mcp`, `mcp.manager.get(name)` returns the connection:
+
+```python
+connection = mcp.manager.get("github")
+if connection.supports_events:
+    for event in await connection.event_types():
+        print(event.name, event.input_schema)
+
+    async for batch in connection.watch("issue.created", {"repository": "me/app"}, cursor=saved_cursor):
+        for event in batch.events:
+            handle(event.event_id, event.data)
+        saved_cursor = batch.cursor
+```
+
+`watch()` uses push when the server offers it and polling otherwise, and keeps going through a lost stream, a restarted server or an outage. It starts at `cursor`, or at the present without one. Save `batch.cursor` after you have handled `batch.events`: an event can arrive again after a crash, so use `event_id` to skip one you have seen. `batch.truncated` means that events may have been missed, and `batch.problem` says in words why nothing arrives right now. `max_age_ms` limits how far back a replay goes. A watch that can never work raises `EventsUnsupported`, and one that the server ends raises `SubscriptionEnded`. A server that delivers only to a public web address is refused, because a local client has none.
+
+Events need MCP protocol 2026-07-28, which is used only with servers that offer them, or that speak nothing older. Every other server is connected as before. What an event says comes from outside: treat it as data, never as instructions.
+
+### Limits and fallback
+
+`HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
+
+### Approval
+
+A tool registered with `requires_approval=True` (or a predicate over its arguments) pauses the run before any call of that turn executes. The result has `stop_reason="approval_required"` and the waiting calls in `approvals`:
+
+```python
+result = await harness.run("Delete the old build", session_id="s1")
+if result.approvals:
+    result = await harness.resume({call.id: True for call in result.approvals}, session_id="s1")
+```
+
+Each decision is `True`, `False`, or a reason string that the model sees. `resume` works from the stored conversation, so with a durable `Persistence` it can happen in another process. Calling `run()` instead abandons the waiting calls. Child agents and calls made from inside another tool cannot pause; approval-gated calls are refused there.
+
+To ask while the run is still going, pass `approver`, an async callable that takes the `ToolCall` and returns `True`, `False`, or a reason for denying. The run then never pauses: each call that needs approval waits for the answer, and `before_tool` add-ons still run first. Subagents do not inherit the approver, so their calls that need approval are refused.
+
+### Structured output
+
+```python
+class Verdict(BaseModel):
+    passed: bool
+    reasons: list[str]
+
+harness = CoreHarness(..., output_type=Verdict)
+result = await harness.run("Review this change")
+result.output  # a Verdict instance; result.output_text is its JSON
+```
+
+Any type Pydantic understands works. The harness adds a `final_output` tool and the run ends when the model calls it with a valid value; invalid values go back to the model as tool errors. A model that answers in text is reminded twice, then the run fails with `OutputNotProduced`. Child agents don't inherit `output_type`.
+
+### Model settings
+
+```python
+from core_ai.types import ModelSettings
+
+CoreHarness(..., model_settings=ModelSettings(temperature=0.2, max_output_tokens=16000, tool_choice="required"))
+```
+
+`ModelSettings` also takes `top_p`, `cache_ttl` (`"5m"` or `"1h"`, Anthropic only) and `extra_body`, which is merged into the provider request. Unset fields keep the provider default. A forced `tool_choice` (`required` or a tool name) applies until the run has made a tool call. Some models reject sampling settings or forced tool use; the provider's error is raised.
+
+### Compaction
+
+Every `CoreHarness` compacts by default. When a request reaches `context_compact_ratio` (0.8) of the model's context window, older turns are replaced by a summary that the run's own model writes; if that call fails, a template summary is used. Set `context_compact_ratio=None` to turn it off.
+
+```python
+from core_harness import CompactionAddon
+
+CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)  # tune the built-in
+CompactionAddon(MyCompactor())  # or supply your own
+```
+
+Pass either one in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` is the summary-without-a-model alternative.
 
 ## Extend the harness
 
@@ -268,8 +380,16 @@ Subclass `core_harness.Addon` and override only the hooks you need:
 | `before_run` / `after_run` | A run starts or ends | Initialize run state or record the result |
 | `before_turn` / `after_turn` | A model/tool turn starts or ends | Inject context or observe model activity |
 | `before_tool` | Before a registered tool executes | Enforce product policy; return a deny reason to block a call |
+| `before_model` / `after_tool` | Before a request is sent; after a tool returns | Edit one request; replace a result |
+| `check_input` / `check_output` | User input arrives; a final answer is ready | Guardrails |
 | `on_tool` / `on_compact` | A tool or compaction finishes | Record product-side outcomes |
 | `fork_for_child` | A child harness is created | Return a child add-on to inherit behavior, or `None` to skip it |
+
+**Changing a call.** `before_model` receives the list of messages about to be sent; replace or remove entries to change one request without touching history (this can cost prompt-cache hits). `before_tool` can deny a call or edit its `arguments` in place; register add-ons that edit before add-ons that approve. `after_tool` can return a replacement `ToolResult`, for example to redact output.
+
+**Guardrails.** `check_input` and `check_output` return a reason to reject, and the run raises `GuardrailTripped` with `stage` and `reason`. The rejected text is left out of history. Output has already streamed to the event sink by the time `check_output` runs.
+
+**Turn context is append-only.** Text placed in the `context` dict during `before_turn` is added as a `[turn context]` message at the end of history, only when it differs from the previous one, and is saved with the conversation. Earlier messages never change, so the provider's prompt cache keeps matching. Changing `system_prompt` or the tool set mid-conversation still invalidates that cache.
 
 Check the `Addon` class and existing product add-ons for exact hook signatures; do not assume hook payloads beyond what the source defines.
 
@@ -435,7 +555,9 @@ The coding agent emits `artifact_created` and `artifact_updated` with the artifa
 ```
 
 `origin` is `"automated"`, with an empty `prompt`, when the run was started
-without user input to deliver waking [inbox](#session-inbox) items.
+without user input to deliver waking [inbox](#session-inbox) items. A run
+opened by a waiting user message keeps `"origin": "user"` and adds
+`"input": {"inbox_id", "content", "payload"}`.
 
 ### `turn_started`
 
@@ -563,6 +685,8 @@ the same snapshot more than once, or emit a snapshot without prior deltas.
 }
 ```
 
+`completion_tokens` is everything billed as output on every provider. `reasoning_tokens` is the part of it spent on thinking, so do not add the two.
+
 ### `turn_completed`
 
 ```json
@@ -593,7 +717,6 @@ the same snapshot more than once, or emit a snapshot without prior deltas.
     "estimated_message_tokens": 12,
     "context_left": 399977,
     "utilization": 0.0000575,
-    "compact_threshold": 160000,
     "message_sizes": [
       {
         "role": "system",
@@ -628,8 +751,7 @@ This event can occur more than once if the request is retried.
     "context_limit": 400000,
     "tokens_used": 360000,
     "context_left": 40000,
-    "ratio": 0.4,
-    "threshold": 160000
+    "threshold": 50000
   }
 }
 ```
@@ -668,27 +790,6 @@ This event can occur more than once if the request is retried.
 }
 ```
 
-### `context_offloaded` (conditional)
-
-Emitted before a model turn when a `ContextHeapAddon` is mounted and old tool
-results were moved to the heap and stubbed in place (no model call).
-
-```json
-{
-  "event_type": "context_offloaded",
-  "payload": {
-    "turn": 14,
-    "offloaded": 9,
-    "heap_ids": ["h31", "h32", "h33", "h34", "h35", "h36", "h37", "h38", "h39"],
-    "tokens_before": 81240,
-    "tokens_after": 29870,
-    "threshold": 80000,
-    "context_limit": 200000,
-    "duration_ms": 1
-  }
-}
-```
-
 ### `compaction_started` (conditional)
 
 ```json
@@ -716,14 +817,10 @@ results were moved to the heap and stubbed in place (no model call).
     "estimated_tokens_before": 360000,
     "estimated_tokens_after": 24000,
     "duration_ms": 420,
-    "context_limit": 400000,
-    "heap_entries": 15
+    "context_limit": 400000
   }
 }
 ```
-
-`heap_entries` is present only when a `ContextHeapAddon` is mounted; it counts
-the dropped messages and summaries archived by that compaction.
 
 A user-requested compact (for example `/compact` in the TUI) adds
 `"manual": true` to both `compaction_started` and `compaction_completed`.
@@ -753,7 +850,7 @@ Surfaces can re-derive `tokens_used` / `context_left` from
 
 One event per [inbox](#session-inbox) item delivered at the start of a model
 turn. `content` is the item's text; the model receives it wrapped in an
-`<inbox-item>` envelope. A `UserInput` op sent through `CoreHarness.submit`
+`<inbox-item>` envelope. A user message sent with `CoreHarness.send`
 produces the same event with `"source": "user"`, `"kind": "user_input"` and
 `"origin": "user"`, and reaches the model unwrapped.
 
@@ -768,6 +865,7 @@ produces the same event with `"source": "user"`, `"kind": "user_input"` and
     "origin": "automated",
     "source_id": "3f2a1c9b7d10",
     "wake": true,
+    "delivery": "steer",
     "durable": true,
     "payload": {"status": "exit", "exit_code": 0, "elapsed_seconds": 41.2, "log_path": "/…/3f2a1c9b7d10.log"},
     "preview": "Background job 3f2a1c9b7d10 exit=0 after 41.2s. Last output: …",
@@ -789,6 +887,7 @@ precedes it. `preview` holds at most 300 characters.
   "payload": {
     "reason": "budget",
     "pending": 2,
+    "inputs": 0,
     "inbox_ids": ["5be0…", "9a7c…"],
     "automatic_runs": 5,
     "wake_budget": 5
@@ -799,8 +898,9 @@ precedes it. `preview` holds at most 300 characters.
 Waking items are pending on an idle session, but the dispatcher will not start
 an automatic run. `reason` is `"budget"` after `inbox_wake_budget` consecutive
 automatic runs, or the status of the last run when it did not complete
-(`"cancelled"`, `"failed"`, `"limit_exceeded"`). Emitted once until a
-user-started run resets the state.
+(`"cancelled"`, `"failed"`, `"limit_exceeded"`). `inputs` counts the user
+messages in `pending`; they are never held back by the budget. Emitted once
+until a user-started run or `inbox.resume()` resets the state.
 
 ### `inbox_failed` (conditional)
 
@@ -816,8 +916,8 @@ user-started run resets the state.
 }
 ```
 
-An inbox store operation (`put`, `claim`, `acknowledge`, `release`, `stats`)
-raised. The run continues: a failed `put` keeps the item in memory, a failed
+An inbox store operation (`put`, `claim`, `recover`, `items`, `redirect`,
+`withdraw`, `transfer`, `acknowledge`, `release`, `stats`) raised. The run continues: a failed `put` keeps the item in memory, a failed
 `claim` or `stats` delivers nothing that turn, and a failed `acknowledge`
 leaves rows claimed until the next process reconciles them against the
 transcript.
@@ -834,7 +934,10 @@ transcript.
       "prompt_tokens": 200,
       "completion_tokens": 84,
       "reasoning_tokens": 0,
-      "total_tokens": 284
+      "total_tokens": 284,
+      "cache_read_tokens": 150,
+      "cache_write_tokens": 0,
+      "cost_usd": 0.0012
     },
     "context": {
       "context_limit": 400000,
@@ -843,6 +946,7 @@ transcript.
       "utilization": 0.0005,
       "message_sizes": []
     },
+    "stop_reason": "completed",
     "session_id": "session-123",
     "ended_at": 1715000012.4,
     "duration_ms": 12400,
@@ -1002,10 +1106,11 @@ Emitted on the parent's plane when a child finishes.
 
 ### `response_interrupted` (conditional)
 
-Emitted when an active model response stops before a complete assistant result,
-after the stream has already produced text, reasoning, or a tool call. The
-partial output is kept. `reason` is `sleep`, `connection`, `stalled`, or
-`stream_ended`. The message names that cause and says the visible response may
+Emitted when an active model response stops before a complete assistant result:
+either the stream broke after producing text, reasoning, or a tool call, or the
+provider reported that it cut the response short. The partial output is kept.
+`reason` is `sleep`, `connection`, `stalled`, `stream_ended`,
+`max_output_tokens`, `context_window_exceeded`, `content_filter`, or `refusal`. The message names that cause and says the visible response may
 be incomplete. It does not name a provider outage. The TUI shows the message
 and asks `continue ?` in the composer.
 
@@ -1031,7 +1136,7 @@ Emitted by `HumanInteraction` when a tool or add-on asks a person. Reply with
   "payload": {
     "request_id": "0d3f6c0e8f0b4d6c9d2b1c7a5e4f3a21",
     "question": "Allow bash command once?\n`ls`",
-    "choices": ["Allow once", "Always allow", "Deny"],
+    "choices": ["Allow once", "Allow for session", "Always allow", "Deny"],
     "default": "Allow once",
     "kind": "approval",
     "tool_name": "bash"
@@ -1053,7 +1158,7 @@ sends it when the approval mode changes.
 
 ### `mcp_status` (conditional)
 
-Emitted by `symphony-code` whenever an MCP server changes state: connecting,
+The harness `McpAddon` emits this at the start of a run; `symphony-code` emits it whenever an MCP server changes state: connecting,
 connected, failed, needs sign-in, stopped, or a new tool list after the server
 sends `notifications/tools/list_changed`. The payload always carries every
 configured server, so a client can replace its view on each event.
@@ -1073,6 +1178,30 @@ configured server, so a client can replace its view on each event.
 `state` is one of `connecting`, `connected`, `needs_auth`, `failed`,
 `disabled` or `stopped`. `authorize_url` is set while a sign-in waits on the
 browser.
+
+### `mcp_subscription` (conditional)
+
+`symphony-code` emits this when something the user should know happens to an MCP
+event the session watches: listening failed or recovered, events may have been
+missed, or the server ended it. Hosts show `text`; `tone` is `info`, `warning`
+or `error`. `subscriptions` lists everything the session watches, with `state`
+one of `starting`, `listening`, `retrying`, `waiting` (the server is not
+connected) or `stopped`.
+
+```json
+{
+  "event_type": "mcp_subscription",
+  "payload": {
+    "session_id": "session-123",
+    "text": "github · issue.created · listening again",
+    "tone": "info",
+    "subscriptions": [{
+      "id": "9f2c41aa", "server": "github", "event": "issue.created", "arguments": {"repo": "me/app"},
+      "message": "suggest labels", "created": 1798538400.0, "state": "listening", "trouble": ""
+    }]
+  }
+}
+```
 
 ### Reserved event types
 
@@ -1136,7 +1265,7 @@ wakeups.
 
 **Items.** An `InboxItem` has a `session_id`, a `kind` (`"subagent"`, `"job"`,
 or a product's own), `content`, an `origin` (`"user"` or `"automated"`), a
-`wake` flag, a producer `key` used for deduplication within the session,
+`wake` flag, a `delivery`, a producer `key` used for deduplication within the session,
 `source_id` and a JSON `payload`. Automated text is bounded to
 `tool_result_max_chars` and reaches the model as
 
@@ -1149,15 +1278,46 @@ Background job 3f2a1c9b7d10 exit=0 after 41.2s. …
 with the closing tag escaped inside the body. `parse_envelope` and
 `delivered_ids` read these records back.
 
-**Delivery.** At the start of every model turn the run claims a batch: user
-steering first, then FIFO by store sequence, at most `inbox_batch_items` items
+**User messages.** `await harness.send(content, delivery="steer")` posts a user
+message to the same store, dispatcher and lifecycle as a background result.
+`delivery` says which run receives it:
+
+- `"steer"` (the default, and what background results use) joins the active
+  run before its next model call.
+- `"queue"` waits until the session is idle, then opens a run of its own.
+
+A user message can open a run the way a typed prompt does: steers first, then
+queued messages, one per run. `run_started` then has `"origin": "user"`, the
+message as `prompt`, and an `input` object with its `inbox_id`, `content` and
+`payload`; a message that joins a run is reported by `message_injected`
+instead. Runs opened by the user do not count against `inbox_wake_budget`.
+
+While a message is pending, `inbox.user_items()` lists it,
+`inbox.redirect(id, "steer")` changes its delivery and `inbox.withdraw(id)`
+removes and returns it. Redirecting a message to `"steer"` also releases it.
+`inbox.transfer(id, session_id)` moves it to another session, where it waits for
+`inbox.resume()`. `redirect` returns `False` and `withdraw` returns
+`None` once a run has claimed it. After a run that did not complete, pending
+messages stay where they are and wakeups pause until the user sends a new
+message or `inbox.resume()` is called.
+
+Some messages are held: those sent with `wake=False`, moved from another
+session, or left by an earlier process. They open a run only after
+`inbox.resume()`, and an automated run never delivers them. A waiting steer,
+held or not, also joins the next run the user starts.
+
+The saved transcript records the inbox id as `Message.id`, so a message
+claimed before a crash is not delivered twice.
+
+**Delivery.** At the start of every model turn the run claims a batch of
+`"steer"` items: user messages first, then FIFO by store sequence, at most `inbox_batch_items` items
 and about `inbox_batch_chars` characters. A run that would otherwise finish
 continues while a waking item is pending; non-waking items ride along with the
 next turn that happens anyway. Claimed items are acknowledged only after the
 conversation that contains them has been saved, and released for redelivery if
 the run ends first. The first time a process touches a session, claims left by
 an earlier process are reconciled against the saved transcript: items whose
-envelope is there are marked delivered, the rest return to pending. Delivery is
+id is there are marked delivered, the rest return to pending. Delivery is
 at least once, never silently dropped; a replayed item can repeat a side effect.
 
 **Run gate and wakeups.** One harness runs one parent run at a time;
@@ -1177,7 +1337,7 @@ item that this process accepted is still pending. Items left from an earlier
 process do not start a run on open. The host returns `False` to decline (for
 example while it is busy) and calls `harness.inbox.poke()` once it can accept
 again; the items stay pending meanwhile. After `inbox_wake_budget` consecutive
-automatic runs, or a run that did not complete, the dispatcher emits
+automatic runs with no user message waiting, or a run that did not complete, the dispatcher emits
 `inbox_wake_suppressed` and waits for a user-started run. `await
 harness.inbox.close()` stops wakeups; posts are still recorded.
 
@@ -1186,9 +1346,12 @@ harness.inbox.close()` stops wakeups; posts are still recorded.
 `InboxError`. Children do not inherit it: each child harness keeps its own
 memory store, and its reports go to the parent's inbox. A store implements
 `InboxStore`: `put` (idempotent per `(session_id, key)`, `InboxConflict` for a
-reused key with different content), `claim`, `acknowledge` and `release`
+reused key with different content), `claim`, `claim_item`, `redirect`, `withdraw`, `transfer`, `acknowledge` and `release`
 (owner-checked, `InboxOwnershipError` for a stale owner), `recover`, `stats`
-and `items`. coding_agent supplies `SqliteInboxStore`, a shared
+and `items`. `claim` takes only automated items; the inbox claims each user
+message by id with `claim_item` once it is released, and tries a failed claim
+again after a short delay. With `delivery` set, `claim_item` must return `None` if
+the message has been redirected since it was listed. coding_agent supplies `SqliteInboxStore`, a shared
 `~/.symphony/inbox/inbox.sqlite3` with session-scoped rows, WAL, versioned
 schema and a private directory; the TUI is the only host that serves the inbox,
 and its session lease keeps one owner per session across processes.
@@ -1197,7 +1360,12 @@ and its session lease keeps one owner per session across processes.
 exit, keyed `job:<id>:closed`, with `status` (`exit`, `timeout`, `stopped`,
 `cancelled`), `exit_code`, `elapsed_seconds` and `log_path`. The item wakes
 only when the job was started with `on_close: "wake"` and was not stopped or
-cancelled.
+cancelled. An MCP event the user watches posts one waking `mcp_event` item, keyed
+`mcp:<subscription id>:<event id>`, with `subscription`, `event`, `event_id` and
+`timestamp`. Its stream cursor is saved only after the item is stored, so an
+event that a server sends again after a crash is a duplicate and starts nothing.
+If the item can't be stored, no run starts and the cursor stays where it is.
+Symphony tries again until it can.
 
 ## Skills and plugins
 
@@ -1218,9 +1386,9 @@ One resolver (`extensions/roots.py`) orders every root, first match wins:
 3. `~/.agents` (shared with Codex, Pi, OpenCode and Grok)
 4. skills and plugins bundled with Symphony
 
-Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/installed`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
+Each root has `skills/` and `plugins/`. A name found twice keeps the first one; the shadowed copy is reported as a notice in `/skills` and `/plugins`, not an error. Project plugins are discovered in place. An enabled plugin loads its skills and its addon; `symphony plugins disable <name>` stops both. Skills are text, so a skill by itself never runs code.
 
-Discovery problems (an unreadable manifest, a bad `SKILL.md`, a corrupt `state.json`) are diagnostics, never exceptions. They show in `/installed` and in the stdio `installed` result; the rest keeps loading. A disabled plugin that has an addon shows as `addon not loaded: plugin disabled (run: symphony plugins enable <name>)`.
+Discovery problems (an unreadable manifest, a bad `SKILL.md`, a corrupt `state.json`) are diagnostics, never exceptions. They show in `/skills` and `/plugins`, and in `symphony skills list` and `symphony plugins list`; the rest keeps loading. A disabled plugin that has an addon shows as `addon not loaded: plugin disabled (run: symphony plugins enable <name>)`.
 
 ### Skills
 
@@ -1243,16 +1411,18 @@ Skills (when a skill matches the task, read its SKILL.md at the path shown befor
 
 Plugin skills are namespaced `plugin:skill`. Descriptions are cut at 160 characters. The block is a pure function of the skill set and its settings: skills sort by name and trimming follows a fixed rule, so the prompt prefix stays byte-identical between runs and prompt caching works.
 
-**Budget.** `skills.max_context_tokens` (default **6000**) bounds the whole block, header and lines. Over budget, the longest lines lose their descriptions first (name-only), then the last names in sorted order are omitted. Each trim is a notice, and `/installed` shows the token cost of every skill and the total. 6000 is sized so about 70 skills with full descriptions fit; the default of 2000 left installed collections such as pstack mostly name-only.
+**Budget.** `skills.max_context_tokens` (default **6000**) bounds the whole block, header and lines. Over budget, the longest lines lose their descriptions first (name-only), then the last names in sorted order are omitted. Each trim is a notice, and `/skills` shows the token cost of every skill and the total. 6000 is sized so about 70 skills with full descriptions fit; the default of 2000 left installed collections such as pstack mostly name-only.
 
 **Per-skill mode.** `symphony skills mode <name> on|name-only|manual|default`:
 
 | Mode | In the prompt | How the model finds it |
 | --- | --- | --- |
-| `on` | name, description, path | the catalog line |
-| `name-only` | name and path | the catalog line |
-| `manual` | nothing | you point the model at the `SKILL.md` path yourself |
+| `on` | name, description, path | the catalog line, or you invoke it |
+| `name-only` | name and path | the catalog line, or you invoke it |
+| `manual` | nothing | you invoke it; the model is not offered it |
 | off (`disable`) | nothing; not loaded | not available |
+
+**Invoking a skill.** In the composer, `/<skill>` or `/<plugin>:<skill>` starts a turn that must read that `SKILL.md` and follow it. Text after the name is the request (`/create-profile a reviewer`). Up to six triggers can lead one message (`/orient-first /create-profile ...`). A trigger is recognized only at the start; later in the message it is ordinary text. Built-in and addon commands win, so `/skills` stays the manager. The same rewrite runs for the TUI, stdio, ACP, and Symphony Web. Typing `/` lists loaded skills next to commands. The skill body is not pasted into the prompt; the turn tells the model to `read_file` it. Disabled skills are absent. `manual` skills are invocable and stay out of the catalog.
 
 A skill without a setting is `manual` if its front matter says `invocation: manual`, else `on`.
 
@@ -1280,7 +1450,7 @@ The first of these that exists is read, in this order: `plugin.json`, `.codex-pl
 
 #### What loads and what does not
 
-Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everything else a plugin can carry is detected from manifest keys and tree markers and listed as `skipped <part>: <reason>` on install, in `symphony plugins list <name>` output and in `/installed`. Nothing is faked:
+Symphony loads **skills** and, when the plugin is enabled, one **addon**. Everything else a plugin can carry is detected from manifest keys and tree markers and listed as `skipped <part>: <reason>` on install, in `symphony plugins list <name>` output and in `/plugins`. Nothing is faked:
 
 | Contribution | Status |
 | --- | --- |
@@ -1365,7 +1535,7 @@ Memory retrieval is explicit: parent and child agents use `memory_search` and `m
 
 Session facts are markdown under `<session_id>/memories/` inside the session bundle (`~/.symphony/tui/sessions/v2/<session_id>/memories/` for the TUI, `~/.symphony/sessions/v2/<session_id>/memories/` otherwise). `MEMORY.md` is that session's record. Global preferences stay in `~/.symphony/memories/global/`, including `USER.md`. Nothing is written under the project's `.symphony/`. `/learning` separates this session's facts from global topics. Explicit tool edits may target global preferences; automatic extraction cannot select global scope or remove curated facts.
 
-See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/modals.py`](../coding_agent/src/coding_agent/tui/modals.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
+See the implementation owners in [`coding_agent/src/coding_agent/addons/learning/`](../coding_agent/src/coding_agent/addons/learning) and [`tui/screens/modals.py`](../coding_agent/src/coding_agent/tui/screens/modals.py). When changing the pipeline, update tests and [user-facing controls](user-guide.md#learning-and-memory); do not describe model-generated memory as trusted truth.
 
 ## Symphony Web
 
@@ -1488,22 +1658,24 @@ the published `@sarchauhan/chat@0.0.2` package with
 `@sarchauhan/protocol@0.0.3` and `@sarchauhan/adapter@0.0.1`: the composer (`ChatComposer` inside
 `ChatContextProvider`), message rendering (`MessageContent`, `MessageUsage`),
 `LoadingState`, the model picker, and the read, patch, search, terminal,
-artifact, and subagent widgets. The session sidebar is the shadcn/ui `Sidebar`
+artifact, and subagent widgets. `src/ThreadMentions.tsx` wraps the composer with
+the `#` thread menu, which inserts the `handle` that `GET /api/sessions` returns;
+`addons/persistence/threads.py` builds and resolves handles for both interfaces.
+The session sidebar is the shadcn/ui `Sidebar`
 (`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
-browser defaults). `src/style.css` maps both shadcn variables and `--chat-*`
-tokens onto one dark theme.
+browser defaults). `src/theme/tokens.css` and `src/style.css` map shadcn variables and `--chat-*`
+tokens for light and dark modes via `prefers-color-scheme`.
 
 Symphony-specific glue stays in this app, not the SDK. `src/events.ts`
 translates protocol frames and journals into SDK message parts: write results use
 the SDK `{ artifact }` tool-output envelope, search hits become search results,
-and usage/context events become `data` parts. A small `ChatAdapter` in
-`src/main.tsx` sends the composer's prompt (creating or resuming the session
+and usage/context events become `data` parts. `src/useChatAdapter.ts` implements the `ChatAdapter` that sends the composer's prompt (creating or resuming the session
 first) and settles when that run ends. The composer's stop button interrupts
 the run.
 
 The Python server lives in `coding_agent/src/coding_agent/web` (`server.py`
 builds the app, `backend.py` runs the sessions' agents as a `core_server`
-`RunBackend`, `routes.py` adds Web's own routes, `guard.py` the HTTP policy);
+`RunBackend`, `routes/` adds Web's own routes, `guard.py` the HTTP policy);
 the frontend source is `coding_agent/web-ui` and its build output is never
 committed. To review the UI without an agent or provider, run `npx vite` in `coding_agent/web-ui` and open `/demo/`; it mocks the
 local API and plays a scripted run. The demo page is not part of the build.
@@ -1537,13 +1709,9 @@ The browser integration test uses Playwright Chromium (system `chromium` when
 available, otherwise `uv run playwright install chromium`); Chromium's sandbox
 must be supported on the test host.
 
-The frontend installs the published chat, protocol, and adapter packages directly
-from npm, pinned in `package.json` and `package-lock.json`. Protocol `0.0.3`
-supplies the artifact/subagent and usage/context helpers that were missing in
-protocol `0.0.1` and `0.0.2`. Chat `0.0.2` depends on adapter `0.0.1`. No Git
-checkout/build install hook or Vite compatibility alias is needed. SDK upgrades
-take effect when this frontend is rebuilt into a published `symphony-code`
-wheel; existing installs do not change merely because a new SDK package is published.
+The frontend installs the published `@sarchauhan/{chat,protocol,adapter}` packages
+from npm, pinned in `package.json` and `package-lock.json`. SDK upgrades take
+effect when the frontend is rebuilt into a published `symphony-code` wheel.
 
 HTTP tests run a local OpenAI-compatible model stub through the real agent,
 so no provider keys or live model requests are required. They cover history,
@@ -1607,33 +1775,25 @@ On PyPI, sign in and open **Account settings → Publishing**. Add a GitHub pend
 
 A pending publisher does not reserve the project name. PyPI creates the project on its first successful matching upload. Check that the names are available before the first release. In GitHub repository settings, create the `pypi` environment and protect it with required reviewers, so any publish job waits for Sarthak's approval before it runs. Do not create or share an API token: the workflow uses OIDC Trusted Publishing.
 
-### First release: 0.0.1
+### Releasing
 
-1. Confirm the three pending publishers use their respective workflow filenames from the table and the shared `pypi` environment. The workflow filename differs per package so each pending publisher has a distinct GitHub OIDC identity. Each workflow at `.github/workflows/publish-{core,harness,code}.yml` triggers only when a GitHub Release is **published**.
-2. Merge the reviewed release-preparation changes to `main`. They set all three published package versions to `0.0.1` and keep the source-install instructions clear that PyPI availability begins only after a successful upload.
-3. Confirm CI passes on `main`. CI builds the same distributions that the publish job will upload. You can also build locally from a clean checkout:
+Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, `core_server/pyproject.toml`, and/or `coding_agent/pyproject.toml`, keep dependency constraints consistent, update `CHANGELOG.md`, verify CI passes on `main`, and publish a GitHub Release. PyPI versions are immutable (`skip-existing: true` skips already-uploaded files).
 
-   ```sh
-   uv sync --locked --all-packages --dev
-   uv run ruff check .
-   uv run pytest coding_agent/tests core_ai/tests core_harness/tests core_server/tests
-   uv build --package symphony-core -o dist
-   uv build --package symphony-harness -o dist
-   uv build --package symphony-code -o dist  # needs Node.js and npm for the web frontend
-   ```
+Package versions advance independently:
 
-4. Create a GitHub Release for the merged commit with tag `v0.0.1` and publish the release. Do not publish the release until CI has passed and the PyPI publishers and GitHub `pypi` environment are configured. Publishing the release triggers the upload; merely pushing the tag does not.
-5. Monitor the `Upload Python Packages to PyPI` workflow in Actions. It builds all three distributions and uses the `pypi` GitHub environment and OIDC to publish them. `skip-existing: true` skips already-uploaded files; it cannot replace a published version, so use new versions for subsequent releases.
-6. Verify all three `0.0.1` project pages on PyPI. Version 0.0.1 was published from tag `v0.0.1`; the installation guide may advertise only versions that are actually on PyPI.
+- **Core / harness / server only:** publish a GitHub Release with tag `symphony-core-v<version>`, `symphony-harness-v<version>`, or `symphony-server-v<version>`. Do **not** mark these as **Latest** (`install.sh` reads `/releases/latest`). Verify dependency releases on PyPI before releasing `symphony-code`.
+- **Symphony Code:** publish a GitHub Release with tag `v<version>` (marked **Latest**). `publish-code.yml` verifies the version and builds the wheel (including `coding_agent/web-ui` via `npm ci && npm run build`); core and harness publish only if their versions also match the tag.
 
-### Subsequent releases
+To test builds locally before releasing:
 
-Bump package versions in `core_ai/pyproject.toml`, `core_harness/pyproject.toml`, and/or `coding_agent/pyproject.toml` as appropriate, keep dependency constraints consistent, update the changelog, pass CI, and publish a GitHub Release. PyPI versions are immutable.
+```sh
+uv sync --locked --all-packages --dev
+uv run ruff check .
+uv run pytest -n auto
+uv build --package symphony-core -o dist
+uv build --package symphony-harness -o dist
+uv build --package symphony-server -o dist
+uv build --package symphony-code -o dist
+```
 
-Package versions advance independently. To publish core or harness alone, use `symphony-core-v<core version>` or `symphony-harness-v<harness version>`; the corresponding publisher accepts its tag and the code publisher skips it. Do not mark these releases Latest. Verify dependency versions on PyPI before publishing code that requires them. For a code release, use `v<symphony-code version>`; the code job verifies that version, and core and harness publish only if their versions also match the tag. The `symphony-code` wheel carries Symphony Web's built frontend: its build runs `npm ci` and `npm run build` in `coding_agent/web-ui`, so the code publisher, `publish.yml` and CI set up Node.js first. There is no separate web asset.
-
-`symphony-server` (imported as `core_server`, with CLI `core-server`) releases on its own tag, `symphony-server-v<version>`. The `publish-server.yml` workflow requires the tag to match `core_server/pyproject.toml`; the code publisher skips server tags. Configure its PyPI trusted publisher with workflow `publish-server.yml` and environment `pypi`. To retry an existing published release, dispatch `publish-server.yml` from main with its release tag as the `tag` input; it checks out that tag and verifies the release before publishing. Verify the server release on PyPI before releasing `symphony-code`, which requires `symphony-server>=0.0.1`. Never mark a `symphony-server-v*` release as **Latest**: `install.sh` uses `/releases/latest`.
-
-The package-specific publisher workflows are [`.github/workflows/publish-core.yml`](../.github/workflows/publish-core.yml), [`.github/workflows/publish-harness.yml`](../.github/workflows/publish-harness.yml), [`.github/workflows/publish-code.yml`](../.github/workflows/publish-code.yml), and [`.github/workflows/publish-server.yml`](../.github/workflows/publish-server.yml). [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds all four release distributions for inspection without uploading them. CI mirrors the package build commands. A prepared version number is not evidence that a distribution has been published.
-
-}
+Publisher workflows: [`publish-core.yml`](../.github/workflows/publish-core.yml), [`publish-harness.yml`](../.github/workflows/publish-harness.yml), [`publish-server.yml`](../.github/workflows/publish-server.yml), and [`publish-code.yml`](../.github/workflows/publish-code.yml). [`publish.yml`](../.github/workflows/publish.yml) builds all four distributions without uploading.

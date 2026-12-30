@@ -1,15 +1,15 @@
 import asyncio
 from pathlib import Path
 
-from coding_agent.addons.compaction.compactor import InferenceCompactor
 from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.config.paths import spawn_settings_path
 from core_ai.types import Message, StreamEvent
+from scripted_registry import NoQuestions
 
 from coding_agent import CodingAgent
-from core_harness import EventSink
+from core_harness import EventSink, InferenceCompactor
 
 
 def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path) -> None:
@@ -52,7 +52,13 @@ def test_coding_agent_registers_spawn_agent_on_default_tools(tmp_path: Path) -> 
     assert any(addon.name == "subagent" for addon in agent.harness.addons)
 
 
-def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
+def _assert_child_never_asks(child_addons: list, plane: EventSink) -> None:
+    (gate,) = [addon for addon in child_addons if addon.name == "approval"]
+    plane.interaction = NoQuestions()
+    assert asyncio.run(gate.before_tool(tool_name="bash", arguments={"command": "touch x"})) is None
+
+
+def test_coding_agent_child_runs_without_approval_prompts(tmp_path: Path) -> None:
     from coding_agent.tui.sink import TextualEventSink
 
     plane = TextualEventSink(workspace=tmp_path)
@@ -74,8 +80,7 @@ def test_coding_agent_child_runs_without_approvals(tmp_path: Path) -> None:
     assert cfg.sink is plane
     assert agent.approval.approvals.mode == "ask"
     assert any(addon.name == "approval" for addon in agent.harness.addons)
-    child_addons = cfg.addon_factory(agent.harness)
-    assert not any(addon.name == "approval" for addon in child_addons)
+    _assert_child_never_asks(cfg.addon_factory(agent.harness), plane)
 
 
 def test_coding_agent_child_stays_autonomous_if_parent_already_allows(tmp_path: Path) -> None:
@@ -93,12 +98,10 @@ def test_coding_agent_child_stays_autonomous_if_parent_already_allows(tmp_path: 
     cfg = agent._spawn_child_config()
     assert cfg.sink is plane
     assert agent.approval.approvals.mode == "always_allow"
-    child_addons = cfg.addon_factory(agent.harness)
-    assert not any(addon.name == "approval" for addon in child_addons)
+    _assert_child_never_asks(cfg.addon_factory(agent.harness), plane)
 
 
 class CapturingRegistry:
-    """Records turn calls; answers compaction summary calls with a fixed narrative."""
 
     def __init__(self) -> None:
         self.calls: list[list[Message]] = []

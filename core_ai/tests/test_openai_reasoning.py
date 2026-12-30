@@ -45,7 +45,6 @@ def _payload(model: str, effort: Optional[str]) -> dict:
     ],
 )
 def test_responses_reasoning_follows_the_catalog_levels(effort: Optional[str], expected: dict) -> None:
-    # gpt-6-luna has no gpt-5 prefix; the catalog marks it as a reasoning model.
     assert _payload("gpt-6-luna", effort)["reasoning"] == expected
 
 

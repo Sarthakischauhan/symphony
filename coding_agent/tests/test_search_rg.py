@@ -21,7 +21,6 @@ HAS_RG = shutil.which("rg") is not None
 
 @pytest.fixture(params=["rg", "python"])
 def backend(request, monkeypatch) -> str:
-    """Run a test once through ripgrep and once through the Python fallback."""
     if request.param == "rg":
         if not HAS_RG:
             pytest.skip("ripgrep is not installed")
@@ -45,7 +44,7 @@ def _tree(root: Path) -> None:
 
 
 def test_search_skips_same_paths_with_either_backend(tmp_path: Path, backend: str) -> None:
-    _tree(tmp_path)  # not a git checkout: .gitignore must still apply
+    _tree(tmp_path)
     search = SearchTool(tmp_path)
     content = search.run(query="alpha")
     assert content.splitlines()[1:] == ["src/a.py:1:def alpha():", "src/b.txt:1:alpha text"]
@@ -124,7 +123,6 @@ def test_search_falls_back_when_rg_rejects_a_python_regex(tmp_path: Path) -> Non
     if not HAS_RG:
         pytest.skip("ripgrep is not installed")
     (tmp_path / "a.py").write_text("foo_bar\nfoo_baz\n", encoding="utf-8")
-    # Lookahead is valid Python re but not ripgrep's default engine.
     result = SearchTool(tmp_path).run(query=r"foo_(?=baz)", regex=True)
     assert result.splitlines()[1:] == ["a.py:2:foo_baz"]
 

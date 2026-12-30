@@ -32,7 +32,6 @@ def test_memory_operations_and_lessons_are_session_owned_and_sanitized(tmp_path)
     assert len(records(first / "learning/lessons.jsonl")) == 1
     assert not (second / "learning/lessons.jsonl").exists()
     assert "private-value" not in (first / "learning/lessons.jsonl").read_text()
-    # Historical session data is not a retrieval source.
     (first / "memories/MEMORY.md").write_text("- historical-only zebra instructions")
     assert a.query("historical-only zebra") == ""
     assert MemoryTool(tmp_path, store=a).run("remove", match="missing").startswith("error:")
@@ -67,7 +66,7 @@ def test_reflection_is_archived_without_automatic_context_injection(tmp_path):
     assert {item["kind"] for item in context} == {"capture"}
     assert "Test persistence" in store.query("persistence")
     assert store.pending_jobs() == []
-    assert store.load() == []  # raw lessons are not the new retrieval source
+    assert store.load() == []
 
 
 def test_child_memory_tools_do_not_rebind_parent_store(tmp_path):

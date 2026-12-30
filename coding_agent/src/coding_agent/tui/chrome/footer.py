@@ -11,6 +11,7 @@ from textual import events
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -22,6 +23,8 @@ SEGMENT_SEPARATOR = "   |   "
 IDLE_HINT = "esc cancel"
 
 QUESTION_HINT = "↵ approve   ↑↓ choose   esc deny"
+
+MIN_USAGE_WIDTH = 16
 
 CONTEXT_WARN = 70
 
@@ -51,6 +54,17 @@ def context_percent(metrics: RunMetrics) -> Optional[int]:
     if utilization is None:
         return None
     return round(max(0.0, min(utilization, 1.0)) * 100)
+
+
+def cache_hit_percent(metrics: RunMetrics) -> Optional[int]:
+    if metrics.cacheable_tokens <= 0:
+        return None
+    return round(min(metrics.cache_read_tokens / metrics.cacheable_tokens, 1.0) * 100)
+
+
+def cache_label(metrics: RunMetrics) -> str:
+    percent = cache_hit_percent(metrics)
+    return f"{percent}% cache" if percent is not None else ""
 
 
 def footer_segments(state: UiRunState, *, hint: str) -> tuple[str, ...]:
@@ -106,7 +120,7 @@ class ResponsiveFooter:
     ) -> RenderResult:
         yield self._table(max(options.max_width, 1))
 
-    def _usage(self, *, meter: bool, count: bool) -> Text:
+    def _usage(self, *, meter: bool, count: bool, cache: bool) -> Text:
         percent = context_percent(self.state.metrics)
         label = f"{percent}% context" if percent is not None else "context unknown"
         usage = Text(label, style=SYMPHONY_COLORS["foreground"], no_wrap=True)
@@ -116,17 +130,29 @@ class ResponsiveFooter:
         elif count and percent is not None:
             usage.append(" ")
             usage.append(_context_count(self.state.metrics))
+        hit = cache_label(self.state.metrics)
+        if cache and hit:
+            usage.append(SEGMENT_SEPARATOR, style=SYMPHONY_COLORS["edge"])
+            usage.append(hit, style=SYMPHONY_COLORS["foreground"])
         return usage
 
     def _table(self, width: int) -> Table:
-        label = self._usage(meter=False, count=False)
-        counted = self._usage(meter=False, count=True)
-        metered = self._usage(meter=True, count=True)
         gap = 3
-        available = max(width - len(self.hint) - gap, 1)
-        usage = metered if len(metered.plain) <= available else counted
-        if len(usage.plain) > available:
-            usage = label
+        hint = self.hint
+        if width - len(hint) - gap < MIN_USAGE_WIDTH:
+            hint = hint.replace("↑↓ choose   ", "").replace("   ", "  ")
+        available = max(width - len(hint) - gap, 1)
+        narrow = width < NARROW_WIDTH
+        candidates = () if narrow else (
+            self._usage(meter=True, count=True, cache=True),
+            self._usage(meter=False, count=True, cache=True),
+            self._usage(meter=False, count=False, cache=True),
+            self._usage(meter=False, count=True, cache=False),
+        )
+        usage = next(
+            (option for option in candidates if len(option.plain) <= available),
+            self._usage(meter=False, count=False, cache=False),
+        )
 
         prefix = Text(no_wrap=True)
         phase = phase_label(self.state)
@@ -134,7 +160,7 @@ class ResponsiveFooter:
         remaining = available - len(usage.plain) - len(SEGMENT_SEPARATOR) - phase_cost
         if phase and remaining >= 0:
             prefix.append(phase, style=_phase_style(self.state.phase))
-        if self.workspace and remaining >= 8:
+        if self.workspace and not narrow and remaining >= 8:
             if prefix.plain:
                 prefix.append(SEGMENT_SEPARATOR, style=SYMPHONY_COLORS["edge"])
             prefix.append(self.workspace, style=SYMPHONY_COLORS["muted"])
@@ -148,7 +174,7 @@ class ResponsiveFooter:
             table.add_column(ratio=1, overflow="ellipsis", no_wrap=True)
         table.add_column(justify="right", overflow="ellipsis", no_wrap=True)
         right = Text(
-            f"{gap * ' '}{self.hint}",
+            f"{gap * ' '}{hint}",
             style=SYMPHONY_COLORS["subtext"],
             overflow="ellipsis",
             no_wrap=True,

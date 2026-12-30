@@ -34,7 +34,6 @@ IMAGE_MIME_TYPES = IMAGE_MIME_BY_SUFFIX
 
 @dataclass(frozen=True)
 class ImageAttachment:
-    """One dropped or restored image, referenced in the composer as `[Image N]`."""
 
     marker: str
     filename: str
@@ -80,7 +79,6 @@ class ImageAttachment:
 
 
 def dropped_image_paths(text: str) -> list[Path]:
-    """Return image files when the entire paste is one or more dropped paths."""
     stripped = text.strip()
     if not stripped:
         return []
@@ -106,7 +104,6 @@ def dropped_image_paths(text: str) -> list[Path]:
 
 
 def build_user_content(text: str, images: Sequence[ImageAttachment]) -> Content:
-    """Turn composer text plus `[Image N]` attachments into canonical content."""
     active = [image for image in images if image.marker in text]
     if not active:
         return text
@@ -123,7 +120,6 @@ def build_user_content(text: str, images: Sequence[ImageAttachment]) -> Content:
 
 
 def display_from_content(content: Content) -> tuple[str, tuple[ImageAttachment, ...]]:
-    """Rebuild composer-style text and attachments from a stored message body."""
     if isinstance(content, str) or content is None:
         return content or "", ()
     chunks: list[str] = []
@@ -186,8 +182,6 @@ def _resolve_image_path(token: str) -> Path | None:
         return None
     if raw.startswith("file://"):
         raw = unquote(urlparse(raw).path)
-    # A traceback or note can contain "~". expanduser raises when home is
-    # unknown; that is not an image drop, so the paste stays text.
     try:
         path = Path(raw).expanduser()
     except RuntimeError:
@@ -204,14 +198,12 @@ def _resolve_image_path(token: str) -> Path | None:
 
 
 class ImageModal(ModalBase[None]):
-    """Details of the image behind a compact `[Image 1]` chip, as text."""
 
     CSS = IMAGE_MODAL_CSS
 
     def __init__(self, attachment: ImageAttachment) -> None:
         super().__init__()
         self.attachment = attachment
-        # Decoded once; the title and the summary both read it.
         self._payload = attachment.decoded()
 
     def compose(self) -> ComposeResult:
@@ -239,10 +231,6 @@ class ImageModal(ModalBase[None]):
 
 
 def image_summary(attachment: ImageAttachment, payload: bytes | None = None) -> str:
-    """The text that stands in for an image preview: where it is and how big.
-
-    ``payload`` is the decoded image when the caller already has it.
-    """
     if payload is None:
         payload = attachment.decoded()
     lines = [attachment.path or attachment.filename]

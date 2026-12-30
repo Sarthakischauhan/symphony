@@ -24,7 +24,6 @@ def _listing(payload: dict) -> httpx.MockTransport:
 
 @pytest.fixture
 def catalog_claude():
-    """A direct-provider catalog entry, as models.dev would register it."""
     model = ModelInfo(id="claude-routed-test", provider="anthropic", api="messages", context_limit=CATALOG_WINDOW)
     register_model(model)
     yield model

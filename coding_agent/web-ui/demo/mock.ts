@@ -4,12 +4,15 @@ const now = Date.now();
 const iso = (hoursAgo: number) => new Date(now - hoursAgo * 3600e3).toISOString();
 type Session = {
   session_id: string;
+  handle: string;
   first_message: string;
   updated_at: string;
   message_count: number;
   active: boolean;
   owned: boolean;
 };
+const handleOf = (id: string, title: string) =>
+  `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32).replace(/-$/, "") || "thread"}-${id.slice(0, 8)}`;
 const rows: [string, string, number, number, boolean][] = [
   ["hist", "Improve session recovery after a disconnect", 1, 14, false],
   ["tui", "Review the tool approval policy", 0.2, 22, true],
@@ -20,6 +23,7 @@ const rows: [string, string, number, number, boolean][] = [
 ];
 const sessions: Session[] = rows.map(([session_id, first_message, hours, message_count, active]) => ({
   session_id,
+  handle: handleOf(session_id, first_message),
   first_message,
   updated_at: iso(hours),
   message_count,
@@ -149,8 +153,6 @@ const models = {
   ],
 };
 const sessionModels: Record<string, string> = {};
-// core_server runs, and each held session's stream: every event of its runs
-// in order, and each run's end as `done`; it stays open between runs.
 type Listener = (event: string, payload: object, ordinal: number) => void;
 type Run = {
   session: string;
@@ -173,7 +175,6 @@ const end = (run: string, status: Run["status"]) => {
   runs[run].status = status;
   publish(runs[run].session, "done", { run_id: run, status, error: null });
 };
-// started_at is epoch seconds, as the harness sends it.
 const startedAt = () => Date.now() / 1000;
 let waiting: (() => void) | null = null;
 async function play(id: string, prompt: string) {
@@ -199,7 +200,7 @@ async function play(id: string, prompt: string) {
   emit(id, "tool_execution_completed", { tool_call_id: "t2", tool_name: "patch", status: "success", result: "Patched src/client.ts at line 2 (1 replacement)", duration_ms: 14, summary: { lines: null, matches: null, added: 1, removed: 1, start_line: 2 } });
   emit(id, "usage", { prompt_tokens: 4200, completion_tokens: 310, cumulative_tokens: 4510 });
   emit(id, "context", { tokens_used: 4200, context_limit: 200000 });
-  emit(id, "question_asked", { request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Deny", "Always allow", "Allow once"], default: "Allow once" });
+  emit(id, "question_asked", { request_id: "q1", kind: "approval", question: "Overwrite src/retry.ts? It already exists.", detail: "It already exists and will be overwritten.", target: "src/retry.ts", bytes: 248, choices: ["Allow once", "Allow for session", "Always allow", "Deny"], default: "Allow once" });
   await new Promise<void>((resolve) => (waiting = resolve));
   emit(id, "tool_execution_started", { tool_call_id: "w1", tool_name: "write_file", arguments: { path: "src/retry.ts", content: "export async function withRetry<T>(fn: () => Promise<T>, { attempts = 3 } = {}) {\n  for (let i = 1; ; i++) {\n    try { return await fn(); } catch (e) { if (i >= attempts) throw e; }\n  }\n}\n" }, started_at: startedAt() });
   await step(300);
@@ -239,7 +240,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const id = `live-${Date.now()}`;
     if (body.model) sessionModels[id] = body.model;
     owned.add(id);
-    sessions.unshift({ session_id: id, first_message: "", updated_at: new Date().toISOString(), message_count: 0, active: true, owned: true });
+    sessions.unshift({ session_id: id, handle: handleOf(id, ""), first_message: "", updated_at: new Date().toISOString(), message_count: 0, active: true, owned: true });
     return json({ session_id: id });
   }
   if (url.pathname === "/api/sessions")
@@ -271,7 +272,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       ...(id === "hist" ? history : { messages: [], events: [], children: [] }),
       owned: owned.has(id),
       model: owned.has(id) ? sessionModels[id] || models.providers[0].defaultModel : "",
-      // The mock keeps no transcript: its stream replays from the start.
       cursor: 0,
       hold: "demo",
       running: Object.keys(runs).find((run) => runs[run].session === id && runs[run].status === "running") ?? "",
@@ -279,7 +279,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return json({ detail: "Not found" }, 404);
 };
 
-// The session stream: named events with `id: <session>:<hold>:<n>`, from `after`.
 class MockEventSource {
   static CLOSED = 2;
   readyState = 1;

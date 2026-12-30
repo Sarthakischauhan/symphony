@@ -10,20 +10,27 @@ from typing import Any, Sequence
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.commands.catalog import EFFORT_CATALOG, EFFORTS, SLASH_COMMANDS, SlashCommand
+from coding_agent.commands.catalog import (
+    DEFAULT_EFFORT,
+    EFFORT_CATALOG,
+    EFFORTS,
+    SLASH_COMMANDS,
+    SlashCommand,
+    supported_effort,
+)
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
-from coding_agent.commands.installed import installed_report
-from coding_agent.commands.performance import RunPerformance
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
+
+HOST_COMMANDS = tuple(item for item in SLASH_COMMANDS if not item.terminal_only)
+TERMINAL_ONLY = frozenset(item.name for item in SLASH_COMMANDS if item.terminal_only)
 
 
 def catalog(
     workspace: Path | None = None,
     extra: Sequence[SlashCommand] = (),
 ) -> list[dict[str, Any]]:
-    """Built-in commands plus ``extra`` (the live agent's user-addon commands)."""
     choices = {
         "personality": [
             {"value": item.id, "label": item.name, "description": item.description or ""}
@@ -31,42 +38,34 @@ def catalog(
         ],
         "effort": [{"value": item.id, "label": item.label, "description": item.description} for item in EFFORT_CATALOG],
     }
-    descriptions = {
-        "provider": "Show provider setup instructions",
-        "clear": "Show how to clear the transcript in Zeron",
-        "quit": "Show how to exit Zeron",
-        "dashboard": "List active Symphony agents",
-        "reload": "Reload configuration and environment for the live agent",
-    }
+    descriptions = {"dashboard": "List active Symphony agents"}
     return [
         {"name": item.name, "description": descriptions.get(item.name, item.description),
          "inputHint": item.argument, "options": choices.get(item.name, [])}
-        for item in (*SLASH_COMMANDS, *extra)
+        for item in (*HOST_COMMANDS, *extra)
     ]
 
 
 def slash_command(agent: Any, prompt: str) -> str | None:
-    """``prompt`` without leading space when it names one of the agent's slash commands, else None.
-
-    Such a prompt runs through :func:`execute` instead of the model.
-    """
     stripped = prompt.lstrip()
     parts = stripped[1:].split(None, 1) if stripped.startswith("/") else []
     name = parts[0].lower() if parts else ""
-    names = {item["name"] for item in catalog(extra=agent.user_addons.surface.slash_commands)}
+    names = {item.name.lower() for item in (*SLASH_COMMANDS, *agent.user_addons.surface.slash_commands)}
     return stripped if name in names else None
 
 
 def apply_effort(agent: Any, effort: str) -> None:
-    """Set the harness's reasoning effort for the next turn; ``default`` clears it."""
-    if effort not in EFFORTS:
+    accepted = supported_effort(agent.harness.model_id, effort)
+    if accepted is None and effort != DEFAULT_EFFORT:
         raise ValueError(f"Unsupported reasoning effort: {effort}")
-    agent.harness.reasoning_effort = None if effort == "default" else effort
+    agent.harness.reasoning_effort = accepted
 
 
 def _state_path(agent: Any) -> Path | None:
-    """The session's ``state.json`` (saved effort); ``None`` for a store that keeps nothing on disk."""
-    store = getattr(agent, "persistence", None)
+    try:
+        store = agent.persistence
+    except AttributeError:
+        return None
     if not isinstance(store, JsonlPersistence):
         return None
     try:
@@ -84,7 +83,7 @@ def load_state(agent: Any) -> None:
         agent.harness.reasoning_effort = None if effort == "default" else effort
 
 
-def _save_state(agent: Any, **changes: str) -> None:
+def save_state(agent: Any, **changes: str) -> None:
     path = _state_path(agent)
     if path is None:
         return
@@ -102,30 +101,20 @@ def _git_diff(workspace: Path) -> str:
 
 
 async def execute(agent: Any, value: str) -> str:
-    """Execute a command without sending it to a model."""
     parts = value.strip()[1:].split(None, 1)
     command = parts[0].lower() if parts else ""
     argument = parts[1].strip() if len(parts) > 1 else ""
     if command in {"help"}:
-        commands = (*SLASH_COMMANDS, *agent.user_addons.surface.slash_commands)
+        commands = (*HOST_COMMANDS, *agent.user_addons.surface.slash_commands)
         return "\n".join(f"{item.usage} — {item.description}" for item in commands)
+    if command in TERMINAL_ONLY:
+        return f"/{command} is only available in the Symphony terminal app."
     if command == "status":
         return (
             f"Model: {agent.harness.model_id}\nSession: {agent.session_id}\n"
             f"Personality: {agent.config.personality}\n"
             f"Effort: {agent.harness.reasoning_effort or 'default'}"
         )
-    if command == "perf":
-        performance = RunPerformance()
-        store = agent.persistence
-        if isinstance(store, JsonlPersistence):
-            for event, payload in await store.load_events(session_id=agent.session_id):
-                performance.observe(event, payload)
-        return performance.report(agent.session_id)
-    if command == "session":
-        from coding_agent.addons.sessions import session_report
-
-        return await session_report(agent)
     if command == "context":
         report = await agent.context_report()
         return str(report)
@@ -138,7 +127,7 @@ async def execute(agent: Any, value: str) -> str:
         if argument.lower() not in EFFORTS:
             return f"Unknown effort. Options: {', '.join(EFFORTS)}."
         agent.harness.reasoning_effort = None if argument.lower() == "default" else argument.lower()
-        _save_state(agent, effort=argument.lower())
+        save_state(agent, effort=argument.lower())
         return f"Reasoning effort: {argument.lower()}."
     if command == "personality":
         choices = {item.id: item for item in load_personalities()}
@@ -162,15 +151,12 @@ async def execute(agent: Any, value: str) -> str:
         if store is None:
             from coding_agent.addons.learning.store import LearningStore
 
-            # Lightweight protocol hosts/tests may not expose the agent's store.
             store = LearningStore(agent.workspace)
         return store.to_markdown()
     if command == "mcp":
         from coding_agent.mcp_client.commands import run_mcp_command
 
-        return await run_mcp_command(agent.mcp, argument)
-    if command in {"installed", "extensions"}:
-        return installed_report(agent.skills, agent.plugins, agent.config.skills.max_context_tokens)
+        return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp, subscriptions=agent.subscriptions)
     if command in COMMANDS:
         outcome = await run_extension_slash(command, argument, agent.workspace, agent)
         if not outcome.ok:
@@ -187,19 +173,16 @@ async def execute(agent: Any, value: str) -> str:
 
         load_provider_env(agent.workspace, reload=True)
         agent.config = ensure_spawn_settings(agent.workspace)
+        agent.discover_extensions()
         agent.apply_system_prompt()
         addons = agent.reload_user_addons()
-        return f"Reloaded Symphony configuration and environment for this session.\nAddons: {addons}"
+        mcp = await agent.reload_mcp()
+        return (
+            "Reloaded Symphony configuration and environment for this session.\n"
+            f"Addons: {addons}\n{mcp}"
+        )
     if command == "addons":
         return addons_report(agent.user_addons.surface, agent.user_addons.hook_failures)
-    if command == "provider":
-        return "Configure a provider with its API key in Symphony's environment, then use /model."
-    if command == "new":
-        return "Use Zeron's /zeron:new to open a fresh conversation."
-    if command == "clear":
-        return "Use Zeron's conversation controls to clear the visible transcript."
-    if command == "quit":
-        return "Close the Zeron window to exit."
     reply = await agent.user_addons.run_command(command, argument)
     if reply is not None:
         return reply

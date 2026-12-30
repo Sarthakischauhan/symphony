@@ -17,6 +17,7 @@ from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content
 
+from coding_agent.addons.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
@@ -42,10 +43,10 @@ from coding_agent.protocols.requests import (
     session_list,
 )
 from coding_agent.widget_fields import EventFields
-from core_harness import Answer, EventSink, HumanInteraction, Interrupt, UserInput
+from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
-CLIENTS = ("zeron",)  # Symphony Web runs agents in process; stdio serves Zeron.
-APPROVAL_FIELDS = ("target", "detail", "bytes")  # lifted from an approval's metadata onto input_requested
+CLIENTS = ("zeron",)
+APPROVAL_FIELDS = ("target", "detail", "bytes")
 _QUESTION_FIELDS = ("request_id", "question", "choices", "default", "kind")
 
 
@@ -54,7 +55,6 @@ def write_frame(frame: Mapping[str, Any]) -> None:
 
 
 def user_content(prompt: str, attachments: Sequence[str]) -> Content:
-    """The prompt plus up to eight staged images (each a regular file under 20 MiB)."""
     if not attachments:
         return prompt
     if len(attachments) > 8:
@@ -73,11 +73,6 @@ def user_content(prompt: str, attachments: Sequence[str]) -> Content:
 
 
 class StdioSink(EventSink):
-    """Each event becomes an ``event`` frame with widget fields added.
-
-    A ``question_asked`` event is followed by an ``input_requested`` frame for
-    protocol-2 hosts; approvals also carry ``target``, ``detail`` and ``bytes``.
-    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -97,7 +92,6 @@ class StdioSink(EventSink):
 
 
 def model_catalog(registry: ModelRegistry, request_id: str) -> Frame:
-    """Configured providers' models, the default first."""
     import core_ai
 
     namespaces = registry.namespaces()
@@ -114,9 +108,6 @@ def model_catalog(registry: ModelRegistry, request_id: str) -> Frame:
             "models": [selected, *[item for item in models if item["id"] != default]]}
 
 
-# --- requests ----------------------------------------------------------------------
-
-
 def _target(command: Mapping[str, Any], kind: str, default: str | None, key: str = "session_id") -> str:
     value = command.get(key, default)
     if not isinstance(value, str) or not value:
@@ -125,7 +116,6 @@ def _target(command: Mapping[str, Any], kind: str, default: str | None, key: str
 
 
 def _request_handlers(agent: CodingAgent, workspace: Path, run: Callable[[], bool]):
-    """Typed requests: each gets one reply frame with its ``request_id`` (or an error frame)."""
 
     def change_model(request_id: str, command: Mapping[str, Any]) -> Frame:
         selected = command.get("model")
@@ -137,7 +127,9 @@ def _request_handlers(agent: CodingAgent, workspace: Path, run: Callable[[], boo
 
     def commands_frame(request_id: str, command: Mapping[str, Any]) -> Frame:
         return {"type": "commands", "request_id": request_id, "protocol_version": PROTOCOL_VERSION,
-                "commands": commands.catalog(workspace, agent.user_addons.surface.slash_commands)}
+                "commands": commands.catalog(
+                    workspace, (*agent.user_addons.surface.slash_commands, *skill_slash_commands(agent)),
+                )}
 
     current = agent.session_id
     handlers: Dict[str, Callable[[str, Mapping[str, Any]], Frame | Awaitable[Frame]]] = {
@@ -169,11 +161,7 @@ async def _answer_request(handler: Callable[..., Any], kind: str, command: Mappi
         write_frame({"type": "error", "request_id": request_id, "message": f"{type(exc).__name__}: {exc}"})
 
 
-# --- runs ----------------------------------------------------------------------------
-
-
 async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort: str | None) -> None:
-    """A model turn, or a slash command's text as one ``text_delta``; then a ``done`` frame."""
     try:
         if effort is not None:
             commands.apply_effort(agent, effort)
@@ -184,7 +172,7 @@ async def _run_turn(agent: Any, prompt: str, attachments: Sequence[str], effort:
             result = await commands.execute(agent, slash)
             write_frame({"type": "event", "event": "text_delta", "payload": {"delta": result}})
         else:
-            await agent.run(user_content(prompt, attachments))
+            await agent.run(user_content(prepare_turn(agent, prompt), attachments))
         write_frame({"type": "done", "status": "completed"})
     except asyncio.CancelledError:
         write_frame({"type": "done", "status": "interrupted"})
@@ -235,15 +223,16 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
                 write_frame({"type": "error", "request_id": answer_id,
                              "message": "answer rejected: no question is waiting on that id"})
         elif kind == "interrupt":
-            # A slash command runs outside the harness; cancel its task instead.
             if running() and not agent.harness.submit(Interrupt()):
                 run.cancel()
         elif kind == "steer":
             prompt = command.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
                 write_frame({"type": "error", "message": "prompt is required"})
-            elif not agent.harness.submit(UserInput(prompt)):
+            elif not agent.harness.running:
                 write_frame({"type": "error", "message": "steer requires an active run"})
+            else:
+                await agent.harness.send(prompt)
         elif kind == "run" and running():
             write_frame({"type": "error", "message": "run rejected: a run is already active"})
         elif kind == "run":

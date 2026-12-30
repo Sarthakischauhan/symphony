@@ -1,4 +1,4 @@
-"""``symphony skills|plugins`` in a shell, ``/skills|/plugins|/installed`` in stdio and the TUI."""
+"""``symphony skills|plugins`` in a shell, ``/skills|/plugins`` in stdio and the TUI."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def test_skills_list_shows_mode_tokens_origin_and_path(workspace: Path, tmp_path
     skills_cli.run(["mode", "hello", "name-only"], context)
     listed = skills_cli.run(["list"], context).text
     lines = listed.splitlines()
-    assert lines[0].startswith("Skills (11) · catalog ") and lines[0].endswith("/6000 tokens")
+    assert lines[0].startswith("Skills (13) · catalog ") and lines[0].endswith("/6000 tokens")
     assert lines[1].split() == ["NAME", "MODE", "TOKENS", "ORIGIN", "PATH"]
     row = next(line for line in lines if line.startswith("hello"))
     assert "name only" in row and "user" in row and row.rstrip().endswith("SKILL.md")
@@ -118,7 +118,7 @@ def test_slash_commands_in_stdio_change_the_running_agent(workspace: Path, tmp_p
     with pytest.raises(ValueError, match="No closing quotation"):
         asyncio.run(stdio_commands.execute(agent, '/skills add "oops'))
     names = {item["name"] for item in stdio_commands.catalog()}
-    assert {"skills", "plugins", "installed"} <= names
+    assert {"skills", "plugins"} <= names
 
 
 def _texts(app: CodingAgentApp) -> list[str]:
@@ -137,14 +137,14 @@ def test_tui_slash_commands_install_and_the_installed_screen_shows_cost_and_skip
             await app._run_slash_command(f"/skills add {tmp_path / 's' / 'hello'}")
             await app._run_slash_command(f"/plugins add {plugin}")
             await pilot.pause()
-            await app._run_slash_command("/installed")
+            await app._run_slash_command("/skills")
             await pilot.pause()
             assert isinstance(app.screen, ExtensionsModal)
             return _texts(app)
 
     texts = asyncio.run(_run())
     joined = "\n".join(texts)
-    assert any(text.startswith("SKILLS  ·  12  ·  catalog ") and text.endswith("of 6000 tokens") for text in texts)
+    assert any(text.startswith("SKILLS  ·  14  ·  catalog ") and text.endswith("of 6000 tokens") for text in texts)
     assert "ON · " in joined and " tok" in joined
     assert "hello" in texts and "plug:alpha" in texts
     assert "plug 1.0.0" in texts and "ENABLED" in texts

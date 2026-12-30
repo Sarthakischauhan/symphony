@@ -187,7 +187,10 @@ def test_real_browser_verification_flow(application, monkeypatch, tmp_path):
         path = Path(screenshot[0]["text"].splitlines()[0].removeprefix("Screenshot: "))
         assert path.read_bytes().startswith(b"\xff\xd8") and path.stat().st_size > 1000
         artifact = agent.harness.tools["create_artifact"]
-        assert "created artifact" in await artifact.run(kind="image", path=str(path), title="Verified checkout")
+        target = agent.workspace / ".symphony/artifacts/checkout/preview.jpg"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(path.read_bytes())
+        assert "created artifact" in await artifact.run(kind="image", path=str(target), title="Verified checkout")
         assert "fixture diagnostic" in await tool.run(action="diagnostics")
         assert "Checkout" in await tool.run(action="reload")
         assert "fixture diagnostic" not in await tool.run(action="diagnostics")
@@ -195,9 +198,9 @@ def test_real_browser_verification_flow(application, monkeypatch, tmp_path):
             await tool.run(action="navigate", url="http://localhost:4321/")
         await tool.run(action="close")
         assert not path.exists()
-        saved, = agent.artifacts.store.manifests(agent.session_id)
+        saved, = agent.artifacts.manifests(agent.session_id)
         assert saved.title == "Verified checkout"
-        assert agent.artifacts.store.file(agent.session_id, saved.id, saved.entry).read_bytes().startswith(b"\xff\xd8")
+        assert agent.artifacts.file(agent.session_id, saved.id, saved.entry).read_bytes().startswith(b"\xff\xd8")
 
     try:
         asyncio.run(run())

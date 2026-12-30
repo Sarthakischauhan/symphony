@@ -12,11 +12,11 @@ description: Follow Symphony's Python file shape, module boundaries, tool/event 
 - Import what you use from the module that defines it. Internal package `__init__.py` files stay empty unless preserving a public package API (`core_harness`, `core_server`, `coding_agent`, `core_ai`).
 - `core_ai/src/core_ai/models/generated.py` and `core_ai/src/core_ai/voice/catalog.py` are generated snapshots. Never edit them by hand or regenerate them on install or build. Refresh `generated.py` deliberately with `cd core_ai && uv run python scripts/generate_models.py` and commit the result.
 - Approval prompts, `bash` execution, and subagent spawning form the trust model of `symphony-code`. Changes there are behavioural, not cosmetic; discuss them before making them and update `SECURITY.md` if guarantees change.
-- Docs describe what is in the tree today. Roadmap items go in `plan.md` under "Open backlog", not into README feature tables.
+- Docs describe what is in the tree today. Do not put speculative roadmap items into README feature tables.
 
 ## Python code shape
 
 - **File:** Order imports as `from __future__ import annotations`, standard library, third-party, then full Symphony package imports (no relative imports). Put constants next, then public types and functions, then `_private` helpers. Related classes and functions share a module; split only when a module owns two unrelated jobs.
 - **Function:** One job, return values rather than mutating distant state, pass inputs as arguments, prefer module-level functions (nest only to close over a local value), prefix internal helpers with `_`.
 - **Class:** Use when data and behavior stay together, when callers need a replaceable protocol, or when a linear streaming state machine reads more clearly as a small stateful parser with focused methods than as scattered module helpers. Do not use a class as a bag of unrelated functions. Construct important state in `__init__` without boolean mode flags that hide a second class.
-- **No comments or docstrings:** Do not add comments or docstrings. Names, types, tests, and documentation carry the contract.
+- **Top-of-file comments only:** Only top-of-file module/file header comments (or module docstrings) are allowed. Do not add inline or mid-file comments; names, types, tests, and documentation carry the contract.

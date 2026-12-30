@@ -11,12 +11,10 @@ from pathlib import Path
 import uvicorn
 from coding_agent.web.server import SHUTDOWN_GRACE_SECONDS, Server, create_app
 
-# A 1x1 PNG.
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 
 class Web:
-    """A running Symphony Web app on a loopback port, as ``symphony web`` serves it."""
 
     def __init__(self, workspace: Path, static: Path, model: str | None = "local:web-test") -> None:
         self.workspace = workspace
@@ -79,7 +77,6 @@ def start(web, sid, message, **fields):
 
 
 def events(web, run, last_event_id=None):
-    """Read a run's SSE stream to its end: (id, event type, payload) per event."""
     headers = {"X-Symphony-Token": web.token}
     if last_event_id:
         headers["Last-Event-ID"] = last_event_id
@@ -103,7 +100,6 @@ def events(web, run, last_event_id=None):
 
 
 def follow(web, path, predicate, *, timeout=15, headers=None):
-    """Read an SSE stream as it arrives until ``predicate`` holds: (id, event type, payload) per event."""
     deadline = time.monotonic() + timeout
     seen: list = []
     conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=timeout)
@@ -133,7 +129,6 @@ def follow(web, path, predicate, *, timeout=15, headers=None):
 
 
 def wait_for(web, run, predicate, timeout=15):
-    """Read the run's events as they arrive until ``predicate`` holds for their (type, payload) pairs."""
     found = follow(
         web, f"/api/runs/{run}/events", lambda seen: predicate([(kind, body) for _, kind, body in seen]), timeout=timeout
     )
@@ -141,25 +136,21 @@ def wait_for(web, run, predicate, timeout=15):
 
 
 def session_cursor(web, sid, after=0):
-    """The SSE id ``<session>:<hold>:<n>`` for a position in this hold."""
     if isinstance(after, str) and after.count(":") == 2:
         return after
     return web.backend.sessions[sid].sink.stream.event_id(int(after))
 
 
 def session_events(web, sid, predicate, *, after=0, timeout=15, headers=None):
-    """A held session's stream from ``after`` until ``predicate`` holds: (number, event type, payload) per event."""
     found = follow(web, f"/api/sessions/{sid}/events?after={session_cursor(web, sid, after)}", predicate, timeout=timeout, headers=headers)
     return [(int(event_id.rsplit(":", 1)[1]), kind, body) for event_id, kind, body in found]
 
 
 def ended(run):
-    """A ``session_events`` predicate: the run's ``done`` has arrived."""
     return lambda seen: any(kind == "done" and body["run_id"] == run for _, kind, body in seen)
 
 
 def status_of(web, run, timeout=15):
-    """The run's state once it has finished."""
     deadline = time.monotonic() + timeout
     while True:
         state = request(web, f"/api/runs/{run}")[1]

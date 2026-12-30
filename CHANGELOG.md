@@ -1,12 +1,80 @@
 # Changelog
 
-## Unreleased
+## 0.0.21
 
-- Two-tier context management. A new offload tier moves old, large tool results to the session's context heap and leaves one-line stubs, with no model call: it fires at 40% of the window and brings context back to 15%, in batches large enough to keep most of the prompt cache, capped at 128k tokens on very large windows. The model-written summary stays at 80% as the backstop, now lowered by a reply reserve and recent per-turn growth so a large tool result cannot overshoot the window; it fires at the offload ratio when there is nothing to offload. New harness settings: `context_offload_ratio`, `context_offload_target_ratio`, `context_offload_keep_recent`, `context_offload_min_chars`, `context_offload_ceiling_tokens`, `context_compact_ceiling_tokens`, `context_reserve_tokens`, `context_growth_turns`. New event: `context_offloaded`. The `context` event reports `compact_threshold`.
-- Context heap and `recall` tool. Offloaded results, the full text of summarized turns and every summary are kept in `heap.jsonl` in the session. `recall` searches the heap, reads an entry by id, or saves a scratch note; recent notes are repeated in every summary. Subagents share the parent's heap. Turn it off with `compaction.heap: false`.
-- `bench/context_strategies.py` replays long tool-heavy sessions through the harness and reports input, uncached and cache-weighted tokens, summary calls and context size per strategy.
+Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.
+
+- A conversation in the terminal app can watch events from an MCP server and act on them: `/mcp watch github issue.created repo=me/app -- suggest labels`. `/mcp events <server>` lists what a server can send, and `/mcp watching` and `/mcp unwatch` manage the list. It is saved with the conversation, which catches up when you open it again if the server kept the events.
+- A run started by an event asks for the same approvals as any other, and Symphony waits for you after five automatic runs in a row. See [SECURITY.md](SECURITY.md) for what an event can start.
+- SDK: `McpConnection.event_types()` and `McpConnection.watch()` in `symphony-harness` list and follow a server's events over push or polling, and resume from a cursor. This needs `mcp` 2.3.0 or later. A connection that dies is now shown as failed instead of staying connected.
+- `symphony --help` lists the commands (`run`, `web`, `doctor`, `mcp`, …), not only the options.
+- `symphony doctor` no longer reports a problem on a fresh install because `~/.symphony` does not exist yet. It still fails when the folder cannot be created.
+- **Breaking:** the composer has five fewer slash commands. `/installed` is `/skills` or `/plugins`, `/addon` is the `/addon-authoring` skill, and `/clear` is `Ctrl+L`. The debug views `/perf` and `/session` are gone; the footer shows the prompt-cache hit rate and session files stay on disk. The hidden `/extensions` alias is gone too.
+- Stdio hosts no longer list commands that only work in the terminal UI (`/login`, `/theme`, `/usage`, `/stats`, `/new`, `/fork`, `/quit`). Typing one says so instead of failing.
+- `symphony skills list` and `/skills list` show notices for broken or shadowed skills, as `plugins list` already did.
+
+## 0.0.20
+
+Release: `symphony-code` 0.0.20, `symphony-core` 0.0.15, `symphony-harness` 0.0.20. `symphony-server` stays at 0.0.4.
+
+- `symphony-harness` now compacts long conversations by default, keeps session history in memory, returns validated structured output, forks sessions, pauses for tool approval and resumes, and connects to MCP servers (`mcp_servers=` or `McpAddon`).
+- The harness adds input and output guardrails, request and result hooks, per-tool timeout, enablement and error messages, a cost limit, partial results at a limit, a fallback model, and model settings (`ModelSettings`). Run usage totals cache tokens and cost.
+- **Breaking (SDK):** tool schemas are built from the function's type annotations and arguments are validated before the call.
+- **Breaking (SDK):** the MCP client moved from `coding_agent.mcp_client` to `core_harness.mcp_client`, and the compaction classes from `coding_agent.addons.compaction` to `core_harness`.
+- Claude thinking is sent back during tool loops. Truncated and refused replies are reported instead of looking finished.
+- New `model_settings` setting for temperature, `top_p`, output limit, tool choice, Anthropic cache lifetime and provider fields.
+- A tool from an add-on that declares `requires_approval` now asks before it runs.
+- `harness.max_cost_usd` and `harness.max_tokens` now include what subagents spend.
+- `symphony run` keeps the partial answer at a run limit, and exits 1 at a limit or a call waiting for approval. ACP reports cost limits, truncated replies and refusals. The terminal UI says when it switches to the fallback model.
+- Reloading in the terminal UI no longer leaves queued messages stuck, and a failed reload restores the previous settings.
+- The reference guide has a [settings](docs/reference.md#settings) section with every configuration key and its default.
+- ACP editors now receive **Allow for session** as a remembered choice (`allow_always`). It was sent as a one-time approval.
+- Approval rules now apply to parsed bash commands instead of the raw text. In ask mode, comments, quoted flags and similar shell syntax could run a command without a prompt. A line now runs unprompted only when every command in it is allowed and each flag is on a read-only list.
+- **Breaking:** test runners such as `pytest`, `npm test` and `uv run …` ask in ask mode, because they run code the agent can write. Set `approvals.allow_test_runners` to `true` to skip the prompt.
+- **Breaking:** an approval rule with an invalid regular expression or an unknown tool name is now a configuration error. It was silently ignored. Use `addon:<tool>:*` for tools from an addon.
+- `approvals.deny` rules now apply to subagents in interactive sessions. They only did in unattended runs.
+- `approvals.deny` rules now cover tools such as `spawn_agent`, `search` and `codemode`, and match commands inside subshells, substitutions, `bash -c` and wrappers such as `env` and `sudo`.
+- Changing files in `.git/` or a git config file asks first in ask mode, because git runs commands configured there.
+- The terminal UI has a phone layout for terminals under 60 columns. The top bar shows the branch without its prefix and the model; the footer shows context and cost. Menus and the provider list use one line per item and describe only the highlighted one, pop-ups use the full screen with shorter footers, `/stats` shows recent weeks with one figure per line, and the welcome logo shortens to `SYM` in the same block lettering. The top bar now shows the model name without its provider at every width.
+- Session cost no longer charges thinking twice on OpenAI models. `completion_tokens` now means all billed output on every provider, with `reasoning_tokens` a part of it. Gemini and Grok can report thinking separately, so their output counts now include it. Costs already saved with a session do not change.
+
+## 0.0.19
+
+Release: `symphony-code` 0.0.19, `symphony-core` 0.0.14, `symphony-harness` 0.0.19, and `symphony-server` 0.0.4.
+
+- MCP servers can be reloaded in a running session, preserving explicitly configured tools and gateways.
+- The `/stats` screen shows yearly usage, a heatmap, and most-used models; usage is reconciled from session journals. The footer shows session prompt-cache hit rate and resets it on model changes.
+- The bundled `create-artifact` skill presents workspace files and supports website assets, linked pages, and archived snapshots.
+- Invoke skills from the composer; the bundled `create-profile` skill creates agent profiles. ACP terminal authentication connects to the provider wizard.
+- Doctor checks inbox database integrity and schema without moving databases from newer versions. Server configuration now forwards resource limits and handles subscription usage without a missing email.
+- Turn recaps are delayed and replaced correctly, including after later runs; stopping a run settles unfinished tool widgets as cancelled and stops their animations.
+- Removed retained session state and the harness shim. Codebase invariant checks and an instant end-to-end test suite were added.
+
+- Steer from the keyboard: during a run, `Ctrl+Enter` sends a message into it, and `Enter` on an empty composer sends the oldest queued one. `↑` on an empty composer takes back the message you sent last for editing. The composer lists the queue and shows a steering message until the model has it.
+- Steering and queued messages now use the session inbox that already delivers background results and wakes the agent. They are saved with the session, survive a restart, and are no longer lost when a run is cancelled or is just finishing. After a failed run the queue now pauses instead of continuing.
+- **Breaking (SDK):** `UserInput` is replaced by `await harness.send(content, delivery="steer" | "queue")`. `InboxStore` implementations need `claim_item`, `redirect`, `withdraw` and `transfer`. The inbox database moves to schema 2, which older Symphony versions refuse to open.
+- Editing a queued message keeps its images and pasted text.
+- Stopping a run in Symphony Web now shows it as cancelled instead of failed. Every client now also reports a run stopped in its first moments as cancelled.
+- Quitting while a run that Symphony started by itself was active could hang the terminal app. It now exits.
+- Quitting right after resuming or forking a session no longer reports a crash while its history is still loading.
+- Choose reasoning effort with a slider: press `Ctrl+T`, run `/effort`, or click the level now shown beside the model name in the top bar. Effort can change during a run, is saved with the session, and carries over to new ones. Switching to a model that lacks the level resets it to the default.
+- Gemini's `minimal` effort level can now be selected.
+- Models behind Vercel AI Gateway and OpenRouter now receive the reasoning effort a caller sets, and their reasoning text is streamed. Both were dropped. With no effort set, the model's own default still applies.
+- Models behind Vercel AI Gateway and OpenRouter now get their own earlier reasoning back on each turn. It was thrown away, although DeepSeek requires it with tools and Reflection Beam rejects a second turn without it.
+- Claude models now receive the reasoning effort you choose. It was accepted by `/effort` and Symphony Web but never sent. A request with an effort allows 64,000 output tokens instead of 8,192, because thinking counts toward that limit.
+- A `bash` command that times out or is cancelled now kills every process left in its group, including children backgrounded with `&` whose shell had already exited.
+
+## 0.0.18
+
+Release: `symphony-code` and `symphony-harness` 0.0.18. `symphony-core` stays at 0.0.13 and `symphony-server` stays at 0.0.3.
+
+- Checkpoint named agent workflow steps and review waits so workflows can recover after interruption.
+- Enabled plugins can emit scoped events for the terminal and web interfaces.
 
 - Replaced the standalone browser agent with a bundled build-verify plugin for the coding agent. It launches Chromium headless shell on demand, verifies local app flows, captures screenshots, and reports runtime diagnostics.
+- Invoke a loaded skill from the composer with `/<skill>` or `/<plugin>:<skill>`. The turn must read that `SKILL.md` before acting. Up to six skills can lead one message. Built-in commands keep their names. A bundled `create-profile` skill writes a Symphony agent profile.
+- Link another thread from the composer: type `#` in the TUI or Symphony Web, pick a thread, and the agent reads it with the new `read_thread` tool. `session/list` rows carry each thread's `handle`.
+- Symphony Web no longer drops typed characters when a prompt wraps onto a second line.
 
 ## 0.0.17
 
@@ -397,7 +465,7 @@ by `symphony web --update`, once.
   xAI transcription and streams the coding agent's own text through a separate
   TTS websocket. Voice turns are explicitly scoped; typed turns and subagents
   stay silent. Added cancellation/startup/playback regressions and a
-  [voice call/protocol diagram](docs/developer-guide/voice-mode.md).
+  voice call/protocol diagram.
 
 - Replaced legacy Markdown memory and idle reflection with durable per-turn
   capture jobs, candidate observation inboxes, deduplicated workspace/global

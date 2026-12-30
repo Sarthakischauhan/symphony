@@ -14,6 +14,7 @@ class SlashCommand:
     name: str
     description: str
     argument: str = ""
+    terminal_only: bool = False
 
     @property
     def usage(self) -> str:
@@ -42,7 +43,6 @@ class PersonalityOption:
 
 
 def model_options(providers: Iterable[str] | None = None) -> tuple[ModelOption, ...]:
-    """Build TUI choices from the core_ai catalog, optionally by provider."""
     source = list_models() if providers is None else tuple(
         model for provider in providers for model in list_models(provider)
     )
@@ -80,14 +80,16 @@ def model_matches(
     return tuple(model for model in models if not needle or needle in model.id.lower() or needle in model.label.lower())
 
 
+DEFAULT_EFFORT = "default"
 EFFORT_CATALOG = (
-    EffortOption("default", "Default", "Use Symphony's balanced default"),
+    EffortOption(DEFAULT_EFFORT, "Default", "Use the model's own default"),
     EffortOption("none", "None", "Fastest · no deliberate reasoning"),
+    EffortOption("minimal", "Minimal", "Very fast · barely any reasoning"),
     EffortOption("low", "Low", "Fast · lightweight reasoning"),
     EffortOption("medium", "Medium", "Balanced speed and depth"),
     EffortOption("high", "High", "Deeper reasoning"),
     EffortOption("xhigh", "Extra high", "Extended reasoning"),
-    EffortOption("max", "Maximum", "Deepest reasoning · GPT-5.6"),
+    EffortOption("max", "Maximum", "Deepest reasoning · slowest"),
 )
 EFFORTS = tuple(option.id for option in EFFORT_CATALOG)
 
@@ -107,7 +109,6 @@ def effort_matches(
 
 
 def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
-    """Return only effort levels advertised by the active model."""
     model = model_info(model_id)
     if model is None or not model.thinking_level_map:
         return ()
@@ -120,7 +121,7 @@ def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
     return tuple(
         option
         for option in EFFORT_CATALOG
-        if option.id == "default" or option.id in supported
+        if option.id == DEFAULT_EFFORT or option.id in supported
     )
 
 
@@ -135,33 +136,45 @@ def model_supports_effort(model_id: str) -> bool:
     return bool(effort_options_for_model(model_id))
 
 
+def supported_effort(model_id: str, effort: str | None) -> str | None:
+    if effort not in EFFORTS or effort == DEFAULT_EFFORT:
+        return None
+    if model_info(model_id) is None:
+        return effort
+    return effort if effort in {option.id for option in effort_options_for_model(model_id)} else None
+
+
+def effort_label(model_id: str, effort: str | None) -> str:
+    if not model_supports_effort(model_id):
+        return ""
+    return supported_effort(model_id, effort) or DEFAULT_EFFORT
+
+
 SLASH_COMMANDS = (
     SlashCommand("model", "View or switch the active model", "[model]"),
     SlashCommand("personality", "View or switch the agent personality", "[id]"),
-    SlashCommand("theme", "Preview and switch the color theme", "[name]"),
+    SlashCommand("theme", "Preview and switch the color theme", "[name]", terminal_only=True),
     SlashCommand("effort", "Set model reasoning effort", "[level]"),
-    SlashCommand("login", "Sign in or add a model provider", "[name]"),
-    SlashCommand("perf", "View latest run latency and prompt-cache usage"),
-    SlashCommand("usage", "View provider subscription usage"),
-    SlashCommand("new", "Start a fresh conversation"),
-    SlashCommand("fork", "Copy this conversation through its latest completed turn into a new session"),
-    SlashCommand("addon", "Create or improve a Symphony user addon", "[idea]"),
-    SlashCommand("reload", "Reload configuration from .env and user addons"),
+    SlashCommand("login", "Sign in or add a model provider", "[name]", terminal_only=True),
+    SlashCommand("stats", "View yearly token usage, activity heatmap, and streaks", "[year]", terminal_only=True),
+    SlashCommand("usage", "View provider subscription usage", terminal_only=True),
+    SlashCommand("new", "Start a fresh conversation", terminal_only=True),
+    SlashCommand(
+        "fork", "Copy this conversation through its latest completed turn into a new session", terminal_only=True
+    ),
+    SlashCommand("reload", "Reload configuration, skills, plugins, user addons, and MCP servers"),
     SlashCommand("addons", "List loaded and failed user addons"),
     SlashCommand("compact", "Keep recent messages and compact saved context"),
     SlashCommand("status", "Show session, model, and context details"),
     SlashCommand("dashboard", "Show live agents and their CPU, memory, and disk"),
     SlashCommand("context", "Inspect active model context"),
-    SlashCommand("session", "Inspect session images, compactions, memory, and recorded events"),
     SlashCommand("learning", "Browse curated memory topics and pending captures"),
-    SlashCommand("installed", "View installed skills and plugins"),
-    SlashCommand("mcp", "View MCP servers and tools; sign in or reconnect", "[action server]"),
+    SlashCommand("mcp", "View MCP servers and tools; sign in, reconnect, or watch events", "[action server]"),
     SlashCommand("skills", "List or manage skills: add, remove, enable, disable, mode, update", "[command]"),
     SlashCommand("plugins", "List or manage plugins: add, remove, enable, disable, update, marketplace", "[command]"),
     SlashCommand("diff", "Open the current workspace diff in a modal"),
-    SlashCommand("clear", "Clear the visible transcript"),
     SlashCommand("help", "Show available slash commands"),
-    SlashCommand("quit", "Exit Symphony"),
+    SlashCommand("quit", "Exit Symphony", terminal_only=True),
 )
 
 
@@ -171,14 +184,13 @@ def command_matches(
     include_effort: bool = True,
     extra: Iterable[SlashCommand] = (),
 ) -> tuple[SlashCommand, ...]:
-    """Match built-in commands, then ``extra`` (user-addon commands)."""
     if not value.startswith("/") or " " in value:
         return ()
     prefix = value[1:].lower()
     return tuple(
         command
         for command in (*SLASH_COMMANDS, *extra)
-        if command.name.startswith(prefix)
+        if command.name.lower().startswith(prefix)
         and (include_effort or command.name != "effort")
     )
 

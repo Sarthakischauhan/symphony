@@ -7,7 +7,6 @@
   min-height: var(--space-10);
   padding: 0 var(--space-1) 0 var(--space-2);
 }
-/* The authored Symphony wordmark, unrecolored, no lockup text beside it. */
 .brand-logo {
   display: block;
   width: 6.5rem;
@@ -65,7 +64,6 @@
   gap: var(--space-3);
   font-weight: var(--w-regular);
 }
-/* Selected row: a fill one step above hover. The title is already primary; only its weight becomes medium. */
 [data-sidebar="menu-button"][data-active="true"] {
   font-weight: var(--w-regular);
   background: var(--gray-200);

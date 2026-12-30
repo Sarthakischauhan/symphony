@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 import shutil
+import sqlite3
 import ssl
 import stat
 import sys
@@ -29,15 +30,12 @@ from typing import Callable, Iterable, Literal, Sequence
 
 Status = Literal["ok", "info", "warn", "fail"]
 
-# Leftover atomic-write temp files are only removed once nobody can still be writing them.
 STALE_TEMP_SECONDS = 3600
-# A few lock files are normal; the doctor offers to tidy them once they pile up.
 UNUSED_LOCKS_WORTH_CLEANING = 50
 
 
 @dataclass(frozen=True)
 class Fix:
-    """A repair the doctor can make. ``apply`` returns one line saying what it did."""
 
     summary: str
     apply: Callable[[], str]
@@ -57,7 +55,6 @@ class DoctorContext:
     workspace: Path
     home: Path
     online: bool = True
-    # Replaceable so tests never touch the network or the real uv.
     fetch_latest: Callable[[], str] | None = None
     findings: list[Finding] = field(default_factory=list)
 
@@ -72,14 +69,22 @@ def _move_aside(path: Path) -> Path:
     return target
 
 
+def _move_sqlite_aside(path: Path) -> Path:
+    stamp = _stamp()
+    target = path.with_name(f"{path.name}.broken-{stamp}")
+    path.rename(target)
+    for suffix in ("-wal", "-shm"):
+        sidecar = path.with_name(f"{path.name}{suffix}")
+        if sidecar.exists():
+            sidecar.rename(path.with_name(f"{path.name}.broken-{stamp}{suffix}"))
+    return target
+
+
 def _display(path: Path) -> str:
     try:
         return f"~/{path.resolve().relative_to(Path.home().resolve()).as_posix()}"
     except ValueError:
         return str(path)
-
-
-# --- checks -----------------------------------------------------------------
 
 
 def check_install(ctx: DoctorContext) -> Iterable[Finding]:
@@ -128,7 +133,6 @@ def check_install(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def _fetch_latest() -> str:
-    """Latest PyPI release. Unlike ``updates.latest_version`` it raises, so TLS failures can be named."""
     from coding_agent.tls import https_context
     from coding_agent.updates import PYPI_URL
 
@@ -147,8 +151,6 @@ def _fetch_latest() -> str:
 
 
 def check_model_discovery(ctx: DoctorContext) -> Iterable[Finding]:
-    # This is imported lazily by the TUI worker, so checking provider setup alone
-    # does not reveal an incomplete or incompatible core_ai installation.
     try:
         from core_ai.models.discovery import refresh_models  # noqa: F401
     except ImportError as exc:
@@ -172,11 +174,12 @@ def check_python(ctx: DoctorContext) -> Iterable[Finding]:
 def check_home(ctx: DoctorContext) -> Iterable[Finding]:
     home = ctx.home
     if not home.exists():
-        def create() -> str:
-            home.mkdir(parents=True, mode=0o700)
-            return f"Created {_display(home)}"
-
-        yield Finding("Home", "warn", f"{_display(home)} does not exist yet", fix=Fix(f"create {_display(home)}", create))
+        parent = next(path for path in home.parents if path.exists())
+        if not os.access(parent, os.W_OK | os.X_OK):
+            yield Finding("Home", "fail", f"cannot create {_display(home)}: {parent} is not writable by you",
+                          hint="Make that directory writable, or point SYMPHONY_HOME at one that is.")
+            return
+        yield Finding("Home", "ok", f"{_display(home)} not created yet; the first launch creates it")
         return
     if not home.is_dir():
         yield Finding("Home", "fail", f"{_display(home)} is not a directory",
@@ -230,7 +233,6 @@ def check_user_theme(ctx: DoctorContext) -> Iterable[Finding]:
     if not path.is_file():
         return
     try:
-        # The theme parser lives in the TUI package; import it only when there is a file to check.
         from coding_agent.tui.theme import load_theme
 
         load_theme(path)
@@ -285,24 +287,64 @@ def check_providers(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_secret_permissions(ctx: DoctorContext) -> Iterable[Finding]:
+    import json
+
     from core_ai.oauth.store import oauth_dir
+    from core_ai.secrets.crypto import encrypt_json_file, is_encrypted_json
+    from core_ai.secrets.keychain import encryption_status
+    from core_harness.mcp_client.auth import auth_dir as mcp_auth_dir
 
-    from coding_agent.config.credentials import global_env_path
+    from coding_agent.config.credentials import (
+        global_env_path,
+        migrate_global_env_encryption,
+        plaintext_global_env_keys,
+    )
 
-    files = [global_env_path()]
-    if oauth_dir().is_dir():
-        files += sorted(oauth_dir().glob("*.json"))
+    oauth_files = sorted(oauth_dir().glob("*.json")) if oauth_dir().is_dir() else []
+    mcp_files = sorted(mcp_auth_dir().glob("*.json")) if mcp_auth_dir().is_dir() else []
+    files = [global_env_path(), *oauth_files, *mcp_files]
     loose = [path for path in files if path.is_file() and stat.S_IMODE(path.stat().st_mode) & 0o077]
-    if not loose:
+    if loose:
+        def tighten() -> str:
+            for path in loose:
+                path.chmod(0o600)
+            return f"Restricted {len(loose)} file(s) to your user (600)"
+
+        names = ", ".join(_display(path) for path in loose)
+        yield Finding("Secrets", "warn", f"other users can read {names}", fix=Fix("restrict them to you (chmod 600)", tighten))
+
+    status = encryption_status()
+    if not status.active:
+        return
+    plain_json = [
+        (path, f"{prefix}{path.stem}")
+        for prefix, group in (("symphony:oauth:v1:", oauth_files), ("symphony:mcp-auth:v1:", mcp_files))
+        for path in group
+        if _is_plaintext_json_file(path, json, is_encrypted_json)
+    ]
+    total = len(plaintext_global_env_keys()) + len(plain_json)
+    if not total:
         return
 
-    def tighten() -> str:
-        for path in loose:
-            path.chmod(0o600)
-        return f"Restricted {len(loose)} file(s) to your user (600)"
+    def encrypt_existing() -> str:
+        count = migrate_global_env_encryption()
+        count += sum(1 for path, aad in plain_json if encrypt_json_file(path, aad=aad))
+        return f"Encrypted {count} stored credential(s) using {status.backend}"
 
-    names = ", ".join(_display(path) for path in loose)
-    yield Finding("Secrets", "warn", f"other users can read {names}", fix=Fix("restrict them to you (chmod 600)", tighten))
+    yield Finding(
+        "Secrets",
+        "warn",
+        f"{total} stored credential(s) in ~/.symphony are still plaintext",
+        fix=Fix(f"encrypt them using {status.backend}", encrypt_existing),
+    )
+
+
+def _is_plaintext_json_file(path: Path, json_mod: object, is_encrypted_json: object) -> bool:
+    try:
+        raw = json_mod.loads(path.read_text(encoding="utf-8"))  # type: ignore[attr-defined]
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and not is_encrypted_json(raw)  # type: ignore[operator]
 
 
 def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
@@ -316,14 +358,13 @@ def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
     old_temps = _old_temps(directory, "*.tmp")
     if dead or old_temps:
         def clean() -> str:
-            list_active()  # drops registry files whose process exited
+            list_active()
             for path in old_temps:
                 path.unlink(missing_ok=True)
             return f"Removed {len(dead) + len(old_temps)} record(s) left by crashed sessions"
 
         yield Finding("Sessions", "warn", f"{len(dead) + len(old_temps)} record(s) left by sessions that crashed",
                       fix=Fix("remove them", clean))
-    # Every session leaves a lock file, even after a clean exit. They are harmless; this only tidies up.
     unused = [path for path in directory.glob("*.lock") if not _lock_held(path)]
     if len(unused) >= UNUSED_LOCKS_WORTH_CLEANING:
         def remove_locks() -> str:
@@ -375,6 +416,54 @@ def check_session_store(ctx: DoctorContext) -> Iterable[Finding]:
             return f"Removed {len(temps)} unfinished write(s)"
 
         yield Finding("Sessions", "warn", f"{len(temps)} unfinished write(s) left by a crash", fix=Fix("remove them", clean))
+
+
+def check_inbox(ctx: DoctorContext) -> Iterable[Finding]:
+    from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
+
+    path = ctx.home / "inbox" / "inbox.sqlite3"
+    if not path.exists():
+        return
+    if not path.is_file():
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} is not a file",
+            hint="Move that entry away so Symphony can create the inbox database.",
+        )
+        return
+
+    def move() -> str:
+        moved = _move_sqlite_aside(path)
+        return f"Moved {path.name} aside to {moved.name}; Symphony will create a fresh inbox"
+
+    connection: sqlite3.Connection | None = None
+    try:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1.0)
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        integrity = str(connection.execute("PRAGMA quick_check").fetchone()[0])
+    except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} is unreadable: {_first_line(exc)}",
+            fix=Fix(f"move {path.name} aside so Symphony creates a fresh inbox", move),
+        )
+        return
+    finally:
+        if connection is not None:
+            connection.close()
+
+    if integrity.casefold() != "ok":
+        yield Finding(
+            "Inbox", "fail", f"{_display(path)} failed integrity check ({integrity})",
+            fix=Fix(f"move {path.name} aside so Symphony creates a fresh inbox", move),
+        )
+        return
+    if version > SCHEMA_VERSION:
+        yield Finding(
+            "Inbox", "fail",
+            f"{_display(path)} uses schema {version}, newer than this Symphony supports ({SCHEMA_VERSION})",
+            hint="Upgrade Symphony. Moving this database aside discards queued inbox messages.",
+        )
+        return
+    yield Finding("Inbox", "ok", f"{_display(path)} (schema {version})")
 
 
 def check_tools(ctx: DoctorContext) -> Iterable[Finding]:
@@ -432,6 +521,7 @@ CHECKS: tuple[Callable[[DoctorContext], Iterable[Finding]], ...] = (
     check_secret_permissions,
     check_active_sessions,
     check_session_store,
+    check_inbox,
     check_extensions,
     check_tools,
     check_terminal,
@@ -439,7 +529,6 @@ CHECKS: tuple[Callable[[DoctorContext], Iterable[Finding]], ...] = (
 
 
 def run_checks(ctx: DoctorContext, checks: Sequence[Callable[[DoctorContext], Iterable[Finding]]] = CHECKS) -> list[Finding]:
-    """Run every check. A check that crashes is itself a finding, so one bug cannot hide the rest."""
     findings: list[Finding] = []
     for check in checks:
         try:
@@ -470,8 +559,6 @@ def _first_line(exc: BaseException) -> str:
     text = str(exc).strip() or type(exc).__name__
     return text.splitlines()[0]
 
-
-# --- command line -------------------------------------------------------------
 
 _MARKS = {"ok": ("✓", "green"), "info": ("·", "dim"), "warn": ("!", "yellow"), "fail": ("✗", "red")}
 

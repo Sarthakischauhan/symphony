@@ -2,7 +2,7 @@
 
 ## Command-line reference
 
-Use the [source installation guide](user-guide.md#install-symphony) before running these workspace commands. For the common interactive workflow, start with the [quickstart](user-guide.md#your-first-coding-task).
+Install Symphony using the [installation guide](user-guide.md#install-symphony). Examples using `uv run --package symphony-code symphony` run from a source checkout; replace that prefix with `symphony` when using an installed command. For the common interactive workflow, start with the [quickstart](user-guide.md#your-first-coding-task).
 
 ### `symphony` terminal UI
 
@@ -18,7 +18,7 @@ uv run --package symphony-code symphony [options]
 | `--model ID` | Select a `provider:model` id; overrides the profile model |
 | `--profile NAME` | Load a named agent profile (also supported by `symphony run`) |
 | `--resume` | Choose a saved session |
-| `--resume --continue` | Continue the latest interrupted or failed session unattended, using its saved conversation and checkpoint |
+| `--resume --continue` | Continue the most recent headless session if its checkpoint is running or failed, unattended; see [recovery](#recover-an-interrupted-headless-run) |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
 
@@ -33,7 +33,17 @@ uv run --package symphony-code symphony run --unattended "Fix the failing test" 
   --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
 ```
 
-`--detach` starts a background process and prints its pid, log path, and session id. Stop it with `kill <pid>`; it is not managed by a daemon service. Sessions are persisted like TUI sessions.
+The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials, a raised run error, a run limit, or a tool call waiting for approval; success does not establish that the task or tests passed. At a run limit such as `harness.max_cost_usd`, it prints the text produced so far before the reason. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+
+`--detach` starts a background process and prints its pid, log path, and session id. It returns after spawning, **not** after the task succeeds. Inspect the printed log for progress and errors; the session directory also contains `run.json` with the pid, workspace, command and start time. Stop the process with `kill <pid>`; it is not managed by a daemon service. Treat logs and metadata as private: they can contain prompts, code and command arguments. Headless sessions are stored under `~/.symphony/sessions/v2/`, separate from the TUI session picker.
+
+#### Recover an interrupted headless run
+
+```sh
+symphony --resume --continue --workspace /path/to/project
+```
+
+This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
 
 ### `symphony skills` and `symphony plugins`
 
@@ -104,14 +114,13 @@ It reports one line per check: ✓ fine, · worth knowing, ! warning, ✗ broken
 | Check | What a fix does |
 | --- | --- |
 | Install | Offers the newer PyPI release with `uv tool install` (the same step as `symphony update`); names TLS certificate failures |
-| Home | Creates `~/.symphony` (or `SYMPHONY_HOME`) when it is missing |
 | Config | Renames a `config.json` that does not load to `config.json.broken-<time>` and writes defaults; resets a theme no enabled plugin provides |
 | Theme | Renames a `~/.symphony/theme.toml` that does not load, so the built-in theme applies |
 | Sign-in | Renames an unreadable OAuth token; an expired one that cannot refresh asks you to run `/login` |
 | Secrets | Restricts `~/.symphony/.env` and OAuth tokens to your user (`chmod 600`) |
 | Sessions | Removes records left by crashed sessions and unfinished writes older than an hour, and tidies unused lock files once they pile up |
 
-It also reports, without changing anything, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
+It also reports, without changing anything, whether `~/.symphony` (or `SYMPHONY_HOME`) is usable, the Python version, configured providers, skill and plugin problems, whether `git` and `ripgrep` are on `PATH`, and terminal color support. A replaced file is renamed, never deleted.
 
 ### Other commands
 
@@ -146,7 +155,7 @@ symphony stdio --workspace /path/to/project [--session-id ID] \
   [--model PROVIDER:MODEL] [--unattended]
 ```
 
-A host sends JSONL `run` frames and receives `ready`, event, input-request, and `done` frames. Answer requests by id; use `interrupt` to cancel and `steer` to inject user input. The transport owns one active turn at a time. A `model/list` request returns models for configured providers. Run frames may include up to eight absolute image attachments. The [stdio protocol guide](../coding_agent/src/coding_agent/protocols/stdio/README.md) documents the frame contract.
+A host sends JSONL `run` frames and receives `ready`, event, input-request, and `done` frames. Answer requests by id; use `interrupt` to cancel and `steer` to inject user input. The transport owns one active turn at a time. A `model/list` request returns models for configured providers. Run frames may include up to eight absolute image attachments. The [stdio protocol section](#stdio-protocol) documents the frame contract.
 
 #### `symphony acp`
 
@@ -175,31 +184,136 @@ Type `/` in the Symphony Code composer to discover commands. Select a suggestion
 | --- | --- |
 | `/model [id]` | List configured models or switch the active model |
 | `/login [name]` | Add or switch provider credentials (`/provider` remains an alias) |
-| `/perf` | View the latest observed run’s latency and prompt-cache usage |
 | `/usage` | View provider-reported account usage; Ctrl+R refreshes |
-| `/effort [level]` | Set model reasoning effort when supported |
+| `/stats [year]` | View yearly token usage, an activity heatmap, and streaks |
+| `/effort [level]` | Open the effort slider, or set a level directly, when the model supports it |
 | `/personality [id]` | Choose a prompt personality |
 | `/theme [name]` | Preview and choose a color theme from plugins; with a name, switch directly |
-| `/mcp [login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); with an action, run it on one server |
-| `/installed` | View installed skills (state and token cost) and plugins (enabled state, skipped parts, notices) |
-| `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen |
+| `/mcp [reload \| login\|logout\|reconnect <server>]` | With no argument, open the MCP servers panel (`r` reconnect, `l` sign in, `x` sign out); `reload` fetches MCP servers saved since startup; other actions run on one server |
+| `/mcp events <server>` | List the events a server can send, with their filters |
+| `/mcp watch <server> <event> [key=value ...] [-- what to do]` | Start a run in this conversation when the event arrives (terminal app only). See [watch events](user-guide.md#watch-events-from-a-server) |
+| `/mcp watching`, `/mcp unwatch <id or event>` | List what this conversation watches, or stop watching it (terminal app only) |
+| `/skills [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `mode <name> on\|name-only\|manual\|default`, `update [name]`; with no argument opens the installed screen (skill state and token cost, plugin state, skipped parts, notices) |
 | `/plugins [command]` | `list` (default), `add <source>`, `remove`, `enable`, `disable`, `update [name]`, `marketplace add\|list\|update\|remove`; with no argument opens the installed screen |
 | `/compact` | Summarize older conversation context |
 | `/context` | Inspect context usage |
 | `/status` | Show session and model information |
-| `/session` | Inspect session images, compactions, memory, and recorded events |
 | `/learning` | Browse curated memory topics and pending captures |
 | `/dashboard` | Show active Symphony agents |
 | `/diff` | Inspect the workspace diff |
 | `/new` | Start a fresh conversation |
 | `/fork` | Copy this conversation through its latest completed turn into a new session |
-| `/reload` | Reload provider environment, registry and user addons ([guide](developer-guide.md#user-addons)) |
+| `/reload` | Reload provider environment, skills, plugins, user addons, and MCP servers ([guide](developer-guide.md#user-addons)) |
 | `/addons` | List loaded and failed user addons |
-| `/clear` | Clear the visible transcript |
-| `/help` | Show available commands |
+| `/help` | Show available commands and invocable skills |
+| `/<skill> [request]` | Force a loaded skill for this turn. Plugin skills are `/<plugin>:<skill>`. Up to six may lead one message. Commands such as `/skills` keep their names |
 | `/quit` | Exit the application (`/exit` also works) |
 
+`/login`, `/theme`, `/usage`, `/stats`, `/new`, `/fork` and `/quit` work only in the terminal UI. Stdio hosts do not list them. To write a user addon, use the bundled `/addon-authoring [request]` skill.
+
 `/skills` and `/plugins` take the same arguments as `symphony skills` and `symphony plugins` and reload the running session after a change (they are unavailable while a turn is running). The installed command and TUI keyboard controls are documented in the [CLI reference](#command-line-reference) and [TUI guide](user-guide.md#use-the-terminal-interface).
+
+## Settings
+
+Every key in `~/.symphony/config.json`, with its default. Nest the parts of a dotted key: `tools.bash.max_timeout_seconds` is `{"tools": {"bash": {"max_timeout_seconds": 300}}}`. `null` means no limit unless the table says otherwise. See the [user guide](user-guide.md#configure-symphony-code) for how the file is loaded.
+
+### Approvals
+
+See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool from an add-on that declares `requires_approval` asks too, unless an `allow` rule matches it or `mode` is `always_allow`; `symphony run` cannot answer and stops with exit code 1.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `approvals.mode` | `"ask"` | `ask`, or `always_allow` to run everything that no `deny` rule matches |
+| `approvals.allow`, `approvals.ask`, `approvals.deny` | `[]` | Rule strings |
+| `approvals.rules` | `[]` | The same rules as objects |
+| `approvals.use_default_rules` | `true` | Run built-in read-only commands without a prompt |
+| `approvals.allow_test_runners` | `false` | Run test runners without a prompt |
+| `approvals.require_for_bash` | `true` | Ask before other bash commands |
+| `approvals.require_for_overwrite` | `true` | Ask before replacing an existing file |
+| `approvals.require_for_broad_patch` | `true` | Ask before a patch that replaces every match or a long passage |
+| `approvals.broad_patch_chars` | `400` | Replaced text longer than this makes a patch broad |
+| `approvals.require_for_web_search` | `true` | Ask before a web search |
+| `approvals.require_for_mcp` | `true` | Ask before an MCP tool call |
+| `approvals.require_for_browser` | `true` | Ask before opening a local browser origin |
+| `approvals.allow_answers` | `["y", "yes", "a", "allow", "allow once"]` | Typed answers that count as **Allow once** |
+
+### Tools
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `tools.codemode` | `true` | Enable [Code Mode](user-guide.md#code-mode) |
+| `tools.bash.default_timeout_seconds` | `30` | Timeout when the model sets none |
+| `tools.bash.max_timeout_seconds` | `120` | Longest timeout the model can ask for |
+| `tools.bash.max_background_seconds` | `3600` | Longest a background job can run |
+| `tools.bash.max_output_bytes` | `32000` | Output kept from one command |
+| `tools.read_file.max_text_bytes` | `32000` | Text returned by one read |
+| `tools.read_file.max_image_bytes` | `8000000` | Larger images are re-encoded |
+| `tools.search.default_max_results` | `100` | Matches returned when the model sets no limit |
+| `tools.search.default_max_line_chars` | `240` | Characters shown per matching line when the model sets no limit |
+| `tools.search.binary_sniff_bytes` | `8192` | Bytes checked to skip binary files |
+| `tools.web_search.enabled` | `true` | Offer the `web_search` tool |
+| `tools.web_search.default_max_results` | `5` | Results when the model sets no limit, from 1 to 10 |
+| `tools.web_search.timeout_seconds` | `20` | Request timeout |
+| `tools.web_search.max_output_chars` | `12000` | Text returned by one search |
+
+### Runs and context
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `harness.max_turns` | `null` | Model turns in one run |
+| `harness.max_tool_calls` | `null` | Tool calls in one run |
+| `harness.max_runtime_seconds` | `null` | Length of one run |
+| `harness.max_tokens` | `null` | Tokens used by one run |
+| `harness.max_cost_usd` | `null` | Catalog-price cost of one run |
+| `harness.fallback_model_id` | `null` | `provider:model` to use when the run's model stays unavailable |
+| `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
+| `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
+| `harness.context_limits` | built in | Context window in tokens by model name |
+| `harness.context_warn_threshold` | `32000` | Warn when this many tokens or fewer are left |
+| `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically |
+| `harness.compaction_keep_recent_tools` | `32` | Recent tool results kept word for word when compacting |
+| `harness.context_target_tokens` | `80000` | Size to compact to when the conversation has no tool results |
+| `harness.inbox_wake_budget` | `5` | Automatic runs in a row before Symphony waits for you |
+| `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
+| `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
+| `harness.subagent_system_prompt` | built in | Base prompt for subagents |
+| `model_settings` | `null` | Request options for the run's model and its subagents: `temperature`, `top_p`, `max_output_tokens`, `tool_choice`, `cache_ttl` (`5m` or `1h`, Anthropic only) and `extra_body` (provider fields). Unset fields keep the provider's default |
+| `compaction.max_output_tokens` | `700` | Length of the summary written when compacting |
+| `compaction.max_transcript_chars` | `24000` | Characters of the dropped conversation that the summary is written from |
+
+### Skills, plugins, MCP and memory
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `skills.enabled` | `true` | Load skills |
+| `skills.max_skills` | `100` | Skills loaded |
+| `skills.max_context_tokens` | `6000` | Budget for the skill list in the prompt |
+| `skills.roots` | `[]` | Extra skill folders |
+| `skills.settings` | `{}` | Mode by skill name: `on`, `name-only` or `manual` |
+| `skills.disabled` | `[]` | Skills to turn off |
+| `plugins.enabled` | `true` | Load [plugins](user-guide.md#plugins) |
+| `mcp.enabled` | `true` | Connect [MCP servers](user-guide.md#mcp-servers) |
+| `mcp.servers` | `{}` | Servers by name |
+| `mcp.max_output_chars` | `20000` | Characters of one MCP result sent to the model |
+| `mcp.oauth_callback_port` | `33418` | Local port for MCP sign-in |
+| `learning.enabled` | `true` | Save and use [memory](user-guide.md#learning-and-memory) |
+| `learning.max_lessons` | `200` | Lessons kept |
+| `learning.max_output_tokens` | `8192` | Tokens for writing memory after a run; lower values are raised to this |
+
+### Interface and saved choices
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `theme` | `"default"` | [Theme](user-guide.md#themes) name |
+| `personality` | `"direct"` | Prompt personality, set by `/personality`; `null` uses none |
+| `recap_enabled` | `true` | Write a [turn recap](user-guide.md#turn-recap) |
+| `updates.enabled` | `true` | Check for a new release at startup |
+| `updates.auto` | `false` | Install it without asking |
+| `last_model`, `last_effort` | `null` | Your last choices, saved by Symphony |
+
+### Accepted but unused
+
+These keys are still accepted, and nothing reads them: `harness.max_spawn_depth`, `harness.spawn_max_turns`, `learning.context_limit`, `learning.context_max_chars`, `plugins.entries` and `plugins.authorized_roots`.
 
 ## Environment variables
 
@@ -369,12 +483,13 @@ advertised `runs`, `resume`, `interrupt`, `input`, `steer`, `models`, `images`,
 `subagents`, and `commands`; protocol 3 adds `sessions`, `model_switch` and
 `widget_fields`; protocol 4 adds `artifacts`. A host sends `run`, `answer`, `interrupt`, or `steer`
 commands, or a request with a `request_id` (below), and reads `event`,
-`input_requested`, `error`, `done`, and reply frames. `answer`, `interrupt`,
-and `steer` are passed to `CoreHarness.submit` as `Answer`, `Interrupt`, and
-`UserInput` operations. `{"type":"steer","prompt":"..."}` adds a user message
+`input_requested`, `error`, `done`, and reply frames. `answer` and
+`interrupt` are passed to `CoreHarness.submit` as `Answer` and `Interrupt`
+operations, and `steer` goes to `CoreHarness.send`. `{"type":"steer","prompt":"..."}` adds a user message
 to the active run before its next model call and is an error when no run is
 active. A `run` that arrives while `harness.run` is active is the same
-injection: the text is queued and `message_injected` reports it. Hosts do not
+injection: the text is queued and `message_injected` reports it. A steer
+that the run ends without reading stays in the session inbox and joins the next `run`. Hosts do not
 detect that themselves. A slash command, an image attachment, or a `run` whose
 task is not inside the harness is still rejected with `a run is already active`.
 
@@ -403,7 +518,7 @@ same `request_id`, or an `error` frame with it.
 | --- | --- | --- |
 | `{"type":"model/list"}` | `models`: `models` rows and `default` | `models` |
 | `{"type":"command/list"}` | `commands`: the slash-command catalog | `commands` |
-| `{"type":"session/list"}` | `sessions`: this client's parent sessions, newest first, each with `session_id`, `updated_at`, `message_count`, `first_message`, `client`, `active` | `sessions` |
+| `{"type":"session/list"}` | `sessions`: this client's parent sessions, newest first, each with `session_id`, `handle` (what `read_thread` takes after `#`), `updated_at`, `message_count`, `first_message`, `client`, `active` | `sessions` |
 | `{"type":"session/history","session_id":"..."}` | `session_history`: `session_id`, `messages` (the transcript; assistant `tool_calls` are `{id, type: "function", function: {name, arguments}}` with `arguments` a JSON string), `events` (`[event, payload]` journal pairs) and `children` | `sessions` |
 | `{"type":"model","model":"provider:model"}` | `model_selected`: `model`, `context_limit`; an error during an active run | `model_switch` |
 | `{"type":"artifacts_list","session_id":"..."}` | `artifacts`: `session_id`, `artifacts` (manifests in creation order); `session_id` defaults to this worker's session | `artifacts` |
@@ -499,69 +614,11 @@ and `null` for top-level events.
 
 ### Protocol 4: artifacts
 
-`ready` reports `"protocol_version": 4` and the `artifacts` capability. Every
-protocol 3 frame is unchanged. Symphony keeps the html, csv, json and image
-files a run produces as versioned session artifacts, under
-`$SYMPHONY_HOME/sessions/v2/<session_id>/artifacts/` (TUI sessions:
-`$SYMPHONY_HOME/tui/sessions/v2/<session_id>/artifacts/`):
+The `artifacts` capability lists explicit presentations. Pass `kind`, `path` and an optional `title` to `create_artifact`. The path must name an existing file under `.symphony/artifacts/<name>/` in the workspace. Content arguments and separate update and delete tools have been retired.
 
-```
-artifacts/index.json                    {"artifacts": [manifest, ...]}
-artifacts/<artifact_id>/manifest.json   the latest version's manifest
-artifacts/<artifact_id>/v<N>/...        the files of version N
-```
+The session index stores metadata only. The manifest includes a stable ID, kind, title, workspace-relative source, entry filename, MIME type, size, SHA-256 of the entry at presentation time, timestamps and presentation count (`version`). Repeating a path refreshes its preview. Earlier counts do not identify archived files. Older session snapshots remain readable.
 
-Files are written to a temporary name and renamed, so readers never see a
-partial version.
-
-A manifest has:
-
-| Field | Meaning |
-| --- | --- |
-| `id` | 16 hex characters, derived from `kind` and `source`, so rewriting a file versions one artifact |
-| `kind` | `"html"`, `"csv"`, `"json"` or `"image"` |
-| `title` | Display name: the `create_artifact` title, else the file or folder name |
-| `created_at`, `updated_at` | ISO 8601 UTC times of the first and the latest version |
-| `version` | Latest version number, from 1 |
-| `tool_call_id` | The call that produced the latest version |
-| `source` | The workspace path it came from (relative inside the workspace), or `<tool_call_id>#image-<n>` for an image a tool returned inline |
-| `entry` | The file to open, relative to the artifact folder, e.g. `v2/index.html` |
-| `mime` | The entry's media type: `text/html`, `text/csv`, `application/json`, or `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/svg+xml` |
-| `sha256` | The entry file's sha256; for a website folder, the sha256 of its sorted `path\0sha256\n` file list |
-| `size` | Bytes in the version (all files of a website) |
-
-Capture (the `artifacts` add-on, after each successful tool call):
-
-- `write_file` and `patch` writing `.html`, `.csv`,
-  `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`. CSV must be
-  UTF-8 and JSON must parse. `index.html` in a folder below the workspace
-  keeps that whole folder (a website with its assets), and writing any file
-  inside that folder versions the site again; any other `.html` is a
-  single-file artifact.
-- Not auto-captured: `package.json`, `package-lock.json`,
-  `npm-shrinkwrap.json`, `tsconfig*.json`, `*.config.json`, lockfiles
-  (`*.lock`, `*.lockb`, `*-lock.json`, `*-lock.yaml`, `*.lock.json`), anything
-  under `node_modules`, `.git`, `dist` or `build`, and a `patch` to an html or
-  json file that git tracks (`git ls-files --error-unmatch` in the file's
-  repository) unless it is part of a website folder.
-- `create_artifact` directly stores either `content` (text or base64 image, with a title)
-  or an existing `path` (file or website folder, with an optional title), together
-  with `kind`. It returns the artifact ID; supply exactly one of content or path.
-- An image another tool returns inline (not `read_file`).
-
-Content whose sha256 matches the latest version stores nothing and emits
-nothing. Otherwise the parent session's harness emits, in the ordinary
-`event` envelope and the journal:
-
-| Event | Payload |
-| --- | --- |
-| `artifact_created` | the manifest plus `path`, the absolute path of the entry file (`version` is 1) |
-| `artifact_deleted` | `id`, the removed artifact ID |
-| `artifact_updated` | the same, for a new version of an existing artifact |
-
-The event payloads also carry the usual stamped keys (`run_id`,
-`session_id`, `seq`, `ts`, `agent_id`, `parent_id`). Artifacts produced by a
-subagent are stored in, and emitted by, the parent session.
+The harness emits `artifact_created` on first presentation and `artifact_updated` on subsequent presentations, carrying the manifest and absolute entry path.
 
 ## Agent Client Protocol host
 
@@ -580,11 +637,11 @@ the same `CoreHarness.submit` operations drive the TUI and the JSONL host.
 | --- | --- |
 | `initialize` | Returns protocol version 1, `agentInfo`, and capabilities. |
 | `session/new` (`cwd`) | Builds a coding agent for that workspace. The reply's `sessionId` is the Symphony session id. One process can hold several sessions. |
-| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, or `max_tokens`. |
+| `session/prompt` | Runs one turn on the prompt's text. The reply carries `stopReason`: `end_turn`, `cancelled`, `max_turn_requests`, `max_tokens` (also a cost limit or a truncated reply), or `refusal` (a refusal or a content filter). |
 | `session/cancel` | `Interrupt("user_cancel")`. |
 | `session/update` | Sent for `text_delta` (`agent_message_chunk`), `reasoning_delta` (`agent_thought_chunk`), tool events (`tool_call`, `tool_call_update`), `context` (`usage_update`), and injected user input (`user_message_chunk`). |
 | `session/request_permission` | Sent for a `question_asked` event that has choices, such as an approval. The selected option is returned to the run as an `Answer`. |
-| `_symphony/steer` (`sessionId`, `prompt`) | Extension. `UserInput`: adds a user message before the run's next model call. Replies `{"accepted": bool}`. Advertised under `agentCapabilities._meta.symphony.steer`. |
+| `_symphony/steer` (`sessionId`, `prompt`) | Extension. `CoreHarness.send`: adds a user message before the run's next model call. If the run ends first, the message joins the next prompt's run. Replies `{"accepted": bool}`; `false` means no run is active. Advertised under `agentCapabilities._meta.symphony.steer`. |
 
 ### Limits
 

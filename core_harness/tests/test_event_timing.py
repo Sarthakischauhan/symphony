@@ -151,7 +151,6 @@ def test_run_and_turn_and_tool_stamps() -> None:
 
 def test_cancelled_run_emits_stamped_summary() -> None:
     async def _run() -> EventSink:
-        # A tool that blocks so we can cancel mid-run.
         async def slow(text: str = "") -> str:
             await asyncio.sleep(60)
             return text

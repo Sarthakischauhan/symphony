@@ -21,7 +21,6 @@ from core_harness import EventSink
 
 FACT = "The deploy script is scripts/ship.sh and needs --staging first"
 OBSERVATIONS = json.dumps({"observations": [{"text": FACT, "topic": "deploy", "confidence": 0.9}]})
-# Catalogued reasoning model whose lowest advertised effort is "none".
 REASONING_MODEL = "openai:gpt-5.4"
 
 
@@ -30,11 +29,6 @@ def _is_capture(messages) -> bool:
 
 
 class ReasoningRegistry:
-    """Hidden reasoning tokens come out of ``max_output_tokens``, as on OpenAI.
-
-    At the provider-default effort the model reasons for 1,500 tokens. With a
-    budget too small for that plus the JSON, the reply carries no text.
-    """
 
     LIGHT_EFFORTS = {"none", "minimal", "low"}
 
@@ -142,7 +136,7 @@ def test_repeated_bad_output_marks_job_failed_and_stops_retrying(tmp_path: Path)
         store = LearningStore(tmp_path)
         loop = LearningLoop(store, registry=GarbageRegistry(), model_id="test:model")  # type: ignore[arg-type]
         job_id = loop.capture("how do I deploy?", [{"role": "user", "content": "deploy"}])
-        for _ in range(6):  # six later runs, each resuming the worker
+        for _ in range(6):
             loop.resume()
             await loop.wait()
         job = json.loads((store.memory_dir / "jobs" / f"{job_id}.json").read_text(encoding="utf-8"))
@@ -183,12 +177,10 @@ def test_stored_legacy_learning_off_is_turned_on(tmp_path: Path) -> None:
 
     path = spawn_settings_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # ensure_spawn_settings used to persist enabled=false as the product default.
     path.write_text(json.dumps({"learning": {"enabled": False}}), encoding="utf-8")
     resolved = ensure_spawn_settings(tmp_path)
     assert resolved.learning.enabled is True
     assert json.loads(path.read_text(encoding="utf-8"))["learning"]["enabled"] is True
-    # A learning block the user actually edited is left alone.
     path.write_text(
         json.dumps({"learning": {"enabled": False, "max_lessons": 12}}),
         encoding="utf-8",
@@ -202,7 +194,6 @@ def test_stored_old_capture_cap_is_raised_and_rewritten(tmp_path: Path) -> None:
 
     path = spawn_settings_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # ensure_spawn_settings used to persist the old 900-token default here.
     path.write_text(json.dumps({"learning": {"max_output_tokens": 900}}), encoding="utf-8")
     resolved = ensure_spawn_settings(tmp_path)
     stored = json.loads(path.read_text(encoding="utf-8"))["learning"]["max_output_tokens"]

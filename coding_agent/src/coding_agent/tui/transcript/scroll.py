@@ -20,6 +20,7 @@ from coding_agent.tui.transcript.messages import (
     USER_PROMPT_GLYPH,
     USER_PROMPT_GUTTER,
     ArtifactRow,
+    RunSummary,
 )
 from coding_agent.tui.welcome import Welcome
 
@@ -159,6 +160,23 @@ class TranscriptScroll(VerticalScroll):
     def _show_on_scroll(self) -> None:
         self._showing = False
         self.show_earlier()
+
+    def remove_recaps(self) -> None:
+        self.earlier[:] = [
+            row for row in self.earlier
+            if not (
+                isinstance(row, LazyRow) and row.kind is RunSummary and row.options.get("event_type") == "turn_recap"
+                or isinstance(row, RunSummary) and row.has_class("turn-recap")
+            )
+        ]
+        for recap in self.query("RunSummary.turn-recap"):
+            recap.remove()
+        if self._header is not None:
+            if self.earlier:
+                self._header.show_count(len(self.earlier))
+            else:
+                self._header.remove()
+                self._header = None
 
     def clear_rows(self) -> None:
         self.placeholder = None

@@ -64,21 +64,12 @@ SARVAM_OPENAPI_URL = "https://docs.sarvam.ai/openapi/apis.json"
 SARVAM_DOCS_URL = "https://docs.sarvam.ai"
 SARVAM_REALTIME_CHANNEL = "/speech-to-text-realtime/ws"
 
-# Wire format types core_ai's realtime clients implement; `audio/opus` is published but not
-# implemented.
 ENCODINGS = {"audio/pcm": "pcm16", "audio/pcmu": "pcmu", "audio/pcma": "pcma"}
-# Neither spec gives G.711 (pcmu/pcma) a rate: G.711 itself is defined at 8 kHz.
 G711_RATE = 8000
 EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh")
-# OpenAI's realtime model enum also lists dated snapshots, beta-era previews and non-realtime
-# audio models; the catalog keeps the GA realtime aliases.
 OPENAI_SNAPSHOT_RE = re.compile(r"-\d{4}-\d{2}-\d{2}$")
-# The tag AI Gateway puts on models its realtime WebSocket serves (GATEWAY_REALTIME_DOC_URL).
 GATEWAY_REALTIME_TAG = "websocket-realtime"
-# Gateway owners whose reasoning effort the realtime docs say how to send
-# (``providerOptions.google.thinkingConfig.thinkingLevel``); see core_ai/voice/vercel/payload.py.
 GATEWAY_EFFORT_OWNERS = ("google",)
-# Catalog provider for each gateway owner, whose voices and audio formats the gateway passes on.
 GATEWAY_UPSTREAM = {"openai": "openai", "google": "gemini", "spacexai": "grok"}
 GEMINI_VOICE_RE = re.compile(r"\*\*(\w+)\*\* -- \*([^*]+)\*")
 GEMINI_OUTPUT_RATE_RE = re.compile(r"output always uses a sample rate of (\d+)kHz")
@@ -94,7 +85,6 @@ def log(message: str) -> None:
 
 @dataclass(frozen=True)
 class Sourced:
-    """Values and the URL they were read from."""
 
     values: tuple
     source: str
@@ -102,7 +92,6 @@ class Sourced:
 
 @dataclass(frozen=True)
 class Family:
-    """A provider's shared voices and audio formats, with their sources."""
 
     voices: Sourced
     default_voice: str
@@ -122,7 +111,6 @@ class Entry:
 
 @dataclass(frozen=True)
 class SpeechEntry:
-    """A Sarvam TTS or STT REST model."""
 
     id: str
     kind: str
@@ -139,9 +127,6 @@ class VoiceCatalog:
     speech: tuple[SpeechEntry, ...] = ()
 
 
-# --- xAI ---------------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class RealtimeSpec:
     models: tuple[str, ...]
@@ -151,7 +136,6 @@ class RealtimeSpec:
 
 
 def session_schema(payload: dict) -> dict:
-    """The `session.update` client message's `session` schema."""
     for message in payload["clientMessages"]:
         properties = message["schema"]["properties"]
         if "session" in properties:
@@ -160,7 +144,6 @@ def session_schema(payload: dict) -> dict:
 
 
 def audio_formats(fmt: dict) -> Audio:
-    """Implemented (encoding, sample rate) pairs, 24 kHz PCM (the default) first."""
     rates = fmt["properties"]["rate"]["enum"]
     default = 24000
     found: list[tuple[str, int]] = []
@@ -197,8 +180,6 @@ def parse_xai_voices(payload: dict) -> tuple[Voice, ...]:
 
 
 def parse_xai_voice_table(html: str) -> tuple[Voice, ...]:
-    """The guide's voice table is rendered only into its HTML: the page's ``.md`` version omits
-    it and the page embeds no JSON data for it, so the rendered table is read. Voices from the text-to-speech guide's table: id, capitalised label, tone and accent."""
     body = html.split("<tbody>", 1)[-1]
     rows = re.findall(r"<tr>(.*?)</tr>", body, flags=re.DOTALL)
     voices: list[Voice] = []
@@ -225,9 +206,6 @@ def grok_family(spec: RealtimeSpec, voices: Sourced) -> Family:
     return Family(voices, spec.example_voice.lower(), audio, audio)
 
 
-# --- OpenAI ------------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class OpenAISpec:
     models: tuple[str, ...]
@@ -242,7 +220,6 @@ def _resolve(schemas: dict, node: dict) -> dict:
 
 
 def _enum_of(schemas: dict, node: dict) -> list[str]:
-    """The string enum of a ``anyOf: [string, {enum}]`` schema (OpenAI's open enums)."""
     node = _resolve(schemas, node)
     for option in (*node.get("anyOf", ()), *node.get("oneOf", ())):
         option = _resolve(schemas, option)
@@ -293,15 +270,11 @@ def openai_family(spec: OpenAISpec) -> Family:
     return Family(Sourced(voices, OPENAI_SPEC_URL), spec.default_voice, audio, audio)
 
 
-# --- models.dev and AI Gateway -------------------------------------------------------------
-
-
 def ordered_efforts(values: list[str]) -> tuple[str, ...]:
     return tuple(sorted(values, key=EFFORT_ORDER.index))
 
 
 def published_efforts(model: dict) -> tuple[str, ...]:
-    """The ``effort`` values of a models.dev or gateway ``reasoning_options`` list."""
     for option in model.get("reasoning_options") or ():
         if option["type"] == "effort":
             return ordered_efforts(option["values"])
@@ -309,7 +282,6 @@ def published_efforts(model: dict) -> tuple[str, ...]:
 
 
 def parse_models_dev(payload: dict, provider: str) -> dict[str, tuple[str, ...]]:
-    """A models.dev provider's realtime models -> their efforts."""
     return {
         model_id: published_efforts(model)
         for model_id, model in payload[provider]["models"].items()
@@ -318,7 +290,6 @@ def parse_models_dev(payload: dict, provider: str) -> dict[str, tuple[str, ...]]
 
 
 def parse_gateway_models(payload: dict) -> dict[str, tuple[str, ...]]:
-    """Gateway realtime WebSocket models -> their published efforts."""
     return {
         model["id"]: published_efforts(model)
         for model in payload["data"]
@@ -327,7 +298,6 @@ def parse_gateway_models(payload: dict) -> dict[str, tuple[str, ...]]:
 
 
 def gateway_entries(models: dict[str, tuple[str, Sourced]]) -> tuple[Entry, ...]:
-    """Gateway entries from ``gateway_models``: model id -> (its source, its efforts)."""
     entries: list[Entry] = []
     for model_id, (source, efforts) in models.items():
         owner = model_id.split("/", 1)[0]
@@ -342,11 +312,7 @@ def gateway_entries(models: dict[str, tuple[str, Sourced]]) -> tuple[Entry, ...]
     return tuple(entries)
 
 
-# --- Gemini ------------------------------------------------------------------------------
-
-
 def parse_gemini_voice_table(text: str) -> tuple[Voice, ...]:
-    """The speech-generation guide's ``### Prebuilt voices`` table: (name, name, (trait,))."""
     start = text.index("### Prebuilt voices")
     table = text[start : text.index("\n### ", start + 1)]
     voices = tuple((name, name, (trait,)) for name, trait in GEMINI_VOICE_RE.findall(table))
@@ -356,12 +322,10 @@ def parse_gemini_voice_table(text: str) -> tuple[Voice, ...]:
 
 
 def parse_gemini_voices(payload: dict) -> tuple[Voice, ...]:
-    """Prebuilt voices of ``GET /v1beta/voices``."""
     return tuple((voice["id"], voice["displayName"], ()) for voice in payload.get("voices", ()))
 
 
 def parse_gemini_audio(text: str) -> tuple[Audio, Audio]:
-    """(input, output) PCM16 rates from the Live guide's audio formats section."""
     output = int(GEMINI_OUTPUT_RATE_RE.search(text)[1]) * 1000
     native = int(GEMINI_INPUT_RATE_RE.search(text)[1]) * 1000
     inputs = tuple(("pcm16", rate) for rate in dict.fromkeys((native, output)))
@@ -378,11 +342,7 @@ def parse_gemini_models(payload: dict) -> tuple[str, ...]:
 
 def gemini_family(voices: Sourced, live_doc: str) -> Family:
     inputs, outputs = parse_gemini_audio(live_doc)
-    # Google publishes no default voice; leave it to the caller's choice from the list.
     return Family(voices, "", Sourced(inputs, GEMINI_LIVE_DOC_URL), Sourced(outputs, GEMINI_LIVE_DOC_URL))
-
-
-# --- fetching ------------------------------------------------------------------------------
 
 
 def _get(url: str, headers: dict[str, str] | None = None, params: dict[str, str] | None = None):
@@ -428,8 +388,6 @@ def keyed(name: str, what: str) -> str | None:
 
 def collect_catalog() -> VoiceCatalog:
     spec = parse_realtime_spec(get_json(XAI_SPEC_URL))
-    # ``/v1/tts/voices`` is the roster; without a key the text-to-speech guide's voice table is,
-    # and the guide is not fetched at all when the live API answers.
     xai_key = keyed("XAI_API_KEY", f"{XAI_VOICES_URL} (using the voice table of {XAI_TTS_DOC_URL})")
     grok_voices = (
         Sourced(
@@ -455,7 +413,6 @@ def collect_catalog() -> VoiceCatalog:
     }
     sarvam = parse_sarvam_realtime(get_json(SARVAM_ASYNCAPI_URL))
     sarvam_audio = Sourced(sarvam.audio, SARVAM_ASYNCAPI_URL)
-    # Realtime STT: no voices and no audio output.
     families["sarvam"] = Family(Sourced((), ""), "", sarvam_audio, Sourced((), ""))
     return VoiceCatalog(
         families,
@@ -472,8 +429,6 @@ def provider_entries(
     models_dev: dict,
     gemini_models: dict[str, str],
 ) -> tuple[Entry, ...]:
-    """Direct-provider entries: models.dev's realtime models first, then those only the
-    provider's own spec lists, each with the source of its id and efforts."""
     xai_dev = parse_models_dev(models_dev, "xai")
     openai_dev = parse_models_dev(models_dev, "openai")
     google_dev = parse_models_dev(models_dev, "google")
@@ -500,7 +455,6 @@ def provider_entries(
 
 
 def models_first(models_dev: dict[str, tuple[str, ...]], spec_models: tuple[str, ...], spec_url: str) -> dict[str, str]:
-    """Model id -> source: models.dev's realtime models, then the spec's that models.dev lacks."""
     ids = dict.fromkeys(models_dev, MODELS_DEV_URL)
     for model_id in spec_models:
         if model_id not in ids:
@@ -510,9 +464,6 @@ def models_first(models_dev: dict[str, tuple[str, ...]], spec_models: tuple[str,
 
 
 def gateway_models(models_dev: dict, gateway: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, Sourced]]:
-    """models.dev's Vercel realtime models the gateway serves over its realtime WebSocket, then
-    WebSocket models models.dev lacks; each with (model source, efforts). models.dev publishes
-    no transport, so the gateway's ``websocket-realtime`` tag decides what the client can open."""
     models: dict[str, tuple[str, Sourced]] = {}
     for model_id, efforts in parse_models_dev(models_dev, "vercel").items():
         if model_id not in gateway:
@@ -536,11 +487,7 @@ def models_dev_efforts(efforts: dict[str, tuple[str, ...]], model_id: str) -> So
     return Sourced(values, MODELS_DEV_URL if values else "")
 
 
-# --- Sarvam --------------------------------------------------------------------------------
-
-# The realtime channel's ``encoding`` values for the encodings core_ai's sessions carry.
 SARVAM_ENCODINGS = {"linear16": "pcm16", "mulaw": "pcmu", "alaw": "pcma"}
-# ``- **bulbul:v3:**`` followed by its indented ``  - …`` lines, in the ``speaker`` description.
 SARVAM_SPEAKER_BLOCK_RE = re.compile(r"^- \*\*([\w.:-]+):\*\*\n((?:  - .*(?:\n|$))+)", re.MULTILINE)
 SARVAM_DEFAULT_RE = re.compile(r"([a-z0-9_]+) \(for ([\w.:-]+)\)")
 SARVAM_GUIDE_RE = re.compile(r"\]\((https://docs\.sarvam\.ai/[^)#]+)#([\w-]+)\)")
@@ -556,7 +503,6 @@ class SarvamRealtime:
 
 
 def parse_sarvam_realtime(payload: dict) -> SarvamRealtime:
-    """Models, languages and implemented audio formats of the realtime STT channel's query."""
     schemas = payload["components"]["schemas"]
     query = payload["channels"][SARVAM_REALTIME_CHANNEL]["bindings"]["ws"]["query"]["properties"]
     rates = [int(rate) for rate in _enum_of(schemas, query["sample_rate"])]
@@ -579,7 +525,6 @@ def _request_properties(spec: dict, path: str, media_type: str) -> dict:
 
 
 def sarvam_guide_voices(markdown: str, anchor: str) -> tuple[Voice, ...]:
-    """Persona voices from the Voices guide section ``anchor``: id, speaker, (style, language)."""
     sections = re.split(r"^## ", markdown, flags=re.MULTILINE)
     section = next((s for s in sections if re.sub(r"[^a-z0-9]+", "-", s.split("\n", 1)[0].lower()) == anchor), None)
     if section is None:
@@ -596,8 +541,6 @@ def sarvam_guide_voices(markdown: str, anchor: str) -> tuple[Voice, ...]:
 
 
 def sarvam_tts_voices(description: str, speakers: list[str]) -> dict[str, tuple[Sourced, str]]:
-    """TTS model -> (its speakers, its default speaker), from the ``speaker`` description's
-    model-compatibility list; a model that points at the Voices guide reads that guide."""
     defaults = {model: voice for voice, model in SARVAM_DEFAULT_RE.findall(description)}
     found: dict[str, tuple[Sourced, str]] = {}
     for model, block in SARVAM_SPEAKER_BLOCK_RE.findall(description):
@@ -624,7 +567,6 @@ def sarvam_tts_voices(description: str, speakers: list[str]) -> dict[str, tuple[
 
 
 def parse_sarvam_speech(spec: dict) -> tuple[SpeechEntry, ...]:
-    """TTS models with speakers and languages, then STT models with languages."""
     schemas = spec["components"]["schemas"]
     tts = _request_properties(spec, "/text-to-speech", "application/json")
     stt = _request_properties(spec, "/speech-to-text", "multipart/form-data")
@@ -651,9 +593,6 @@ def sarvam_entries(realtime: SarvamRealtime, models_dev: dict) -> tuple[Entry, .
         Entry(m, "sarvam", "sarvam", src, languages=languages)
         for m, src in models_first(parse_models_dev(models_dev, "sarvam"), realtime.models, SARVAM_ASYNCAPI_URL).items()
     )
-
-
-# --- rendering -----------------------------------------------------------------------------
 
 
 def quoted(values: tuple[str, ...]) -> str:
@@ -772,8 +711,6 @@ def generate(output: Path = OUTPUT) -> Path:
 
 
 def main() -> None:
-    # Local development credentials are only loaded for direct script runs;
-    # explicit environment variables still win over values from .env.
     try:
         from dotenv import load_dotenv
     except ImportError:

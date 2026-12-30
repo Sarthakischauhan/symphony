@@ -72,14 +72,14 @@ def test_duplicate_keys_deduplicate_and_conflicting_content_is_rejected(store_na
     run(store_name, tmp_path, scenario)
 
 
-def test_claim_orders_user_items_first_and_respects_bounds(store_name: str, tmp_path: Path) -> None:
+def test_claim_takes_automated_items_in_order_and_respects_bounds(store_name: str, tmp_path: Path) -> None:
     async def scenario(store: Any) -> None:
         await store.put(item("a" * 10))
         await store.put(item("b" * 10))
         await store.put(item("steer", origin="user"))
         await store.put(item("c" * 10))
-        batch = await store.claim("s1", owner="o", limit=3, max_chars=100)
-        assert [entry.text for entry in batch] == ["steer", "a" * 10, "b" * 10]
+        batch = await store.claim("s1", owner="o", limit=2, max_chars=100)
+        assert [entry.text for entry in batch] == ["a" * 10, "b" * 10]
         assert all(entry.state == "claimed" for entry in batch)
         rest = await store.claim("s1", owner="o", limit=10, max_chars=5)
         assert [entry.text for entry in rest] == ["c" * 10]
@@ -160,7 +160,7 @@ def test_sqlite_store_is_private_and_versioned(tmp_path: Path) -> None:
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
@@ -205,3 +205,79 @@ def test_two_processes_share_the_database_without_crossing_sessions(tmp_path: Pa
 def test_default_path_lives_under_the_symphony_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path))
     assert inbox_path() == tmp_path.resolve() / "inbox" / "inbox.sqlite3"
+
+
+def _user(text: str, delivery: str) -> InboxItem:
+    return InboxItem(session_id="s1", kind="user", origin="user", content=text, wake=True, delivery=delivery)
+
+
+def test_user_messages_are_claimed_only_by_id(store_name: str, tmp_path: Path) -> None:
+    async def scenario(store: Any) -> None:
+        for entry in (item("job", wake=True), _user("now", "steer")):
+            await store.put(entry)
+        later = (await store.put(_user("later", "queue"))).item
+        assert (await store.stats("s1")).waking == 1
+        assert [entry.text for entry in await store.claim("s1", owner="me", limit=9, max_chars=999)] == ["job"]
+        assert await store.claim_item("other", later.id, owner="me") is None
+        assert await store.claim_item("s1", later.id, owner="me", delivery="steer") is None
+        claimed = await store.claim_item("s1", later.id, owner="me", delivery="queue")
+        assert (claimed.text, claimed.delivery, claimed.state) == ("later", "queue", "claimed")
+        assert await store.claim_item("s1", later.id, owner="me") is None
+        await store.acknowledge("s1", owner="me", ids=[later.id])
+
+    run(store_name, tmp_path, scenario)
+
+
+def test_only_pending_messages_can_be_redirected_or_withdrawn(store_name: str, tmp_path: Path) -> None:
+    async def scenario(store: Any) -> None:
+        first = (await store.put(_user("first", "queue"))).item
+        second = (await store.put(_user("second", "queue"))).item
+        assert await store.redirect("s1", second.id, "steer")
+        assert not await store.redirect("other", first.id, "steer")
+        assert (await store.claim_item("s1", second.id, owner="me")).id == second.id
+        assert not await store.redirect("s1", second.id, "queue")
+        assert await store.withdraw("s1", second.id) is None
+        assert (await store.withdraw("s1", first.id)).text == "first"
+        assert [entry.text for entry in await store.items("s1")] == ["second"]
+
+    run(store_name, tmp_path, scenario)
+
+
+def test_sqlite_upgrades_a_version_one_database(tmp_path: Path) -> None:
+    from coding_agent.addons.inbox import sqlite
+
+    path = tmp_path / "inbox.sqlite3"
+    connection = sqlite3.connect(path)
+    for statement in sqlite._MIGRATIONS[0]:
+        connection.execute(statement)
+    old = item("from before", key="job:1", wake=True)
+    connection.execute(
+        "INSERT INTO inbox_items (id, session_id, item_key, kind, origin, wake, source_id, content, payload, digest,"
+        " state, created_at, updated_at) VALUES (?, 's1', 'job:1', 'job', 'automated', 1, 'j1', ?, '{}', ?,"
+        " 'pending', 0, 0)", (old.id, '"from before"', old.digest()))
+    connection.execute("PRAGMA user_version = 1")
+    connection.commit()
+    connection.close()
+
+    async def main() -> None:
+        store = SqliteInboxStore(path)
+        assert not (await store.put(old)).accepted
+        [claimed] = await store.claim("s1", owner="me", limit=9, max_chars=999)
+        assert (claimed.text, claimed.delivery) == ("from before", "steer")
+        store.close()
+
+    asyncio.run(main())
+
+
+def test_transfer_moves_a_pending_message_in_one_step(store_name: str, tmp_path: Path) -> None:
+    async def scenario(store: Any) -> None:
+        moved = (await store.put(_user("typed", "queue"))).item
+        assert not await store.transfer("other", moved.id, "s2")
+        assert await store.transfer("s1", moved.id, "s2")
+        assert await store.items("s1") == []
+        [entry] = await store.items("s2")
+        assert (entry.id, entry.session_id, entry.text, entry.delivery) == (moved.id, "s2", "typed", "queue")
+        assert await store.claim_item("s2", moved.id, owner="me") is not None
+        assert not await store.transfer("s2", moved.id, "s1")
+
+    run(store_name, tmp_path, scenario)

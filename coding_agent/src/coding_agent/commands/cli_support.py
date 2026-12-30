@@ -14,7 +14,7 @@ from typing import Callable, NoReturn, Sequence
 
 
 class UsageError(ValueError):
-    """A command line that did not parse."""
+    pass
 
 
 class Parser(argparse.ArgumentParser):
@@ -24,7 +24,6 @@ class Parser(argparse.ArgumentParser):
 
 @dataclass(frozen=True)
 class Context:
-    """Where a command runs: ``workspace`` picks project skills and plugins, ``cwd`` resolves relative paths."""
 
     workspace: Path
     cwd: Path
@@ -32,7 +31,6 @@ class Context:
 
 @dataclass(frozen=True)
 class Outcome:
-    """What a command printed, and whether it changed what the agent should load."""
 
     text: str
     changed: bool = False
@@ -51,7 +49,6 @@ def run_command(
     build: Callable[[], Parser],
     execute: Callable[[argparse.Namespace, Context], Outcome],
 ) -> Outcome:
-    """Parse ``argv`` and run it. Usage mistakes and failures come back as text, never as an exit."""
     parser = build()
     if not argv or argv[0] in {"-h", "--help"}:
         return Outcome(parser.format_help().rstrip())
@@ -69,7 +66,6 @@ def main(
     build: Callable[[], Parser],
     execute: Callable[[argparse.Namespace, Context], Outcome],
 ) -> int:
-    """Entry point of ``symphony skills|plugins``: print the outcome, exit 1 on an error."""
     outcome = run_command(argv, Context(Path.cwd(), Path.cwd()), build, execute)
     print(outcome.text, file=sys.stdout if outcome.ok else sys.stderr)
     return 0 if outcome.ok else 1

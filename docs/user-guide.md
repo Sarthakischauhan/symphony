@@ -2,7 +2,7 @@
 
 ## Install Symphony
 
-Python 3.11 or newer is required. `symphony-core` and `symphony-harness` **0.0.1**, and `symphony-code` **0.0.3**, are published on PyPI:
+Python 3.11 or newer is required. The Python packages are published on PyPI:
 
 | PyPI package | Import | What it is |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ You also need credentials for a supported model provider. The first launch can g
 
 ### Work from source
 
-Contributors and anyone using the source version of `core-server` clone the workspace:
+Contributors and anyone running `main` from source clone the workspace:
 
 ```sh
 git clone https://github.com/Sarthakischauhan/symphony.git
@@ -76,17 +76,19 @@ This walkthrough takes you to a change you can inspect on disk. If Symphony is n
 
 ### 1. Start in the project you want to edit
 
-From the Symphony repository, launch it with your target workspace:
+Launch the installed command with your target workspace:
 
 ```sh
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
+
+If running from a source checkout instead, replace `symphony` with `uv run --package symphony-code symphony` in the commands below, from the Symphony repository root.
 
 On first launch, add a provider when prompted, or set an API key before starting. For example:
 
 ```sh
 export OPENAI_API_KEY=sk-...
-uv run --package symphony-code symphony --workspace /path/to/project
+symphony --workspace /path/to/project
 ```
 
 Keys entered during onboarding are stored under `~/.symphony`; see [provider configuration](#configure-symphony-code) before changing how credentials are stored.
@@ -105,6 +107,8 @@ Read the proposed actions. Symphony may ask before running shell commands or ove
 
 - Type `/` to discover slash commands; `/model` selects a model.
 - Type `@` at the end of a workspace-path mention to get file suggestions.
+- Type `#` to [link another thread](#link-another-thread).
+- Press `Ctrl+T` to choose how much effort the model spends.
 - Press `Esc` or `Ctrl+X` to cancel an active run.
 - Press `Ctrl+B` to open the agent dashboard; `Ctrl+G` opens subagent sessions.
 
@@ -115,14 +119,14 @@ The [TUI guide](#use-the-terminal-interface) explains the transcript and keyboar
 Start the session picker with:
 
 ```sh
-uv run --package symphony-code symphony --resume
+symphony --resume
 ```
 
 Session storage and recovery options are explained in [Sessions](#sessions).
 
 ## Use the terminal interface
 
-Symphony Code presents your task, model response, tool activity, and approval requests in one terminal conversation. Launch it from the repository workspace with `uv run --package symphony-code symphony`; use `--workspace PATH` to choose the project. See [Quickstart](#your-first-coding-task) for the first run.
+Symphony Code presents your task, model response, tool activity, and approval requests in one terminal conversation. Launch the installed `symphony` command from your project, or use `--workspace PATH` to choose it. See [Quickstart](#your-first-coding-task) for the first run and the [source instructions](#work-from-source) if running from a checkout.
 
 ### The start screen
 
@@ -148,11 +152,37 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | --- | --- |
 | Open the slash-command menu | Type `/` |
 | Get workspace-path suggestions | Type `@` at the end of a path mention |
+| Link another thread | Type `#`, then part of its title |
+| Queue a message during a run | `Enter` |
+| Send a message into the active run | `Ctrl+Enter`, or `Enter` on an empty composer for the oldest queued message |
+| Edit the last waiting message | `↑` on an empty composer |
 | Cancel an active run | `Esc` or `Ctrl+X` |
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
+| Choose the model's effort | `Ctrl+T`, `/effort`, or click the level beside the model name |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
+
+### Queue and steer
+
+You can keep typing while the agent works. Each message goes one of two ways:
+
+- **Queue it** with `Enter`. It waits above the composer and starts its own run when the current one ends. Queued messages run in order, one at a time.
+- **Steer** with `Ctrl+Enter`. The message joins the active run before its next model call, so a tool that is already running finishes first. The row reads `Steering: …` until the model has it, then the message appears in the transcript.
+
+Terminals that do not report `Ctrl+Enter` treat it as `Enter`. There, press `Enter` twice: once to queue the message, and once more on the empty composer to send the oldest queued message into the run.
+
+`↑` on an empty composer takes back the waiting message you sent last, steering or queued, with its pasted text and images. Clear the composer to discard it, or press `↑` again on the empty composer for the one before.
+
+Both kinds of message are saved with the session in the same inbox that delivers background results, so they survive a restart and stay with their conversation. If a run is cancelled, fails, or reaches a limit, everything still waiting is kept and paused. Press `Enter` on the empty composer to continue: a steering message goes first, then the queue. If you send a new message instead, the waiting steering message joins that run.
+
+### Effort
+
+The top bar shows the active effort beside the model name, such as `gpt-6.2-sol · high`. Models without effort settings show no level, and the label is hidden in terminals narrower than about 60 columns.
+
+`Ctrl+T` opens a slider with the levels the active model supports. Move with `←`/`→`, a number key, or a click. `d` selects the model's own default, Enter applies, and Esc cancels. `/effort high` sets a level directly.
+
+You can change effort during a run; it applies from the next model call. Symphony saves the level with the session and starts new sessions with the last one you chose. Switching to a model that lacks the level resets it to the default. Changing effort mid-conversation can make the provider rebuild its prompt cache.
 
 ### Background work
 
@@ -163,7 +193,8 @@ answers. When one finishes, its result reaches the agent in one of two ways:
   job the agent started with `on_close: "wake"`, start a new run when the
   session is idle. A notice reads `Background work finished · continuing`, and
   the run streams in the transcript like any other. Several results that are
-  already waiting arrive together in one run.
+  already waiting arrive together in one run. An
+  [event you watch](#watch-events-from-a-server) continues the session the same way.
 - **It waits for your next message.** A `bash` job started without
   `on_close: "wake"` (the default), or a job you or the agent stopped, shows a
   notice such as `Background job 3f2a1c9b7d10 exited 0 · delivered with the next turn`.
@@ -235,7 +266,7 @@ The TUI refreshes model metadata from the public [models.dev catalog](https://mo
 
 ### Settings file
 
-Coding-agent settings are stored in the user-wide `~/.symphony/config.json` file, or in the directory selected by `SYMPHONY_HOME`. The same settings apply across projects; workspace paths do not select a separate config file. First launch creates the file with defaults. You can edit it directly, but keep valid JSON and use the documented schema.
+Coding-agent settings are stored in the user-wide `~/.symphony/config.json` file, or in the directory selected by `SYMPHONY_HOME`. The same settings apply across projects; workspace paths do not select a separate config file. First launch creates the file with defaults. You can edit it directly, but keep valid JSON. The [settings reference](reference.md#settings) lists every key.
 
 Configuration is loaded and maintained as a complete settings file. The TUI creates `~/.symphony/config.json` with defaults on first launch; edit that file to customize settings. For example, to require a prompt before bash commands:
 
@@ -269,9 +300,18 @@ Older Symphony releases can reject settings written by a newer release, includin
 
 ### Tool approvals
 
-By default, approval prompts are required for `bash`, overwriting an existing file, broad patches, web searches, MCP tool calls, and opening a local browser origin. The coding-agent approval add-on implements these prompts. The generic harness does not. Deny rules are checked first and block a matching tool call. Otherwise, allow patterns skip a prompt. `approvals.deny` applies in every mode. `approvals.allow` skips prompts in ask mode. `Always allow` changes the active agent session. It is not always a persistent config edit.
+By default, approval prompts are required for `bash` commands outside a small read-only list, overwriting an existing file, broad patches, changes to git's own configuration (`.git/`, `.gitconfig`), web searches, MCP tool calls, and opening a local browser origin. The coding-agent approval add-on implements these prompts. The generic harness does not. Rules are checked in the order deny, ask, allow. `approvals.deny` applies in every mode and to subagents. `approvals.ask` and `approvals.allow` apply in ask mode. Subagents never prompt: whatever is not denied runs, including calls that an `ask` rule matches. `Allow for session` skips later prompts for exactly the same bash command, file, MCP tool or browser origin, and for all web searches. `Always allow` changes the active agent session. It is not always a persistent config edit.
 
 Patterns match the bash command or the file path. A web search is matched as `web_search:<query>` and an MCP call as `mcp:<server>/<tool>`, so a bash rule such as `git *` never applies to either. For example, `"allow": ["web_search:*"]` stops the search prompt and `"deny": ["web_search:*"]` blocks every search. Setting `approvals.require_for_web_search` to `false` also stops the prompt. The browser matches `browser:<action>` and, for calls with a URL, `browser:<action>:<url>`. `approvals.require_for_browser: false` skips the open prompt; `"deny": ["browser:*"]` blocks browser calls. The browser is not available to subagents.
+
+A rule is a glob, or a regular expression after `re:`. Prefix it with a tool name to limit it to that tool: `bash:re:^npm run (build|lint)$`, `write_file:*.md`, `spawn_agent:*`. Tools without a command, path or query, such as `search` and `spawn_agent`, accept only `*`. Write `addon:<tool>:*` for a tool that an addon provides. An invalid regular expression or an unknown tool name is a configuration error, so a rule cannot be silently ignored. `approvals.rules` takes the same rules as objects with `tool`, `match`, `regex`, `exact`, `action` and a `reason` shown in the prompt.
+
+Bash commands are parsed before rules apply:
+
+- **Allow** needs every command on the line to be allowed. A line with expansions, substitutions, subshells, comments, line continuations or redirects to a file always asks, even if a pattern matches it. Redirects to `/dev/null` and `2>&1` are fine. Two patterns cover a whole line as it is: `bash:*`, and a line written out in full without wildcards. Regular expressions see the command after quotes are removed.
+- **Deny** and **ask** match the line as typed and each command in it, including commands in substitutions, subshells and `bash -c`, and behind `env`, `sudo`, `xargs` and similar wrappers. A command that a program builds at run time can still get past them.
+
+Without a rule, ask mode runs these without a prompt: read-only `git` subcommands, `rg`, `grep`, `head`, `tail`, `wc`, `which`, `type`, `pwd`, `whoami`, `uname`, `date`, and `ruff check`. Flags are checked against a list, and an unlisted flag asks. Set `approvals.use_default_rules` to `false` to be asked for these too. Test runners (`pytest`, `npm test`, `cargo test`, `go test`, `mypy`, `pyright`, and `uv run` with `pytest`, `mypy`, `pyright` or `ruff check`) run code from the project, which the agent can write, so they ask. Set `approvals.allow_test_runners` to `true` to run them without a prompt.
 
 **Approvals are not a sandbox.** Bash and workspace tools execute with the current user's permissions; absolute paths are available. A bare `CoreHarness` has no approval policy. Review [Security](../SECURITY.md) before changing defaults or running unattended.
 
@@ -286,6 +326,8 @@ The headless `symphony run` command requires `--unattended` to acknowledge autom
 ### Skills and plugins
 
 Skills are prompt files the model reads when they match the task; plugins package skills and addon code. Install and manage both from the shell or from the TUI with `symphony skills ...` / `/skills ...` and `symphony plugins ...` / `/plugins ...`; see the [plugin guide](#plugins), the [CLI reference](reference.md#command-line-reference), and the [developer guide](developer-guide.md#skills-and-plugins). Plugin state (installed, enabled) is kept in `plugins/state.json` under the Symphony home, not in `config.json`.
+
+Type `/<skill>` to force one skill for the next turn, or `/<plugin>:<skill>` for a plugin skill. `/create-profile a reviewer` reads the bundled profile skill and then the request. Several skills can lead one message, up to six. A skill name after other text is not invoked. `/skills` still manages installation. Disabled skills cannot be invoked; a `manual` skill is hidden from the model until you invoke it.
 
 The `skills` and `plugins` sections of `config.json`:
 
@@ -303,8 +345,8 @@ The `skills` and `plugins` sections of `config.json`:
 }
 ```
 
-- `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/installed` shows each skill's token cost and what was trimmed.
-- `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed; point the model at its `SKILL.md` path yourself). `symphony skills mode` edits it.
+- `max_context_tokens` (default 6000) bounds the skill catalog in the system prompt. Over budget, the longest descriptions are dropped first, then the last names; `/skills` shows each skill's token cost and what was trimmed.
+- `settings` maps a skill name to `on` (name, description and path), `name-only`, or `manual` (not listed until you invoke it with `/<skill>`). `symphony skills mode` edits it.
 - `disabled` skills are not loaded. `symphony skills disable` edits it.
 - `plugins.enabled: false` turns every plugin off.
 
@@ -314,26 +356,19 @@ The `skills` and `plugins` sections of `config.json`:
 
 The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
 
-Context is managed in two tiers, both measured against the model's window:
-
-1. **Offload** (no model call). When context reaches `harness.context_offload_ratio` (default `0.4`), the oldest large tool results are moved to the session's context heap and replaced by one-line stubs (`[tool result cleared: h12 · read_file path=… · 14,203 chars …]`), oldest first, until context is back under `harness.context_offload_target_ratio` (default `0.15`). The last `harness.context_offload_keep_recent` results (default `8`) and results under `harness.context_offload_min_chars` (default `2000`) stay. A batch runs only if it frees at least half the gap between the two ratios, so offloads come in rare, large batches and the prompt cache before the first stub survives. `harness.context_offload_ceiling_tokens` (default `128000`) caps both ratios on very large windows.
-2. **Summary** (one model call). The model-written summary is the backstop at `harness.context_compact_ratio` (default `0.8`), lowered by `harness.context_reserve_tokens` (default `16000`) and by the largest token jump over the last `harness.context_growth_turns` turns (default `3`), so one big tool result cannot overshoot the window. When context is past the offload trigger and nothing is large enough to offload (chat-heavy sessions), the summary fires at the offload ratio instead. After a summary the trigger rises to at least the compacted size plus half the base trigger, so a large kept window does not summarize every turn. `null` turns either tier off.
-
-Nothing is lost. With `compaction.heap` on (the default), offloaded results and the full text of summarized turns go to the heap, and the agent's `recall` tool searches it, reads an entry by id, or saves a scratch note; the most recent notes are repeated in every summary. Subagents share their parent's heap. With `compaction.heap` off, only the summary tier runs.
-
 ## Sessions
 
 Symphony Code saves conversations so you can inspect or continue work later. Sessions can include messages, tool activity, images, checkpoints, and compaction data; treat the archive as private project data.
 
 ### Resume a session
 
-From the repository workspace, open the session picker:
+Open the interactive session picker:
 
 ```sh
-uv run --package symphony-code symphony --resume
+symphony --resume
 ```
 
-You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. The `/session` command inspects saved session information. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
+You can also use `/new` in the TUI to begin a fresh conversation. Conversations with a recorded workspace reopen in that workspace, including when selected from another directory. If that directory no longer exists, restore it before resuming. Older conversations without a recorded workspace use the current workspace. See the [CLI reference](reference.md#command-line-reference) for interrupted-run continuation options.
 
 ### Fork a conversation
 
@@ -357,9 +392,9 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 | --- | --- |
 | `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
-| `heap.jsonl` | The context heap, append-only: offloaded tool results, full text of summarized turns, summaries and `recall` scratch notes |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
-| `images/`, `artifacts/`, `memories/` | Image attachments, kept artifacts and session memory |
+| `images/`, `artifacts/`, `memories/` | Image attachments, artifact references and session memory |
+| `subscriptions.json` | The MCP events the session watches, and how far each one got |
 
 Background results that have not reached the agent yet are kept in
 `~/.symphony/inbox/inbox.sqlite3`, one row per result, keyed by session. The
@@ -376,6 +411,18 @@ The generic harness exposes conversation state and a session identifier, but per
 
 Symphony Code gives the model a set of tools for working in the selected workspace. Tools are capabilities: if one can read files or execute commands, the agent can use that capability as part of a task. Review actions and results; this is not a sandbox.
 
+### Link another thread
+
+Type `#` in the terminal or web composer to list your other threads, newest first. Keep typing to filter by title, move with `↑↓`, and press Enter or Tab to link one. Symphony inserts a handle such as `#fix-login-redirect-1a2b3c4d`, and you finish the prompt around it:
+
+```text
+Apply the same fix as #fix-login-redirect-1a2b3c4d to the signup page.
+```
+
+The handle stays in your message as plain text. The agent opens the thread with `read_thread`, starting from its latest messages and paging back when it needs more. It reads the saved thread at that moment, so a thread that is still running can be read again later. Linking does not copy the thread into your prompt, change it, or send anything to it.
+
+The list holds the threads of the interface you are in: the terminal and the web app keep separate histories. A `#` that matches no thread, such as `#123`, is ordinary text.
+
 ### Available tools
 
 | Tool | Use |
@@ -389,9 +436,12 @@ Symphony Code gives the model a set of tools for working in the selected workspa
 | `mcp` | List, describe and call tools on your [MCP servers](#mcp-servers) (only when one is configured) |
 | `bash` | Run a shell command |
 | `browser` | Inspect and test a local web app (bundled build-verify plugin) |
-| `create_artifact`, `update_artifact`, `delete_artifact` | Manage artifacts directly in session storage |
+| `generate_image` | Generate an image file with your OpenAI or Gemini credentials |
+| `create_artifact` | Present a workspace file or refresh its preview |
 | `ask_user` | Request human input when the interface supports it |
-| `spawn_agent` | Delegate a bounded task to a child agent |
+| `read_thread` | Read a thread you [linked](#link-another-thread) with `#` |
+| `spawn_agent`, `message_agent` | Delegate a bounded task to a child agent, and send it follow-ups |
+| `memory`, `memory_search`, `memory_get` | Save, find and read [memory](#learning-and-memory) when it is enabled |
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
 
@@ -456,12 +506,11 @@ Interactive approval prompts can ask before selected operations. A harness used 
 
 ### Artifacts
 
-The html, csv, json and image files (`.html`, `.csv`, `.json`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`) that the agent writes with `write_file` or `patch` are kept as **artifacts** of the session, in `~/.symphony/sessions/v2/<session>/artifacts/` (TUI sessions: `~/.symphony/tui/sessions/v2/...`; `SYMPHONY_HOME` moves both). A folder below the workspace with an `index.html` is kept as one website, with its stylesheets, scripts and images. Each change that alters the content adds a version (`v1`, `v2`, ...); rewriting identical content adds nothing. Project plumbing is skipped: package manifests, `tsconfig*.json` and `*.config.json`, lockfiles, anything under `node_modules`, `.git`, `dist` or `build`, and patches to html or json files your git repository already tracks (outside a website folder). Files made another way, such as a command's output, are kept with `create_artifact`, which takes the path, the kind (`html`, `csv`, `json` or `image`) and an optional title.
+The bundled `create-artifact` skill guides the agent through creation, verification and presentation. Each deliverable lives in `.symphony/artifacts/<name>/` inside the workspace. The agent calls `create_artifact` with an HTML, CSV, JSON or image entry file. Editing a file alone no longer creates a preview. Present the same path again to refresh it. Keep the files in place because session history holds references only.
 
 - **TUI:** each new artifact or version adds an `Artifact: <title>` row with its path. Click it to open the file with your system's default app.
 - **Symphony Web:** the **Artifacts** button lists the session's artifacts and previews them: a website in a sandboxed frame (its scripts run, but cannot reach Symphony or your session), a CSV as a table, JSON as a collapsible tree and images in a viewer.
-- The agent can use `create_artifact`, `update_artifact`, and `delete_artifact` to manage session artifacts without creating files in the working directory. Content is text for HTML, CSV and JSON, and base64-encoded bytes for images. `create_artifact` also publishes existing files and website folders via `path`; provide exactly one of `content` or `path`.
-- **stdio hosts:** see `artifact_created`, `artifact_updated`, `artifact_deleted`, `artifacts_list` and `artifacts_get` in the [stdio protocol](reference.md#stdio-protocol).
+- **stdio hosts:** see `artifact_created`, `artifact_updated`, `artifacts_list` and `artifacts_get` in the [stdio protocol](reference.md#stdio-protocol).
 
 ### Web search
 
@@ -506,6 +555,27 @@ symphony mcp list            # connect to each server and show its state and too
 - `/mcp` opens a panel with every server: its state, transport, tools (with read-only and destructive hints), and the error when it failed. `↑↓` select, `r` reconnects, `l` signs in, `x` signs out. `/mcp reconnect|login|logout <name>` do the same from the composer.
 - Each call shows as an `MCP server › tool` card with its arguments and result; open it for the full result, the arguments, the tool's input schema, and the raw call.
 - A call can change things in another system, so it asks first, like `bash` (listing and describing never ask). Rules match `mcp:<server>/<tool>`: `"allow": ["mcp:linear/list_*"]` skips the prompt for those tools and `"deny": ["mcp:github/*"]` blocks a server. `approvals.require_for_mcp: false` stops the prompt. Results are data from that server and can carry prompt injection.
+
+#### Watch events from a server
+
+Some MCP servers can tell you when something happens, for example when an issue is opened. In the terminal app, a conversation can watch such an event and act on it. Only you can start or stop watching; the agent has no tool for it.
+
+```text
+/mcp events github
+/mcp watch github issue.created repo=me/app -- read the issue and suggest labels
+/mcp watching
+/mcp unwatch issue.created
+```
+
+- `/mcp events <server>` lists the events and the filters each one takes. Servers that send events are marked `events` in the `/mcp` list and *Sends events* in the panel.
+- `/mcp watch <server> <event> [key=value ...] [-- what to do]` starts watching. A filter value is read as JSON when it can be (`count=5`, `open=true`, `label="needs triage"`), and as text otherwise. Write `id="5"` for a number that must stay text. A repeated key makes a list. What follows `--` goes to the agent with every event.
+- `/mcp watching` lists what this conversation watches and whether it is listening. `/mcp unwatch <id or event>` stops it.
+
+When an event arrives, a notice reads `github · issue.created arrived`. If the conversation is idle, a run starts, under a notice that reads `Event received · continuing`; if a run is going, the event joins it at the next model turn. Such a run has the same approval rules and limits as one you start. It counts as an automatic run, so after five in a row Symphony stops, says how many events are waiting, and delivers them with your next message. See [background work](#background-work).
+
+Symphony listens only while the conversation is open in the terminal app. It keeps its place, so when you open the conversation again it receives what happened meanwhile, if the server can replay it. If events may have been missed, a notice says so. When the server ends a subscription, Symphony stops and tells you why; run the same `/mcp watch` to try again. A fork does not copy what the original conversation watches. The list is saved in the session folder as `subscriptions.json`, readable only by your user.
+
+The text of an event can be written by anyone who can, say, open an issue. The agent is told to treat it as information. Read [what an event can start](../SECURITY.md#important-deployment-boundaries) before you watch one with approvals turned off.
 
 ### Add a tool to your agent
 
@@ -591,7 +661,7 @@ symphony plugins marketplace add owner/marketplace-repo
 symphony plugins add plugin-name@marketplace-name
 ```
 
-The same commands work inside Symphony as `/plugins add ...`. After installing or enabling a plugin in a running session, start a new session so the agent reloads it.
+The same commands work inside Symphony as `/plugins add ...`. A change reloads the running session's skills and plugins. `/reload` does the same refresh, and also reloads MCP servers. `/mcp reload` reloads only the saved MCP server list.
 
 ### Where it is stored
 
@@ -669,7 +739,7 @@ A `themes/` directory holds color themes: `*.json` in the Claude theme format, o
 
 ### What else is ignored
 
-Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. To use a plugin's MCP server, add it with `symphony mcp add` (see [MCP servers](#mcp-servers)). `symphony plugins list` and `/installed` show each skipped part and why. The plugin's skills and Symphony addon still load.
+Symphony does not load every part another coding agent might ship in a plugin. Agents, slash commands, hooks, automations, MCP servers, apps, language servers, and output styles are skipped. To use a plugin's MCP server, add it with `symphony mcp add` (see [MCP servers](#mcp-servers)). `symphony plugins list` and `/plugins` show each skipped part and why. The plugin's skills and Symphony addon still load.
 
 ### Make one locally
 

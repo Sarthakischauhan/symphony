@@ -5,6 +5,7 @@ import uuid
 from typing import TYPE_CHECKING, Callable, List, Optional, Sequence
 
 from core_ai.content import text_from_content
+from core_ai.registry import ModelRegistry
 from core_ai.types import Content
 
 from core_harness.addons import Addon
@@ -21,7 +22,7 @@ from core_harness.children import (
     start_child,
 )
 from core_harness.tools import Tool, current_tool_call_id
-from core_harness.types import HarnessResult, UserInput
+from core_harness.types import HarnessResult
 
 if TYPE_CHECKING:
     from core_harness.loop import CoreHarness
@@ -94,16 +95,19 @@ class SubagentAddon(Addon):
 
         allowed = config.tool_names
         tools = [tool for name, tool in parent.tools.items()
-                 if name not in self.exclude_tools and (allowed is None or name in allowed)]
-        return CoreHarness(
+                 if name not in self.exclude_tools and tool is not parent.output
+                 and (allowed is None or name in allowed)]
+        child = CoreHarness(
             registry=parent.registry,
             model_id=config.model_id or parent.model_id,
             system_prompt=config.system_prompt or parent.config.subagent_system_prompt,
             config=parent.config.model_copy(update={
                 "max_turns": None if config.max_turns is None else max(1, int(config.max_turns)),
                 "max_tool_calls": None, "max_runtime_seconds": None, "max_tokens": None,
+                "max_cost_usd": None,
             }),
             reasoning_effort=parent.reasoning_effort,
+            model_settings=parent.model_settings and parent.model_settings.model_copy(update={"tool_choice": None}),
             tools=tools,
             sink=identity.sink,
             session_id=identity.agent_id,
@@ -112,6 +116,8 @@ class SubagentAddon(Addon):
             parent_id=identity.parent_id,
             spawn_depth=identity.spawn_depth,
         )
+        child.budget_parent = parent
+        return child
 
     async def spawn(self, parent: "CoreHarness", prompt: Content, *, label: str = "",
                     config: Optional[ChildConfig] = None, background: bool = False) -> HarnessResult:
@@ -130,9 +136,13 @@ class SubagentAddon(Addon):
 
     def make_spawn_tool(self, harness: "CoreHarness") -> Tool:
         registry = harness.registry
-        models = [model.full_id for provider in getattr(registry, "namespaces", lambda: ())()
-                  for model in getattr(registry, "models", lambda _provider: ())(provider)
-                  if not any(token in model.id for token in _NON_CHAT_MODELS)]
+        models = (
+            [model.full_id for provider in registry.namespaces()
+             for model in registry.models(provider)
+             if not any(token in model.id for token in _NON_CHAT_MODELS)]
+            if isinstance(registry, ModelRegistry)
+            else []
+        )
         model_hint = (" Registered models for configured providers (availability depends on your account): "
                       + ", ".join(models) + ".") if models else ""
 
@@ -174,8 +184,10 @@ class SubagentAddon(Addon):
             if not message.strip():
                 return "error: message cannot be empty"
             if record.task is not None and not record.task.done():
-                accepted = record.child.submit(UserInput(message))
-                return "Message queued" if accepted else "error: child is not accepting input"
+                if not record.child.running:
+                    return "error: child is not accepting input"
+                await record.child.send(message)
+                return "Message queued"
             if record.status != "completed":
                 return f"error: cannot continue child with status {record.status}"
             await continue_child(harness, record, message)

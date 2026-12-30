@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from core_ai.content import normalize_content
 from core_ai.types import Message
+
+from core_harness.context import is_turn_context
 
 MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 _OMITTED = "[Earlier context omitted due to request size.]"
@@ -13,10 +14,11 @@ _MEDIA_NOTE = {"type": "text", "text": "[Media omitted due to request size.]"}
 
 
 def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES) -> list[Message]:
-    latest_user = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"), None)
+    latest_user = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"
+                        and not is_turn_context(messages[i])), None)
     tail = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role != "tool"), -1) + 1
     sized = [
-        (i, j, len(data.encode("utf-8")))
+        (i, j, _image_bytes(data))
         for i, message in enumerate(messages) if isinstance(message.content, list)
         for j, part in enumerate(message.content)
         if (data := _image_data(part)) is not None
@@ -42,7 +44,8 @@ def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES
 
 
 def reduce_request(messages: list[Message]) -> list[Message] | None:
-    users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED]
+    users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED
+             and not is_turn_context(message)]
     spans = [(a, b) for a, b in zip(users, users[1:]) if b > a + 1]
     if spans:
         _, end = spans[0]
@@ -75,16 +78,25 @@ def reduce_request(messages: list[Message]) -> list[Message] | None:
 
 
 def _image_data(part: Any) -> str | None:
-    if not isinstance(part, dict):
+    if not isinstance(part, dict) or part.get("type") not in {"image", "image_url", "input_image"}:
         return None
-    normalized = normalize_content([part])
-    if len(normalized) != 1 or normalized[0].get("type") != "image":
-        return None
-    image = normalized[0]
-    data = image.get("data") or image.get("url")
-    if isinstance(data, str) and (image.get("data") or data.lower().startswith("data:")):
+    data = part.get("data")
+    if isinstance(data, str) and data:
         return data
+    url = part.get("url")
+    nested = part.get("image_url")
+    if isinstance(nested, dict):
+        url = nested.get("url") or url
+    elif isinstance(nested, str) and nested:
+        url = nested
+    if isinstance(url, str) and url.lower().startswith("data:"):
+        return url
     return None
+
+
+def _image_bytes(data: str) -> int:
+    payload = data.split(",", 1)[1] if data.lower().startswith("data:") and "," in data else data
+    return (len(payload) * 3) // 4 if payload else len(data.encode("utf-8"))
 
 
 def _shrink(content: Any, floor: int, drop_media: bool) -> Any:

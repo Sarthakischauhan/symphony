@@ -18,6 +18,7 @@ from coding_agent.run.detach import detach
 from coding_agent.run.interrupted import detached_run_pid, interrupted_session, resume_note, stop_orphaned_jobs
 from coding_agent.run.log_sink import LogLineSink
 from core_ai import has_configured_provider
+from core_harness import HarnessLimitExceeded, HarnessResult
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,7 +39,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session_id: Optional[str] = None, profile_name: Optional[str] = None) -> int:
-    """Headless unattended run with JSONL persistence and the user's ~/.symphony config and rules."""
     load_provider_env(workspace)
     if not has_configured_provider():
         print("error: no provider credentials configured", file=sys.stderr)
@@ -61,16 +61,26 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
         label=task,
     )
 
-    async def _run() -> str:
+    async def _run() -> HarnessResult:
         try:
             result = await agent.run(task)
             await agent.wait_for_learning()
-            return result.output_text
+            return result
         finally:
             await agent.shutdown()
 
     try:
-        print(asyncio.run(_run()), flush=True)
+        result = asyncio.run(_run())
+        print(result.output_text, flush=True)
+        if result.approvals:
+            names = ", ".join(sorted({call.name for call in result.approvals}))
+            print(f"run paused: {names} needs approval, which symphony run cannot give", file=sys.stderr, flush=True)
+            return 1
+    except HarnessLimitExceeded as exc:
+        if exc.result is not None and exc.result.output_text:
+            print(exc.result.output_text, flush=True)
+        print(f"run stopped at a limit: {exc}", file=sys.stderr, flush=True)
+        return 1
     except Exception as exc:
         print(f"run failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return 1

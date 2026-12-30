@@ -7,9 +7,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core_ai.content import text_from_content
+from core_harness.context import is_turn_context
 
 from coding_agent.addons.artifacts.store import Manifest
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
+from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.mcp_client.report import EVENT_ITEM, event_headline
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content
@@ -17,6 +20,7 @@ from coding_agent.tui.tools import choose_completion_verb
 from coding_agent.tui.transcript import LazyRow, Notice, RunSummary, UserMessage
 from coding_agent.tui.widgets.call import (
     CompletedRunSummary,
+    NoticeSnapshot,
     ThoughtSnapshot,
     ToolCallSnapshot,
     ToolCallSummary,
@@ -29,14 +33,31 @@ if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
 
 
+HISTORY_EVENTS = COLLECTABLE_EVENT_TYPES | {
+    "run_started", "run_completed", "run_completed_meta", "run_summary",
+    "reasoning_completed", "thought_completed",
+}
+
+
 class HistoryView(Protocol):
     _tools: dict[str, ToolCallWidget]
+
+    @property
+    def is_running(self) -> bool: ...
 
     def reset_session_chrome(self, session: SessionChrome) -> None: ...
 
 
-async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any]:
+async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[Any] | None:
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
+    store = agent.session_store
+    events = []
+    if isinstance(store, JsonlPersistence):
+        events = await store.load_events(session_id=agent.session_id, kinds=HISTORY_EVENTS)
+    elif store is not None:
+        events = await store.load_events(session_id=agent.session_id)
+    if not view.is_running:
+        return None
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)
     view.reset_session_chrome(
         SessionChrome(
@@ -46,9 +67,6 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
             artifacts=session_artifacts(agent),
         )
     )
-
-    store = agent.session_store
-    events = await store.load_events(session_id=agent.session_id) if store is not None else []
     restored = _history_widgets(messages, events)
     view._tools.update((widget.call_id, widget) for widget in restored if isinstance(widget, ToolCallWidget))
     return restored
@@ -57,7 +75,7 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
 def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
     if agent.artifacts is None:
         return {}
-    store = agent.artifacts.store
+    store = agent.artifacts
     from coding_agent.protocols.requests import artifact_list
 
     reply = artifact_list(agent, "tui-resume", agent.session_id)
@@ -68,7 +86,10 @@ def session_artifacts(agent: CodingAgent) -> dict[Path, ArtifactEntry]:
             continue
         manifest = Manifest.from_json(row)
         detail = f"{manifest.kind.value} · v{manifest.version}"
-        path = store.folder(agent.session_id, manifest.id) / manifest.entry
+        try:
+            path = store.file(agent.session_id, manifest.id, manifest.entry)
+        except (KeyError, ValueError, OSError):
+            continue
         found[artifact_key(path)] = (manifest.title, detail, path)
     return found
 
@@ -86,12 +107,14 @@ def _history_widgets(
     ]
     notifications, job_results = _completion_notifications(messages, events)
     restored: list[Any] = []
+    previous_recap: LazyRow | None = None
     pending: dict[str, dict[str, Any]] = {}
     batch: list[ToolCallSnapshot | ThoughtSnapshot] = []
     thoughts = _thoughts_from_events(events or [])
     event_calls = _tool_fields_from_events(events or [])
+    codemode_children = _codemode_children_from_events(events or [])
     collected_runs = _collected_run_ids(events or [])
-    run_completions = _run_completions_from_events(events or [])
+    run_completions_by_id, run_completions = _run_completions_from_events(events or [])
     recaps = _turn_recaps_from_events(events)
     current_run: list[Any] = []
     collecting = False
@@ -111,17 +134,14 @@ def _history_widgets(
         batch.append(snapshot)
 
     def flush_run() -> None:
-        nonlocal collecting
+        nonlocal collecting, active_run_id
         flush_batch()
         if current_run:
-            restored.extend(
-                _fold_collected_run(
-                    current_run,
-                    **(run_completions.pop(0) if run_completions else {}),
-                )
-            )
+            completion = _pop_run_completion(active_run_id, run_completions_by_id, run_completions)
+            restored.extend(_fold_collected_run(current_run, **completion))
             current_run.clear()
         collecting = False
+        active_run_id = ""
 
     def add_visible(widget: Any) -> None:
         if collecting:
@@ -159,16 +179,25 @@ def _history_widgets(
         else:
             add_snapshot(snapshot_from_call(**{key: value for key, value in fields.items() if key != "run_id"}))
 
+    def add_codemode_children(parent_call_id: str) -> None:
+        for child_id in codemode_children.pop(parent_call_id, ()):
+            child_fields = event_calls.pop(child_id, None)
+            if child_fields is not None:
+                add_call({"status": "done", **child_fields})
+
     for index, message in enumerate(messages):
         if index in notifications:
             continue
         if message.role == "user":
-            if text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK):
+            if text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK) or is_turn_context(message):
                 continue
             envelope = parse_envelope(text_from_content(message.content))
             if envelope is not None:
                 attributes, body = envelope
-                headline = body.strip().splitlines()[0] if body.strip() else attributes.get("kind", "inbox")
+                if attributes.get("kind") == EVENT_ITEM:
+                    headline = event_headline(body)
+                else:
+                    headline = body.strip().splitlines()[0] if body.strip() else attributes.get("kind", "inbox")
                 add_visible(LazyRow(Notice, (headline,)))
                 continue
             flush_run()
@@ -202,9 +231,12 @@ def _history_widgets(
                 answer, recap = recaps[index]
                 if answer == content:
                     flush_run()
-                    restored.append(LazyRow(RunSummary, (recap,), {
+                    if previous_recap is not None:
+                        restored.remove(previous_recap)
+                    previous_recap = LazyRow(RunSummary, (recap,), {
                         "label": "Turn recap", "event_type": "turn_recap",
-                    }))
+                    })
+                    restored.append(previous_recap)
         elif message.role == "tool":
             call_id = str(message.tool_call_id or "")
             fields = pending.pop(call_id, None) or event_calls.pop(call_id, None) or {
@@ -219,13 +251,11 @@ def _history_widgets(
                 "result": result,
                 "status": "failed" if result.startswith("error:") else "done",
             })
+            add_codemode_children(call_id)
 
     for fields in pending.values():
         add_call({"status": "done", **fields})
-    for leftover_fields in event_calls.values():
-        add_call({"status": "done", **leftover_fields})
-    for leftover in thoughts:
-        add_snapshot(leftover)
+        add_codemode_children(str(fields.get("call_id") or ""))
     flush_run()
     return restored
 
@@ -354,6 +384,34 @@ def _tool_fields_from_events(
     return calls
 
 
+def _codemode_children_from_events(
+    events: list[tuple[str, dict[str, Any]]],
+) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    active: dict[str, list[str]] = {}
+    for event_type, payload in events:
+        if event_type not in {"tool_execution_started", "tool_execution_completed"}:
+            continue
+        call_id = str(payload.get("tool_call_id") or "")
+        if not call_id:
+            continue
+        run_id = str(payload.get("run_id") or "")
+        tool_name = str(payload.get("tool_name") or "")
+        stack = active.setdefault(run_id, [])
+        if event_type == "tool_execution_started" and tool_name == "codemode":
+            if call_id not in stack:
+                stack.append(call_id)
+            continue
+        if event_type == "tool_execution_completed" and call_id in stack:
+            stack.remove(call_id)
+            continue
+        if stack:
+            nested = children.setdefault(stack[-1], [])
+            if call_id not in nested:
+                nested.append(call_id)
+    return children
+
+
 def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> dict[str, Any]:
     merged = dict(fallback)
     for key, value in preferred.items():
@@ -366,7 +424,6 @@ def _merge_call_fields(preferred: dict[str, Any], fallback: dict[str, Any]) -> d
 def _turn_recaps_from_events(
     events: list[tuple[str, dict[str, Any]]],
 ) -> dict[int, tuple[str, str]]:
-    """Restore recaps at their saved transcript index; never guess by answer text."""
     completed = {
         str(payload["run_id"]): str(payload["output_text"])
         for kind, payload in events
@@ -386,8 +443,9 @@ def _turn_recaps_from_events(
 
 def _run_completions_from_events(
     events: list[tuple[str, dict[str, Any]]],
-) -> list[dict[str, str]]:
-    completions: list[dict[str, str]] = []
+) -> tuple[dict[str, dict[str, str]], list[tuple[str, dict[str, str]]]]:
+    by_id: dict[str, dict[str, str]] = {}
+    ordered: list[tuple[str, dict[str, str]]] = []
     started: dict[str, float] = {}
     fallback_started: float | None = None
     for event_type, payload in events:
@@ -412,15 +470,39 @@ def _run_completions_from_events(
             if isinstance(start, (int, float)) and isinstance(end, (int, float)):
                 duration = _duration(max(0.0, float(end) - float(start)))
         verb = str(payload.get("completion_verb") or "").strip()
-        if event_type == "run_completed_meta" and completions:
-            current = completions[-1]
-            if verb:
-                current["verb"] = verb
-            if duration:
-                current["duration"] = duration
-            continue
-        completions.append({"verb": verb, "duration": duration})
-    return completions
+        if event_type == "run_completed_meta":
+            current = by_id.get(run_id) if run_id else (ordered[-1][1] if ordered else None)
+            if current is not None:
+                if verb:
+                    current["verb"] = verb
+                if duration:
+                    current["duration"] = duration
+                continue
+        entry = {"verb": verb, "duration": duration}
+        if run_id:
+            by_id[run_id] = entry
+        ordered.append((run_id, entry))
+    return by_id, ordered
+
+
+def _pop_run_completion(
+    run_id: str,
+    by_id: dict[str, dict[str, str]],
+    ordered: list[tuple[str, dict[str, str]]],
+) -> dict[str, str]:
+    if run_id and run_id in by_id:
+        entry = by_id.pop(run_id)
+        for index, (item_id, item) in enumerate(ordered):
+            if item_id == run_id and item is entry:
+                ordered.pop(index)
+                break
+        return entry
+    if not run_id and ordered:
+        item_id, entry = ordered.pop(0)
+        if item_id and by_id.get(item_id) is entry:
+            by_id.pop(item_id, None)
+        return entry
+    return {}
 
 
 def _folds_on_completion(item: Any) -> bool:
@@ -443,7 +525,7 @@ def _fold_collected_run(
 ) -> list[Any]:
     from coding_agent.tui.transcript import AssistantMessage
 
-    entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
+    entries: list[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] = []
     assistants: list[Any] = []
     cards: list[Any] = []
     for item in items:
@@ -452,6 +534,12 @@ def _fold_collected_run(
             assistants.append(item)
         elif kind is ToolCallSummary:
             entries.extend(item.args[0])
+        elif kind is Notice and item.args:
+            tone = str(item.args[1]) if len(item.args) > 1 else str(item.kwargs.get("tone") or "info")
+            if tone != "error":
+                entries.append(NoticeSnapshot(str(item.args[0]), tone=tone))
+            else:
+                cards.append(item)
         elif isinstance(item, ToolCallSnapshot):
             entries.append(item)
         elif _folds_on_completion(item):

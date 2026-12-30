@@ -38,7 +38,6 @@ class UserAddonRuntime:
         return build_surface(self.loader(self.reserved_names), builtin_tool_names=self.builtin_tool_names)
 
     def on_event(self, event: str, payload: Mapping[str, Any]) -> None:
-        """Sink listener. Never raises; failures are kept for /addons."""
         failures = dispatch_event(self.surface.snapshot, event, payload)
         if failures:
             self.hook_failures = (self.hook_failures + failures)[-20:]
@@ -49,14 +48,12 @@ class UserAddonRuntime:
         return failures
 
     def swap(self, surface: AddonSurface) -> str:
-        """Dispose the current addons, install ``surface`` and describe the tool change."""
         before = self.surface.tool_names
         self.dispose()
         self.surface = surface
         return tool_change_notice(before, surface.tool_names)
 
     async def run_command(self, name: str, argument: str) -> str | None:
-        """Run an addon command. ``None`` when no addon owns ``name``."""
         command = self.surface.command(name)
         if command is None:
             return None

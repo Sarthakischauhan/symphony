@@ -13,7 +13,6 @@
   src: url(@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2) format('woff2');
 }
 
-/* geist-mono-latin-500-normal */
 @font-face {
   font-family: 'Geist Mono';
   font-style: normal;
@@ -22,7 +21,6 @@
   src: url(@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2) format('woff2');
 }
 
-/* geist-mono-latin-600-normal */
 @font-face {
   font-family: 'Geist Mono';
   font-style: normal;
@@ -31,7 +29,6 @@
   src: url(@fontsource/geist-mono/files/geist-mono-latin-600-normal.woff2) format('woff2');
 }
 
-/* geist-mono-latin-700-normal */
 @font-face {
   font-family: 'Geist Mono';
   font-style: normal;

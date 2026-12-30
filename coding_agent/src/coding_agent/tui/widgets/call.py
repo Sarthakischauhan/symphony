@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from time import monotonic
 from typing import Any, Callable, Mapping, Sequence
@@ -38,7 +38,7 @@ from coding_agent.tui.tools import (
     tool_header_text,
     tool_label,
 )
-from coding_agent.tui.transcript import clip_text, compact_json, return_composer_focus
+from coding_agent.tui.transcript import clip_text, compact_json, return_composer_focus, split_notice
 
 LIVE_STATUSES = frozenset({"preparing", "running"})
 
@@ -82,6 +82,12 @@ class ThoughtSnapshot:
 
 
 @dataclass(frozen=True)
+class NoticeSnapshot:
+    text: str
+    tone: str = "info"
+
+
+@dataclass(frozen=True)
 class ToolCallSnapshot:
     call_id: str
     tool_name: str = "tool"
@@ -105,7 +111,7 @@ class ToolCallSnapshot:
         )
 
     def as_text(self) -> str:
-        marker = "×" if self.status == "failed" else "✓"
+        marker = "×" if self.status == "failed" else "–" if self.status == "cancelled" else "✓"
         line = f"{marker}  {self.label}"
         if self.detail:
             line = f"{line}  {self.detail}"
@@ -212,12 +218,12 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
 
     def __init__(
         self,
-        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot] | None = None,
+        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] | None = None,
         *,
         expanded: bool = False,
     ) -> None:
         self.calls: list[ToolCallSnapshot] = []
-        self.entries: list[ToolCallSnapshot | ThoughtSnapshot] = []
+        self.entries: list[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] = []
         self.is_expanded = expanded
         self.user_expanded = False
         self._hover: int | None = None
@@ -231,6 +237,8 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
             if isinstance(call, ThoughtSnapshot):
                 self.entries.append(call)
                 self._thoughts += 1
+            elif isinstance(call, NoticeSnapshot):
+                self.entries.append(call)
             elif call.call_id not in seen:
                 seen.add(call.call_id)
                 self.calls.append(call)
@@ -326,6 +334,17 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
                 if entry.content:
                     append_continuation(text, styles, continuation, entry.content)
                 continue
+            if isinstance(entry, NoticeSnapshot):
+                label, detail = split_notice(entry.text)
+                status = (
+                    "failed"
+                    if entry.tone == "error"
+                    else "running"
+                    if entry.tone == "warning"
+                    else "done"
+                )
+                append_nested_row(text, styles, guide, status, label or entry.text, detail)
+                continue
             opens = entry.record is not None
             row = Style(meta={ROW_META: index}) if opens else None
             if opens and index == self._hover:
@@ -365,10 +384,15 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._refresh_rows(layout=self.is_expanded)
 
     def on_mount(self) -> None:
-        self._sync_shimmer()
+        self._sync_shimmer(mounted=True)
 
-    def _sync_shimmer(self) -> None:
-        if not self.is_mounted:
+    def on_unmount(self) -> None:
+        if self._shimmer_timer is not None:
+            self._shimmer_timer.stop()
+            self._shimmer_timer = None
+
+    def _sync_shimmer(self, *, mounted: bool = False) -> None:
+        if not (mounted or self.is_mounted):
             return
         if self.running and self._shimmer_timer is None:
             self._shimmer_timer = self.set_interval(SHIMMER_SECONDS, self._advance_shimmer)
@@ -380,6 +404,25 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._shimmer_step = (self._shimmer_step + 1) % len(SHIMMER_COLORS)
         self.refresh()
 
+    def settle_running(self, *, status: str = "cancelled") -> None:
+        changed = False
+        for index, call in enumerate(self.calls):
+            if call.status not in LIVE_STATUSES:
+                continue
+            settled = replace(call, status=status)
+            self.calls[index] = settled
+            self.entries[self.entries.index(call)] = settled
+            self._note_removed(call)
+            self._note_added(settled)
+            changed = True
+        if not changed:
+            self._sync_shimmer()
+            return
+        self.title = self._summary_title()
+        self._mark_failures()
+        self._sync_shimmer()
+        self._refresh_rows(layout=self.is_expanded)
+
     def remove_call(self, call_id: str) -> None:
         index = self.call_ids.index(call_id)
         removed = self.calls.pop(index)
@@ -387,6 +430,7 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         self._note_removed(removed)
         self.title = self._summary_title()
         self._mark_failures()
+        self._sync_shimmer()
         self.refresh(layout=True)
 
     def add_thought(
@@ -453,16 +497,21 @@ class ToolCallSummary(SelectableStatic, can_focus=True):
         return "\n\n".join(call.as_text() for call in self.calls)
 
     def archive_text(self) -> str:
-        return "\n".join(
-            entry.title if isinstance(entry, ThoughtSnapshot) else entry.label
-            for entry in self.entries
-        )
+        lines: list[str] = []
+        for entry in self.entries:
+            if isinstance(entry, ThoughtSnapshot):
+                lines.append(entry.title)
+            elif isinstance(entry, NoticeSnapshot):
+                lines.append(entry.text)
+            else:
+                lines.append(entry.label)
+        return "\n".join(lines)
 
 
 class CompletedRunSummary(ToolCallSummary):
     def __init__(
         self,
-        calls: Sequence[ToolCallSnapshot] | None = None,
+        calls: Sequence[ToolCallSnapshot | ThoughtSnapshot | NoticeSnapshot] | None = None,
         *,
         verb: str = "",
         duration: str = "",
@@ -698,6 +747,15 @@ class ToolCallWidget(Collapsible):
         self._body_dirty = True
         self.refresh_content()
 
+    def cancel(self) -> None:
+        if self.status not in LIVE_STATUSES:
+            return
+        if self._duration is None:
+            self._duration = max(0.0, monotonic() - self._started_at)
+        self.status = "cancelled"
+        self._body_dirty = True
+        self.refresh_content()
+
     def _tool_title(self) -> tuple[str, str]:
         return tool_label(self.tool_name)
 
@@ -800,7 +858,6 @@ class ToolCallWidget(Collapsible):
 
 
 class McpToolWidget(ToolCallWidget):
-    """One ``mcp`` gateway call: ``server › tool`` with its arguments and result."""
 
     PREVIEW_LINES = 6
 

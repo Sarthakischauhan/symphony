@@ -9,7 +9,6 @@ if (dom)
       configurable: true,
       value: dom[key],
     });
-// shadcn's useIsMobile reads matchMedia, which jsdom does not implement.
 if (typeof window !== "undefined" && !window.matchMedia)
   window.matchMedia = (query: string) =>
     ({

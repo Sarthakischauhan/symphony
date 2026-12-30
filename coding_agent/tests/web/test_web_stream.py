@@ -58,8 +58,6 @@ def test_a_cursor_ordinal_that_is_not_plain_digits_is_gone():
 
 
 def test_identical_events_each_arrive_once_across_the_history_stream_boundary(tmp_path, model):
-    """Two identical saved events: the first is in the history through cursor n,
-    the second arrives only on the live stream as n+1."""
 
     async def scenario():
         backend = CodingAgentBackend(tmp_path, "local:web-test")
@@ -71,8 +69,6 @@ def test_identical_events_each_arrive_once_across_the_history_stream_boundary(tm
         await live.store.append_event(event_type="tool_execution_output", payload=dict(body))
         view = await live.view()
         shown = [payload["delta"] for kind, payload in view["events"] if kind == "tool_execution_output"]
-        # The second event is saved but not yet published: history stops at the
-        # recorded cursor, so it is not shown twice when it arrives on the stream.
         await live.sink.deliver("tool_execution_output", dict(body))
         number, event = await anext(live.sink.stream.read(view["cursor"]))
         after = await live.view()
@@ -207,7 +203,6 @@ def test_unsaved_is_the_journal_skip_set():
 
 
 def test_child_events_do_not_inflate_the_parent_saved_count(tmp_path, model):
-    """A child shares the parent's sink but journals under its own session_id."""
 
     async def scenario():
         backend = CodingAgentBackend(tmp_path, "local:web-test")
@@ -251,7 +246,6 @@ def test_the_session_sink_publishes_between_runs_and_hands_runs_their_events():
 
 @pytest.mark.slow
 def test_a_cursor_from_a_previous_hold_is_410(tmp_path, model, static):
-    """After reopen, a cursor from the last hold is rejected even when the new stream passes that number."""
 
     async def first():
         backend = CodingAgentBackend(tmp_path, "local:web-test")

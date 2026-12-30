@@ -16,7 +16,6 @@ from coding_agent.tui.transcript import Notice
 from coding_agent.tui.widgets.call import McpToolWidget, make_tool_widget
 from coding_agent.tui.widgets.modal import ToolCallModal
 
-# Set to a directory to keep SVG screenshots of the cards and the modal.
 SHOTS = os.environ.get("SYMPHONY_TEST_SHOTS", "")
 
 
@@ -63,7 +62,8 @@ def test_mcp_card_streams_runs_and_opens_its_detail(monkeypatch: pytest.MonkeyPa
             assert presenter is not None
             presenter.handle("run_started", {"run_id": "r1"})
             raw = _stream_call(presenter, "m1", call)
-            await pilot.pause(0.1)
+            presenter.flush_stream_paints()
+            await pilot.pause()
             (card,) = app.query(McpToolWidget)
             header = _text(card._tool_label)
             assert "{" not in header
@@ -193,7 +193,7 @@ class RecordingMcp:
 
 SUMMARIES = [
     {"name": "calculator", "transport": "stdio", "target": "python server.py", "state": "connected", "error": "",
-     "server_name": "fixture", "server_version": "9.9.9", "tool_count": 2, "authorize_url": "",
+     "server_name": "fixture", "server_version": "9.9.9", "tool_count": 2, "authorize_url": "", "events": True,
      "tools": [{"name": "add", "description": "Add two integers.", "read_only": True, "destructive": None},
                {"name": "wipe", "description": "Delete everything.\nCareful.", "read_only": None, "destructive": True}]},
     {"name": "linear", "transport": "http", "target": "https://mcp.linear.app/mcp", "state": "needs_auth",
@@ -210,6 +210,7 @@ def test_mcp_modal_lists_servers_updates_live_and_acts_on_the_selection(
     async def run() -> None:
         async with app.run_test(size=(110, 40)) as pilot:
             await pilot.pause()
+            await app.workers.wait_for_complete()
             app._agent = SimpleNamespace(  # type: ignore[assignment]
                 mcp=manager, start_mcp=manager.start, harness=SimpleNamespace(child_tasks={}),
             )
@@ -221,16 +222,16 @@ def test_mcp_modal_lists_servers_updates_live_and_acts_on_the_selection(
             assert "1/2 connected · 1 need sign-in" in text
             assert "● calculator" in text and "CONNECTED · 2 TOOLS" in text
             assert "add · read-only — Add two integers." in text
+            assert text.count("Sends events.") == 1 and "/mcp events calculator" in text
             assert "wipe · destructive — Delete everything." in text
             assert "◐ linear" in text and "NEEDS SIGN-IN" in text and "Press l to sign in" in text
             _shot(app, "mcp-modal.svg")
 
-            for key in ("r", "l", "down", "l", "x"):  # l on a stdio server is refused with a toast
+            for key in ("r", "l", "down", "l", "x"):
                 await pilot.press(key)
                 await pilot.pause(0.15)
             assert manager.actions == [("reconnect", "calculator"), ("login", "linear"), ("logout", "linear"), ("reconnect", "linear")]
 
-            # A status event re-renders the open modal and keeps the selection.
             updated = [dict(SUMMARIES[0]), {**SUMMARIES[1], "state": "connected", "error": "", "tool_count": 0}]
             app._presenter.handle("mcp_status", {"servers": updated})
             await pilot.pause(0.3)

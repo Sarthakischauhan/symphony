@@ -113,7 +113,6 @@ it("follows a session's stream past its cursor, with each run's end and late eve
   expect(ends).toEqual([
     ["r", [{ type: "error", message: "ValueError: boom" }, { type: "done", status: "errored" }]],
   ]);
-  // A dropped connection is retried by EventSource; a refused one is lost.
   source.onerror?.();
   expect(lost).toBe(0);
   source.readyState = Source.CLOSED;

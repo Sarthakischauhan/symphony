@@ -61,5 +61,5 @@ def test_sources_that_escape_or_lack_a_location_are_refused(tmp_path: Path, sour
 
 def test_the_real_pstack_claude_marketplace_files_both_parse() -> None:
     root = PSTACK / "pstack-claude"
-    assert read_marketplace(root).name == "pstack-claude"  # .agents/plugins is first (Codex order)
+    assert read_marketplace(root).name == "pstack-claude"
     assert plugin_origin(read_marketplace(root).entry("pstack"), root).source.subdir == "./plugins/pstack"

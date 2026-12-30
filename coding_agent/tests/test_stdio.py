@@ -26,7 +26,6 @@ def test_interactive_input_is_correlated(monkeypatch):
         await asyncio.sleep(0)
         frame = frames.pop()
         assert frame["type"] == "input_requested"
-        # Every host carries the question as the same event; the frame is the alias.
         event = frames.pop()
         assert event["type"] == "event" and event["event"] == "question_asked"
         assert event["payload"]["request_id"] == frame["request_id"]
@@ -98,7 +97,7 @@ def test_model_list_request_includes_provider_and_context(monkeypatch):
     }]
 
 
-def test_command_catalog_is_the_tui_catalog(monkeypatch):
+def test_command_catalog_lists_only_commands_a_host_can_run(monkeypatch):
     from coding_agent.commands.catalog import SLASH_COMMANDS
 
     frames = []
@@ -114,8 +113,20 @@ def test_command_catalog_is_the_tui_catalog(monkeypatch):
     assert asyncio.run(stdio.serve(Path("."), None, None)) == 0
     assert frames[1]["request_id"] == "commands-1"
     assert {item["name"] for item in frames[1]["commands"]} == {
-        item.name for item in SLASH_COMMANDS
+        item.name for item in SLASH_COMMANDS if not item.terminal_only
     }
+
+
+@pytest.mark.parametrize("name", ["login", "theme", "stats", "usage", "new", "fork", "quit"])
+def test_terminal_only_commands_answer_without_calling_the_model(name):
+    from coding_agent.protocols import commands
+
+    agent = SimpleNamespace(user_addons=no_user_addons())
+    assert commands.slash_command(agent, f"/{name}") == f"/{name}"
+    assert asyncio.run(commands.execute(agent, f"/{name}")) == (
+        f"/{name} is only available in the Symphony terminal app."
+    )
+    assert f"/{name}" not in asyncio.run(commands.execute(agent, "/help")).split()
 
 
 def test_slash_command_does_not_call_the_model(monkeypatch):
@@ -189,26 +200,38 @@ def test_reload_refreshes_live_agent_configuration(monkeypatch, tmp_path):
     monkeypatch.setattr(credentials, "load_provider_env", lambda workspace, **kwargs: called.append("env"))
     config = SimpleNamespace(personality="warm")
     monkeypatch.setattr(commands, "ensure_spawn_settings", lambda workspace: config)
+    async def reload_mcp() -> str:
+        called.append("mcp")
+        return "MCP configuration reloaded."
+
     agent = SimpleNamespace(workspace=tmp_path, config=None, mode="plan",
+                            discover_extensions=lambda: called.append("extensions"),
                             apply_system_prompt=lambda: called.append("prompt"),
-                            reload_user_addons=lambda: called.append("addons") or "no tool changes")
+                            reload_user_addons=lambda: called.append("addons") or "no tool changes",
+                            reload_mcp=reload_mcp)
     reply = asyncio.run(commands.execute(agent, "/reload"))
     assert "Reloaded" in reply and "Addons: no tool changes" in reply
+    assert "MCP configuration reloaded." in reply
     assert agent.config is config
     assert agent.mode == "plan"
-    assert called == ["env", "prompt", "addons"]
+    assert called == ["env", "extensions", "prompt", "addons", "mcp"]
 
 
-def test_answer_and_steer_commands_become_harness_ops(monkeypatch):
-    from core_harness import Answer, UserInput
+@pytest.mark.parametrize("running", [True, False])
+def test_answer_and_steer_commands_reach_the_harness(monkeypatch, running):
+    from core_harness import Answer
 
-    ops = []
-    frames = []
+    ops, sent, frames = [], [], []
+
+    async def send(content):
+        sent.append(content)
+
     monkeypatch.setattr(stdio, "write_frame", frames.append)
     monkeypatch.setattr(stdio, "load_provider_env", lambda _workspace: None)
-    monkeypatch.setattr(stdio, "build_agent", lambda **_kwargs: SimpleNamespace(tools=[], 
-        session_id="session-test",
-        harness=SimpleNamespace(model_id="test", submit=lambda op: ops.append(op) or False),
+    monkeypatch.setattr(stdio, "build_agent", lambda **_kwargs: SimpleNamespace(
+        tools=[], session_id="session-test",
+        harness=SimpleNamespace(
+            model_id="test", running=running, send=send, submit=lambda op: ops.append(op) or False),
     ))
     monkeypatch.setattr(stdio.sys, "stdin", io.StringIO(
         '{"type":"answer","request_id":"q-1","value":"Deny"}\n'
@@ -216,9 +239,11 @@ def test_answer_and_steer_commands_become_harness_ops(monkeypatch):
         '{"type":"steer","prompt":" "}\n'
     ))
     assert asyncio.run(stdio.serve(Path("."), None, None)) == 0
-    assert ops == [Answer("q-1", "Deny"), UserInput("use metric units")]
+    assert ops == [Answer("q-1", "Deny")]
+    assert sent == (["use metric units"] if running else [])
     assert [frame["message"] for frame in frames if frame["type"] == "error"] == [
-        "answer rejected: no question is waiting on that id", "steer requires an active run", "prompt is required",
+        "answer rejected: no question is waiting on that id",
+        *([] if running else ["steer requires an active run"]), "prompt is required",
     ]
 
 
@@ -231,7 +256,7 @@ def test_removed_plan_commands_are_unknown(command):
 
 
 def _serve(monkeypatch, agent, lines, workspace=Path("."), client="zeron"):
-    agent.tools = vars(agent).get("tools", [])  # serve binds widget fields to the agent's tools
+    agent.tools = vars(agent).get("tools", [])
     frames = []
     seen = {}
     monkeypatch.setattr(stdio, "write_frame", frames.append)
@@ -267,7 +292,6 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
     monkeypatch.setattr(server.sys, "stdout", server.sys.stdout)
     assert server.main(["--session-id", "abc", "--client", "zeron"]) == 0
     assert calls == [("abc", "zeron")]
-    # Symphony Web no longer runs stdio workers; its sessions run in process.
     for client in ("tui", "web"):
         with pytest.raises(SystemExit):
             server.main(["--client", client])
@@ -298,7 +322,6 @@ def test_session_list_and_history_frames(monkeypatch, tmp_path):
     ])
     listing = frames[1]
     assert listing["type"] == "sessions" and listing["request_id"] == "list-1"
-    # Only this client's sessions; Zeron chats in the shared store stay hidden.
     assert [item["session_id"] for item in listing["sessions"]] == ["web-1"]
     assert listing["sessions"][0]["first_message"] == "Web task"
     assert listing["sessions"][0]["active"] is False
@@ -392,7 +415,6 @@ def test_overlapping_run_is_rejected(monkeypatch):
 
 
 def test_tool_execution_started_frame_carries_started_at(monkeypatch):
-    """Capture the real stdout bytes of a harness tool call through StdioSink."""
     import time
     from collections.abc import AsyncGenerator
     from typing import Any, Optional
@@ -453,38 +475,6 @@ def test_tool_execution_started_frame_carries_started_at(monkeypatch):
     started = [f for f in frames if f.get("event") == "tool_execution_started"]
     assert len(started) == 1
     payload = started[0]["payload"]
-    # Epoch seconds (a float), stamped by the harness tool loop.
     assert isinstance(payload["started_at"], float)
     assert before <= payload["started_at"] <= time.time()
     assert payload["call_id"] == "call-1"
-
-
-@pytest.mark.parametrize(
-    ("usage", "cache_line"),
-    [
-        ({"cache_read_tokens": 200}, "200 read · unknown written"),
-        ({"cache_read_tokens": 200, "cache_write_tokens": 0}, "200 read · 0 written"),
-    ],
-)
-def test_perf_reports_the_latest_journaled_run(tmp_path, usage, cache_line):
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
-    from coding_agent.protocols import commands
-
-    async def scenario():
-        store = JsonlPersistence(tmp_path / "sessions")
-        agent = SimpleNamespace(persistence=store, session_id="session-test")
-        events = [
-            ("run_started", {}),
-            ("turn_completed", {"first_output_ms": 20, "duration_ms": 80}),
-            ("usage", usage),
-            ("run_completed", {"duration_ms": 100}),
-        ]
-        for seq, (event, payload) in enumerate(events, 1):
-            await store.append_event(event_type=event, payload={
-                "session_id": agent.session_id, "run_id": "one", "seq": seq, **payload,
-            })
-        report = await commands.execute(agent, "/perf")
-        assert "First model output · 1 samples · avg 20 ms" in report
-        assert cache_line in report
-
-    asyncio.run(scenario())

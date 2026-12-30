@@ -5,10 +5,8 @@ import type { SessionHistory } from "./frames";
 import type { Session } from "./Sidebar";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-// Threads to load content for: the most recent ones, each over session/history.
 const CONTENT_LIMIT = 50;
 
-/** Plain text of a session's user and assistant messages, for content search. */
 export function historyText(history: SessionHistory) {
   return history.messages
     .flatMap((message) => {
@@ -21,7 +19,6 @@ export function historyText(history: SessionHistory) {
     .join("\n");
 }
 export type Match = { session: Session; snippet?: string };
-/** Title matches first, then content matches with the text around the hit. */
 export function search(sessions: Session[], texts: Map<string, string>, query: string): Match[] {
   const q = query.trim().toLowerCase();
   if (!q) return sessions.map((session) => ({ session }));
@@ -42,7 +39,6 @@ export function search(sessions: Session[], texts: Map<string, string>, query: s
   return [...byTitle, ...byContent];
 }
 
-/** Cmd+K / Ctrl+K: find a thread by title or content. */
 export const ThreadPalette = memo(function ThreadPalette({
   sessions,
   onOpen,
@@ -67,7 +63,6 @@ export const ThreadPalette = memo(function ThreadPalette({
       setQuery("");
       setActive(0);
       const gen = ++loadGen.current;
-      // Content comes from session/history; a thread is reloaded when it changed.
       const stale = sessionsRef.current
         .slice(0, CONTENT_LIMIT)
         .filter((s) => loaded.current.get(s.session_id) !== s.updated_at);

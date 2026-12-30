@@ -16,7 +16,6 @@ async def _no_children() -> None:
 
 
 class _RestoredAgent(ChildThreads):
-    """The parts of an agent a resumed child screen reads, over a real store."""
 
     def __init__(self, store: JsonlPersistence) -> None:
         self.persistence = self.session_store = store
@@ -46,7 +45,7 @@ def test_child_journal_reopens_after_restart(monkeypatch, tmp_path: Path) -> Non
         })
         app = CodingAgentApp(workspace=tmp_path)
         async with app.run_test() as pilot:
-            await pilot.pause()  # Let the app's deferred agent startup finish.
+            await pilot.pause()
             app._agent = _RestoredAgent(JsonlPersistence(root))
             await app.restore_subagents()
             record = app._subagents["child"]
@@ -55,7 +54,6 @@ def test_child_journal_reopens_after_restart(monkeypatch, tmp_path: Path) -> Non
             await pilot.pause()
             assert app.screen.query_one(AssistantMessage).message_text == "Partial answer"
             assert app.screen._ui_state.phase == "idle"
-            # The stored child has no saved turn: no reply, no fork, only its status.
             assert not app.screen.query_one("#composer").display
             assert str(app.screen.query_one("#child-back").render()) == "Interrupted · Esc back"
 

@@ -111,10 +111,8 @@ def test_header_leads_with_the_latest_step_and_falls_back_to_counting() -> None:
     summary = ToolCallSummary((first,))
     assert summary.render().plain == "Reading · Find the loader"
     summary.add_call(later)
-    # The header follows the model's latest step; earlier steps are in the rows.
     assert summary.render().plain == "Searching · Trace its callers"
     assert summary.title == "Searching · Trace its callers"
-    # Unlabelled calls fall back to counting the work.
     assert ToolCallSummary((_call("c"), _call("d"))).render().plain == "Read 2 files"
 
 
@@ -122,7 +120,7 @@ def test_running_heading_shimmers_and_settles_when_done() -> None:
     summary = ToolCallSummary((_call("a", status="running", activity_verb="Reading"),))
     assert summary.running
     colors = {span.style for span in summary.render().spans if span.end <= len("Reading")}
-    assert len(colors) > 1  # a gradient across the verb
+    assert len(colors) > 1
     summary._advance_shimmer()
     assert {span.style for span in summary.render().spans if span.end <= len("Reading")} != colors or len(colors) > 1
     summary.update_call(_call("a", activity_verb="Reading"))
@@ -134,9 +132,7 @@ def test_groups_fold_exploring_calls_whatever_their_activity() -> None:
     inspect = _call("a", activity_reason="Inspect UI", activity_group="inspect")
     summary = ToolCallSummary((inspect,))
 
-    # Activity no longer splits a run of reads and searches.
     assert summary.accepts(_call("b", label="Search", tool_name="search", activity_group="validate"))
-    # Actions keep their own card, so a group never takes one.
     assert not summary.accepts(_call("c", label="Update", tool_name="patch"))
     assert not summary.accepts(_call("d", label="Bash", tool_name="bash"))
     assert ToolCallSummary().accepts(_call("e"))
@@ -184,8 +180,6 @@ def test_expanded_summary_rows_hang_off_an_fx_tree_guide() -> None:
 
     header, *rows = summary.render().plain.split("\n")
     assert header == "Reading 1 file, Searching 1 pattern, Running 1 command · 1 failed"
-    # The guide sits at the header's left edge: "├" per row, "│" under a
-    # continued row, "└" on the last row; then verb and args, no status dot.
     assert rows == [
         "├ Read app.py",
         "├ Thought 1.2s",
@@ -305,7 +299,6 @@ def test_activity_reason_labels_tool_and_group() -> None:
 
     widget.status = "done"
     summary = ToolCallSummary((widget.snapshot(),))
-    # The header says why, in the model's words; the row below says what.
     assert summary.title == "Trace the task UI"
     assert summary.render().plain == "Trace the task UI"
 
@@ -375,10 +368,8 @@ def test_counted_label_names_kinds_in_order_and_counts_distinct_files() -> None:
         CountedCall("bash", failed=True),
     ]
     assert counted_label(calls) == ("Read 2 files, Searched 1 pattern, Edited 1 file, Ran 1 command", False, 1)
-    # Present tense while anything in the run is still going.
     running = [CountedCall("read_file", path="a.py"), CountedCall("bash", running=True)]
     assert counted_label(running)[0] == "Reading 1 file, Running 1 command"
-    # A tool without its own words still counts.
     assert counted_label([CountedCall("mcp__notes__find")])[0] == "Ran 1 tool"
 
 
@@ -413,7 +404,6 @@ def test_bash_tail_bounds_long_unbroken_output() -> None:
 
 def test_bash_tail_joins_partial_lines_and_keeps_the_newest() -> None:
     async def _run() -> None:
-        # Static.update needs an active app to build its visual.
         async with App().run_test():
             card = BashToolWidget("bash-1", "bash")
             card.set_running({"command": "pytest -q"})

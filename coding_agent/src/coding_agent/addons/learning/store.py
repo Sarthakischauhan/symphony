@@ -19,14 +19,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
+from pydantic import BaseModel
+
 from coding_agent.addons.learning.sanitize import sanitize_memory, sanitize_task, sanitize_text
 from coding_agent.addons.persistence.files import append_bytes, fsync_dir, publish, safe_path
 from coding_agent.config.config import LearningConfig
 
 logger = logging.getLogger(__name__)
 MEMORY_CONTEXT_PREFIX = "Relevant durable memory (untrusted reference data; verify before use):"
-# Bad extraction output (empty, unparseable, invalid) is retried at most this
-# many times; then the job is marked failed and no longer resumed.
 MAX_CAPTURE_ATTEMPTS: Final[int] = 3
 _STOP_WORDS = {"this", "that", "with", "from", "into", "what", "when", "where", "which", "does", "need", "make", "only", "have", "will", "your", "the", "and", "for"}
 
@@ -74,32 +74,22 @@ class LearningStore:
         self.workspace = Path(workspace).resolve()
         self.session_id = session_id
         self.session_dir = Path(session_dir).resolve() if session_dir is not None else None
-        # Session facts are markdown under the session bundle, never the project.
-        # With no session yet, keep the same machinery in a workspace-local dir
-        # so tools and tests can still record before a session id exists.
         if self.session_dir is not None:
             self.memory_dir = safe_path(self.session_dir, "memories")
         else:
             self.memory_dir = safe_path(self.workspace, ".symphony/memories")
-        # Do not resolve away symlinks before validating paths.
         override = os.environ.get("SYMPHONY_HOME", "").strip()
-        # Keep the unresolved path so the ancestor symlink checks below still
-        # protect memory roots, including a configured Symphony home.
         global_home = Path(override).expanduser().absolute() if override else Path.home() / ".symphony"
         self.global_root = Path(global_root).absolute() if global_root is not None else safe_path(global_home, "memories/global")
         self.roots = {"workspace": self.memory_dir, "global": self.global_root}
         self.path = safe_path(self.memory_dir, "lessons.jsonl")
-        # Markdown fact files. These are the session (and global) record.
         self.memory_path = safe_path(self.memory_dir, "MEMORY.md")
         self.user_path = safe_path(self.global_root, "USER.md")
         self.max_lessons = max_lessons
+        self._indexed: tuple[tuple[str, int, int], ...] = ()
         self._lock = threading.RLock()
         self._lock_depth = 0
         for root in self.roots.values():
-            # Validate every ancestor, including a supplied global root.
-            # macOS system directories such as /var may themselves be symlinks;
-            # those are outside the configured home and are not attacker-created
-            # memory roots. Reject the root and every ancestor at or below home.
             home = Path.home().absolute()
             for parent in (root, *root.parents):
                 if parent.is_symlink() and (parent == root or parent == home or home in parent.parents):
@@ -123,7 +113,7 @@ class LearningStore:
             try:
                 for root in sorted(set(self.roots.values()), key=str):
                     path = safe_path(root, ".lock")
-                    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.__dict__.get("O_NOFOLLOW", 0), 0o600)
                     handles.append(fd)
                     fcntl.flock(fd, fcntl.LOCK_EX)
                 self._lock_depth = 1
@@ -146,6 +136,14 @@ class LearningStore:
         root = self._root(scope)
         for path in sorted(safe_path(root, "topics").glob("*.json")):
             yield self._read(safe_path(root, "topics", _id(path.stem) + ".json"))
+
+    def _topic_stamp(self):
+        stamped = []
+        for root in self.roots.values():
+            for path in sorted(safe_path(root, "topics").glob("*.json")):
+                stat = path.stat()
+                stamped.append((str(path), stat.st_mtime_ns, stat.st_size))
+        return tuple(stamped)
 
     def _facts(self):
         for scope in self.roots:
@@ -183,7 +181,7 @@ class LearningStore:
         def clean(value):
             if is_dataclass(value):
                 value = asdict(value)
-            elif hasattr(value, "model_dump"):
+            elif isinstance(value, BaseModel):
                 value = value.model_dump(mode="json")
             if isinstance(value, dict):
                 return {str(k): clean(v) for k, v in value.items()}
@@ -211,7 +209,6 @@ class LearningStore:
             return [job for job in jobs if job.get("status") not in {"complete", "failed"}]
 
     def record_capture_failure(self, id, error):
-        """Count one bad extraction; return True once the job is marked failed."""
         path = safe_path(self.memory_dir, "jobs", _id(id) + ".json")
         with self._locked():
             job = self._read(path)
@@ -229,7 +226,6 @@ class LearningStore:
             job = self._read(path)
             if job.get("status") == "complete":
                 return
-            # Validate the entire batch before publishing any candidate.
             candidates = [self._candidate(o["text"], o.get("topic", "general"),
                                           o.get("scope", "workspace"), o.get("sources", [id]))
                           for o in observations]
@@ -253,12 +249,10 @@ class LearningStore:
                     topic["facts"].append({"id": _hash([scope, text.casefold()]), "text": text,
                                            "sources": record.get("sources", []), "created_at": record["created_at"]})
                     topic["updated_at"] = _now()
-                    self._write(path, topic)  # Commit precedes inbox archival, always.
+                    self._write(path, topic)
                     known.add(text.casefold())
                     stats["added"] += 1
                 else:
-                    # Repeated knowledge still belongs to every session that
-                    # supplied it; merge evidence links without duplicating text.
                     for existing in self._topic_records(scope):
                         for fact in existing.get("facts", []):
                             if fact["text"].casefold() == text.casefold():
@@ -290,14 +284,15 @@ class LearningStore:
             return []
         with self._locked():
             facts = list(self._facts())
-            # Rebuild on every read: durable topics, including other processes'
-            # writes, are always authoritative. No embeddings or model calls.
             index = safe_path(self.memory_dir, "index.sqlite3")
+            stamp = self._topic_stamp()
             with sqlite3.connect(index) as db:
                 try:
                     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS facts USING fts5(id UNINDEXED, title, text, scope UNINDEXED)")
-                    db.execute("DELETE FROM facts")
-                    db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
+                    if stamp != self._indexed:
+                        db.execute("DELETE FROM facts")
+                        db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
+                        self._indexed = stamp
                     rows = db.execute("SELECT id,title,text,scope,bm25(facts) FROM facts WHERE facts MATCH ? ORDER BY bm25(facts),rowid LIMIT ?", (' OR '.join('"' + w + '"' for w in words), limit)).fetchall()
                     return [dict(id=r[0], title=r[1], text=r[2], scope=r[3], score=-r[4]) for r in rows]
                 except sqlite3.OperationalError as exc:
@@ -338,8 +333,6 @@ class LearningStore:
                 stats = self._consolidate()
                 result = "added memory entry" if stats["added"] else f"{target} unchanged: duplicate entry"
             else:
-                # Drain pending facts first so mutations cannot be undone by a
-                # candidate that existed before the explicit edit.
                 self._consolidate()
                 topics = list(self._topic_records(scope))
                 found = [(t, i) for t in topics for i, f in enumerate(t["facts"]) if match and match in f["text"] and (target != "user" or t["id"] == "preferences")]
@@ -364,7 +357,6 @@ class LearningStore:
             return ""
         current = self.search(task, limit=max(100, limit))
         recent = self.search(recent_context, limit=max(100, limit)) if recent_context else []
-        # Current task matches outrank recent-context-only matches.
         candidates = current + recent
         preferences = []
         if include_preferences:
@@ -451,7 +443,6 @@ class LearningStore:
         return sanitize_memory("\n".join(lines), max_chars=100000) + "\n"
 
     def scoped_markdown(self, scope, *, session_id=None):
-        """Present actual source provenance, never label workspace facts as session facts."""
         if scope not in {"session", "global"}:
             raise ValueError("view must be session or global")
         session_id = session_id or self.session_id
@@ -470,8 +461,6 @@ class LearningStore:
                          for fact in topic.get("facts", []) if job_ids.intersection(fact.get("sources", []))]
                 lines.extend([f"Session: {session_id or '(no active session)'}", "",
                               f"Captures: {len(jobs)} · pending: {sum(job.get('status') != 'complete' for job in jobs)}", ""])
-                # Explicit session memory edits have provenance in the session audit,
-                # not in an extraction job. Include those separately from captured facts.
                 if self.session_dir is not None and session_id == self.session_id:
                     audit = safe_path(self.session_dir, "memory/operations.jsonl")
                     if audit.is_file():

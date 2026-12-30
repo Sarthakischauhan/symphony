@@ -13,6 +13,7 @@ from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScr
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import CompletedRunSummary
 from core_ai.types import Message
+from fake_inbox import FakeInbox
 
 
 def _history_widgets(messages, events):  # type: ignore[no-untyped-def]
@@ -175,7 +176,7 @@ def test_resumed_child_card_opens_child_transcript(monkeypatch, tmp_path: Path):
                 session_store=store,
                 session_costs=lambda _session_id: {},
                 session_id="parent-session",
-                harness=SimpleNamespace(model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
+                harness=SimpleNamespace(inbox=FakeInbox(), model_id="fake", child_tasks={}, state=SimpleNamespace(context_limit=lambda _: 10000)),
                 child_thread=_unknown_child,
             )
             await app.query_one(TranscriptScroll).restore(await load_session_history(app._agent, app))
@@ -211,3 +212,113 @@ def test_live_background_card_survives_completion(monkeypatch, tmp_path: Path):
             assert app.query_one(BashToolWidget) is card
 
     asyncio.run(run())
+
+
+def test_history_ignores_orphan_event_calls_and_leftover_thoughts():
+    messages = [
+        Message(role="user", content="Check the daemon"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-1",
+                    "function": {"name": "read_file", "arguments": json.dumps({"path": "main.rs"})},
+                }
+            ],
+        ),
+        Message(role="tool", tool_call_id="call-1", content="ok"),
+        Message(role="assistant", content="Bottom line: daemon is separate."),
+    ]
+    events = [
+        ("tool_execution_completed", {"run_id": "orphan-1", "tool_call_id": "ghost-1", "tool_name": "read_file", "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-2", "tool_call_id": "ghost-2", "tool_name": "read_file", "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-3", "tool_call_id": "ghost-3", "tool_name": "read_file", "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-4", "tool_call_id": "ghost-4", "tool_name": "read_file", "collected": True}),
+        ("reasoning_completed", {"title": "Thought", "content": "Thought for assistant 1"}),
+        ("reasoning_completed", {"title": "Thought", "content": "Thought for assistant 2"}),
+        ("reasoning_completed", {"title": "Thought", "content": "Orphan thought from cancelled turn"}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "call-1", "collected": True}),
+        ("run_completed", {"run_id": "real-run", "completion_verb": "Percolated", "duration": "8s"}),
+    ]
+    widgets = _history_widgets(messages, events)
+    assert [type(widget).__name__ for widget in widgets] == [
+        "UserMessage",
+        "CompletedRunSummary",
+        "AssistantMessage",
+    ]
+    summary = next(widget for widget in widgets if isinstance(widget, CompletedRunSummary))
+    assert summary.render().plain == "Percolated for 8s"
+    assert summary.call_ids == ["call-1"]
+
+
+def test_history_matches_run_completion_metadata_by_run_id():
+    messages = [
+        Message(role="user", content="Quick question"),
+        Message(role="assistant", content="Short answer"),
+        Message(role="user", content="Inspect file"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-2",
+                    "function": {"name": "read_file", "arguments": json.dumps({"path": "app.py"})},
+                }
+            ],
+        ),
+        Message(role="tool", tool_call_id="call-2", content="ok"),
+        Message(role="assistant", content="Inspected."),
+    ]
+    events = [
+        ("run_completed", {"run_id": "run-1", "completion_verb": "Mused", "duration": "2s"}),
+        ("tool_execution_completed", {"run_id": "run-2", "tool_call_id": "call-2", "collected": True}),
+        ("run_completed", {"run_id": "run-2", "completion_verb": "Cooked", "duration": "14s"}),
+        ("run_completed_meta", {"run_id": "run-2", "completion_verb": "Orbited", "duration": "15s"}),
+    ]
+    widgets = _history_widgets(messages, events)
+    summaries = [widget for widget in widgets if isinstance(widget, CompletedRunSummary)]
+    assert len(summaries) == 1
+    assert summaries[0].render().plain == "Orbited for 15s"
+
+
+def test_history_preserves_recorded_codemode_nested_calls_and_drops_orphan_codemode():
+    messages = [
+        Message(role="user", content="Scan files with codemode"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "cm-1",
+                    "function": {"name": "codemode", "arguments": json.dumps({"code": "await tools.read_file(path='a.py')"})},
+                }
+            ],
+        ),
+        Message(role="tool", tool_call_id="cm-1", content="done"),
+        Message(role="assistant", content="Scanned a.py and b.py."),
+    ]
+    events = [
+        ("tool_execution_started", {"run_id": "orphan-run", "tool_call_id": "cm-orphan", "tool_name": "codemode", "collected": True}),
+        ("tool_execution_started", {"run_id": "orphan-run", "tool_call_id": "orphan-nested", "tool_name": "read_file", "arguments": {"path": "ghost.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-run", "tool_call_id": "orphan-nested", "tool_name": "read_file", "status": "success", "collected": True}),
+        ("tool_execution_completed", {"run_id": "orphan-run", "tool_call_id": "cm-orphan", "tool_name": "codemode", "status": "success", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "cm-1", "tool_name": "codemode", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "nested-1", "tool_name": "read_file", "arguments": {"path": "a.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "nested-1", "tool_name": "read_file", "status": "success", "result": "ok", "collected": True}),
+        ("tool_execution_started", {"run_id": "real-run", "tool_call_id": "nested-2", "tool_name": "read_file", "arguments": {"path": "b.py"}, "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "nested-2", "tool_name": "read_file", "status": "success", "result": "ok", "collected": True}),
+        ("tool_execution_completed", {"run_id": "real-run", "tool_call_id": "cm-1", "tool_name": "codemode", "status": "success", "collected": True}),
+        ("run_completed", {"run_id": "real-run", "completion_verb": "Percolated", "duration": "6s"}),
+    ]
+    widgets = _history_widgets(messages, events)
+    assert [type(widget).__name__ for widget in widgets] == [
+        "UserMessage",
+        "CompletedRunSummary",
+        "AssistantMessage",
+    ]
+    summary = next(widget for widget in widgets if isinstance(widget, CompletedRunSummary))
+    assert summary.render().plain == "Percolated for 6s"
+    assert summary.call_ids == ["cm-1", "nested-1", "nested-2"]
+
+

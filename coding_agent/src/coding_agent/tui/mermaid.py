@@ -13,10 +13,6 @@ _MERMAID_FENCE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECAS
 
 @cache
 def _termaid_renderer() -> Callable[[str], Text] | None:
-    """``termaid.render_rich``, or ``None`` when the diagrams extra is not installed.
-
-    Cached so a missing extra is looked up once per process, not once per fence.
-    """
     try:
         from termaid import render_rich
     except ImportError:
@@ -25,11 +21,6 @@ def _termaid_renderer() -> Callable[[str], Text] | None:
 
 
 def render_mermaid(content: str) -> tuple[str, tuple[Text, ...]]:
-    """Replace ```mermaid fences with termaid diagrams. The rest stays markdown.
-
-    termaid ships in the optional ``symphony-code[diagrams]`` extra; without it
-    each fence stays in the markdown and shows as a plain code block.
-    """
     diagrams: list[Text] = []
 
     def draw(match: re.Match[str]) -> str:

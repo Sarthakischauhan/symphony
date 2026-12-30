@@ -21,7 +21,7 @@ NOTE = "previous run was interrupted at"
 
 
 class Killed(BaseException):
-    """Stands in for SIGKILL: no terminal checkpoint is written."""
+    pass
 
 
 class KillOnSecondCall(ScriptedRegistry):
@@ -72,7 +72,6 @@ def test_resume_continue_finishes_interrupted_run_once(
     assert interrupted.metadata["goal"] == GOAL
     ((lost_job, pid),) = interrupted.metadata["background_jobs"].items()
     assert isinstance(pid, int)
-    # asyncio teardown reaped that job; a real SIGKILL leaves its group alive. Record a live one.
     orphan = subprocess.Popen(["sleep", "30"], start_new_session=True)
     metadata = {**interrupted.metadata, "background_jobs": {lost_job: orphan.pid}}
     asyncio.run(persistence.save_checkpoint(checkpoint=interrupted.model_copy(update={"metadata": metadata})))
@@ -85,15 +84,14 @@ def test_resume_continue_finishes_interrupted_run_once(
 
     try:
         assert continue_interrupted(tmp_path) == 0
-        assert orphan.wait(timeout=5) == -9  # killed before the resumed run started
+        assert orphan.wait(timeout=5) == -9
     finally:
         orphan.kill()
     assert (tmp_path / "done.txt").read_text(encoding="utf-8") == "ok"
     out = capsys.readouterr().out
     assert f"continuing interrupted session {killed.session_id}" in out
-    assert '"kind": "approval"' in out  # auto_decision logged, no prompt
+    assert '"kind": "approval"' in out
 
-    # The goal is in every model request of the resumed run, even after compaction.
     assert registry.calls and all(any(text_from_content(m.content) == GOAL for m in call) for call in registry.calls)
     fresh = JsonlPersistence(sessions_dir())
     assert asyncio.run(fresh.load_compactions(killed.session_id))

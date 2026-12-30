@@ -22,7 +22,6 @@ _PROJECT_DIRS = (".symphony", ".agents")
 
 @dataclass(frozen=True)
 class ExtensionRoot:
-    """One place to look: a skills directory and, except for bundled, a plugins directory."""
 
     scope: Scope
     skills: Path
@@ -34,7 +33,6 @@ class ExtensionRoot:
 
 
 def _project_directories(workspace: Path) -> list[Path]:
-    """The workspace and its parents up to and including the git root; just the workspace outside git."""
     chain = [workspace, *workspace.parents]
     for index, directory in enumerate(chain):
         if (directory / ".git").exists():
@@ -43,12 +41,10 @@ def _project_directories(workspace: Path) -> list[Path]:
 
 
 def project_root(workspace: str | Path) -> Path:
-    """The git root containing ``workspace``, or the workspace itself outside git."""
     return _project_directories(Path(workspace).expanduser().resolve())[-1]
 
 
 def extension_roots(workspace: str | Path) -> tuple[ExtensionRoot, ...]:
-    """Every root for ``workspace`` in precedence order, without duplicates."""
     workspace = Path(workspace).expanduser().resolve()
     user = symphony_dir()
     shared = (Path.home() / ".agents").expanduser().resolve()
@@ -60,7 +56,6 @@ def extension_roots(workspace: str | Path) -> tuple[ExtensionRoot, ...]:
     roots += [ExtensionRoot.under("user", user), ExtensionRoot.under("agents", shared)]
     unique: list[ExtensionRoot] = []
     for root in roots:
-        # A workspace at (or under) the home directory would list the user roots twice.
         if root.scope == "project" and root.skills.parent in (user, shared):
             continue
         if root.skills not in {item.skills for item in unique}:

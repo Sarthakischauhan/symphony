@@ -5,7 +5,7 @@ import asyncio
 import json
 
 import pytest
-from coding_agent.addons.recap import RECAP_MAX_CHARS, RECAP_SYSTEM_PROMPT, TurnRecap
+from coding_agent.addons.recap import RECAP_IDLE_SECONDS, RECAP_MAX_CHARS, RECAP_SYSTEM_PROMPT, TurnRecap
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.tui.history import _history_widgets
@@ -13,6 +13,11 @@ from coding_agent.tui.transcript import RunSummary
 from core_ai.types import Message, StreamEvent
 
 from core_harness import HarnessResult
+
+
+@pytest.fixture(autouse=True)
+def immediate_recap(monkeypatch):
+    monkeypatch.setattr("coding_agent.addons.recap.RECAP_IDLE_SECONDS", 0)
 
 
 def result(answer="Fixed the parser. Tests passed."):
@@ -61,6 +66,32 @@ class Registry:
     async def aclose(self):
         assert not self.active
         self.closed = True
+
+
+def test_recap_idle_interval_is_five_minutes():
+    assert RECAP_IDLE_SECONDS == 300
+
+
+def test_recap_delay_restarts_after_background_continuation(monkeypatch, tmp_path):
+    async def run():
+        monkeypatch.setattr("coding_agent.addons.recap.RECAP_IDLE_SECONDS", 0.1)
+        registry = Registry()
+        agent = CodingAgent(registry=registry, model_id="fake:test", workspace=tmp_path,
+                            tools=[], config=CodingAgentConfig(learning=LearningConfig(enabled=False)))
+        first = await agent.run("first")
+        agent.schedule_turn_recap(first, idle=lambda: True)
+        await asyncio.sleep(0.06)
+        assert not registry.requests
+        await agent.run(None)
+        second = result("Background work finished.")
+        agent.schedule_turn_recap(second, idle=lambda: True)
+        await asyncio.sleep(0.06)
+        assert not registry.requests
+        await asyncio.wait_for(agent.turn_recap._task, timeout=1)
+        assert len(registry.requests) == 1
+        await agent.shutdown()
+
+    asyncio.run(run())
 
 
 def test_recap_is_bounded_tool_free_and_deduplicated():
@@ -215,6 +246,7 @@ def test_history_places_recap_on_exact_answer_even_when_answer_repeats():
     events = [
         ("run_completed", {"run_id": "first", "output_text": "Done."}),
         ("run_completed", {"run_id": "second", "output_text": "Done."}),
+        ("run_summary", {"kind": "turn_recap", "run_id": "first", "message_index": 1, "summary": "First task done."}),
         ("run_summary", {"kind": "turn_recap", "run_id": "second", "message_index": 3, "summary": "Second task done."}),
     ]
     rows = _history_widgets(messages, events)

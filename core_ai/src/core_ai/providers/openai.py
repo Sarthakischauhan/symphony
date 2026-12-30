@@ -10,6 +10,7 @@ from core_ai.oauth.openai_codex import is_codex_base_url
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.connection_pool import provider_client
 from core_ai.providers.http import (
+    ProviderAuthError,
     apply_refreshed_credentials,
     is_auth_failure,
     is_retryable_http_status,
@@ -21,9 +22,7 @@ from core_ai.providers.openai_chat import (
     _ChatStreamParser,
     chat_messages,
     chat_payload,
-)
-from core_ai.providers.openai_compat import (
-    openai_compat_base_url as openai_compat_base_url,
+    reasoning_replay_scope,
 )
 from core_ai.providers.openai_responses import (
     _ResponsesStreamParser,
@@ -34,7 +33,8 @@ from core_ai.providers.openai_responses import (
 from core_ai.providers.openai_responses import (
     prompt_cache_key as prompt_cache_key,
 )
-from core_ai.types import Message, StreamEvent
+from core_ai.providers.settings import apply_chat, apply_responses
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 _FORMAT_MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
 
@@ -43,6 +43,7 @@ class OpenAIProvider(BaseProvider):
     include_stream_options = True
     max_tokens_field = "max_completion_tokens"
     sends_prompt_cache_key = True
+    replays_reasoning = False
     catalog_provider = "openai"
 
     def __init__(
@@ -68,6 +69,7 @@ class OpenAIProvider(BaseProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         self._request_headers = dict(extra_headers or {})
         once = (
@@ -79,14 +81,14 @@ class OpenAIProvider(BaseProvider):
         async def attempt() -> AsyncGenerator[StreamEvent, None]:
             try:
                 async for event in once(
-                    model_name, messages, tools, max_output_tokens, reasoning_effort
+                    model_name, messages, tools, max_output_tokens, reasoning_effort, settings
                 ):
                     yield event
             except Exception as exc:
                 if not is_auth_failure(exc) or not self._refresh_credentials():
                     raise
                 async for event in once(
-                    model_name, messages, tools, max_output_tokens, reasoning_effort
+                    model_name, messages, tools, max_output_tokens, reasoning_effort, settings
                 ):
                     yield event
 
@@ -157,6 +159,9 @@ class OpenAIProvider(BaseProvider):
             return False
         return apply_refreshed_credentials(self, refreshed)
 
+    def _reasoning_scope(self, model_name: str) -> Optional[str]:
+        return reasoning_replay_scope(self.base_url, model_name) if self.replays_reasoning else None
+
     def _chat_cache_options(self, model_name: str) -> Dict[str, Any]:
         return {}
 
@@ -167,6 +172,7 @@ class OpenAIProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> Dict[str, Any]:
         effort = (
             self._effort_value(model_name, reasoning_effort)
@@ -178,7 +184,7 @@ class OpenAIProvider(BaseProvider):
             if self.sends_prompt_cache_key
             else None
         )
-        return chat_payload(
+        payload = chat_payload(
             model_name,
             messages,
             tools=tools,
@@ -188,7 +194,9 @@ class OpenAIProvider(BaseProvider):
             reasoning_effort=effort,
             cache_key=cache_key,
             cache_options=self._chat_cache_options(model_name),
+            reasoning_scope=self._reasoning_scope(model_name),
         )
+        return apply_chat(payload, settings)
 
     async def _stream_chat(
         self,
@@ -197,11 +205,12 @@ class OpenAIProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         payload = self._chat_payload(
-            model_name, messages, tools, max_output_tokens, reasoning_effort
+            model_name, messages, tools, max_output_tokens, reasoning_effort, settings
         )
-        parser = _ChatStreamParser()
+        parser = _ChatStreamParser(self._reasoning_scope(model_name))
         async with self._client.stream(
             "POST",
             f"{self.base_url}/chat/completions",
@@ -223,6 +232,7 @@ class OpenAIProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         codex = self._uses_codex_responses()
         if codex:
@@ -254,7 +264,7 @@ class OpenAIProvider(BaseProvider):
         async with self._client.stream(
             "POST",
             f"{self.base_url}/responses",
-            json=payload,
+            json=apply_responses(payload, settings),
             headers=self._headers,
             timeout=60.0,
         ) as response:
@@ -273,7 +283,7 @@ class OpenAIProvider(BaseProvider):
             "Content-Type": "application/json",
         }
         headers.update(self.extra_headers)
-        headers.update(getattr(self, "_request_headers", {}))
+        headers.update(self._request_headers)
         return headers
 
     def _uses_codex_responses(self) -> bool:
@@ -344,6 +354,8 @@ async def _raise_if_http_error(response: httpx.Response) -> None:
     await response.aread()
     raise_if_request_too_large(response)
     detail = _http_error(response)
+    if response.status_code in {401, 403}:
+        raise ProviderAuthError(detail, status_code=response.status_code)
     if is_retryable_http_status(response.status_code):
         raise httpx.HTTPStatusError(
             detail,

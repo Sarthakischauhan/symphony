@@ -14,7 +14,6 @@ def pct(xs, p):
 CONN = {"n": 0}
 
 def install_connection_counters():
-    """Count new TCP connections opened by httpx (httpcore), openai-python (httpcore2) and aiohttp."""
     def wrap(cls, name):
         orig = cls.__dict__[name]
         async def counted(self, *args, **kwargs):

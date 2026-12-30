@@ -11,7 +11,6 @@ from core_ai import ModelRegistry, get_model
 from core_harness import CoreHarness, HarnessConfig
 
 MODEL = "claude-sonnet-5"
-# Anthropic splits a message's usage: the prompt in message_start, the output in message_delta.
 STREAM = "".join(
     f"data: {line}\n\n"
     for line in (

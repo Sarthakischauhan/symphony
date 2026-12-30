@@ -11,13 +11,13 @@ import asyncio
 from pathlib import Path
 from typing import Sequence
 
+from core_harness.mcp_client.manager import McpManager
 from pydantic import ValidationError
 
 from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
 from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import saved_config
 from coding_agent.config.config import McpConfig, McpServerConfig, ensure_spawn_settings
-from coding_agent.mcp_client.manager import McpManager
 from coding_agent.mcp_client.report import servers_report
 
 
@@ -36,8 +36,6 @@ def build_parser(prog: str = "symphony mcp") -> Parser:
     add.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="stdio environment variable")
     add.add_argument("--header", action="append", default=[], metavar="KEY: VALUE", help="HTTP header for a remote server")
     add.add_argument("--no-oauth", action="store_true", help="never start an OAuth sign-in for this server")
-    # ``-- COMMAND ARGS...`` is rewritten to these before parsing (see _split_command):
-    # argparse cannot take a remainder that starts with "-" after a subcommand.
     add.add_argument("--command", dest="stdio_command", help=argparse.SUPPRESS)
     add.add_argument("--arg", dest="stdio_args", action="append", default=[], help=argparse.SUPPRESS)
     commands.add_parser("remove", help="remove a server").add_argument("name")
@@ -105,7 +103,7 @@ async def _login(workspace: Path, mcp: McpConfig, name: str, timeout: float) -> 
 
     async def opener(url: str) -> None:
         await announce(url)
-        from coding_agent.mcp_client.auth import open_in_browser
+        from core_harness.mcp_client.auth import open_in_browser
 
         await (original or open_in_browser)(url)
 
@@ -178,7 +176,6 @@ def execute(arguments: argparse.Namespace, context: Context) -> Outcome:
 
 
 def _split_command(argv: Sequence[str]) -> list[str]:
-    """``add NAME ... -- npx -y pkg`` becomes ``add NAME ... --command npx --arg=-y --arg=pkg``."""
     argv = list(argv)
     if not argv or argv[0] != "add" or "--" not in argv:
         return argv

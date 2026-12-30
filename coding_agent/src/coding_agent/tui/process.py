@@ -296,12 +296,36 @@ class RunProcess(Container):
     def completed(self) -> bool:
         return self._completed
 
+    def _settle_live_items(self) -> None:
+        from coding_agent.tui.subagents import SubagentWidget
+        from coding_agent.tui.widgets.call import (
+            LIVE_STATUSES,
+            ToolCallSummary,
+            ToolCallWidget,
+        )
+
+        folds: list[RunFold] = []
+        for item in self._items:
+            if isinstance(item, ToolCallSummary):
+                item.settle_running()
+            elif isinstance(item, ToolCallWidget):
+                if isinstance(item, SubagentWidget) and item.record is not None:
+                    continue
+                if item.status in LIVE_STATUSES:
+                    item.cancel()
+            elif isinstance(item, RunFold):
+                folds.append(item)
+        for fold in folds:
+            if fold.is_mounted:
+                fold.refresh()
+
     def complete(
         self, title: str, *, collapse: bool = False, verb: str = "", duration: str = ""
     ) -> None:
         if self._completed:
             return
         self._completed = True
+        self._settle_live_items()
         self._thinking.set_visible(False)
         if collapse:
             self.fold_into_summary(verb=verb, duration=duration)
@@ -312,6 +336,7 @@ class RunProcess(Container):
         from coding_agent.tui.widgets.bash import BashToolWidget
         from coding_agent.tui.widgets.call import (
             CompletedRunSummary,
+            NoticeSnapshot,
             ThoughtSnapshot,
             ToolCallSummary,
             ToolCallWidget,
@@ -336,6 +361,8 @@ class RunProcess(Container):
                 or isinstance(item, BashToolWidget) and item.arguments.get("background")
             ):
                 snapshots.append(item.snapshot())
+            elif isinstance(item, Notice) and item.foldable:
+                snapshots.append(NoticeSnapshot(item.message_text, tone=item.tone))
             elif isinstance(item, RunFold):
                 pass
             elif not (isinstance(item, AssistantMessage) and item is not final_assistant):

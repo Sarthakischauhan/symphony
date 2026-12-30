@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
+import logging
 import os
 import re
 import tempfile
@@ -38,6 +39,7 @@ from coding_agent.addons.persistence.collection import (
     is_collected,
 )
 from coding_agent.addons.persistence.files import archive, fsync_dir, hydrate, publish, safe_path, snapshot
+from coding_agent.stats import record_usage
 from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
 if TYPE_CHECKING:
@@ -47,10 +49,10 @@ FORMAT_VERSION = 2
 SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})
 _MESSAGE_FIELDS = ("role", "content", "tool_calls", "tool_call_id", "tool_call_metadata")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+_LOGGER = logging.getLogger(__name__)
 
 
 def sessions_dir(*, client: str = "") -> Path:
-    """The v2 session root. The TUI keeps its own, so resume never lists other products' chats."""
     from coding_agent.config.paths import symphony_dir
 
     root = symphony_dir() / ("tui/sessions" if client == "tui" else "sessions") / f"v{FORMAT_VERSION}"
@@ -67,6 +69,8 @@ def _payload(message: Message | Mapping[str, Any]) -> Dict[str, Any]:
     payload = {name: data.get(name) for name in _MESSAGE_FIELDS}
     if data.get("provider_state") is not None:
         payload["provider_state"] = data["provider_state"]
+    if data.get("id") is not None:
+        payload["id"] = data["id"]
     return payload
 
 
@@ -76,7 +80,6 @@ def _is_compaction_summary(payload: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class SessionSummary:
-    """One row of the session picker."""
 
     session_id: str
     updated_at: str
@@ -87,11 +90,6 @@ class SessionSummary:
 
 @dataclass
 class _Log:
-    """An append-only JSONL file, parsed once and then read from where it left off.
-
-    Only complete lines are consumed. A torn last line from a crash is skipped,
-    and the next append starts on a fresh line so it cannot swallow the record.
-    """
 
     path: Path
     on_record: Callable[[Dict[str, Any]], None] = lambda record: None
@@ -133,9 +131,8 @@ class _Log:
 
 
 def _append(path: Path, payload: bytes) -> None:
-    """Append and fsync; the directory is fsynced only when this created the file."""
     created = not path.exists()
-    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.__dict__.get("O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o644)
     try:
         view = memoryview(payload)
@@ -149,7 +146,6 @@ def _append(path: Path, payload: bytes) -> None:
 
 
 class _Session:
-    """One session folder and the views derived from its two logs."""
 
     def __init__(self, directory: Path) -> None:
         self.dir = directory
@@ -177,11 +173,9 @@ class _Session:
             self.collectable[run_id].append(key)
 
     def transcript(self) -> List[Dict[str, Any]]:
-        """Every message ever saved, including those before a compaction."""
         return [record["message"] for record in self.messages.read() if "message" in record]
 
     def context(self) -> List[Dict[str, Any]]:
-        """The model context: after the latest compaction, its system prompt, summary and later messages."""
         records = self.messages.read()
         boundary = next((index for index in range(len(records) - 1, -1, -1) if "compaction" in records[index]), None)
         if boundary is None:
@@ -195,7 +189,6 @@ class _Session:
                 if "compaction" in record]
 
     def fork_points(self) -> List[tuple[int, int]]:
-        """``(record index, messages before it)`` for each completed turn."""
         points, count = [], 0
         for index, record in enumerate(self.messages.read()):
             count += "message" in record
@@ -205,21 +198,26 @@ class _Session:
 
 
 class JsonlPersistence:
-    """The coding agent's ``Persistence``: conversations, checkpoints and the event journal."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        stats_file: Path | None = None,
+        stats_roots: tuple[Path, ...] | None = None,
+    ) -> None:
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.stats_file = Path(stats_file).expanduser().resolve() if stats_file is not None else None
+        self.stats_roots = tuple(stats_roots) if stats_roots is not None else (self.root,)
         self._lock = threading.RLock()
         self._sessions: Dict[str, _Session] = {}
+        self._active: set[str] = set()
         self._held: Dict[str, list[int]] = {}
-        self.client = ""  # Product that owns new sessions ("tui", "zeron", ...).
-        # Product fields (goal, background jobs) merged into every checkpoint.
+        self.client = ""
         self.checkpoint_metadata: Callable[[], Dict[str, Any]] = dict
-        # Widget fields journaled with each event; ``build_agent`` sets it.
         self.fields: EventFields | None = None
 
-    # --- folders, locks, manifest --------------------------------------------------
 
     def session_dir(self, session_id: str) -> Path:
         if session_id in {".", ".."} or not _SESSION_ID.fullmatch(session_id):
@@ -227,13 +225,16 @@ class JsonlPersistence:
         return safe_path(self.root, session_id)
 
     def _session(self, session_id: str) -> _Session:
+        self._active = {session_id, *self._held}
+        if len(self._sessions) > len(self._active):
+            for idle in [key for key in self._sessions if key not in self._active]:
+                del self._sessions[idle]
         if session_id not in self._sessions:
             self._sessions[session_id] = _Session(self.session_dir(session_id))
         return self._sessions[session_id]
 
     @contextmanager
     def _writing(self, session_id: str) -> Iterator[_Session]:
-        """This thread and process own the session's files until the block ends (reentrant)."""
         with self._lock:
             held = self._held.get(session_id)
             if held is None:
@@ -259,7 +260,6 @@ class JsonlPersistence:
                         os.close(held[0])
 
     def _manifest(self, session_id: str, *, strict: bool = False) -> Dict[str, Any]:
-        """``session.json``, or ``{}`` when missing. ``strict`` refuses another format version."""
         try:
             data = json.loads(safe_path(self.session_dir(session_id), "session.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -271,19 +271,17 @@ class JsonlPersistence:
         return {}
 
     def _update_manifest(self, session_id: str, **changes: Any) -> Dict[str, Any]:
-        """Merge ``changes`` into ``session.json``, creating it on first write. Call while writing."""
         now = _now()
         manifest = self._manifest(session_id, strict=True) or {"version": FORMAT_VERSION, "session_id": session_id,
                                                  "client": self.client, "created_at": now}
         if not manifest.get("client") and self.client:
-            manifest["client"] = self.client  # Recorded once; a later client never overwrites it.
+            manifest["client"] = self.client
         manifest.update(changes, updated_at=now)
         snapshot(safe_path(self.session_dir(session_id), "session.json"), manifest)
         return manifest
 
     @staticmethod
     async def _durable(function: Callable[..., Any], *args: Any) -> Any:
-        """Run disk work in a thread; a cancelled caller still waits for the write to finish."""
         write = asyncio.create_task(asyncio.to_thread(function, *args))
         try:
             return await asyncio.shield(write)
@@ -292,34 +290,28 @@ class JsonlPersistence:
             raise
 
     def transcript_message_count(self, session_id: str) -> int:
-        """Count saved transcript messages without reading or hydrating the message log."""
         return int(self._manifest(session_id).get("message_count") or 0)
 
     def session_workspace(self, session_id: str) -> str:
-        """Return the recorded workspace, or an empty string for older sessions."""
         value = self._manifest(session_id).get("workspace")
         return value if isinstance(value, str) else ""
 
     def remember_workspace(self, session_id: str, workspace: Path) -> None:
-        """Record a workspace once without replacing an existing session's origin."""
         with self._writing(session_id):
             if not self.session_workspace(session_id):
                 self._update_manifest(session_id, workspace=str(workspace.resolve()))
 
-    # --- conversation -------------------------------------------------------------
 
     async def save_conversation(self, *, session_id: str, messages: List[Message]) -> None:
         await self._durable(self._save_conversation, session_id, list(messages))
 
     def _save_conversation(self, session_id: str, messages: List[Message]) -> None:
-        """Append what is new. A shorter or re-summarized context is a compaction boundary."""
         with self._writing(session_id) as session:
             self._manifest(session_id, strict=True)
             incoming = archive([_payload(message) for message in messages], session.dir)
             stored = session.context()
             seq = session.messages.next_seq
             if incoming[: len(stored)] == stored or not self._is_compaction(stored, incoming):
-                # In-place edits (tool stubs, injected memory) never mint a boundary.
                 records = [{"seq": seq + i, "message": item} for i, item in enumerate(incoming[len(stored):])]
             else:
                 rest = list(incoming)
@@ -353,11 +345,9 @@ class JsonlPersistence:
             return [Message.model_validate(hydrate(item, session.dir)) for item in payloads(session)]
 
     async def load_conversation(self, *, session_id: str) -> List[Message]:
-        """The model context to resume with."""
         return await asyncio.to_thread(self._messages, session_id, _Session.context)
 
     async def load_transcript(self, *, session_id: str) -> List[Message]:
-        """Every message, for history views; compaction never hides any."""
         return await asyncio.to_thread(self._messages, session_id, _Session.transcript)
 
     async def load_resume(self, *, session_id: str) -> tuple[List[Message], List[Message]]:
@@ -369,16 +359,15 @@ class JsonlPersistence:
             session = self._session(session_id)
             return [hydrate(item, session.dir) for item in session.compactions()]
 
-    # --- checkpoints ---------------------------------------------------------------
 
     async def save_checkpoint(self, *, checkpoint: Checkpoint) -> None:
         payload = checkpoint.model_dump(exclude={"messages"})
-        payload["metadata"] = {**self.checkpoint_metadata(), **payload["metadata"]}  # read on the event loop
+        payload["metadata"] = {**self.checkpoint_metadata(), **payload["metadata"]}
         await self._durable(self._save_checkpoint, checkpoint.session_id, payload)
 
     def _save_checkpoint(self, session_id: str, payload: Dict[str, Any]) -> None:
         with self._writing(session_id) as session:
-            if payload["status"] == "completed":  # A completed turn is a fork point.
+            if payload["status"] == "completed":
                 goal = payload["metadata"].get("goal") or ""
                 session.messages.append([{"seq": session.messages.next_seq,
                                           "turn": {"turn": payload["turn"], "goal": goal}}])
@@ -395,7 +384,6 @@ class JsonlPersistence:
         metadata = (self._manifest(session_id).get("checkpoint") or {}).get("metadata") or {}
         return str(metadata.get("goal") or "")
 
-    # --- costs -------------------------------------------------------------------------
 
     def session_costs(self, session_id: str) -> dict[str, float]:
         try:
@@ -406,7 +394,6 @@ class JsonlPersistence:
                 if isinstance(amount, (int, float)) and amount >= 0}
 
     def record_message_cost(self, session_id: str, model_id: str, amount: float) -> dict[str, float]:
-        """Add one response's USD cost; returns the per-model totals."""
         if not model_id or not isinstance(amount, (int, float)) or amount < 0:
             return self.session_costs(session_id)
         with self._writing(session_id):
@@ -415,7 +402,6 @@ class JsonlPersistence:
             self._update_manifest(session_id, costs=costs)
             return costs
 
-    # --- event journal -------------------------------------------------------------------
 
     async def append_event(self, *, event_type: str, payload: dict[str, Any]) -> None:
         if event_type in SKIP_EVENTS:
@@ -435,9 +421,27 @@ class JsonlPersistence:
             session.events.append([{"type": event_type, "payload": archive(dict(payload), session.dir)}])
             if not session.dir.joinpath("session.json").exists():
                 self._update_manifest(session_id)
-            if event_type == "usage" and not payload.get("parent_id"):
-                self.record_message_cost(session_id, str(payload.get("model_id") or ""),
-                                         payload.get("session_cost"))  # type: ignore[arg-type]
+            if event_type == "usage":
+                if not payload.get("parent_id"):
+                    self.record_message_cost(session_id, str(payload.get("model_id") or ""),
+                                             payload.get("session_cost"))  # type: ignore[arg-type]
+                if self.stats_file is not None:
+                    raw_tokens = payload.get("total_tokens")
+                    raw_ts = payload.get("ts")
+                    try:
+                        record_usage(
+                            self.stats_file,
+                            tokens=int(raw_tokens) if isinstance(raw_tokens, (int, float)) else 0,
+                            session_id="" if payload.get("parent_id") else session_id,
+                            model_id=str(payload.get("model_id") or ""),
+                            ts=raw_ts if isinstance(raw_ts, (int, float)) else None,
+                            event_session_id=session_id,
+                            event_key=key,
+                            journal_path=session.events.path,
+                            session_roots=self.stats_roots,
+                        )
+                    except (OSError, ValueError) as exc:
+                        _LOGGER.warning("Failed to update stats file %s: %s", self.stats_file, exc)
             child = str(payload.get("child_session_id") or "")
             if event_type == "agent_spawned" and child:
                 with self._writing(child):
@@ -447,7 +451,6 @@ class JsonlPersistence:
 
     async def annotate_run_completed(self, *, session_id: str, run_id: str, completion_verb: str,
                                      duration: str = "", elapsed_seconds: float | None = None) -> None:
-        """Journal the completed run's display fields (``run_completed_meta``)."""
         if not session_id or not run_id or not completion_verb:
             return
         payload: dict[str, Any] = {"session_id": session_id, "run_id": run_id, "completion_verb": completion_verb}
@@ -459,7 +462,6 @@ class JsonlPersistence:
 
     async def collect_run_events(self, *, session_id: str, run_id: str | None = None,
                                  keys: List[EventKey] | None = None) -> list[EventKey]:
-        """Mark a finished run's mid-run events collected (append-only overlays). Returns the new keys."""
         if not session_id:
             return []
         with self._writing(session_id) as session:
@@ -475,17 +477,17 @@ class JsonlPersistence:
             for run_id_, seq in pending])
         return pending
 
-    async def load_events(self, *, session_id: str) -> list[tuple[str, dict[str, Any]]]:
-        return await asyncio.to_thread(self._load_events, session_id)
+    async def load_events(self, *, session_id: str, kinds: frozenset[str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+        return await asyncio.to_thread(self._load_events, session_id, kinds)
 
-    def _load_events(self, session_id: str) -> list[tuple[str, dict[str, Any]]]:
+    def _load_events(self, session_id: str, kinds: frozenset[str] | None = None) -> list[tuple[str, dict[str, Any]]]:
         with self._lock:
             session = self._session(session_id)
             records, collected = list(session.events.read()), set(session.collected)
         events = []
         for record in records:
             kind, payload = str(record.get("type") or ""), record.get("payload")
-            if kind == "collected" or not isinstance(payload, dict):
+            if kind == "collected" or not isinstance(payload, dict) or (kinds is not None and kind not in kinds):
                 continue
             payload = hydrate(payload, session.dir)
             if event_key(payload) in collected:
@@ -494,9 +496,10 @@ class JsonlPersistence:
         return events
 
     async def load_children(self, *, parent_session_id: str) -> list[dict[str, Any]]:
-        """Subagents spawned in this session, in spawn order, with their final status."""
         children: Dict[str, dict[str, Any]] = {}
-        for kind, payload in await self.load_events(session_id=parent_session_id):
+        for kind, payload in await self.load_events(
+            session_id=parent_session_id, kinds=frozenset({"agent_spawned", "agent_completed", "agent_failed"})
+        ):
             child_id = str(payload.get("child_id") or "")
             if kind == "agent_spawned" and child_id:
                 children[child_id] = {**payload, "status": "running", "output_text": ""}
@@ -507,13 +510,11 @@ class JsonlPersistence:
                                           output_text=str(payload.get("output_text") or payload.get("message") or ""))
         return list(children.values())
 
-    # --- listing and forks ----------------------------------------------------------------
 
     async def list_sessions(self) -> List[SessionSummary]:
         return await asyncio.to_thread(self._list_sessions)
 
     def _list_sessions(self) -> List[SessionSummary]:
-        """Top-level sessions, newest first. Reads only each ``session.json``."""
         rows = []
         for folder in self.root.iterdir():
             if folder.is_symlink() or not folder.is_dir() or not _SESSION_ID.fullmatch(folder.name):
@@ -540,7 +541,6 @@ class JsonlPersistence:
         return [{"checkpoint_id": number, "message_count": count} for number, (_, count) in enumerate(points, 1)]
 
     async def fork_session(self, session_id: str, checkpoint_id: int | None = None) -> tuple[str, int]:
-        """A new session holding this one's conversation through a completed turn."""
         if checkpoint_id is not None and (type(checkpoint_id) is not int or checkpoint_id < 1):
             raise ValueError("checkpoint_id must be a positive integer")
         return await self._durable(self._fork_session, session_id, checkpoint_id)
@@ -572,6 +572,6 @@ class JsonlPersistence:
                 "updated_at": now, "forked_from": lineage, "checkpoint": checkpoint,
                 "message_count": len(transcript), "title": source_manifest.get("title", ""),
                 "workspace": workspace})
-            os.rename(staged, self.session_dir(new_id))  # Readers never see a partial fork.
+            os.rename(staged, self.session_dir(new_id))
             fsync_dir(self.root)
         return new_id, selected

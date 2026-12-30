@@ -1,7 +1,7 @@
-"""The text report of what is installed: skills with their catalog cost, plugins, skipped parts, notices.
+"""Text reports of what is installed: skills with their catalog cost, plugins, skipped parts, notices.
 
-``/installed`` in stdio and ``symphony skills|plugins list`` use it; the TUI shows the
-same data in ``ExtensionsModal``.
+``symphony skills|plugins list`` and the same slash commands in stdio use them; the TUI
+shows the same data in ``ExtensionsModal``.
 """
 
 from __future__ import annotations
@@ -20,14 +20,12 @@ STATE_LABEL = {"full": "on", "name-only": "name only", "manual": "manual", "off"
 
 
 def saved_config(workspace: Path) -> CodingAgentConfig:
-    """The user's saved config, or the defaults when none is saved yet."""
     if spawn_settings_path(workspace).exists():
         return load_coding_agent_config(workspace)
     return CodingAgentConfig()
 
 
 def discover(workspace: Path, config: CodingAgentConfig | None = None) -> tuple[SkillSet, PluginSet]:
-    """What an agent started in ``workspace`` would load, without starting one."""
     config = config or saved_config(workspace)
     plugins = resolve_plugins(workspace) if config.plugins.enabled else PluginSet()
     return discover_skills(workspace, config.skills, plugins.skill_sources), plugins
@@ -54,7 +52,6 @@ def plugin_state(plugin: ResolvedPlugin) -> str:
 
 
 def plugin_details(plugin: ResolvedPlugin) -> list[str]:
-    """Indented lines under a plugin row: its themes, whether its addon loads, and each skipped contribution."""
     lines = [f"    {plugin.addon_note}"] if plugin.addon_note else []
     if plugin.themes:
         lines.append("    themes: " + ", ".join(theme.qualified_name for theme in plugin.themes))
@@ -83,12 +80,7 @@ def diagnostics_report(diagnostics: tuple[Diagnostic, ...]) -> str:
     return "Notices (%d)\n" % len(diagnostics) + "\n".join(f"  {item.level}: {item.render()}" for item in diagnostics)
 
 
-def installed_report(skills: SkillSet, plugins: PluginSet, budget: int) -> str:
-    parts = [skills_report(skills, budget), plugins_report(plugins), diagnostics_report(plugins.diagnostics + skills.diagnostics)]
-    return "\n\n".join(part for part in parts if part)
-
-
 __all__ = [
-    "STATE_LABEL", "diagnostics_report", "discover", "installed_report", "plugin_details", "plugin_state",
+    "STATE_LABEL", "diagnostics_report", "discover", "plugin_details", "plugin_state",
     "plugins_report", "saved_config", "skills_report",
 ]

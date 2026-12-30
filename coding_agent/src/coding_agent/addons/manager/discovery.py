@@ -28,10 +28,6 @@ def user_addons_root() -> Path:
 
 def load_user_addons(reserved_names: Collection[str] = (), plugin_roots: Iterable[Path] = (),
                      publishers: Mapping[Path, tuple[str, Emit]] | None = None) -> ExtensionSnapshot:
-    """Load ``~/.symphony/addons`` and ``plugin_roots``, the addon directories of enabled plugins.
-
-    The plugins package decides which roots are enabled; this loader runs whatever it is given.
-    """
     return load_addons(
         (user_addons_root(), *plugin_roots),
         publishers=publishers,

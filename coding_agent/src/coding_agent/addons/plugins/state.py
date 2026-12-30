@@ -27,12 +27,6 @@ def plugins_dir() -> Path:
 
 
 class PluginRecord(BaseModel):
-    """One plugin the user acted on.
-
-    ``installed`` plugins live in the cache and carry the ``source`` they came from.
-    Others are plugin directories found in place (a project's ``.symphony/plugins/x``)
-    that were enabled or disabled by hand.
-    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -78,7 +72,6 @@ def load_state() -> PluginState:
 
 
 def save_state(state: PluginState) -> None:
-    """Write atomically so a crash never leaves half a file."""
     directory = plugins_dir()
     directory.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = state.model_dump(mode="json")

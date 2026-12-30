@@ -24,11 +24,9 @@ def test_the_session_stream_carries_every_run_and_each_end(web):
     assert kinds[0] == "run_started" and "text_delta" in kinds and kinds[-1] == "done"
     assert seen[-1][2] == {"run_id": first, "status": "completed", "error": None}
     assert [number for number, _, _ in seen] == list(range(1, len(seen) + 1))
-    # Last-Event-ID resumes after the given event.
     hold = web.backend.sessions[sid].sink.stream.hold
     resumed = session_events(web, sid, ended(first), headers={"Last-Event-ID": f"{sid}:{hold}:2"})
     assert resumed[0][0] == 3
-    # A failed run's end names it as the stdio error frame did: "Type: message".
     failed = start(web, sid, "hi", model_id="local:missing")
     end = session_events(web, sid, ended(failed), after=seen[-1][0])[-1][2]
     assert end["status"] == "failed" and end["error"].startswith("ValueError: ")
@@ -71,7 +69,6 @@ def test_a_background_subagent_reaches_the_page_after_its_parent_run_ends(web):
         web, sid, lambda seen: any(kind == "agent_completed" for _, kind, _ in seen), timeout=30
     )
     kinds = [kind for _, kind, _ in seen]
-    # The parent's run ended first; the child's later output still arrives on the session stream.
     assert kinds.index("done") < kinds.index("agent_completed")
     assert status_of(web, run)["status"] == "completed"
     child = next(body for _, kind, body in seen if kind == "agent_completed")
@@ -80,7 +77,6 @@ def test_a_background_subagent_reaches_the_page_after_its_parent_run_ends(web):
 
 @pytest.mark.slow
 def test_a_held_session_reads_its_saved_history_however_many_runs_were_forgotten(web):
-    # As if a thousand runs had finished since: the manager keeps one.
     web.backend.manager = RunManager(max_finished_runs=1)
     sid = open_session(web)
     runs = [start(web, sid, text) for text in ("one", "two", "three")]
@@ -102,7 +98,6 @@ def test_during_a_run_the_page_gets_the_history_before_it_and_the_stream_since(w
     assert [m["content"] for m in view["messages"] if m["role"] == "user"] == ["Say hello"]
     rest = session_events(web, sid, ended(slow), after=view["cursor"])
     assert rest[0][1] == "run_started" and rest[0][2]["prompt"] == "slow task"
-    # Events from before the run started are dropped: the saved history has them.
     assert request(web, f"/api/sessions/{sid}/events?after={session_cursor(web, sid, 0)}")[0] == 410
     assert request(web, f"/api/sessions/{uuid.uuid4()}/events")[0] == 409
 
@@ -215,7 +210,6 @@ def test_a_fork_needs_a_known_session_and_a_completed_checkpoint(web):
     path = f"/api/sessions/{sid}"
     for bad in (0, -1, True, "1"):
         assert request(web, f"{path}/fork", {"checkpoint_id": bad})[0] == 422
-    # Nothing is saved before the first turn, so there is nothing to fork yet.
     assert request(web, f"{path}/fork", {})[0] == 404
     assert status_of(web, start(web, sid, "Say hello"))["status"] == "completed"
     assert request(web, f"{path}/fork", {"checkpoint_id": 5})[0] == 400

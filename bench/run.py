@@ -43,7 +43,7 @@ def _make_tls(tmp):
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
                    check=True, capture_output=True)
     import certifi
-    bundle = os.path.join(tmp, "bundle.pem")  # certifi + test cert, so per-client SSLContext cost stays realistic
+    bundle = os.path.join(tmp, "bundle.pem")
     with open(bundle, "w") as out:
         out.write(open(certifi.where()).read() + open(cert).read())
     return cert, key, bundle
@@ -59,7 +59,7 @@ def run_mock(a):
         cert, key, bundle = _make_tls(tmp)
         env = dict(os.environ, SSL_CERT_FILE=bundle, NODE_EXTRA_CA_CERTS=cert, BENCH_HTTP_PORT=str(a.http_port),
                    BENCH_HTTPS_PORT=str(a.https_port), BENCH_RTT_PORT=str(a.rtt_port))
-        env.pop("OPENAI_API_KEY", None)  # mock workers never need a real key
+        env.pop("OPENAI_API_KEY", None)
         procs.append(subprocess.Popen([sys.executable, os.path.join(HERE, "mock_server.py"), str(a.http_port), str(a.https_port), cert, key, "4"],
                                       cwd=HERE, stdout=subprocess.DEVNULL))
         _wait_http(f"http://127.0.0.1:{a.http_port}/stats")
@@ -138,7 +138,7 @@ def main():
         ap.error("--live needs --model and --budget-usd")
     out = a.out or os.path.join(HERE, "results", datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     os.makedirs(out, exist_ok=True)
-    import core_ai  # fail early if Symphony's provider layer is not importable
+    import core_ai
     results = {"started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "core_ai_file": core_ai.__file__,
                "python": sys.version.split()[0]}
     try:

@@ -16,7 +16,8 @@ from core_ai.providers.http import (
     raise_if_request_too_large,
     stream_with_retries,
 )
-from core_ai.types import Message, StreamEvent
+from core_ai.providers.settings import apply_gemini
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 
 class GeminiProvider(BaseProvider):
@@ -41,6 +42,7 @@ class GeminiProvider(BaseProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         del extra_headers
         async for event in stream_with_retries(
@@ -50,6 +52,7 @@ class GeminiProvider(BaseProvider):
                 tools,
                 max_output_tokens=max_output_tokens,
                 reasoning_effort=reasoning_effort,
+                settings=settings,
             )
         ):
             yield event
@@ -88,6 +91,7 @@ class GeminiProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> Dict[str, Any]:
         system, contents = self._contents_payload(messages)
         payload: Dict[str, Any] = {"contents": contents}
@@ -105,7 +109,7 @@ class GeminiProvider(BaseProvider):
             generation["thinkingConfig"] = thinking
         if generation:
             payload["generationConfig"] = generation
-        return payload
+        return apply_gemini(payload, settings)
 
     async def _stream_once(
         self,
@@ -114,6 +118,7 @@ class GeminiProvider(BaseProvider):
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         payload = self._build_stream_payload(
             model_name,
@@ -121,6 +126,7 @@ class GeminiProvider(BaseProvider):
             tools,
             max_output_tokens=max_output_tokens,
             reasoning_effort=reasoning_effort,
+            settings=settings,
         )
         model_id = model_name.removeprefix("models/")
         parser = _GeminiStreamParser()
@@ -188,6 +194,12 @@ class GeminiProvider(BaseProvider):
         return "\n\n".join(system_chunks), contents
 
 
+_INCOMPLETE_REASONS = {
+    "MAX_TOKENS": "max_output_tokens",
+    **dict.fromkeys(("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"), "content_filter"),
+}
+
+
 class _GeminiStreamParser:
     def __init__(self) -> None:
         self._tool_index = 0
@@ -205,6 +217,9 @@ class _GeminiStreamParser:
             content = candidate.get("content") or {}
             for part in content.get("parts") or []:
                 events.extend(self._part_events(part))
+            incomplete = _INCOMPLETE_REASONS.get(str(candidate.get("finishReason")))
+            if incomplete:
+                events.append(StreamEvent(type="incomplete", incomplete_reason=incomplete))
         usage = data.get("usageMetadata") or {}
         if usage:
             self._latest_usage = self._usage_event(usage)
@@ -272,12 +287,13 @@ class _GeminiStreamParser:
 
     @staticmethod
     def _usage_event(usage: Dict[str, Any]) -> StreamEvent:
+        answer, thoughts = usage.get("candidatesTokenCount"), usage.get("thoughtsTokenCount")
         return StreamEvent(
             type="usage",
             prompt_tokens=usage.get("promptTokenCount"),
             cache_read_tokens=usage.get("cachedContentTokenCount"),
-            completion_tokens=usage.get("candidatesTokenCount"),
-            reasoning_tokens=usage.get("thoughtsTokenCount"),
+            completion_tokens=None if answer is None and thoughts is None else (answer or 0) + (thoughts or 0),
+            reasoning_tokens=thoughts,
             total_tokens=usage.get("totalTokenCount"),
         )
 

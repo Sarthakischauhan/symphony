@@ -10,12 +10,10 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 ArgType = Literal["string", "number", "boolean", "enum"]
-# Exact Python types YAML may produce for each default; bool is not a number.
 _DEFAULT_TYPES = {"string": (str,), "number": (int, float), "boolean": (bool,), "enum": (str,)}
 
 
 def fold_whitespace(text: str) -> str:
-    """Collapse folded or wrapped YAML text into one prompt line."""
     return " ".join(text.split())
 
 
@@ -23,7 +21,6 @@ Description = Annotated[str, AfterValidator(fold_whitespace), Field(min_length=1
 
 
 class ExtensionArg(BaseModel):
-    """One declared argument; strict so a typo in a key fails loudly instead of vanishing."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -61,7 +58,6 @@ ExtensionArgs = Annotated[tuple[ExtensionArg, ...], AfterValidator(_unique_names
 
 
 def render_args(args: tuple[ExtensionArg, ...]) -> str:
-    """Render args as ``name: type[a|b]=default required``, comma separated."""
     return ", ".join(
         f"{arg.name}: {arg.type}"
         + (f"[{'|'.join(arg.options)}]" if arg.options else "")

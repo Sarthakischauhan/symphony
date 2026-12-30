@@ -28,7 +28,7 @@ def test_running_child_takes_replies_and_refuses_a_fork(tmp_path: Path) -> None:
         assert await agent.child_threads() == [thread]
         await agent.message_child(child_id, "Focus on tests")
         child = agent.harness.child_tasks[child_id].child
-        assert (await child.inbox.stats()).waking == 1
+        assert (await child.inbox.stats()).pending == 1
         with pytest.raises(ChildRunning):
             await agent.fork_child(child_id)
         with pytest.raises(ValueError):
@@ -124,7 +124,6 @@ def test_running_bash_job_is_not_a_child_thread(tmp_path: Path) -> None:
 
 
 def test_finished_live_child_without_a_saved_turn_cannot_fork(tmp_path: Path) -> None:
-    """can_fork has one source for live and stored children: the store's fork checkpoints."""
     from coding_agent.config.config import CodingAgentConfig, LearningConfig
 
     from coding_agent import CodingAgent

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Mapping, Optiona
 from textual.message import Message
 
 from coding_agent.addons.persistence.collection import is_collected
-from coding_agent.commands.performance import RunPerformance
+from coding_agent.mcp_client.report import EVENT_ITEM
 from coding_agent.tui.tools import choose_completion_verb, string_field
 from coding_agent.tui.transcript import decision_text, preview_text
 from coding_agent.tui.widgets.call import ToolOutcome
@@ -36,16 +36,15 @@ class RunMetrics:
     context_left: Optional[int] = None
     tokens_used: int = 0
     utilization: Optional[float] = None
-    # Running USD total for this session, summed the way OpenCode sums message cost.
     session_cost: float = 0.0
     priced_model: str = ""
-    # Per-model spend, so a click on the total can show where it went.
     model_costs: dict[str, float] = field(default_factory=dict)
+    cache_read_tokens: int = 0
+    cacheable_tokens: int = 0
 
 
 @dataclass
 class UiRunState:
-    """Tracks live streaming + metrics for the status/live panes."""
 
     phase: Phase = "idle"
     model_id: str = ""
@@ -56,13 +55,16 @@ class UiRunState:
     metrics: RunMetrics = field(default_factory=RunMetrics)
     detail: str = ""
 
+    def set_model(self, model_id: str) -> None:
+        if model_id != self.model_id:
+            self.metrics.cache_read_tokens = 0
+            self.metrics.cacheable_tokens = 0
+            self.model_id = model_id
+
     def reset_for_run(self, *, model_id: str = "") -> None:
-        # Context usage describes the active session, not just the next turn.
-        # Preserve it while clearing per-run token accounting so the footer
-        # does not briefly fall back to an empty/unknown state.
+        self.set_model(model_id or self.model_id)
         context = self.metrics
         self.phase = "thinking"
-        self.model_id = model_id or self.model_id
         self.turn = None
         self.stream_text = ""
         self.reasoning_text = ""
@@ -75,15 +77,12 @@ class UiRunState:
             session_cost=context.session_cost,
             priced_model=context.priced_model,
             model_costs=dict(context.model_costs),
+            cache_read_tokens=context.cache_read_tokens,
+            cacheable_tokens=context.cacheable_tokens,
         )
         self.detail = "starting"
 
     def restore_session(self, *, tokens_used: int, context_limit: Optional[int], costs: Mapping[str, float]) -> None:
-        """Replace every session-scoped figure with the one session's.
-
-        ``reset_for_run`` keeps context usage and spend across turns on purpose.
-        A different session (``/new``, resume) must not inherit them.
-        """
         self.phase = "idle"
         self.detail = "ready"
         self.turn = None
@@ -133,8 +132,21 @@ class UiRunState:
                 m.model_costs = costs
                 m.session_cost = sum(costs.values())
 
+    def record_cache(self, payload: Mapping[str, object]) -> None:
+        model = payload.get("model_id")
+        if isinstance(model, str) and model:
+            if self.model_id and model != self.model_id:
+                return
+            if not self.model_id:
+                self.set_model(model)
+        read = payload.get("cache_read_tokens")
+        if not isinstance(read, int):
+            return
+        m = self.metrics
+        m.cache_read_tokens += read
+        m.cacheable_tokens += int(payload.get("prompt_tokens") or 0) - int(payload.get("cache_write_tokens") or 0)
+
     def set_context_limit(self, limit: Optional[int]) -> None:
-        """Apply a model context limit and recalculate all derived metrics."""
         m = self.metrics
         m.context_limit = limit
         if limit is None or limit <= 0:
@@ -156,12 +168,6 @@ class UiRunState:
         m.utilization = float(util) if util is not None else None
 
     def update_after_compaction(self, payload: Mapping[str, object]) -> bool:
-        """Re-derive context metrics from a ``compaction_completed`` payload.
-
-        The harness reports the post-compact prompt size as an estimate; the
-        footer should reflect it immediately instead of waiting for the next
-        ``context`` event. Returns False when the payload carries no estimate.
-        """
         after = payload.get("estimated_tokens_after")
         if after is None:
             return False
@@ -203,7 +209,6 @@ class UiRunState:
 
 
 class HarnessEvent(Message):
-    """Posted onto the Textual app when the harness emits an event."""
 
     def __init__(self, event_type: Any, payload: Dict[str, Any]) -> None:
         super().__init__()
@@ -212,10 +217,6 @@ class HarnessEvent(Message):
 
 
 ControlPlaneEvent = HarnessEvent
-
-
-
-
 
 
 StatusFn = Callable[[str], None]
@@ -228,7 +229,6 @@ SavedCosts = Callable[[str], dict[str, float]]
 
 
 class CompactionUpdate(Protocol):
-    """Banner callback. ``sticky`` keeps the starting banner up until it is replaced."""
 
     def __call__(self, text: str, hint: str = "", *, sticky: bool = False) -> None: ...
 
@@ -242,7 +242,6 @@ _BUFFERED_PAINT_EVENT_TYPES = frozenset(
 
 
 def _clean_reasoning(text: str) -> str:
-    """Remove provider labels that duplicate the UI's Thought disclosure."""
     return re.sub(
         r"^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*"
         r"reasoning summary\s*(?:\*{1,2}|_{1,2})?\s*\n+",
@@ -261,7 +260,6 @@ def _compact_tokens(value: int) -> str:
 
 
 def _tool_arguments_from_protocol(raw: str) -> Optional[dict[str, Any]]:
-    """Read plain tool values from streamed protocol JSON, including partial blobs."""
     if not raw:
         return None
     try:
@@ -289,7 +287,6 @@ def _duration(seconds: float) -> str:
 
 
 def _compaction_notice(payload: Mapping[str, Any]) -> str:
-    """Finished-compaction banner: message counts and, when known, token estimates."""
     before = payload.get("message_count_before", "?")
     after = payload.get("message_count_after", "?")
     text = f"Compacted · {before} → {after} messages"
@@ -305,7 +302,6 @@ def _no_saved_costs(session_id: str) -> dict[str, float]:
 
 
 class TranscriptView(Protocol):
-    """Small rendering boundary, deliberately free of Textual types."""
 
     def set_assistant(self, text: str, *, new: bool = False) -> None: ...
 
@@ -360,7 +356,6 @@ class TranscriptView(Protocol):
 
 
 class EventPresenter:
-    """Stateful event reducer that updates a transcript view."""
 
     def __init__(
         self,
@@ -376,13 +371,13 @@ class EventPresenter:
         self.state = state
         self.view = view
         self._saved_costs = saved_costs
-        # Where compaction progress shows. The app uses its composer banner; a
-        # composer-less view passes a transcript notice instead.
         self._compaction_update = compaction_update or view.add_update
         self._set_status = set_status
         self.workspace = workspace
         self._schedule_flush = schedule_flush
         self._assistant_open = False
+        self._waking_kinds: dict[str, str] = {}
+        self._wakes_paused = False
         self._tool_names: dict[str, str] = {}
         self._tool_argument_chunks: dict[str, list[str]] = {}
         self._tool_argument_tails: dict[str, str] = {}
@@ -398,14 +393,13 @@ class EventPresenter:
         self._stream_generation = 0
         self._last_chrome: Optional[ChromeSnapshot] = None
         self._started_at: Optional[float] = None
-        self._completed_run_id = ""
+        self._completed_run_ids: set[str] = set()
         self._recapped_run_id = ""
         self._started_ts: Optional[float] = None
         self._elapsed_seconds: Optional[float] = None
         self._model_turns: set[int] = set()
         self._tool_executions: set[str] = set()
         self._usage_estimated = False
-        self.performance = RunPerformance()
         self._handlers: dict[str, Callable[[Mapping[str, Any]], None]] = {
             "artifact_created": self._on_artifact_created,
             "artifact_updated": self._on_artifact_updated,
@@ -450,6 +444,7 @@ class EventPresenter:
             "config_changed": self._on_config_changed,
             "plugin_event": self._on_plugin_event,
             "mcp_status": self._on_mcp_status,
+            "mcp_subscription": self._on_mcp_subscription,
         }
 
     def _chrome_snapshot(self) -> ChromeSnapshot:
@@ -469,10 +464,11 @@ class EventPresenter:
             m.utilization,
             m.estimated,
             m.session_cost,
+            m.cache_read_tokens,
+            m.cacheable_tokens,
         )
 
     def _show_banner(self, event_type: str, payload: Optional[Mapping[str, Any]] = None) -> None:
-        """Show a composer banner when this event has one. Otherwise stay quiet."""
         from coding_agent.tui.chrome import update_banner
 
         built = update_banner(event_type, dict(payload or {}))
@@ -491,12 +487,8 @@ class EventPresenter:
     def handle(self, event_type: str, payload: Optional[Mapping[str, Any]] = None) -> None:
         payload = payload or {}
         if event_type in {"collected", "run_completed_meta"} or is_collected(payload):
-            # Mid-run work already folded into the completed-run collection.
-            # Honour the sticky tag so resume cannot resurrect live cards.
             return
-        self.performance.observe(event_type, payload)
         before = self._chrome_snapshot()
-        # Observations must not turn an interleaved stream into per-event paints.
         observational = event_type in {"usage", "context", "tool_execution_output"}
         if event_type not in _BUFFERED_PAINT_EVENT_TYPES and not observational:
             if event_type != "run_started":
@@ -528,7 +520,6 @@ class EventPresenter:
             self.view.add_notice(f"Artifact deleted · {identifier}")
 
     def show_artifact(self, payload: Mapping[str, Any], *, updated: bool) -> None:
-        """``Artifact: <title>`` with its kind, version and entry path."""
         path, title = payload.get("path"), payload.get("title")
         if not isinstance(path, str) or not isinstance(title, str):
             return
@@ -541,15 +532,12 @@ class EventPresenter:
         self.view.add_notice(decision_text(payload))
 
     def flush_stream_to_log(self) -> None:
-        """Paint any buffered stream text, then close the live assistant widget."""
         self.flush_stream_paints()
         self.view.finish_assistant()
         self._assistant_open = False
 
     def flush_stream_paints(self) -> None:
-        """Apply buffered stream, tool output, and usage widget updates."""
         self._flush_scheduled = False
-        # Invalidate callbacks left queued after a structural event drains us.
         self._stream_generation += 1
         if self._pending_chrome:
             self._pending_chrome = False
@@ -579,10 +567,8 @@ class EventPresenter:
                 self.view.append_tool_output(call_id, "".join(fragments), stream)
 
     def _paint_pending_tool(self, call_id: str) -> None:
-        """Mount/update a buffered tool paint only when the real name is known."""
         tool_name = self._tool_names.get(call_id)
         if tool_name is None:
-            # Hold rather than flash a nameless "Tool" title.
             self._pending_tool_paints[call_id] = None
             return
         raw = "".join(self._tool_argument_chunks.get(call_id, ()))
@@ -594,7 +580,6 @@ class EventPresenter:
         )
 
     def _request_stream_flush(self) -> None:
-        """Schedule one paint for all deltas received during this interval."""
         if (
             self._pending_assistant is None
             and self._pending_reasoning is None
@@ -646,9 +631,12 @@ class EventPresenter:
             text += f" · {m.reasoning_tokens:,} reasoning"
         return text
 
-    # Run lifecycle
+    def _on_mcp_subscription(self, payload: Mapping[str, Any]) -> None:
+        self.view.add_notice(str(payload.get("text") or ""), str(payload.get("tone") or "info"))
+
     def _on_run_started(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = ""
+        self._wakes_paused = False
+        self._completed_run_ids.clear()
         self.state.reset_for_run(model_id=str(payload.get("model_id") or self.state.model_id))
         self._started_at = time.monotonic()
         self._started_ts = payload.get("ts")
@@ -673,7 +661,7 @@ class EventPresenter:
         self.view.set_thinking("Thinking…")
 
     def _on_run_completed(self, payload: Mapping[str, Any]) -> None:
-        self._completed_run_id = str(payload.get("run_id") or "")
+        self._completed_run_ids.add(str(payload.get("run_id") or ""))
         self._finish_reasoning()
         stored = payload.get("elapsed_seconds")
         if isinstance(stored, (int, float)):
@@ -703,8 +691,6 @@ class EventPresenter:
         completed = self._completed_text()
         final_output = str(payload.get("output_text") or "")
         if final_output:
-            # Install the authoritative final response while the process is
-            # still open; finish_assistant() then freezes it as Markdown.
             self.view.set_assistant(final_output)
         self.view.finish_assistant()
         self.view.set_thinking(completed)
@@ -723,7 +709,7 @@ class EventPresenter:
         kind = "turn_recap" if payload.get("kind") == "turn_recap" else "run_summary"
         if kind == "turn_recap":
             run_id = str(payload.get("run_id") or "")
-            if (not run_id or run_id != self._completed_run_id
+            if (not run_id or run_id not in self._completed_run_ids
                     or run_id == self._recapped_run_id or self.state.phase != "idle"):
                 return
             self._recapped_run_id = run_id
@@ -768,7 +754,6 @@ class EventPresenter:
         self._show_banner("run_limit_exceeded", payload)
         self.view.finish_process("Stopped at a run limit", collapse=False)
 
-    # Turns and streaming
     def _on_turn_started(self, payload: Mapping[str, Any]) -> None:
         turn = int(payload.get("turn") or 0)
         self._model_turns.add(turn)
@@ -796,6 +781,12 @@ class EventPresenter:
         retry_after = float(payload.get("retry_after") or 0.0)
         attempt = int(payload.get("attempt") or 1)
         reason = str(payload.get("reason") or "rate_limit")
+        if reason == "fallback_model":
+            self.state.phase = "thinking"
+            self.state.detail = "using fallback model"
+            self.view.add_notice(str(payload.get("message") or ""), "warning")
+            self.view.set_working("Continuing with the fallback model")
+            return
         if payload.get("resets_stream"):
             self._pending_assistant = None
             self._pending_reasoning = None
@@ -840,6 +831,8 @@ class EventPresenter:
         self.state.append_text(delta)
         self._assistant_open = True
         self._buffer_assistant(self.state.stream_text, new=is_new)
+        if is_new:
+            self.flush_stream_paints()
 
     def _on_reasoning_delta(self, payload: Mapping[str, Any]) -> None:
         delta = str(payload.get("delta") or "")
@@ -849,11 +842,6 @@ class EventPresenter:
         is_new = not self._reasoning_active
         self._reasoning_active = True
         cumulative_text = str(payload.get("text") or "")
-        # Gemini emits one thought part per event and always reports summary
-        # index 0. The next part would otherwise replace the previous one
-        # before the scheduled paint, so the transcript only kept the last
-        # fragment. A cumulative snapshot continues the same part; anything
-        # else starts a new block.
         if cumulative_text and not cumulative_text.startswith(
             self._reasoning_parts.get(index, "")
         ):
@@ -861,12 +849,8 @@ class EventPresenter:
             self._reasoning_active = True
             is_new = True
         if cumulative_text:
-            # Some adapters include the complete content accumulated so far;
-            # retain that form without appending it twice.
             self._reasoning_parts[index] = _clean_reasoning(cumulative_text)
         else:
-            # Delta-only providers (for example Anthropic thinking streams)
-            # require incremental accumulation rather than replacement.
             previous = self._reasoning_parts.get(index, "")
             self._reasoning_parts[index] = previous + delta
         text = "\n\n".join(
@@ -889,7 +873,6 @@ class EventPresenter:
         self._reasoning_active = False
         self._reasoning_parts.clear()
 
-    # Tools
     def _on_tool_call_started(self, payload: Mapping[str, Any]) -> None:
         self._finish_reasoning()
         self.view.finish_assistant()
@@ -901,8 +884,6 @@ class EventPresenter:
         self._tool_argument_tails[call_id] = ""
         self.state.phase = "tool"
         self.state.detail = f"preparing {name}"
-        # Do not mount an empty widget yet. The authoritative tool name and
-        # complete arguments arrive with tool_execution_started.
 
     def _on_tool_call_delta(self, payload: Mapping[str, Any]) -> None:
         call_id = str(payload.get("tool_call_id") or "tool")
@@ -915,8 +896,6 @@ class EventPresenter:
         self._pending_tool_paints[call_id] = None
 
     def _on_tool_call_arguments(self, payload: Mapping[str, Any]) -> None:
-        # Responses API completion events carry a full snapshot, sometimes
-        # twice. Replace the streamed fragments rather than appending it.
         call_id = str(payload.get("tool_call_id") or "tool")
         raw = payload.get("arguments")
         if not isinstance(raw, str):
@@ -931,8 +910,6 @@ class EventPresenter:
         call_id = str(payload.get("tool_call_id") or "tool")
         self._tool_executions.add(call_id)
         name = str(payload.get("tool_name") or self._tool_names.get(call_id, "tool"))
-        # Always stamp and mount with the real name. `_tool_names` means
-        # "name known", not "widget already mounted".
         self._tool_names[call_id] = name
         self.state.phase = "tool"
         self.state.detail = f"running {name}"
@@ -944,7 +921,6 @@ class EventPresenter:
         )
 
     def _on_tool_execution_output(self, payload: Mapping[str, Any]) -> None:
-        """A streamed output chunk from a running tool (shown by Bash cards)."""
         chunk = str(payload.get("delta") or "")
         if chunk:
             call_id = str(payload.get("tool_call_id") or "tool")
@@ -970,11 +946,11 @@ class EventPresenter:
         self._tool_argument_chunks.pop(call_id, None)
         self._tool_argument_tails.pop(call_id, None)
 
-    # Metrics and context
     def _on_usage(self, payload: Mapping[str, Any]) -> None:
         self._usage_estimated |= bool(payload.get("estimated", False))
         stored = self._saved_costs(str(payload.get("session_id") or ""))
         self.state.update_usage({**payload, "model_costs": stored} if stored else payload)
+        self.state.record_cache(payload)
         self._pending_thinking = self._usage_text()
 
     def _on_context(self, payload: Mapping[str, Any]) -> None:
@@ -991,8 +967,6 @@ class EventPresenter:
 
     def _on_compaction_started(self, payload: Mapping[str, Any]) -> None:
         self.state.detail = "compacting context"
-        # The model call can take a while. Keep this lower banner up until
-        # compaction_completed replaces it; do not claim the work is done.
         before = payload.get("message_count", "?")
         self._compaction_update(
             f"Starting compaction · {before} messages",
@@ -1015,15 +989,25 @@ class EventPresenter:
         self.state.detail = "resumed"
         self.view.set_thinking("Resuming…")
 
+    def opening_notice(self) -> str:
+        kinds = set(self._waking_kinds.values())
+        self._waking_kinds.clear()
+        return "Event received · continuing" if kinds == {EVENT_ITEM} else "Background work finished · continuing"
+
     def _on_message_injected(self, payload: Mapping[str, Any]) -> None:
+        self._waking_kinds.pop(str(payload.get("inbox_id") or ""), None)
         if payload.get("source") == "subagent" or payload.get("origin") == "automated":
-            return  # The child's lifecycle card already presents this result.
+            return
         role = payload.get("role", "user")
         content = preview_text(payload.get("content", ""))
         self.view.add_notice(f"Injected {role} message · {content}")
 
     def _on_inbox_item_received(self, payload: Mapping[str, Any]) -> None:
+        if payload.get("origin") == "user":
+            return
         durable = payload.get("durable") is not False
+        if payload.get("wake"):
+            self._waking_kinds[str(payload.get("inbox_id") or "")] = str(payload.get("kind") or "")
         if payload.get("kind") == "subagent" and durable:
             return
         details = payload.get("payload") if isinstance(payload.get("payload"), Mapping) else {}
@@ -1032,9 +1016,14 @@ class EventPresenter:
             status = str(details.get("status") or "finished")
             outcome = f"exited {details.get('exit_code')}" if status == "exit" else status.replace("_", " ")
             subject = f"Background job {source} {outcome}"
+        elif payload.get("kind") == EVENT_ITEM:
+            subject = f"{source} · {details.get('event') or 'event'} arrived"
         else:
             subject = f"{str(payload.get('kind') or 'Inbox').capitalize()} result{f' from {source}' if source else ''}"
-        delivery = "continuing automatically" if payload.get("wake") else "delivered with the next turn"
+        if self._wakes_paused:
+            delivery = "waiting for your next message"
+        else:
+            delivery = "continuing automatically" if payload.get("wake") else "delivered with the next turn"
         suffix = "" if durable else " · not saved, kept for this session only"
         self.view.add_notice(f"{subject} · {delivery}{suffix}", "info" if durable else "warning")
 
@@ -1044,15 +1033,20 @@ class EventPresenter:
         self.view.add_notice(f"Inbox {operation} failed · {message}", "error")
 
     def _on_inbox_wake_suppressed(self, payload: Mapping[str, Any]) -> None:
-        pending = int(payload.get("pending") or 0)
-        noun = "result is" if pending == 1 else "results are"
+        pending = int(payload.get("pending") or 0) - int(payload.get("inputs") or 0)
+        if not pending:
+            return
+        self._wakes_paused = True
+        kinds = {self._waking_kinds.get(str(item)) for item in payload.get("inbox_ids") or ()}
+        what = "event" if kinds == {EVENT_ITEM} else "background result"
+        noun = f"{what} is" if pending == 1 else f"{what}s are"
         reason = str(payload.get("reason") or "")
         if reason == "budget":
             why = f"automatic follow-up paused after {payload.get('automatic_runs')} automatic runs"
         else:
             ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
             why = f"automatic follow-up paused because the last run {ended}"
-        self.view.add_notice(f"{pending} background {noun} waiting · {why}; send a message to continue", "warning")
+        self.view.add_notice(f"{pending} {noun} waiting · {why}; send a message to continue", "warning")
 
     def _on_waiting_for_children(self, payload: Mapping[str, Any]) -> None:
         count = len(payload.get("child_ids") or [])
@@ -1061,7 +1055,6 @@ class EventPresenter:
         self.view.set_working(self.state.detail)
 
     def _on_subagent_step(self, payload: Mapping[str, Any]) -> None:
-        """A child agent began a turn; the subagent card shows its transcript."""
         self.state.detail = f"subagent turn {payload.get('turn') or 1}"
 
     def _on_config_changed(self, payload: Mapping[str, Any]) -> None:

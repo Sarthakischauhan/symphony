@@ -84,7 +84,7 @@ def test_message_running_and_continue_completed_child() -> None:
         await registry.started.wait()
         tool = parent.tools["message_agent"]
         assert await tool.execute(sink=parent.sink, args={"child_id": child.child_id, "message": "Focus on tests"}) == "Message queued"
-        assert (await child.child.inbox.stats()).waking == 1
+        assert (await child.child.inbox.stats()).pending == 1
         assert json.loads(await tool.execute(sink=parent.sink, args={"child_id": ""}))[0]["status"] == "running"
         registry.release.set()
         await child.task

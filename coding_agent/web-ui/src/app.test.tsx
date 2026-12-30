@@ -9,8 +9,6 @@ import {
   act,
 } from "@testing-library/react";
 import { App } from "./main";
-// The held session's event stream: named events, `id: <session>:<hold>:<n>`, open
-// between runs, with each run's end as `done`.
 let source: any;
 class Stream {
   static CLOSED = 2;
@@ -59,7 +57,6 @@ const server = (calls: any[]) =>
       json: async () => body,
     };
   });
-// main.tsx applies SSE frames together on the next animation frame.
 const paint = () =>
   act(
     () =>
@@ -98,11 +95,9 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   const calls: any[] = [];
   vi.stubGlobal("fetch", server(calls));
   render(<App />);
-  // The SDK composer starts the session on the first prompt.
   const input = await screen.findByLabelText("Coding task");
   fireEvent.change(input, { target: { value: "Build a report" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  // The new session's event stream opens from the history's cursor.
   await waitFor(() =>
     expect(source?.url).toContain("/api/sessions/session-1/events?after=session-1:hold1:0&token="),
   );
@@ -148,23 +143,19 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
     ],
   ];
   await act(async () => {
-    // Ordinals count events the page does not listen for, too.
     events.forEach(([name, payload], i) => source.emit(2 * i + 1, name, payload));
   });
   await paint();
-  // The user turn comes from the protocol's run_started prompt.
   expect(screen.getAllByText("Build a report").length).toBeGreaterThan(0);
   expect(screen.getByText("1 assertion passed · 2 diagnostics")).toBeTruthy();
   expect(screen.getByAltText("Browser preview").getAttribute("src")).toBe("data:image/jpeg;base64,YWJj");
   expect(screen.getByText("Working on it")).toBeTruthy();
   expect(screen.getByText("Allow writing?")).toBeTruthy();
   expect(screen.getByText("Research")).toBeTruthy();
-  // A written file renders as its own tool event, with no artifact card.
   expect(screen.getByText("write_file")).toBeTruthy();
   expect(
     screen.getByLabelText("Context and token usage").textContent,
   ).toContain("total 1,280");
-  // The header gauge: context event totals, usage rows only for present fields.
   const meter = screen.getByLabelText(/^Context 72% full/);
   expect(meter.getAttribute("data-level")).toBe("warning");
   expect(meter.textContent).toContain("92.2k / 128k");
@@ -172,8 +163,6 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
   expect(meter.textContent).toContain("Output80");
   expect(meter.textContent).not.toContain("Reasoning");
   expect(meter.textContent).not.toContain("Cached");
-  // While the run is live the SDK send button becomes the stop control,
-  // and the header shows Stop run from the derived busy flag.
   expect(screen.getByRole("button", { name: "Stop response" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Stop run" })).toBeTruthy();
   fireEvent.click(screen.getByText("Allow once"));
@@ -189,24 +178,18 @@ it("loads history, streams a run, renders SDK tool/approval/subagent widgets", a
       ),
     ).toBe(true),
   );
-  // The question closes locally; the protocol has no answered frame.
   await waitFor(() => expect(screen.queryByText("Allow writing?")).toBeNull());
-  // A replayed event id (a reconnect) must not append duplicate text.
   await act(async () => source.emit(3, "text_delta", { delta: "Working on it" }));
   await paint();
   expect(screen.getAllByText("Working on it")).toHaveLength(1);
-  // The run's end arrives as `done`; the stream stays open for what follows.
   await act(async () =>
     source.emit(30, "done", { run_id: "run-1", status: "completed", error: null }),
   );
-  // The SDK settles the composer immediately; the session reducer applies the
-  // same done frame on its next paint. Wait for both independently.
   await screen.findByRole("button", { name: "Send message" });
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull(),
   );
   expect(source.readyState).toBe(1);
-  // A background subagent's output after the run still reaches the page.
   await act(async () =>
     source.emit(31, "agent_completed", { agent_id: "c", child_id: "c", label: "Research", result: "Found it" }),
   );
@@ -269,7 +252,6 @@ it("answers an approval card with the chosen choice through the run's answer rou
   );
   const [, options] = calls.find(([url]) => String(url) === "/api/runs/run-1/answer");
   expect(JSON.parse(options.body)).toEqual({ request_id: "q-7", value: "Always allow" });
-  // An approval is never sent as a chat message.
   expect(posted()).toBe(before);
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "Approval required" })).toBeNull(),

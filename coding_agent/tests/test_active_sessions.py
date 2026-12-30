@@ -31,7 +31,6 @@ def test_claim_and_release_round_trip(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_one_process_holds_many_sessions_but_each_only_once(monkeypatch, tmp_path: Path) -> None:
-    """Symphony Web keeps one agent per session in one process."""
     monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
     first = claim_session("sess-A", workspace="/work", kind="web")
     second = claim_session("sess-B", workspace="/work", kind="web")
@@ -75,7 +74,6 @@ def test_a_session_locked_by_another_process_is_refused(monkeypatch, tmp_path: P
 def test_dead_process_is_pruned(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
     record = {"session_id": "gone", "pid": 999_999_999, "kind": "run", "workspace": "/work"}
-    # Older versions wrote <pid>.json; it is read and pruned the same way.
     (tmp_path / "999999999.json").write_text(json.dumps(record))
     monkeypatch.setattr("coding_agent.resources.usage.process_alive", lambda pid: False)
 

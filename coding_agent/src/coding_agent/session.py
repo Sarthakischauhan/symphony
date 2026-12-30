@@ -7,10 +7,9 @@ from typing import Any, Callable, List, Optional
 from core_ai.content import text_from_content
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
+from core_harness.mcp_client.manager import McpManager
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.artifacts.addon import ArtifactsAddon
-from coding_agent.addons.heap.store import JsonlContextHeap
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore
 from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
@@ -23,7 +22,7 @@ from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
-from coding_agent.mcp_client.manager import McpManager
+from coding_agent.mcp_client.subscriptions import EventSubscriptions
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from core_harness import (
@@ -74,16 +73,15 @@ class SessionRuntime:
     base_system_prompt: str
     learning_store: LearningStore
     learning_loop: Optional[LearningLoop]
-    heap: Optional[JsonlContextHeap]
     skills: SkillSet
     bash_jobs: BashJobs
     tools: List[Tool]
     approval: ApprovalAddon
-    artifacts: Optional[ArtifactsAddon]
     inbox_store: Optional[SqliteInboxStore]
     harness: CoreHarness
     user_addons: UserAddonRuntime
     mcp: McpManager
+    subscriptions: EventSubscriptions
     turn_recap: TurnRecap
     _active_runs: int
 
@@ -109,7 +107,7 @@ class SessionRuntime:
         requested = str(model_id or (child_profile.model if child_profile else "")).strip()
         mid = requested or None
         selected_provider = (mid or self.model_id).partition(":")[0]
-        namespaces = getattr(self.registry, "namespaces", lambda: ())()
+        namespaces = self.registry.namespaces() if isinstance(self.registry, ModelRegistry) else ()
         if namespaces and selected_provider not in namespaces:
             raise ValueError(f"Child provider {selected_provider!r} is not configured; no fallback was used.")
         if child_profile and child_profile.tools is not None:
@@ -147,9 +145,8 @@ class SessionRuntime:
         self.turn_recap.cancel()
         self.session_id = session_id
         self.harness.session_id = session_id
+        self.subscriptions.bind(session_id)
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
-        if self.heap is not None:
-            self.heap.bind(self._session_dir(session_id))
 
     def _child_addons(self, parent: CoreHarness) -> list:
         from coding_agent.agent import default_addons
@@ -159,7 +156,6 @@ class SessionRuntime:
             harness_config=parent.config,
             compaction=self.config.compaction,
             include_subagent=False,
-            heap=self.heap,
         )
         addons.append(
             SessionMemoryAddon(
@@ -172,8 +168,7 @@ class SessionRuntime:
             )
         )
         gate = self.approval.fork_for_child(parent)
-        artifacts = self.artifacts.fork_for_child(parent) if self.artifacts is not None else None
-        return addons + [addon for addon in (gate, artifacts) if addon is not None]
+        return addons + ([gate] if gate is not None else [])
 
     async def run(
         self,
@@ -250,9 +245,8 @@ class SessionRuntime:
         self.apply_system_prompt()
 
         if not self.goal:
-            goal = getattr(self.persistence, "checkpoint_goal", None)
-            if callable(goal):
-                self.goal = await asyncio.to_thread(goal, session_id or self.session_id)
+            if isinstance(self.persistence, JsonlPersistence):
+                self.goal = await asyncio.to_thread(self.persistence.checkpoint_goal, session_id or self.session_id)
             self.goal = self.goal or task_text
         try:
             result = await self.harness.run(
@@ -264,7 +258,7 @@ class SessionRuntime:
             if self.learning_loop is not None:
                 try:
                     partial = await self.persistence.load_conversation(session_id=session_id or self.session_id)
-                    self.learning_loop.capture(task_text, partial)
+                    self.learning_loop.capture(self.harness.run_prompt or task_text, partial)
                 except Exception:
                     pass
             raise
@@ -296,6 +290,7 @@ class SessionRuntime:
     async def shutdown(self) -> None:
         self.dispose_user_addons()
         await self.turn_recap.stop()
+        await self.subscriptions.stop()
         await self.mcp.aclose()
         await self.harness.inbox.close()
         await self.shutdown_learning()

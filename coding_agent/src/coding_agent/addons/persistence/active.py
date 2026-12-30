@@ -18,7 +18,6 @@ from typing import IO, Any
 
 
 def active_dir() -> Path:
-    """Directory that holds one registry file per session a live Symphony process holds."""
     from coding_agent.config.paths import symphony_dir
 
     target = symphony_dir() / "active"
@@ -28,7 +27,6 @@ def active_dir() -> Path:
 
 @dataclass(frozen=True)
 class ActiveSession:
-    """One Symphony process and one session it currently owns."""
 
     session_id: str
     pid: int
@@ -49,11 +47,6 @@ class ActiveSession:
 
 
 class SessionLease:
-    """This process's hold on one session: its lifetime lock and its registry file.
-
-    A process may hold many leases (Symphony Web runs one agent per session),
-    each with its own lock handle, so claiming one session never drops another.
-    """
 
     def __init__(self, record: ActiveSession, handle: IO[str], path: Path) -> None:
         self.record = record
@@ -65,7 +58,6 @@ class SessionLease:
         return self.record.session_id
 
     def release(self) -> None:
-        """Remove the registry file, then drop the lock. Releasing twice is fine."""
         handle, self._handle = self._handle, None
         if handle is None:
             return
@@ -81,15 +73,6 @@ def claim_session(
     model_id: str = "",
     label: str = "",
 ) -> SessionLease:
-    """Take ``session_id`` for this process, or raise ``RuntimeError`` if another holder has it.
-
-    Advisory lifetime locks coordinate all local hosts, including the TUI and
-    older Symphony versions, which lock the same file. Registry files alone
-    have a check-then-write race. The kernel releases a lock when its process
-    dies. Each lease opens its own handle, and ``flock`` treats separate opens
-    independently, so a second claim of a session in this same process fails
-    as well.
-    """
     import fcntl
 
     digest = hashlib.sha256(session_id.encode()).hexdigest()
@@ -109,7 +92,6 @@ def claim_session(
         model_id=model_id,
         label=label,
     )
-    # One file per (process, session), so leases in one process never overwrite each other.
     path = active_dir() / f"{record.pid}-{digest}.json"
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(record.as_dict()), encoding="utf-8")
@@ -142,7 +124,6 @@ def _load(path: Path) -> ActiveSession | None:
 
 
 def list_active(*, include_dead: bool = False) -> list[ActiveSession]:
-    """Return live sessions, dropping registry files whose process has exited."""
     from coding_agent.resources.usage import process_alive
 
     records: list[ActiveSession] = []
@@ -164,5 +145,4 @@ def list_active(*, include_dead: bool = False) -> list[ActiveSession]:
 
 
 def active_session_ids() -> set[str]:
-    """Session ids currently owned by a live Symphony process."""
     return {record.session_id for record in list_active()}

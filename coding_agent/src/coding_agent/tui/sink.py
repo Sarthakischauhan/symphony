@@ -14,7 +14,6 @@ from core_harness import EventSink, HumanInteraction
 
 
 class TextualInteraction(HumanInteraction):
-    """The TUI's question slot. An unbound sink has nobody to ask."""
 
     sink: "TextualEventSink"
 
@@ -25,7 +24,6 @@ class TextualInteraction(HumanInteraction):
 
 
 class TextualEventSink(EventSink):
-    """TUI adapter: post events to the app and track the TUI's cancel state."""
 
     interaction: TextualInteraction
 
@@ -37,18 +35,12 @@ class TextualEventSink(EventSink):
         self._cancelled = False
         self._cancel_reason = "cancelled"
         self._cancel_parent: Optional[TextualEventSink] = None
-        # Widget fields shared with stdio; forks share one instance.
         self.fields = EventFields()
 
     def bind(self, app: Any) -> None:
         self._app = app
 
     def fork(self) -> "TextualEventSink":
-        """Child plane with the shared composer.
-
-        The TUI has one pending-question slot and answers on the parent plane,
-        so the child's interaction port is a fork of this one.
-        """
         child = TextualEventSink(workspace=self.workspace)
         child.bind(self._app)
         child._cancel_parent = self
@@ -59,9 +51,6 @@ class TextualEventSink(EventSink):
     async def deliver(self, event_type: str, payload: Dict[str, Any]) -> None:
         if self._app is None:
             return
-        # Register the waiter before posting the message.  The Textual event
-        # may be handled immediately, while AskUserTool only calls
-        # ``ask_user`` after ``emit`` returns.
         if event_type == "question_asked":
             request_id = str(payload.get("request_id") or "")
             if request_id:
@@ -70,7 +59,6 @@ class TextualEventSink(EventSink):
             self._app.post_message(HarnessEvent(name, body))
 
     def request_cancel(self, reason: str = "user_cancel") -> None:
-        """Dismiss pending questions. The TUI cancels the run worker."""
         self._cancelled = True
         self._cancel_reason = reason
         self.interaction.dismiss("Deny")

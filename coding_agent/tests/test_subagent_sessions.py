@@ -56,7 +56,7 @@ def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
 
     async def run():
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.pause()  # the agent starts after the first refresh
+            await pilot.pause()
             app._agent = SimpleNamespace(harness=SimpleNamespace(child_tasks={}), child_thread=child_thread, message_child=message_child)
             try:
                 record = SubagentRecord(agent_id="child", parent_id="parent", label="Inspector", prompt="Inspect")
@@ -115,7 +115,6 @@ def test_gpt_snapshots_keep_tools_in_one_uninterrupted_widget_group(monkeypatch,
 
     async def run() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
-            # The presenter starts with the agent, after the first paint.
             await pilot.pause()
             for index in range(2):
                 call = {"turn": index, "tool_call_id": f"call-{index}", "tool_name": "bash"}
@@ -140,7 +139,6 @@ def test_gpt_snapshots_keep_tools_in_one_uninterrupted_widget_group(monkeypatch,
             app._presenter.flush_stream_paints()
             await pilot.pause()
             assert not any("tool_call_arguments" in str(item.render()) for item in app.query(Notice))
-            # Bash calls are cards: each mounted once, none folded into a group.
             assert not [item for item in app.query(ToolCallSummary) if item.count]
             assert [item.call_id for item in app.query(BashToolWidget)] == ["call-0", "call-1"]
 
@@ -192,7 +190,6 @@ def test_child_view_compaction_and_parent_updates_are_isolated(monkeypatch, tmp_
             emit("run_completed", output_text="Child answer")
             await pilot.pause()
             assert not list(screen.query(ToolCallWidget))
-            # Child completion collects work without affecting the parent's cards.
             summary = screen.query_one(CompletedRunSummary)
             assert screen.query_one(ToolCallSummary) is summary
             assert not summary.is_expanded
@@ -254,9 +251,6 @@ def test_child_view_survives_events_that_banner_above_the_parent_composer(monkey
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, SubagentScreen)
-            # Compaction stays on this screen's banner. It does not cover the
-            # transcript, and it does not touch the parent's banner. A later
-            # failure replaces the finished title; the transcript still has none.
             if open_first:
                 assert titles == [
                     "Starting compaction · 12 messages",

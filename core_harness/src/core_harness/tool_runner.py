@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable, List, Optional
 from core_ai.content import text_from_content
 from core_ai.types import Content
 
+from core_harness.approval import denial
 from core_harness.context import bound_tool_result
 from core_harness.events import with_ended, with_started
 from core_harness.tools import Tool, current_tool_call_id
@@ -48,7 +49,7 @@ async def _dispatch(run: _Run, calls: list[ToolCall], state: _ToolBatchState, *,
     h = run.h
     outcomes = []
     slots = asyncio.Semaphore(h.config.max_parallel_tool_calls)
-    for batch in _batches(calls, lambda call: getattr(h.tools.get(call.name), "parallel", False)):
+    for batch in _batches(calls, lambda call: bool((tool := h.tools.get(call.name)) is not None and tool.parallel)):
         if len(batch) == 1:
             results = [await _run_one_tool(run, batch[0], state)]
         else:
@@ -99,36 +100,49 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
     error_type = "ValueError"
     if not problem and tool is None:
         problem, error_type = f"Tool '{call.name}' is not registered.", "KeyError"
+    if not problem and call.name in run.disabled_tools:
+        problem, error_type = f"Tool '{call.name}' is not available.", "KeyError"
     if not problem:
         problem = _require_activity(call, tool)
     if not problem:
-        problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=dict(call.arguments),
+        problem = await h.notify_addons("before_tool", tool_name=call.name, arguments=call.arguments,
                                         tool_call=call, emit=h.emit, sink=h.sink)
         error_type = "PermissionError"
+    if not problem and tool.needs_approval(call.arguments):
+        decision = run.decisions.get(call.id)
+        if decision is None and h.approver is not None:
+            decision = await h.approver(call)
+        problem, error_type = denial(decision), "PermissionError"
     if problem:
         result = ToolResult(status="error", content=str(problem), error_type=error_type)
         await _report_tool(run, call, result)
         return result
     started = await _tool_started(run, call)
     result = await _invoke_tool(run, tool, call)
+    result = await h.notify_addons("after_tool", tool_name=call.name, tool_call=call, result=result) or result
     await _tool_completed(run, call, result, started)
     return result
 
 
 async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
     token = current_tool_call_id.set(call.id)
+    remaining = run.remaining()
+    limits = [limit for limit in (tool.timeout, None if remaining is None else max(remaining, 0.0))
+              if limit is not None]
     try:
-        pending = tool.execute(sink=run.h.sink, args=call.arguments)
-        remaining = run.remaining()
-        raw = await (pending if remaining is None else asyncio.wait_for(pending, max(remaining, 0.0)))
+        async with asyncio.timeout(min(limits, default=None)) as deadline:
+            raw = await tool.execute(sink=run.h.sink, args=call.arguments)
         return ToolResult(status="success", content=_as_content(raw))
-    except asyncio.TimeoutError:
-        return ToolResult(status="timeout", content="tool execution exceeded remaining run time",
-                          error_type="TimeoutError")
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        return ToolResult(status="error", content=str(exc) or type(exc).__name__, error_type=type(exc).__name__)
+        if isinstance(exc, TimeoutError) and (deadline.expired() or tool.on_error is None):
+            own = tool.timeout is not None and min(limits) == tool.timeout
+            return ToolResult(status="timeout", error_type="TimeoutError", content=(
+                f"tool exceeded its {tool.timeout:g}s timeout" if own
+                else "tool execution exceeded remaining run time"))
+        message = tool.on_error(exc) if tool.on_error else str(exc) or type(exc).__name__
+        return ToolResult(status="error", content=message, error_type=type(exc).__name__)
     finally:
         current_tool_call_id.reset(token)
 
@@ -162,7 +176,7 @@ def _bounded(run: _Run, value: Content) -> Content:
 
 
 def _require_activity(call: ToolCall, tool: Any = None) -> Optional[str]:
-    parameters = getattr(tool, "parameters", None)
+    parameters = tool.parameters if tool is not None else None
     if not isinstance(parameters, dict) or "activity" not in parameters.get("required", ()):
         return None
     activity = call.arguments.get("activity")

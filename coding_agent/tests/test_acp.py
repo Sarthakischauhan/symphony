@@ -16,7 +16,7 @@ from coding_agent.protocols.acp import (
     session_updates,
 )
 
-from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, Interrupt, UserInput
+from core_harness import Answer, HarnessCancelled, HarnessLimitExceeded, HarnessResult, Interrupt
 
 
 def test_stream_events_become_session_updates() -> None:
@@ -52,15 +52,15 @@ def test_subagent_events_are_not_narrated() -> None:
 def test_approval_question_round_trips_through_permission_options() -> None:
     asked = {
         "request_id": "q-1", "question": "Allow bash command once?", "kind": "approval",
-        "choices": ["Allow once", "Always allow", "Deny"], "tool_call_id": "c1",
+        "choices": ["Allow once", "Allow for session", "Always allow", "Deny"], "tool_call_id": "c1",
     }
     request = permission_request("s-1", asked)
     assert request["sessionId"] == "s-1"
     assert request["toolCall"] == {"toolCallId": "c1", "title": "Allow bash command once?"}
     assert [(o["optionId"], o["kind"]) for o in request["options"]] == [
-        ("0", "allow_once"), ("1", "allow_always"), ("2", "reject_once"),
+        ("0", "allow_once"), ("1", "allow_always"), ("2", "allow_always"), ("3", "reject_once"),
     ]
-    assert permission_answer({"outcome": "selected", "optionId": "1"}, asked) == "Always allow"
+    assert permission_answer({"outcome": "selected", "optionId": "1"}, asked) == "Allow for session"
     assert permission_answer({"outcome": "cancelled"}, asked) == "Deny"
     assert permission_answer({"outcome": "selected", "optionId": "9"}, asked) == "Deny"
     assert permission_answer(None, {"kind": "question", "default": "blue"}) == "blue"
@@ -80,6 +80,11 @@ class FakeHarness:
         self.ops: list[Any] = []
         self.sink: Any = None
         self.accept = True
+        self.running = True
+        self.sent: list[Any] = []
+
+    async def send(self, content: Any) -> None:
+        self.sent.append(content)
 
     def submit(self, op: Any) -> bool:
         self.ops.append(op)
@@ -89,7 +94,6 @@ class FakeHarness:
 
 
 class FakeAgent:
-    """Emits a short run and asks one approval through the sink."""
 
     session_id = "session-acp"
 
@@ -101,12 +105,16 @@ class FakeAgent:
         self.answers: list[str] = []
         self.prompts: list[str] = []
 
-    async def run(self, prompt: str) -> None:
+    async def run(self, prompt: str) -> HarnessResult:
         self.prompts.append(prompt)
         if self.behaviour == "cancelled":
             raise HarnessCancelled("user_cancel")
         if self.behaviour == "limit":
             raise HarnessLimitExceeded("max_turns", 4, 4, "too many turns")
+        if self.behaviour == "cost":
+            raise HarnessLimitExceeded("max_cost_usd", 2, 1, "too expensive")
+        if self.behaviour in ("max_output_tokens", "refusal", "content_filter"):
+            return HarnessResult(output_text="", messages=[], stop_reason=self.behaviour)
         if self.behaviour == "boom":
             raise RuntimeError("provider down")
         await self.sink.emit("tool_call_started", {"tool_call_id": "c1", "tool_name": "bash"})
@@ -115,6 +123,7 @@ class FakeAgent:
             metadata={"tool_name": "bash", "tool_call_id": "c1"},
         ))
         await self.sink.emit("text_delta", {"delta": "done"})
+        return HarnessResult(output_text="done", messages=[])
 
 
 @pytest.fixture
@@ -151,6 +160,10 @@ def test_prompt_turn_streams_updates_asks_permission_and_ends(host, tmp_path) ->
         server = acp.Server()
         await _open(server, tmp_path)
         assert host.sent[0]["result"]["protocolVersion"] == 1
+        method, = host.sent[0]["result"]["authMethods"]
+        assert method["type"] == "terminal"
+        assert method["args"] == ["--setup"]
+        assert method["env"] == {}
         assert host.sent[0]["result"]["agentCapabilities"]["loadSession"] is False
         assert host.sent[1] == {"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "session-acp"}}
 
@@ -175,7 +188,10 @@ def test_prompt_turn_streams_updates_asks_permission_and_ends(host, tmp_path) ->
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize(("behaviour", "stop"), [("cancelled", "cancelled"), ("limit", "max_turn_requests")])
+@pytest.mark.parametrize(("behaviour", "stop"), [
+    ("cancelled", "cancelled"), ("limit", "max_turn_requests"), ("cost", "max_tokens"),
+    ("max_output_tokens", "max_tokens"), ("refusal", "refusal"), ("content_filter", "refusal"),
+])
 def test_prompt_stop_reasons(host, tmp_path, behaviour: str, stop: str) -> None:
     host.behaviour = behaviour
 
@@ -191,7 +207,7 @@ def test_prompt_stop_reasons(host, tmp_path, behaviour: str, stop: str) -> None:
     asyncio.run(scenario())
 
 
-def test_cancel_and_steer_become_harness_ops(host, tmp_path) -> None:
+def test_cancel_and_steer_reach_the_harness(host, tmp_path) -> None:
     async def scenario() -> None:
         server = acp.Server()
         await _open(server, tmp_path)
@@ -199,8 +215,16 @@ def test_cancel_and_steer_become_harness_ops(host, tmp_path) -> None:
         await server.handle({"jsonrpc": "2.0", "id": 4, "method": "_symphony/steer", "params": {
             "sessionId": "session-acp", "prompt": [{"type": "text", "text": "use metric units"}],
         }})
-        assert host.agents[0].harness.ops == [Interrupt("user_cancel"), UserInput("use metric units")]
+        assert host.agents[0].harness.ops == [Interrupt("user_cancel")]
+        assert host.agents[0].harness.sent == ["use metric units"]
         assert host.sent[-1] == {"jsonrpc": "2.0", "id": 4, "result": {"accepted": True}}
+
+        host.agents[0].harness.running = False
+        await server.handle({"jsonrpc": "2.0", "id": 5, "method": "_symphony/steer", "params": {
+            "sessionId": "session-acp", "prompt": [{"type": "text", "text": "too late"}],
+        }})
+        assert host.sent[-1] == {"jsonrpc": "2.0", "id": 5, "result": {"accepted": False}}
+        assert host.agents[0].harness.sent == ["use metric units"]
 
     asyncio.run(scenario())
 
@@ -231,3 +255,24 @@ def test_serve_reads_lines_until_stdin_closes(host, monkeypatch: pytest.MonkeyPa
     assert asyncio.run(acp.serve()) == 0
     assert host.sent[0]["error"]["code"] == -32700
     assert host.sent[1]["result"]["agentInfo"]["name"] == "symphony"
+
+
+@pytest.mark.parametrize(("providers", "expected"), [(("openai",), 0), ((), 1), (None, 1)])
+def test_acp_setup_exits_after_provider_wizard(monkeypatch, tmp_path, providers, expected) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(acp.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(acp.sys, "stdout", SimpleNamespace(isatty=lambda: True))
+    loaded = []
+    monkeypatch.setattr(acp, "load_provider_env", loaded.append)
+    monkeypatch.setitem(acp.sys.modules, "coding_agent.tui.screens.onboard", SimpleNamespace(OnboardApp=lambda path: path))
+    monkeypatch.setitem(acp.sys.modules, "coding_agent.tui.stderr_guard", SimpleNamespace(run_guarded=lambda app: providers))
+    monkeypatch.setattr(acp, "redirect_stdout_to_stderr", lambda: pytest.fail("unexpected RPC startup"))
+    assert acp.main(["--model", "example", "--setup"]) == expected
+    assert loaded == [tmp_path.resolve()]
+
+
+def test_setup_rejects_protocol_pipes(monkeypatch) -> None:
+    monkeypatch.setattr(acp.sys, "stdin", io.StringIO())
+    with pytest.raises(SystemExit) as error:
+        acp.main(["--setup"])
+    assert error.value.code == 2

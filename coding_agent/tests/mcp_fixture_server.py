@@ -18,7 +18,6 @@ import sys
 
 from mcp.server.mcpserver import Context, Image, MCPServer
 
-# 1x1 transparent PNG.
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 )
@@ -58,13 +57,11 @@ async def grow(ctx: Context) -> str:
         return x.upper()
 
     server.add_tool(extra, name="extra", description="Added at runtime.")
-    # The legacy notification most servers in the wild send.
     await ctx.session.send_tool_list_changed()
     return "grown"
 
 
 class AutoApproveProvider:
-    """In-memory ``OAuthAuthorizationServerProvider`` that approves every request."""
 
     def __init__(self) -> None:
         self.clients: dict = {}

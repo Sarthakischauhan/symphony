@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 import httpx
 
 from core_ai.content import to_anthropic_blocks
+from core_ai.models import get_model
 from core_ai.providers.base import BaseProvider
 from core_ai.providers.connection_pool import provider_client
 from core_ai.providers.http import (
@@ -14,10 +16,17 @@ from core_ai.providers.http import (
     iter_sse_json,
     stream_with_retries,
 )
-from core_ai.types import Message, StreamEvent
+from core_ai.providers.settings import apply_anthropic
+from core_ai.types import Message, ModelSettings, StreamEvent
 
 DEFAULT_MAX_TOKENS = 8192
+EFFORT_MAX_TOKENS = 64_000
 _EPHEMERAL = {"type": "ephemeral"}
+_INCOMPLETE_REASONS = {
+    "max_tokens": "max_output_tokens",
+    "model_context_window_exceeded": "context_window_exceeded",
+    "refusal": "refusal",
+}
 
 Content = Union[str, List[Dict[str, Any]]]
 
@@ -49,8 +58,9 @@ class AnthropicProvider(BaseProvider):
         max_output_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
-        del reasoning_effort, extra_headers
+        del extra_headers
 
         async def attempt() -> AsyncGenerator[StreamEvent, None]:
             try:
@@ -59,6 +69,8 @@ class AnthropicProvider(BaseProvider):
                     messages,
                     tools,
                     max_output_tokens=max_output_tokens,
+                    reasoning_effort=reasoning_effort,
+                    settings=settings,
                 ):
                     yield event
             except Exception as exc:
@@ -69,6 +81,8 @@ class AnthropicProvider(BaseProvider):
                     messages,
                     tools,
                     max_output_tokens=max_output_tokens,
+                    reasoning_effort=reasoning_effort,
+                    settings=settings,
                 ):
                     yield event
 
@@ -94,14 +108,19 @@ class AnthropicProvider(BaseProvider):
         messages: List[Message],
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> Dict[str, Any]:
-        system, payload_messages = self._messages_payload(messages)
+        system, payload_messages, _ = self._messages_payload(messages, self._seed(messages, tools))
+        effort = _effort_value(model_name, reasoning_effort)
         payload: Dict[str, Any] = {
             "model": model_name,
-            "max_tokens": max_output_tokens or DEFAULT_MAX_TOKENS,
+            "max_tokens": max_output_tokens or (DEFAULT_MAX_TOKENS if effort is None else EFFORT_MAX_TOKENS),
             "stream": True,
             "messages": payload_messages,
         }
+        if effort is not None:
+            payload["output_config"] = {"effort": effort}
         if self.base_url == "https://api.anthropic.com":
             payload["cache_control"] = _EPHEMERAL
         if system:
@@ -118,7 +137,7 @@ class AnthropicProvider(BaseProvider):
                 for tool in tools
             ]
             payload["tools"][-1]["cache_control"] = _EPHEMERAL
-        return payload
+        return apply_anthropic(payload, settings)
 
     async def _stream_once(
         self,
@@ -126,14 +145,18 @@ class AnthropicProvider(BaseProvider):
         messages: List[Message],
         tools: Optional[List[Dict[str, Any]]] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         payload = self._build_stream_payload(
             model_name,
             messages,
             tools,
             max_output_tokens=max_output_tokens,
+            reasoning_effort=reasoning_effort,
+            settings=settings,
         )
-        parser = _AnthropicStreamParser()
+        parser = _AnthropicStreamParser(self._request_digest(messages, tools))
         async with self._client.stream(
             "POST",
             f"{self.base_url}/v1/messages",
@@ -162,33 +185,58 @@ class AnthropicProvider(BaseProvider):
         headers.update(self.extra_headers)
         return headers
 
+    def _seed(self, messages: List[Message], tools: Optional[List[Dict[str, Any]]]) -> "hashlib._Hash":
+        system = [message.content for message in messages if message.role == "system"]
+        return _hashed(hashlib.sha256(), [self.base_url, system, tools or []])
+
+    def _request_digest(self, messages: List[Message], tools: Optional[List[Dict[str, Any]]]) -> str:
+        return self._messages_payload(messages, self._seed(messages, tools))[2]
+
     @classmethod
-    def _messages_payload(cls, messages: List[Message]) -> tuple[str, List[Dict[str, Any]]]:
+    def _messages_payload(
+        cls, messages: List[Message], prefix: "hashlib._Hash"
+    ) -> tuple[str, List[Dict[str, Any]], str]:
+        """Build the request messages and a digest of everything they contain.
+
+        A thinking block is replayed only while the digest of what precedes it
+        still matches the request that produced it.
+        """
         system_chunks: List[str] = []
         items: List[Dict[str, Any]] = []
         pending_tool_results: List[Dict[str, Any]] = []
 
+        def append(role: str, content: Content) -> None:
+            _hashed(prefix, [role, content])
+            cls._append_role(items, role, content)
+
+        def flush() -> None:
+            if pending_tool_results:
+                append("user", list(pending_tool_results))
+                pending_tool_results.clear()
+
         for message in messages:
             if message.role == "system":
-                _flush_tool_results(cls, items, pending_tool_results)
+                flush()
                 if isinstance(message.content, str) and message.content:
                     system_chunks.append(message.content)
                 continue
             if message.role == "tool":
                 pending_tool_results.append(cls._tool_result_block(message))
                 continue
-            _flush_tool_results(cls, items, pending_tool_results)
+            flush()
             if message.role == "assistant":
                 content = to_anthropic_blocks(message.content)
                 tool_uses = _assistant_tool_uses(message)
                 content.extend(tool_uses)
                 if content:
-                    cls._append_role(items, "assistant", content)
+                    for index, block in _replayable_thinking(message, prefix.hexdigest()):
+                        content.insert(index, block)
+                    append("assistant", content)
                 pending_tool_results.extend(_missing_tool_results(cls, messages, tool_uses))
                 continue
-            cls._append_role(items, "user", to_anthropic_blocks(message.content))
-        _flush_tool_results(cls, items, pending_tool_results)
-        return "\n\n".join(system_chunks), items
+            append("user", to_anthropic_blocks(message.content))
+        flush()
+        return "\n\n".join(system_chunks), items, prefix.hexdigest()
 
     @staticmethod
     def _tool_result_block(message: Message) -> Dict[str, Any]:
@@ -234,8 +282,11 @@ class AnthropicProvider(BaseProvider):
 
 
 class _AnthropicStreamParser:
-    def __init__(self) -> None:
+    def __init__(self, prefix: str = "") -> None:
+        self._prefix = prefix
+        self._thinking: Dict[int, Dict[str, Any]] = {}
         self._usage: Dict[str, Any] = {}
+        self._incomplete: Optional[str] = None
 
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
         event_type = data.get("type")
@@ -243,6 +294,8 @@ class _AnthropicStreamParser:
             self._usage.update((data.get("message") or {}).get("usage") or {})
             return []
         if event_type == "message_delta":
+            stop_reason = (data.get("delta") or {}).get("stop_reason")
+            self._incomplete = _INCOMPLETE_REASONS.get(str(stop_reason), self._incomplete)
             self._usage.update(
                 {
                     key: value
@@ -252,17 +305,44 @@ class _AnthropicStreamParser:
             )
             return []
         if event_type == "content_block_start":
+            self._collect_thinking(data.get("index"), data.get("content_block") or {})
             return self._content_block_start(data)
         if event_type == "content_block_delta":
+            self._collect_thinking(data.get("index"), data.get("delta") or {})
             return self._content_block_delta(data)
         return []
 
     def finish(self) -> List[StreamEvent]:
         events: List[StreamEvent] = []
+        state = self._thinking_state()
+        if state:
+            events.append(StreamEvent(type="provider_state", provider_state=state))
         if self._usage:
             events.append(message_usage(self._usage))
+        if self._incomplete:
+            events.append(StreamEvent(type="incomplete", incomplete_reason=self._incomplete))
         events.append(StreamEvent(type="done", content_index=0))
         return events
+
+    def _collect_thinking(self, index: Any, part: Dict[str, Any]) -> None:
+        kind, position = part.get("type"), int(index or 0)
+        if kind == "thinking":
+            self._thinking[position] = {"type": kind, "thinking": part.get("thinking") or "",
+                                        "signature": part.get("signature") or ""}
+        elif kind == "redacted_thinking":
+            self._thinking[position] = {"type": kind, "data": part.get("data") or ""}
+        elif position in self._thinking and kind in ("thinking_delta", "signature_delta"):
+            key = kind.removesuffix("_delta")
+            self._thinking[position][key] += part.get(key) or ""
+
+    def _thinking_state(self) -> Optional[Dict[str, Any]]:
+        blocks = [
+            [position, block] for position, block in sorted(self._thinking.items())
+            if block.get("signature") or block.get("data")
+        ]
+        if not blocks:
+            return None
+        return {"anthropic_prefix": self._prefix, "anthropic_thinking": blocks}
 
     @staticmethod
     def _content_block_start(data: Dict[str, Any]) -> List[StreamEvent]:
@@ -310,6 +390,13 @@ class _AnthropicStreamParser:
         return []
 
 
+def _effort_value(model_name: str, requested: Optional[str]) -> Optional[str]:
+    model = get_model("anthropic", model_name)
+    if requested is None or model is None:
+        return None
+    return dict(model.thinking_level_map).get(requested)
+
+
 def message_usage(usage: Dict[str, Any]) -> StreamEvent:
     cache_read = usage.get("cache_read_input_tokens")
     cache_write = usage.get("cache_creation_input_tokens")
@@ -325,14 +412,19 @@ def message_usage(usage: Dict[str, Any]) -> StreamEvent:
     )
 
 
-def _flush_tool_results(
-    provider_cls: type[AnthropicProvider],
-    items: List[Dict[str, Any]],
-    pending_tool_results: List[Dict[str, Any]],
-) -> None:
-    if pending_tool_results:
-        provider_cls._append_role(items, "user", list(pending_tool_results))
-        pending_tool_results.clear()
+def _hashed(digest: "hashlib._Hash", value: Any) -> "hashlib._Hash":
+    digest.update(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode())
+    return digest
+
+
+def _replayable_thinking(message: Message, prefix: str) -> List[tuple[int, Dict[str, Any]]]:
+    state = message.provider_state or {}
+    if (
+        state.get("anthropic_prefix") != prefix
+        or state.get("assistant_signature") != message.assistant_signature()
+    ):
+        return []
+    return [(int(index), dict(block)) for index, block in state.get("anthropic_thinking") or []]
 
 
 def _assistant_tool_uses(message: Message) -> List[Dict[str, Any]]:

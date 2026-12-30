@@ -50,7 +50,6 @@ def _b64(audio: bytes) -> str:
 
 
 def _model(full_id: str) -> VoiceModelSpec:
-    """A catalog model; Gemini's list needs an API key, so its spec is a stand-in."""
     if full_id.startswith("gemini:"):
         return replace(VOICE_MODELS[0], provider="gemini", id=full_id.removeprefix("gemini:"))
     return next(model for model in VOICE_MODELS if f"{model.provider}:{model.id}" == full_id)
@@ -82,9 +81,6 @@ async def _response(session: VoiceSession) -> list[Any]:
 
 ASYNC_CLIENT = httpx.AsyncClient
 CONFIG = VoiceConfig(voice="marin", instructions="Be brief.", tools=(TOOL,))
-
-
-# OpenAI
 
 
 def test_openai_session_payload_follows_the_ga_session_shape() -> None:
@@ -205,9 +201,6 @@ def test_openai_speech_and_transcription_requests(monkeypatch: pytest.MonkeyPatc
     assert str(request.url) == "https://api.openai.com/v1/audio/transcriptions"
     assert request.headers["Authorization"] == "Bearer key"
     assert b'name="model"' in request.content and b"whisper-1" in request.content
-
-
-# AI Gateway
 
 
 def test_gateway_urls_and_session_config() -> None:
@@ -333,9 +326,6 @@ def test_gateway_speech_and_transcription_requests(monkeypatch: pytest.MonkeyPat
     assert json.loads(request.content) == {"audio": _b64(b"\x01"), "mediaType": "audio/wav"}
 
 
-# Gemini Live
-
-
 def test_gemini_setup_message() -> None:
     setup = setup_message("gemini-live", CONFIG, resume_handle=None)["setup"]
     assert setup["model"] == "models/gemini-live"
@@ -380,7 +370,6 @@ def test_gemini_live_over_the_wire() -> None:
                 await connection.send(json.dumps({"setupComplete": {}}))
                 await connection.send(json.dumps({"sessionResumptionUpdate": {"newHandle": "h1", "resumable": True}}))
             elif event.get("clientContent", {}).get("turnComplete"):
-                # Binary frames carry JSON too.
                 await connection.send(_content(inputTranscription={"text": "weather"}).encode())
                 await connection.send(
                     _content(modelTurn={"parts": [{"inlineData": {"data": _b64(b"\x03"), "mimeType": "audio/pcm"}}]})
@@ -398,7 +387,7 @@ def test_gemini_live_over_the_wire() -> None:
     async def body(session: VoiceSession) -> tuple[list[VoiceEvent], list[Any], list[Any]]:
         await session.send_audio(b"\x01\x02")
         await session.add_message("assistant", "Earlier reply")
-        await asyncio.sleep(0.05)  # the resumption handle arrives
+        await asyncio.sleep(0.05)
         await session.update(VoiceConfig(voice="Kore", audio=AudioFormat("pcm16", 16000)))
         await session.respond()
         first = await _response(session)
@@ -424,7 +413,7 @@ def test_gemini_live_over_the_wire() -> None:
             "functionResponses": [{"id": "f1", "name": "get_weather", "response": {"output": '{"sky": "clear"}'}}]
         }
     }
-    assert len(received) == 6  # respond() after a toolResponse sends nothing: Live continues itself
+    assert len(received) == 6
     assert first == [ToolCall("f1", "get_weather", '{"city": "SF"}'), ResponseDone()]
     assert second == [TextDelta("Sunny"), ResponseDone(input_tokens=5, output_tokens=6)]
     assert events == [UserTranscript("weather"), AudioDelta(b"\x03")]
@@ -454,9 +443,6 @@ def test_gemini_speech_request_and_audio() -> None:
         ]
     }
     assert output_audio(interaction) == b"\x02"
-
-
-# Sarvam
 
 
 def _sarvam_model(model_id: str) -> VoiceModelSpec:

@@ -38,19 +38,18 @@ def test_patch_header_shows_the_path_that_streamed_in_after_the_first_paint(
             await pilot.pause()
             presenter = app._presenter
             assert presenter is not None
-            presenter.handle("run_started", {"run_id": "r1"})  # cards mount inside the run's process view
+            presenter.handle("run_started", {"run_id": "r1"})
             for index, path in enumerate(paths):
                 call_id = f"p{index}"
-                # Real calls stream the activity label and the edit before the path.
                 activity = {"verb": "Editing", "reason": "Support structured questions", "group": "implementation"}
                 raw = json.dumps({"activity": activity, "old_str": "a = 1\n" * 40, "new_str": "a = 2\n" * 40, "path": path})
                 presenter.handle("tool_call_started", {"tool_call_id": call_id, "tool_name": "patch"})
                 chunks = [raw[:8]] + [raw[start:start + 60] for start in range(8, len(raw), 60)]
                 for chunk in chunks:
                     presenter.handle("tool_call_delta", {"tool_call_id": call_id, "delta": chunk})
-                    await pilot.pause(0.06)  # the card paints mid-stream, first with almost nothing
+                    await pilot.pause(0.06)
                     for card in app.query(PatchDiffWidget):
-                        assert "{" not in " ".join(_lines(card._tool_label))  # never the raw JSON
+                        assert "{" not in " ".join(_lines(card._tool_label))
                 presenter.handle(
                     "tool_execution_started",
                     {"tool_call_id": call_id, "tool_name": "patch", "arguments": json.loads(raw)},
@@ -89,7 +88,6 @@ def test_long_bash_header_wraps_inside_the_screen(monkeypatch: pytest.MonkeyPatc
             lines = _lines(label)
             assert len(lines) > 1
             assert all(len(line) <= label.size.width for line in lines)
-            # Headers are capped at 180 characters; everything up to the cap is shown.
             assert " ".join(lines).startswith("Bash " + command[:120])
 
     asyncio.run(run())

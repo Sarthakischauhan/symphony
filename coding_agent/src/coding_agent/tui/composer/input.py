@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 
@@ -11,15 +11,17 @@ from textual.message import Message
 from textual.widgets import Button, Static, TextArea
 
 from coding_agent.tui.base import ContentModal
-from coding_agent.tui.images import ImageAttachment, ImageModal, dropped_image_paths
+from coding_agent.tui.images import ImageAttachment, ImageModal, display_from_content, dropped_image_paths
 from coding_agent.tui.transcript import UserMessage
 
 if TYPE_CHECKING:
     from core_ai.types import Content
 
     from coding_agent.tui.composer.menu import SlashMenu
+    from core_harness import InboxItem
 
 PROMPT_PLACEHOLDER = "Ask Symphony..."
+VISIBLE_QUEUED = 4
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,27 @@ class QueuedTurn:
     text: str
     pasted_chunks: tuple[str, ...]
     images: tuple[ImageAttachment, ...]
+
+    def inbox_payload(self) -> dict[str, Any]:
+        spans = []
+        for chunk in self.pasted_chunks:
+            start = self.text.find(chunk)
+            if start >= 0:
+                spans.append([start, start + len(chunk)])
+        return {"text": self.text, "pasted": spans, "images": [
+            image.marker for image in self.images if image.marker in self.text
+        ]}
+
+    @classmethod
+    def from_inbox(cls, content: Content, payload: Mapping[str, Any]) -> QueuedTurn:
+        shown, images = display_from_content(content)
+        text = str(payload.get("text") or shown)
+        markers = payload.get("images") or [image.marker for image in images]
+        return cls(
+            content, text,
+            tuple(text[start:end] for start, end in payload.get("pasted") or ()),
+            tuple(replace(image, marker=marker) for image, marker in zip(images, markers)),
+        )
 
 
 class PromptMenus(Protocol):
@@ -42,11 +65,14 @@ class PromptMenus(Protocol):
 
     async def answer_question(self, answer: str) -> None: ...
 
+    def edit_last_queued(self) -> bool: ...
+
 
 class PromptInput(TextArea):
     class Submitted(Message):
-        def __init__(self, text_area: PromptInput) -> None:
+        def __init__(self, text_area: PromptInput, *, steer: bool = False) -> None:
             self.input = text_area
+            self.steer = steer
             super().__init__()
 
     COMPACT_PASTE_AFTER = UserMessage.COMPACT_PASTE_AFTER
@@ -78,6 +104,9 @@ class PromptInput(TextArea):
     def action_submit(self) -> None:
         self.post_message(self.Submitted(self))
 
+    def action_steer(self) -> None:
+        self.post_message(self.Submitted(self, steer=True))
+
     def on_key(self, event: events.Key) -> None:
         if event.key == "shift+enter":
             self.insert("\n")
@@ -100,6 +129,12 @@ class PromptInput(TextArea):
             elif choice:
                 menu._selected_questions.add(choice)
             menu._render_options()
+            event.prevent_default()
+            event.stop()
+            return
+        if event.key == "up" and not (
+            self.text or pending or menu.display or menus.approval_menu().display
+        ) and menus.edit_last_queued():
             event.prevent_default()
             event.stop()
             return
@@ -155,6 +190,19 @@ class PromptInput(TextArea):
         self._images.clear()
         self._image_seq = 0
         return images
+
+    def restore_turn(self, turn: QueuedTurn) -> None:
+        text = turn.text
+        self._pasted_chunks = []
+        for chunk in turn.pasted_chunks:
+            if chunk in text:
+                marker = f"[{len(chunk):,} chars]"
+                text = text.replace(chunk, marker, 1)
+                self._pasted_chunks.append((marker, chunk))
+        self._images = list(turn.images)
+        self._image_seq = max((int(image.number) for image in turn.images), default=0)
+        self.load_text(text)
+        self.cursor_position = len(text)
 
     def _insert_paste(self, content: str) -> None:
         if not content:
@@ -223,17 +271,35 @@ class PromptInput(TextArea):
 class QueuedPrompt(Container):
     def compose(self):  # type: ignore[no-untyped-def]
         yield Static("", id="queued-prompt-text", markup=False)
-        yield Button("Send now", id="queued-send-now", variant="default")
-        yield Button("Edit", id="queued-edit", variant="default")
+        yield Button("Send now ↵", id="queued-send-now", variant="default")
+        yield Button("Edit last ↑", id="queued-edit", variant="default")
 
-    def refresh_queue(self, queued: Sequence[QueuedTurn]) -> None:
-        visible = bool(queued)
+    def refresh_queue(self, items: Sequence[InboxItem], *, busy: bool) -> None:
+        visible = bool(items)
         if self.display != visible:
             self.display = visible
-        if queued:
-            count = f" ({len(queued)})" if len(queued) > 1 else ""
-            preview = " ".join(queued[0].text.splitlines())
-            self.query_one("#queued-prompt-text", Static).update(f"Queued{count}: {preview}")
+        if visible:
+            self.query_one("#queued-send-now", Button).display = not busy or any(
+                item.delivery == "queue" for item in items
+            )
+            self.query_one("#queued-prompt-text", Static).update("\n".join(_queue_lines(items)))
+
+
+def _queue_lines(items: Sequence[InboxItem]) -> list[str]:
+    queued = [item for item in items if item.delivery == "queue"]
+    lines = [f"Steering: {_preview(item)}" for item in items if item.delivery == "steer"]
+    count = f" ({len(queued)})" if len(queued) > 1 else ""
+    lines.extend(
+        f"Queued{count}: {_preview(item)}" if position == 1 else f"  {position}. {_preview(item)}"
+        for position, item in enumerate(queued[:VISIBLE_QUEUED], start=1)
+    )
+    if len(queued) > VISIBLE_QUEUED:
+        lines.append(f"  +{len(queued) - VISIBLE_QUEUED} more")
+    return lines
+
+
+def _preview(item: InboxItem) -> str:
+    return " ".join(QueuedTurn.from_inbox(item.content, item.payload).text.split())
 
 
 class Composer(Container):

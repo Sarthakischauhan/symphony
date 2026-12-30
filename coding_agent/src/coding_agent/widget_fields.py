@@ -41,29 +41,17 @@ def _str(payload: Mapping[str, object], key: str) -> str:
 
 
 class EventFields:
-    """Per-session state for the derived fields.
-
-    Share one instance across forked sinks. The session store keeps its own
-    instance so the journal holds the same fields (see ``build_agent``).
-    """
 
     def __init__(self) -> None:
-        # Bound by ``bind`` to the session's BashTool.exit_codes,
-        # PatchTool.start_lines, ReadFileTool.start_lines and SearchTool.hits.
-        # Read, never popped: the session store and the host sink both read
-        # each entry.
         self.exit_codes: dict[str, int] = {}
         self.start_lines: dict[str, int] = {}
         self.read_start_lines: dict[str, int] = {}
         self.search_hits: dict[str, list[SearchHit]] = {}
         self._arguments: dict[str, Mapping[str, object]] = {}
-        # child agent id -> (spawning call id, parent session id)
         self._spawns: dict[str, tuple[str, str]] = {}
-        # tool call id -> parent_call_id, for output chunks, which carry no agent ids.
         self._call_parents: dict[str, str | None] = {}
 
     def bind(self, agent: CodingAgent) -> None:
-        """Read the facts the agent's own tools record per call."""
         for tool in agent.tools:
             if isinstance(tool, BashTool):
                 self.exit_codes = tool.exit_codes
@@ -75,7 +63,6 @@ class EventFields:
                 self.search_hits = tool.hits
 
     def apply(self, event_type: str, payload: Mapping[str, object]) -> list[tuple[str, Payload]]:
-        """The event with its added fields, then any derived events, in emit order."""
         out: Payload = dict(payload)
         agent_id = _str(payload, "agent_id")
         spawn = self._spawns.get(agent_id) if _str(payload, "parent_id") else None

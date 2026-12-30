@@ -11,8 +11,6 @@ import {
 import type { Session } from "./Sidebar";
 import type { Catalog } from "./catalog";
 
-// A held session's history comes with the stream cursor to follow from and
-// the run in progress, if any.
 type SessionView = SessionHistory & {
   owned: boolean;
   model: string;
@@ -31,23 +29,15 @@ export function useSessions() {
     [connected, setConnected] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [catalog, setCatalog] = useState<Catalog | null>(null);
-  // Artifact events bump the revision; the panel refetches its listing.
   const [artifactsOpen, setArtifactsOpen] = useState(false),
     [artifactRevision, setArtifactRevision] = useState(0);
-  // The session event stream being read, and its close.
   const stream = useRef<(() => void) | null>(null),
     generation = useRef(0),
-    // Runs started and not yet ended, oldest first: the first is the one a
-    // stop or an answer goes to.
     active = useRef<string[]>([]),
-    // Each started run's settle, called when its `done` arrives.
     waiters = useRef(new Map<string, () => void>()),
-    // Runs whose `done` arrived before their start returned.
     ended = useRef(new Set<string>()),
-    // Frames applied since the session opened; the reducer's row ids.
     applied = useRef(0),
     scroller = useRef<HTMLDivElement>(null),
-    // Follow new output only while the reader is at the bottom.
     following = useRef(true),
     backlog = useRef<{ frame: Frame; seq: number }[]>([]);
   const latest = useRef({ selected, owned, sessions });
@@ -57,7 +47,6 @@ export function useSessions() {
       ...s,
       error: e instanceof Error ? e.message : String(e),
     }));
-  // Frames that arrive between paints apply together in one render.
   const enqueue = (frame: Frame, seq: number) => {
     if (backlog.current.push({ frame, seq }) > 1) return;
     const flush = () => {
@@ -67,7 +56,6 @@ export function useSessions() {
         frames.reduce((acc, item) => reduce(acc, item.frame, item.seq), s),
       );
     };
-    // Hidden tabs get no animation frames; keep the title badge current.
     if (document.hidden) setTimeout(flush, 100);
     else requestAnimationFrame(flush);
   };
@@ -102,14 +90,12 @@ export function useSessions() {
     }
     if (frame.type === "event" && frame.event === "run_started") refresh();
   };
-  // Let every started run's caller go, as when the page leaves the session.
   const settleAll = () => {
     waiters.current.forEach((settle) => settle());
     waiters.current.clear();
     ended.current.clear();
     active.current = [];
   };
-  // A run ended: apply its end, and settle whoever started it.
   const runEnded = (run: string, frames: Frame[]) => {
     frames.forEach(apply);
     refresh();
@@ -120,7 +106,6 @@ export function useSessions() {
       settle();
     } else ended.current.add(run);
   };
-  // Settles when the run's `done` arrives on the session stream.
   const untilEnded = (run: string) =>
     new Promise<void>((resolve) => {
       if (ended.current.delete(run)) resolve();
@@ -147,7 +132,6 @@ export function useSessions() {
       setConnected(data.owned);
       if (!data.owned) return;
       active.current = data.running ? [data.running] : [];
-      // A held session's stream carries everything since the history was read.
       const url = withToken(
         `/api/sessions/${id}/events?after=${id}:${data.hold}:${data.cursor}`,
       );
@@ -156,7 +140,6 @@ export function useSessions() {
         frame: apply,
         ended: runEnded,
         connected: setConnected,
-        // The server no longer holds this cursor: read the session afresh.
         lost: () => void open(id),
       });
     } catch (e) {

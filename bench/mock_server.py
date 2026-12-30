@@ -73,7 +73,7 @@ if __name__ == "__main__":
     for p in procs:
         p.start()
 
-    def _stop(signum, frame):  # run.py terminates us; take the workers down too
+    def _stop(signum, frame):
         for p in procs:
             p.terminate()
         sys.exit(0)

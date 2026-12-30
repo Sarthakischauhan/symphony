@@ -11,7 +11,6 @@ import {
 import { parseFrame } from "./frames";
 import { parseArtifact, parseSubagent, parseUsage } from "@sarchauhan/protocol";
 
-// Frames arrive as JSON; parse them the way the SSE handler does.
 const apply = (state: State, raw: unknown, id: number) => {
   const frame = parseFrame(raw);
   if (!frame) throw new Error(`unparsed frame: ${JSON.stringify(raw)}`);
@@ -53,7 +52,6 @@ describe("Symphony event adapter", () => {
       4,
     );
     expect(s.pending.q.question).toBe("Allow?");
-    // A parallel call, a subagent's call and other events leave it open.
     for (const [i, frame] of [
       event("tool_execution_started", { tool_call_id: "other", tool_name: "read_file" }),
       event("tool_execution_completed", { tool_call_id: "other", tool_name: "read_file", status: "success", result: "x" }),
@@ -62,14 +60,12 @@ describe("Symphony event adapter", () => {
     ].entries())
       s = apply(s, frame, 5 + i);
     expect(Object.keys(s.pending)).toEqual(["q"]);
-    // No answered frame exists; the approved call starting settles it.
     s = apply(
       s,
       event("tool_execution_started", { tool_call_id: "t", tool_name: "bash" }),
       9,
     );
     expect(s.pending).toEqual({});
-    // An ask_user question settles on its call's completion, or on done.
     s = apply(s, { type: "input_requested", request_id: "a", question: "Which?", choices: null, metadata: { tool_call_id: "ask" } }, 10);
     s = apply(s, { type: "input_requested", request_id: "z", question: "Stray?", choices: null }, 11);
     s = apply(s, event("tool_execution_completed", { tool_call_id: "ask", tool_name: "ask_user", status: "success", result: "A" }), 12);
@@ -123,7 +119,6 @@ describe("Symphony event adapter", () => {
       }),
       4,
     );
-    // No artifact synthesis: the write tool shows its own input and result.
     expect(partsOf(s, 0).at(-1)).toMatchObject({
       toolName: "write_file",
       input: { path: "report.md", content: "# Done" },
@@ -135,7 +130,6 @@ describe("Symphony event adapter", () => {
     const summary = { lines: null, matches: null, added: 1, removed: 1, start_line: 42 };
     expect(isToolSummary(summary)).toBe(true);
     expect(isToolSummary({ ...summary, start_line: "42" })).toBe(false);
-    // Summaries without start_line predate it; they are not read.
     const { start_line: _, ...older } = summary;
     expect(isToolSummary(older)).toBe(false);
     const s = run([
@@ -298,7 +292,6 @@ describe("SDK message shape", () => {
       state: "done",
     });
     expect(parts[1]).toEqual({ type: "text", text: "Done.", state: "done" });
-    // The latest cumulative_tokens, not a client-side sum.
     expect(parts.find((p) => p.name === "usage").data).toEqual({
       total_tokens: 330,
     });
@@ -579,7 +572,6 @@ describe("only the protocol's own fields", () => {
       }),
     ]);
     const tool = partsOf(s, 0)[0];
-    // A string started_at is not the protocol's epoch seconds; it is not read.
     expect(tool.output).toBeUndefined();
     expect(tool.state).toBe("output-available");
   });
@@ -591,7 +583,6 @@ describe("only the protocol's own fields", () => {
       call,
       event("tool_execution_completed", { tool_call_id: "s", tool_name: "search", status: "success", result: text }),
     ]);
-    // No regex over the result text builds results.
     expect(partsOf(plain, 0)[0].output).toBe(text);
     const files = run([
       call,
@@ -619,7 +610,6 @@ describe("only the protocol's own fields", () => {
     ]);
     expect(partsOf(live, 0)[0].output).toMatchObject({ answer: "Yes", durationMs: 5 });
     expect(computeToolWidget(partsOf(live, 0)[0])?.props.answer).toBe("Yes");
-    // A session without journaled completions still has the tool message.
     const old = historical({
       messages: [
         { role: "user", content: "t" },
@@ -640,7 +630,6 @@ describe("only the protocol's own fields", () => {
 });
 
 describe("read_file results", () => {
-  // Exactly what ReadFileTool returns (`numbered_text`), from the tool itself.
   const text = "   1|export const a = 1;\n   2|export const b = 2;\n";
   const code = "export const a = 1;\nexport const b = 2;";
   const summary = (start_line: number | null) => ({ lines: 2, matches: null, added: null, removed: null, start_line });
@@ -663,7 +652,6 @@ describe("read_file results", () => {
   it("drop each known N| prefix, live and from the journal", async () => {
     const { computeToolWidget } = await import("@sarchauhan/chat");
     const part = partsOf(run(readCall(text, 1)), 0)[0];
-    // The timing facts sit beside the content, not over it.
     expect(part.output).toMatchObject({ content: code, startLine: 1, durationMs: 7 });
     expect(part.output.output).toBeUndefined();
     const widget = computeToolWidget(part);
@@ -696,7 +684,6 @@ describe("read_file results", () => {
     const part = partsOf(run(readCall("  41|line 41\n  42|line 42\n", 41, { path: "a.ts", offset: 41, limit: 2 })), 0)[0];
     expect(part.output).toMatchObject({ content: "line 41\nline 42", startLine: 41 });
     expect(computeToolWidget(part)?.props).toMatchObject({ startLine: 41 });
-    // The SDK widget draws the gutter from startLine; the code has no prefix.
     const { container } = render(
       createElement(ReadFileWidget, { path: "a.ts", content: part.output.content, startLine: part.output.startLine }),
     );
@@ -707,23 +694,19 @@ describe("read_file results", () => {
   });
 
   it("count the prefix width from start_line, including a wider last number", () => {
-    // numbered_text pads to the widest number in the read: 9998..10001 is 5 wide.
     const wide = " 9998|a\n 9999|b|c\n10000|  d\n10001|\n";
     expect(outputOf(wide, 9998)).toMatchObject({ content: "a\nb|c\n  d\n", startLine: 9998 });
-    // A body that itself looks numbered is code, not a prefix.
     expect(outputOf("   7|   8|x\n", 7)).toMatchObject({ content: "   8|x", startLine: 7 });
   });
 
   it("stop at the truncation note and pass unnumbered text through", () => {
     const truncated = "   7|line 7\n   8|line 8\n\n<output truncated at 14 bytes; read again with offset=9 to continue>";
     expect(outputOf(truncated, 7)).toMatchObject({ content: "line 7\nline 8", startLine: 7 });
-    // Without start_line (an image read, an old session) nothing is stripped.
     const image = "Read image shot.png (image/png, 68 bytes)";
     expect(outputOf(image, null)).toMatchObject({ content: image });
     expect(outputOf(image, null).startLine).toBeUndefined();
     expect(outputOf(text, null)).toMatchObject({ content: text });
     expect(outputOf(text, null).startLine).toBeUndefined();
-    // A start_line that does not fit the first line strips nothing.
     expect(outputOf(text, 5)).toMatchObject({ content: text });
   });
 });

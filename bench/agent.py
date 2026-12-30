@@ -10,7 +10,7 @@ from typing import Any
 
 try:
     from harbor.agents.base import BaseAgent as _HarborBase
-except ImportError:  # Harbor is optional; the CLI image does not import this module.
+except ImportError:
     _HarborBase = object  # type: ignore[misc, assignment]
 
 IMAGE_DEFAULT = "symphony-bench:latest"
@@ -117,7 +117,6 @@ def emit_workspace_patch(host_workspace: Path, environment: Any) -> None:
 
 
 class SymphonyAgent(_HarborBase):
-    """Map a Harbor trial to ``docker run -v workspace:/testbed … symphony bench``."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         if _HarborBase is not object:
@@ -177,7 +176,6 @@ class SymphonyAgent(_HarborBase):
 
 
 class _HostWorkspace:
-    """Download Harbor ``/testbed`` to a host dir, then upload the agent's edits back."""
 
     def __init__(self, environment: Any, workdir: str) -> None:
         self.environment = environment

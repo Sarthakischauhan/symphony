@@ -34,10 +34,6 @@ ReturnT = TypeVar("ReturnT")
 
 
 class TerminalStderrGuard:
-    """Point fd 2 at /dev/null between ``__enter__`` and ``__exit__``.
-
-    While engaged, ``sys.__stderr__`` writes to the real terminal and fd 2 does not.
-    """
 
     def __init__(self) -> None:
         self._screen: TextIO | None = None
@@ -84,7 +80,6 @@ class TerminalStderrGuard:
                 terminal.file.close()
 
     def terminal_console(self) -> Console:
-        """A console on the real stderr, for output that must reach the user while guarded."""
         if self._screen is None:
             raise RuntimeError("terminal_console() needs an engaged guard")
         if self._terminal is None:
@@ -94,12 +89,6 @@ class TerminalStderrGuard:
 
 
 def run_guarded(app: App[ReturnT]) -> ReturnT | None:
-    """``app.run()`` with fd 2 guarded, restoring it however the app ends.
-
-    Textual prints a crash traceback from inside ``run()``, after it has left the
-    alternate screen but before this function unwinds. That output goes through
-    ``app.error_console``, which is pointed at the real stderr so it is not lost.
-    """
     with TerminalStderrGuard() as guard:
         if guard.active:
             app.error_console = guard.terminal_console()

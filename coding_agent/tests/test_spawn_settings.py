@@ -44,7 +44,6 @@ def test_ensure_spawn_settings_keeps_user_overrides(tmp_path: Path) -> None:
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["harness"]["max_turns"] == 5
     assert saved["harness"]["max_tool_calls"] is None
-    # Configurations written by older releases have no theme field.
     assert config.theme == "default"
     assert saved["theme"] == "default"
 
@@ -112,8 +111,6 @@ def test_coding_agent_accepts_settings_path(tmp_path: Path) -> None:
         json.dumps(
             {
                 "harness": {"max_turns": 7},
-                # Another learning key marks this as an explicit opt-out. A bare
-                # ``{"enabled": false}`` is the old default and is turned on.
                 "learning": {"enabled": False, "max_lessons": 12},
             }
         ),

@@ -15,7 +15,6 @@ from core_harness import CommandSpec, ExtensionSnapshot, Tool
 
 @dataclass(frozen=True)
 class AddonSurface:
-    """What the agent actually exposes from one snapshot."""
 
     snapshot: ExtensionSnapshot
     tools: tuple[Tool, ...]
@@ -38,7 +37,7 @@ class AddonSurface:
 
 
 BUILTIN_COMMAND_NAMES: frozenset[str] = frozenset(
-    {item.name for item in SLASH_COMMANDS} | {"exit", "extensions", "plugins", "skills"}
+    {item.name for item in SLASH_COMMANDS} | {"exit"}
 )
 
 

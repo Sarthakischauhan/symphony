@@ -7,7 +7,12 @@ import httpx
 
 from core_ai.oauth.anthropic import OAUTH_BETA
 from core_ai.oauth.openai_codex import CODEX_BASE_URL, codex_request_headers
-from core_ai.oauth.store import load_token, load_valid_token, refresh_stored_token, save_token
+from core_ai.oauth.store import (
+    load_token,
+    load_valid_token,
+    refresh_and_save_token,
+    refresh_stored_token,
+)
 from core_ai.oauth.types import OAuthToken
 from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, grok_cli_request_headers
 
@@ -21,18 +26,27 @@ class OAuthRuntime:
     use_bearer: bool = True
 
 
-def refresh_oauth_credentials(provider_id: str) -> dict[str, Any] | None:
+def refresh_oauth_credentials(
+    provider_id: str,
+    *,
+    current_access_token: str | None = None,
+    expected_account_id: str | None = None,
+) -> dict[str, Any] | None:
     token = load_token(provider_id)
-    if token is None or not token.refresh_token:
+    if token is None:
         return None
-    try:
-        refreshed = refresh_stored_token(provider_id, token)
-    except Exception:
+    stale = current_access_token or token.access_token
+    if not token.refresh_token and token.access_token == stale:
         return None
-    if not refreshed.access_token:
+    refreshed = refresh_and_save_token(
+        provider_id,
+        expected_access_token=stale,
+        expected_account_id=expected_account_id,
+        refresher=lambda pid, cur, client=None: refresh_stored_token(pid, cur),
+    )
+    if refreshed is None or not refreshed.access_token:
         return None
-    save_token(provider_id, refreshed)
-    if refreshed.access_token == token.access_token:
+    if refreshed.access_token == stale:
         return None
     runtime = _runtime_from_token(provider_id, refreshed)
     if runtime is None:

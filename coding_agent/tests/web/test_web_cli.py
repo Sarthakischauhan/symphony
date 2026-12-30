@@ -17,14 +17,11 @@ from coding_agent.web.assets import resolve_static
 
 @pytest.mark.slow
 def test_browser_refresh_streaming_and_approval(web):
-    """Run with the CI-installed Chromium or the system browser."""
     import shutil
 
     from playwright.sync_api import expect, sync_playwright
 
     with sync_playwright() as playwright:
-        # CI installs Playwright's own Chromium cache, not necessarily a
-        # chromium binary on PATH. Prefer it so the integration test actually runs.
         if Path(playwright.chromium.executable_path).is_file():
             browser = playwright.chromium.launch(chromium_sandbox=True)
         else:
@@ -37,7 +34,6 @@ def test_browser_refresh_streaming_and_approval(web):
                     pytest.fail("CI must install Playwright Chromium")
                 pytest.skip("chromium or Google Chrome is required for the browser test")
             browser = playwright.chromium.launch(executable_path=chromium, chromium_sandbox=True)
-        # Catalog logos follow the theme: inverted in dark, untouched in light.
         logo = '.chat-model-row img.chat-provider-logo'
 
         def stub_logos(page):
@@ -56,13 +52,11 @@ def test_browser_refresh_streaming_and_approval(web):
         light.locator(".chat-model-trigger").click()
         expect(light.locator(logo).first).to_have_css("filter", "none")
         light.close()
-        # Dark exercises the SDK's dark-only invert rule and the rest of the flow.
         page = browser.new_page(color_scheme="dark")
         failures = []
         page.on("pageerror", lambda error: failures.append(str(error)))
         stub_logos(page)
         page.goto(f"{web.origin}/#{web.token}")
-        # Catalog logos must be loadable under the app's real Content Security Policy.
         assert page.evaluate("""async () => {
             const response = await fetch('/api/models', {
                 headers: { 'X-Symphony-Token': sessionStorage.getItem('symphony-token') },
@@ -73,25 +67,20 @@ def test_browser_refresh_streaming_and_approval(web):
             await image.decode();
             return image.naturalWidth;
         }""") == 16
-        # SDK layout tokens must not stack the main panel below the sidebar.
         sidebar_box = page.locator('[data-slot="sidebar-container"]').bounding_box()
         main_box = page.locator("main").bounding_box()
         assert sidebar_box and main_box
         assert main_box["y"] == sidebar_box["y"] == 0
         assert main_box["x"] >= sidebar_box["x"] + sidebar_box["width"] - 1
         (web.workspace / "web-result.txt").write_text("Original content\n")
-        # The chat SDK composer starts a session with its first prompt.
         page.get_by_label("Coding task").fill("write a file")
         page.locator(".chat-model-trigger").click()
         picker_logo = page.locator('.chat-model-row img.chat-provider-logo').first
         expect(picker_logo).to_have_css("filter", "invert(1) contrast(1.05)")
         page.keyboard.press("Escape")
         page.get_by_role("button", name="Send message", exact=True).click()
-        # A live session shows its model in the header and no reconnecting badge.
         expect(page.locator(".topbar .model")).to_have_attribute("title", "local:web-test")
         expect(page.get_by_text("reconnecting…", exact=True)).to_have_count(0)
-        # Overwriting the pre-existing file asks for confirmation when the
-        # approval policy does; answer it with the card's first choice.
         card = page.get_by_role("region", name="Approval required")
         reply = page.get_by_text("Web task completed", exact=True)
         expect(card.or_(reply).first).to_be_visible(timeout=15000)
@@ -99,7 +88,6 @@ def test_browser_refresh_streaming_and_approval(web):
             card.get_by_role("button").first.click()
         expect(reply).to_be_visible(timeout=15000)
         assert (web.workspace / "web-result.txt").read_text() == "Web works\n"
-        # A refresh replays the held session's runs from core_server.
         page.reload()
         expect(page.get_by_text("Web task completed", exact=True)).to_have_count(1)
         expect(page.locator(".topbar .model")).to_have_attribute("title", "local:web-test")
@@ -215,8 +203,6 @@ def test_frontend_build_output_is_captured_and_shown_on_failure(monkeypatch, tmp
 @pytest.mark.skipif(os.name == "nt", reason="POSIX terminal process-group signals")
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
 def test_cli_shutdown_closes_sessions_without_tracebacks(tmp_path, model, signum):
-    # Run the actual CLI with a held session, then simulate Ctrl-C (the whole
-    # terminal group) or a process manager's SIGTERM.
     process = subprocess.Popen(
         [sys.executable, "-m", "coding_agent.cli", "web", "--no-browser", "--workspace", str(tmp_path),
          "--model", "local:web-test"],

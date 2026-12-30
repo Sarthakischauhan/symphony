@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Sequence
 from rich import box
 from rich.cells import cell_len
 from rich.console import Group, RenderableType
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.style import Style
 from rich.table import Table
@@ -26,6 +27,7 @@ from rich.text import Text
 from textual.message import Message
 from textual.widgets import Static
 
+from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
@@ -39,24 +41,25 @@ LOGO = (
     " ███████║   ██║   ██║ ╚═╝ ██║██║     ██║  ██║╚██████╔╝██║ ╚████║   ██║   ",
     " ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ",
 )
+SYM_END = 29
+SY_END = 18
 RAINBOW = ("#ff5f5f", "#ffaf5f", "#ffff5f", "#5fff5f", "#5fffff", "#5fafff", "#af5fff")
 
 RECENT_LIMIT = 5
-# The recent column needs this many cells before it sits beside the logo.
 RECENT_MIN_WIDTH = 36
 TIP_SECONDS = 12.0
 
-# (key, rest). Every key names something that exists in the TUI or CLI today.
 TIPS: tuple[tuple[str, str], ...] = (
     ("/context", "shows exactly what the model sees"),
     ("@", "suggests workspace paths as you type"),
+    ("#", "links another thread for the agent to read"),
     ("/diff", "opens the workspace diff"),
     ("ctrl+g", "lists running subagents"),
     ("ctrl+b", "shows live agents and their CPU, memory and disk"),
     ("/compact", "frees context and keeps recent messages"),
     ("shift+enter", "adds a new line without sending"),
     ("/theme", "previews color themes live"),
-    ("/installed", "lists the skills and plugins in use"),
+    ("/skills", "lists the skills and plugins in use"),
     ("symphony doctor", "finds and fixes setup problems"),
 )
 
@@ -70,7 +73,6 @@ class RecentSession:
 
 @dataclass(frozen=True)
 class WelcomeSummary:
-    """What the running agent loaded, recorded by the app once the agent is built."""
 
     skills: int
     plugins: int
@@ -80,7 +82,6 @@ class WelcomeSummary:
 
 @dataclass(frozen=True)
 class WelcomeFacts:
-    """What the card shows. ``None`` means not known yet (the agent is still starting)."""
 
     version: str = ""
     agents_md: bool | None = None
@@ -91,10 +92,7 @@ class WelcomeFacts:
 
 
 class Welcome(Static):
-    """Start screen. Removed by the transcript as soon as anything else mounts."""
 
-    # The card picks what to show from the height it is given, so it must not size itself
-    # from its own content. theme.toml sets the same; this holds for themes that omit it.
     DEFAULT_CSS = """
     Welcome {
         height: 1fr;
@@ -102,7 +100,6 @@ class Welcome(Static):
     """
 
     class ResumeRequested(Message):
-        """A recent conversation was clicked."""
 
         def __init__(self, session_id: str) -> None:
             self.session_id = session_id
@@ -122,10 +119,8 @@ class Welcome(Static):
     def on_resize(self) -> None:
         self.refresh()
 
-    # ---- data ------------------------------------------------------------
 
     def refresh_facts(self) -> None:
-        """Show what the agent loaded and reload recent sessions. Nothing until the agent is built."""
         from coding_agent.tui.app import CodingAgentApp
 
         app = self.app
@@ -167,10 +162,8 @@ class Welcome(Static):
         if 0 <= index < len(self.facts.recent):
             self.post_message(self.ResumeRequested(self.facts.recent[index].session_id))
 
-    # ---- tips ------------------------------------------------------------
 
     def tips(self) -> list[tuple[str, str]]:
-        """Advice about this workspace first, then the general rotation."""
         found: list[tuple[str, str]] = []
         if self.facts.agents_md is False:
             found.append(("AGENTS.md", "in the project root gives Symphony standing instructions"))
@@ -186,7 +179,6 @@ class Welcome(Static):
         self._tip_index += 1
         self.refresh()
 
-    # ---- rendering -------------------------------------------------------
 
     def render(self) -> RenderableType:
         width = max(24, self.size.width)
@@ -201,19 +193,24 @@ class Welcome(Static):
             if used <= height:
                 break
         else:
-            return Group(*self._logo(), *self._context_lines(width))
+            return Group(*self._logo(width), *self._context_lines(width))
         blocks: list[RenderableType] = [Text(""), card]
-        if used + 2 <= height:
-            blocks += [Text(""), self._tip_line()]
+        tip = self._tip_line()
+        if width < NARROW_WIDTH:
+            tip.no_wrap = False
+            tip = Padding(tip[3:], (0, 2, 0, 3))
+        if used + 1 + len(console.render_lines(tip, options, pad=False)) <= height:
+            blocks += [Text(""), tip]
         return Group(*blocks)
 
     def _card(self, width: int, recent_rows: int, pad: int) -> Panel:
         c = SYMPHONY_COLORS
         art_width = max((cell_len(line) for line in self.art), default=0)
-        inner = width - 6  # border and horizontal padding
+        side = 2 if width - 6 >= SYM_END - 1 else 0
+        inner = width - 2 - 2 * side
         side_by_side = recent_rows > 0 and inner - art_width - 3 >= RECENT_MIN_WIDTH
 
-        identity: list[RenderableType] = list(self._logo())
+        identity: list[RenderableType] = list(self._logo(inner))
         tagline = Text("coding agent", style=c["subtext"])
         if self.facts.version:
             tagline.append(f" · v{self.facts.version}", style=c["muted"])
@@ -233,9 +230,12 @@ class Welcome(Static):
         else:
             identity += self._context_lines(inner)
             body = Group(*identity, *([Text(""), *recent] if recent else []))
-        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, 2), width=width)
+        return Panel(body, box=box.ROUNDED, border_style=c["accent"], padding=(pad, side), width=width)
 
-    def _logo(self) -> list[Text]:
+    def _logo(self, width: int) -> list[Text]:
+        if self.art == list(LOGO) and max(cell_len(line) for line in self.art) > width:
+            end = SYM_END if width >= SYM_END - 1 else SY_END
+            return [line[1:end] for line in gradient(self.art)]
         return gradient(self.art)
 
     def _recent(self, count: int) -> list[RenderableType]:
@@ -259,7 +259,6 @@ class Welcome(Static):
         return lines
 
     def _context_lines(self, width: int) -> list[Text]:
-        """Loaded-context chips, wrapped to ``width``. A filled dot is present, a hollow one missing."""
         c = SYMPHONY_COLORS
         f = self.facts
         chips: list[tuple[str, bool | None]] = [
@@ -300,7 +299,6 @@ class Welcome(Static):
 
 
 def gradient(lines: Sequence[str]) -> list[Text]:
-    """Color non-space cells left to right across the rainbow."""
     width = max((len(line) for line in lines), default=1)
     out = []
     for line in lines:
@@ -315,7 +313,6 @@ def gradient(lines: Sequence[str]) -> list[Text]:
 
 
 def load_art(workspace: Path) -> list[str]:
-    """``art`` from ``.symphony/dashboard.toml`` or ``dashboard.toml``, else the Symphony logo."""
     for config in (workspace / ".symphony" / "dashboard.toml", workspace / "dashboard.toml"):
         try:
             with config.open("rb") as stream:
@@ -324,7 +321,6 @@ def load_art(workspace: Path) -> list[str]:
             continue
         if art is None:
             break
-        # An explicit but malformed art setting shows no logo, as before.
         return art if isinstance(art, list) and all(isinstance(line, str) for line in art) else []
     return list(LOGO)
 

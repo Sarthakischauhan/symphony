@@ -2,7 +2,7 @@
 
 Provider integrations and model-neutral streaming types for Symphony agents. Python import: `core_ai`.
 
-**Availability:** version 0.0.1 is on PyPI: `pip install symphony-core`. Import name: `core_ai`. Development still uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
+Install from PyPI with `pip install symphony-core`. Import name: `core_ai`. Development uses the repository workspace; see the [installation guide](../docs/user-guide.md#install-symphony).
 
 ## Minimal example
 

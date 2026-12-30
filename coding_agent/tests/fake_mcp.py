@@ -24,6 +24,5 @@ class FakeMcp:
 
 
 def mcp_fields() -> dict[str, Any]:
-    """``mcp`` and ``start_mcp`` for a ``SimpleNamespace`` agent."""
     manager = FakeMcp()
     return {"mcp": manager, "start_mcp": manager.start}

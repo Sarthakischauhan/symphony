@@ -30,7 +30,6 @@ def test_session_costs_reads_what_the_store_saved(tmp_path: Path) -> None:
 
 
 class _InMemory:
-    """A persistence that keeps nothing on disk."""
 
     async def load_resume(self, *, session_id: str):
         return [], []

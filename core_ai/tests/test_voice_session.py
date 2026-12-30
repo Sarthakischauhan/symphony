@@ -27,7 +27,6 @@ def test_voice_models_list_grok_realtime_models_with_voices() -> None:
     grok = [m.id for m in VOICE_MODELS if m.provider == "grok"]
     assert grok == ["grok-voice-latest", "grok-voice-3.0", "grok-voice-2.0"]
     model = next(m for m in VOICE_MODELS if m.id == "grok-voice-latest")
-    # Without XAI_API_KEY the generator lists the text-to-speech guide's voice table.
     assert len(model.voices) == 28 and "eve" in [v.id for v in model.voices]
     assert model.default_voice == "eve"
     assert model.reasoning_efforts == ("none", "high")
@@ -68,7 +67,6 @@ def _done(response_id: str) -> str:
 
 
 def _echo(frame: Frame, metadata: Any) -> Frame:
-    """xAI echoes ``response.create`` metadata on the ``response.created`` it starts."""
     if isinstance(frame, str) and metadata is not None:
         event = json.loads(frame)
         if event["type"] == "response.created":
@@ -85,8 +83,6 @@ async def _with_fake_xai(
     config: VoiceConfig = VoiceConfig(voice="eve"),
     observed: list[str] | None = None,
 ) -> Any:
-    """Serve a fake xAI realtime socket: ``opening`` on connect, then the frames keyed by each
-    client event type as it arrives."""
 
     async def handler(connection: ServerConnection) -> None:
         for frame in opening:
@@ -145,7 +141,6 @@ def test_grok_voice_session_over_the_wire() -> None:
             }
         ),
     ]
-    # Audio of the cancelled response still in flight, then the next response's audio.
     on_message: dict[str, list[Frame]] = {
         "response.create": [_created("r2")],
         "response.cancel": [b"\x09", _done("r2"), b"\x03"],
@@ -184,7 +179,6 @@ def test_grok_voice_session_over_the_wire() -> None:
 
 def test_unrequested_response_is_dropped(caplog: pytest.LogCaptureFixture) -> None:
     received: list[dict[str, Any]] = []
-    # The server starts r0 on its own (no response.create, no committed speech).
     opening: list[Frame] = [_created("r0"), b"\x07", _text("r0", "unprompted"), _done("r0")]
     on_message: dict[str, list[Frame]] = {"response.create": [_created("r1"), _text("r1", "asked"), _done("r1")]}
 
@@ -202,8 +196,6 @@ def test_unrequested_response_is_dropped(caplog: pytest.LogCaptureFixture) -> No
 
 def test_each_requested_response_reaches_its_own_request() -> None:
     received: list[dict[str, Any]] = []
-    # Speech committed under server VAD requests r1; the explicit response.create requests r2.
-    # A spontaneous r9 arrives between them and belongs to neither.
     opening: list[Frame] = [
         _event({"type": "input_audio_buffer.speech_stopped"}),
         _created("r1"),
@@ -229,9 +221,6 @@ def test_each_requested_response_reaches_its_own_request() -> None:
 
 
 def test_an_utterance_the_server_never_answers_leaves_nothing_pending() -> None:
-    # Server VAD ends an utterance but never answers it; the next speech_started (the protocol's
-    # start of a new utterance) closes it, so a later server-started r8 (null metadata) is not
-    # taken for the typed request, which xAI answers as r2 with the echoed request_id.
     received: list[dict[str, Any]] = []
     opening: list[Frame] = [
         _event({"type": "input_audio_buffer.speech_started"}),

@@ -191,9 +191,6 @@ def test_patch_unique_fuzzy_match_still_applies(
     assert target.read_text(encoding="utf-8") == expected
 
 
-# Line numbers: the result, the protocol summary and the TUI diff all use file lines.
-
-
 def numbered(count: int) -> str:
     return "".join(f"line {n}\n" for n in range(1, count + 1))
 
@@ -212,7 +209,6 @@ def patched_diff(tmp_path: Path, old: str, new: str) -> tuple[str, list[str]]:
         target.write_text(numbered(60), encoding="utf-8")
     tool = PatchTool(tmp_path)
     result = run_as_call(tool, "call-1", "a.py", old, new)
-    # The start line is recorded per call, never parsed back out of the result.
     start = tool.start_lines.get("call-1")
     assert start is not None, result
     return result, make_unified_diff(old, new, start)
@@ -229,7 +225,6 @@ def test_patch_multi_hunk_headers_all_shift(tmp_path: Path) -> None:
     new = old.replace("line 11\n", "LINE 11\n").replace("line 29\n", "LINE 29\n")
     _, diff = patched_diff(tmp_path, old, new)
     headers = [line for line in diff if line.startswith("@@")]
-    # Two hunks, each numbered from line 10 of the file, not from 1.
     assert headers == ["@@ -10,5 +10,5 @@", "@@ -26,5 +26,5 @@"]
 
 
@@ -249,7 +244,6 @@ def test_patch_delete_at_end(tmp_path: Path) -> None:
 def test_patch_fuzzy_match_reports_its_window_line(tmp_path: Path) -> None:
     target = tmp_path / "a.py"
     target.write_text(numbered(20).replace("line 15\n", "line 15   \n"), encoding="utf-8")
-    # Trailing whitespace differs, so only the folded match applies.
     result, diff = patched_diff(tmp_path, "line 14\nline 15\n", "line 14\nline fifteen\n")
     assert result.startswith("patched a.py at line 14 (1 replacement")
     assert diff[0] == "@@ -14,2 +14,2 @@"
@@ -266,8 +260,6 @@ def test_folded_replace_all_skips_overlapping_windows(tmp_path: Path) -> None:
     target = tmp_path / "a.txt"
     target.write_text("a \na \na \n", encoding="utf-8")
     tool = PatchTool(tmp_path)
-    # Trailing spaces force the folded path; "a\na\n" fits at lines 1 and 2,
-    # but those windows overlap, so only the first one applies.
     result = run_as_call(tool, "fold", "a.txt", "a\na\n", "b\n", replace_all=True)
     assert result.startswith("patched a.txt at line 1 (1 replacement")
     assert target.read_text(encoding="utf-8") == "b\na \n"
