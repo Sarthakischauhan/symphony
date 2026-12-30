@@ -316,6 +316,15 @@ Events need MCP protocol 2026-07-28, which is used only with servers that offer 
 
 `HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
 
+Three settings keep a run going when nobody is watching it. All are off by default; `symphony run` turns them on.
+
+| Setting | Effect |
+| --- | --- |
+| `wait_for_background=True` | The run stays open until its background children finish and their results have been read. It still ends at its limits |
+| `max_reply_continuations=3` | A reply that was cut off is continued, up to this many times in a row. `output_text` holds the whole reply. A refusal or a content filter stop is not continued |
+| `max_outage_seconds=3600` | When the provider still can't be reached after its own retries, the harness tries again until this much time has passed. Not used while a fallback model is available |
+
+
 ### Approval
 
 A tool registered with `requires_approval=True` (or a predicate over its arguments) pauses the run before any call of that turn executes. The result has `stop_reason="approval_required"` and the waiting calls in `approvals`:
@@ -607,10 +616,18 @@ retried up to three times. When `resets_stream` is true, consumers should
 discard partial output from the failed attempt. A payload-too-large rejection
 before any provider stream event can instead trigger up to three immediate
 retries with `reason` set to `request_too_large`, `resets_stream` false, and a
-user-facing `message`. HTTP 413 counts, as do 400 and 422 responses whose body
-says the request or context is too large. Each retry sends a smaller projection
-and leaves stored conversation history unchanged. The projection is per model
-turn, so a later turn may retry again from the full history.
+user-facing `message`. HTTP 413 counts, as do 400 and 422 responses, and errors
+inside a stream, that say the request or context is too large.
+
+When the context window is the reason, the harness lowers the limit it uses for
+that model, compacts the conversation and tries again. If compaction is off or
+frees too little, or the body simply has too many bytes, the retry sends a
+smaller projection instead: the system prompt, the first user message, any
+summary and the newest exchanges. A projection leaves the stored conversation
+unchanged and lasts one model turn.
+
+With `max_outage_seconds` set, retries go on after the provider's own three,
+5 to 60 seconds apart, and `attempt` starts again at 1.
 
 ```json
 {
@@ -1063,9 +1080,9 @@ events carry the child's `agent_id` and the parent's id as `parent_id`.
 
 ### `waiting_for_children` (conditional)
 
-Emitted when the parent finishes independent work while background children
-remain active. Payload: `turn` and `child_ids`. The runtime waits for a child
-completion, cancellation, or its deadline, then delivers results through
+Emitted when `wait_for_background` is set and the parent has replied while
+background children remain active. Payload: `turn` and `child_ids`. The runtime
+waits for a child completion, cancellation, or its deadline, then delivers results through
 `message_injected` (`source: "subagent"`) before the next model turn. Waiting
 does not invoke a model tool. Parent `run_completed` follows final synthesis.
 
@@ -1112,7 +1129,8 @@ provider reported that it cut the response short. The partial output is kept.
 `reason` is `sleep`, `connection`, `stalled`, `stream_ended`,
 `max_output_tokens`, `context_window_exceeded`, `content_filter`, or `refusal`. The message names that cause and says the visible response may
 be incomplete. It does not name a provider outage. The TUI shows the message
-and asks `continue ?` in the composer.
+and asks `continue ?` in the composer. With `max_reply_continuations` set, the
+harness asks the model for the rest itself.
 
 ```json
 {

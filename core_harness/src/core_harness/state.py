@@ -58,6 +58,13 @@ class HarnessState:
         prefixes = sorted(self.context_limits.items(), key=lambda item: len(item[0]), reverse=True)
         return next((limit for prefix, limit in prefixes if name.startswith(f"{prefix}-")), None)
 
+    def lower_context_limit(self, model_id: str, rejected_tokens: int) -> int:
+        """Remember that ``model_id`` refused a request of this size, and return the limit to use from now on."""
+        known = self.context_limit(model_id)
+        learned = max(rejected_tokens * 95 // 100, 1)
+        self.context_limits[model_id] = learned if known is None else min(known, learned)
+        return self.context_limits[model_id]
+
     def should_warn(self, context_left: Optional[int]) -> bool:
         return None not in (self.context_warn_threshold, context_left) and context_left <= self.context_warn_threshold
 

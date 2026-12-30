@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from core_ai.content import text_from_content
 from core_ai.types import Message
 
-from core_harness.context import is_turn_context
+from core_harness.context import COMPACTED_CONTEXT_MARK, is_turn_context
 
 MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 _OMITTED = "[Earlier context omitted due to request size.]"
@@ -46,10 +47,13 @@ def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES
 def reduce_request(messages: list[Message]) -> list[Message] | None:
     users = [i for i, message in enumerate(messages) if message.role == "user" and message.content != _OMITTED
              and not is_turn_context(message)]
-    spans = [(a, b) for a, b in zip(users, users[1:]) if b > a + 1]
-    if spans:
-        _, end = spans[0]
-        return [Message(role="user", content=_OMITTED), *messages[end:]]
+    task = users[0] if users else 0
+    for start, end in zip(users, users[1:]):
+        older = [message for message in messages[start + 1:end] if not _is_kept(message)]
+        if older:
+            kept = [message for i, message in enumerate(messages[:end]) if i == task or _is_kept(message)]
+            kept = [message for message in kept if message.content != _OMITTED]
+            return [*kept, Message(role="user", content=_OMITTED), *messages[end:]]
     tail = len(messages)
     while tail and messages[tail - 1].role == "tool":
         tail -= 1
@@ -75,6 +79,11 @@ def reduce_request(messages: list[Message]) -> list[Message] | None:
         if changed:
             return result
     return None
+
+
+def _is_kept(message: Message) -> bool:
+    return message.role == "system" or message.content == _OMITTED or (
+        message.role == "user" and text_from_content(message.content).startswith(COMPACTED_CONTEXT_MARK))
 
 
 def _image_data(part: Any) -> str | None:

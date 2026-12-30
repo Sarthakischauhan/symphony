@@ -18,7 +18,10 @@ from coding_agent.run.detach import detach
 from coding_agent.run.interrupted import detached_run_pid, interrupted_session, resume_note, stop_orphaned_jobs
 from coding_agent.run.log_sink import LogLineSink
 from core_ai import has_configured_provider
-from core_harness import HarnessLimitExceeded, HarnessResult
+from core_harness import CoreHarness, HarnessLimitExceeded, HarnessResult
+
+REPLY_CONTINUATIONS = 3
+OUTAGE_SECONDS = 3600.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,6 +41,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def see_it_through(harness: CoreHarness) -> None:
+    """Nobody is there to step in, so wait for background work, finish cut-off replies and sit out outages."""
+    config = harness.config
+    harness.config = config.model_copy(update={
+        "wait_for_background": True,
+        "max_reply_continuations": REPLY_CONTINUATIONS if config.max_reply_continuations is None
+        else config.max_reply_continuations,
+        "max_outage_seconds": OUTAGE_SECONDS if config.max_outage_seconds is None else config.max_outage_seconds,
+    })
+
+
 def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session_id: Optional[str] = None, profile_name: Optional[str] = None) -> int:
     load_provider_env(workspace)
     if not has_configured_provider():
@@ -52,6 +66,7 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
         client="run",
         profile_name=profile_name,
     )
+    see_it_through(agent.harness)
     print(f"session {agent.session_id}", flush=True)
     lease = claim_session(
         agent.session_id,
@@ -75,6 +90,9 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
         if result.approvals:
             names = ", ".join(sorted({call.name for call in result.approvals}))
             print(f"run paused: {names} needs approval, which symphony run cannot give", file=sys.stderr, flush=True)
+            return 1
+        if result.stop_reason != "completed":
+            print(f"run ended early: the last reply stopped with {result.stop_reason}", file=sys.stderr, flush=True)
             return 1
     except HarnessLimitExceeded as exc:
         if exc.result is not None and exc.result.output_text:

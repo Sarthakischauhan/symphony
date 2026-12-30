@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `symphony run` waits for its background subagents, and for `bash` jobs started with `on_close: "wake"`, before it ends. It used to stop them and exit 0.
+- `symphony run` asks the model to finish a reply that was cut off. If the reply still isn't complete after 3 tries, the run exits 1 and `--resume --continue` picks it up. It used to exit 0.
+- `symphony run` keeps trying for up to an hour when the provider can't be reached. It used to give up after about 7 seconds.
+- "Context too long" errors from OpenAI Responses, Gemini and llama.cpp, and ones that arrive inside a stream, now lead to a compaction and a retry instead of ending the run.
+- A model with an unknown context window now compacts: Symphony learns the window from the first request the provider refuses.
+- A request shortened after a refusal keeps the system prompt, the first message and the summary. They were dropped once you had sent a second message.
+- SDK: `HarnessConfig` has `wait_for_background`, `max_reply_continuations` and `max_outage_seconds`, all off by default. A context error inside a stream raises `RequestTooLargeError` instead of `RuntimeError`, and the error has `context_exceeded`.
+
 ## 0.0.21
 
 Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.

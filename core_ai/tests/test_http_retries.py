@@ -9,10 +9,12 @@ import httpx
 import pytest
 from core_ai.providers.http import (
     HARD_ERROR_MAX_RETRIES,
+    RequestTooLargeError,
     RetryableStreamError,
     is_auth_failure,
     is_retryable,
     is_ssl_mac_error,
+    raise_if_request_too_large,
     retry_reason_for,
     stream_with_retries,
 )
@@ -173,3 +175,33 @@ def test_retryable_stream_error_still_retries(monkeypatch: pytest.MonkeyPatch) -
     assert calls == 2
     assert [event.type for event in events] == ["retry", "text_delta", "done"]
     assert events[0].retry_reason == "stream_error"
+
+
+@pytest.mark.parametrize("body", [
+    {"error": {"type": "invalid_request_error", "message": "prompt is too long: 208310 tokens > 200000 maximum"}},
+    {"error": {"message": "input length and `max_tokens` exceed context limit: 190000 + 32000 > 200000"}},
+    {"error": {"code": "context_length_exceeded", "message": "This model's maximum context length is 128000 tokens."}},
+    {"error": {"code": "context_length_exceeded", "message": "Your input exceeds the context window of this model."}},
+    {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message":
+               "The input token count (1056555) exceeds the maximum number of tokens allowed (1048576)."}},
+    {"error": {"message": "This model's maximum prompt length is 131072 but the request contains 140000 tokens."}},
+    {"error": {"message": "the request exceeds the available context size, try increasing it"}},
+])
+def test_every_providers_context_error_is_recognised(body: dict) -> None:
+    response = httpx.Response(400, json=body, request=httpx.Request("POST", "https://example.test"))
+
+    with pytest.raises(RequestTooLargeError) as caught:
+        raise_if_request_too_large(response)
+    assert caught.value.context_exceeded
+
+
+def test_a_body_with_too_many_bytes_is_not_a_context_error() -> None:
+    response = httpx.Response(413, text="Request Entity Too Large", request=httpx.Request("POST", "https://example.test"))
+
+    with pytest.raises(RequestTooLargeError) as caught:
+        raise_if_request_too_large(response)
+    assert not caught.value.context_exceeded
+
+
+def test_an_unrelated_bad_request_is_left_alone() -> None:
+    raise_if_request_too_large(httpx.Response(400, json={"error": {"message": "unknown model"}}))

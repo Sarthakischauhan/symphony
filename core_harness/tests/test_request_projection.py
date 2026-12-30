@@ -6,8 +6,11 @@ import httpx
 import pytest
 from core_ai.providers.http import RequestTooLargeError
 from core_ai.types import Message, StreamEvent
+from core_harness.context import COMPACTED_CONTEXT_MARK
 from core_harness.loop import _Run
 from core_harness.request_projection import project_images, reduce_request
+
+OMITTED = "[Earlier context omitted due to request size.]"
 
 
 def oversized():
@@ -38,15 +41,27 @@ def test_reduce_request_drops_one_old_exchange_then_shrinks_text():
     ]
     reduced = reduce_request(old)
     assert reduced is not None
-    assert [message.content for message in reduced[:2]] == [
-        "[Earlier context omitted due to request size.]",
-        "second",
-    ]
+    assert [message.content for message in reduced[:3]] == ["first", OMITTED, "second"]
     assert old[0].content == "first"
     again = reduce_request(reduced)
     assert again is not None
     assert len(again[-1].content) < len(reduced[-1].content)
     assert reduced[-1].content == "y" * 3000
+
+
+def test_reduce_request_keeps_the_system_prompt_the_task_and_the_summary():
+    summary = f"{COMPACTED_CONTEXT_MARK}\nearlier work"
+    messages = [Message(role="system", content="rules"), Message(role="user", content="task"),
+                Message(role="user", content=summary),
+                Message(role="assistant", content="a"), Message(role="user", content="steer one"),
+                Message(role="assistant", content="b"), Message(role="user", content="steer two"),
+                Message(role="assistant", content="c")]
+
+    once = reduce_request(messages)
+    assert [m.content for m in once] == ["rules", "task", summary, OMITTED, "steer one", "b", "steer two", "c"]
+    twice = reduce_request(once)
+    assert [m.content for m in twice] == ["rules", "task", summary, OMITTED, "steer two", "c"]
+    assert reduce_request(twice) is None
 
 
 def test_payload_too_large_400_retries_like_413():
@@ -73,7 +88,7 @@ def test_payload_too_large_400_retries_like_413():
         ]
         streamed, projected = await runner.stream(messages, 0, time.monotonic())
         assert streamed.budget_tokens == 9
-        assert projected[0].content.startswith("[Earlier context omitted")
+        assert [message.content for message in projected] == ["first", OMITTED, "second"]
         assert messages[0].content == "first"
         assert any(payload.get("reason") == "request_too_large" for name, payload in events if name == "model_retry_scheduled")
         return len(requests)

@@ -26,7 +26,7 @@ from typing import (
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
-from core_ai.providers.http import RequestTooLargeError, is_retryable
+from core_ai.providers.http import RequestTooLargeError, is_retryable, retry_reason_for
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
@@ -41,6 +41,7 @@ from core_harness.approval import (
     unanswered_calls,
 )
 from core_harness.context import (
+    TURN_CONTEXT_MARK,
     estimate_completion_tokens,
     estimate_prompt_tokens,
     message_size_breakdown,
@@ -63,6 +64,7 @@ from core_harness.state import HarnessState
 from core_harness.tool_runner import run_tools
 from core_harness.tools import Tool
 from core_harness.types import (
+    CUT_OFF_REASONS,
     EVENT_SCHEMA_VERSION,
     Answer,
     GuardrailTripped,
@@ -81,6 +83,14 @@ from core_harness.types import (
 
 logger = logging.getLogger(__name__)
 AddonT = TypeVar("AddonT", bound=Addon)
+
+BACKGROUND_POLL_SECONDS = 1.0
+OUTAGE_FIRST_DELAY = 5.0
+OUTAGE_MAX_DELAY = 60.0
+CONTINUE_REPLY = (
+    "Your last reply was cut off before it finished. If the task is not done, carry on with it now. Otherwise "
+    "write the rest of the reply from exactly where it stopped, without repeating what you already wrote."
+)
 
 
 async def _invoke_addon_hook(addon: Addon, hook: str, payload: dict[str, Any]) -> Any:
@@ -585,7 +595,8 @@ class _Run:
     async def _run_turns(self) -> HarnessResult:
         h = self.h
         answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
-        reminders = 0
+        reminders = cut_offs = 0
+        earlier_text = ""
         for self.turn in count() if h.max_turns is None else range(h.max_turns):
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_budget()
@@ -606,18 +617,65 @@ class _Run:
             self.check_budget()
             if self.pending:
                 return await self.pause(text)
-            answer = None if calls else (text, budget, sizes)
+            if calls:
+                cut_offs, earlier_text = 0, ""
+            elif self.can_continue_reply(cut_offs):
+                cut_offs, earlier_text, answer = cut_offs + 1, earlier_text + text, None
+                self.continue_reply()
+                await self.persist("running")
+                continue
+            answer = None if calls else (earlier_text + text, budget, sizes)
             if h.output is not None:
                 rejected = self.void_failed_output(calls)
                 answer = (h.output.text(), budget, sizes) if h.output.done else None
                 if answer is None and (not calls or rejected):
                     reminders += 1
                     self.remind(reminders, rejected)
-            if answer is not None and not await h.inbox.has_waking(self.session_id):
-                return await self.complete(*answer)
+            if answer is not None:
+                await self.wait_for_background()
+                if not await h.inbox.has_waking(self.session_id):
+                    return await self.complete(*answer)
+            cut_offs, earlier_text = 0, ""
             await self.persist("running")
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
+
+    def can_continue_reply(self, cut_offs: int) -> bool:
+        """Whether the reply that just ended was cut off and the model should pick it up again."""
+        h = self.h
+        turns_left = h.max_turns is None or self.turn + 1 < h.max_turns
+        return (h.output is None and turns_left and self.stop_reason in CUT_OFF_REASONS
+                and cut_offs < (h.config.max_reply_continuations or 0))
+
+    def continue_reply(self) -> None:
+        """Ask for the rest of a cut-off reply, making room first if the window is what ran out."""
+        if self.stop_reason == "context_window_exceeded":
+            size = estimate_prompt_tokens(self.messages)
+            self.context_limit = self.h.state.lower_context_limit(str(self.model_id), size)
+            self.context_left = 0
+        last = self.messages[-1]
+        if not text_from_content(last.content) and last.provider_state is None:
+            self.messages.pop()
+        self.messages.append(Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\n{CONTINUE_REPLY}"))
+
+    async def wait_for_background(self) -> None:
+        """Hold the run open until background work has something to say, or none is left."""
+        h = self.h
+        if not h.config.wait_for_background:
+            return
+        announced: List[str] = []
+        while not await h.inbox.has_waking(self.session_id):
+            running = {record.child_id: record.task for record in h.child_tasks.values()
+                       if record.wake and record.task is not None and not record.task.done()}
+            if not running:
+                return
+            self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
+            self.check_budget()
+            if sorted(running) != announced:
+                announced = sorted(running)
+                await self.persist("running")
+                await h.emit("waiting_for_children", {"turn": self.turn, "child_ids": announced})
+            await asyncio.wait(running.values(), timeout=BACKGROUND_POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
 
     def partial_result(self) -> HarnessResult:
         text = next((text_from_content(message.content) for message in reversed(self.messages)
@@ -703,7 +761,7 @@ class _Run:
     async def complete(self, text: str, budget: int, sizes: List[Dict[str, Any]]) -> HarnessResult:
         h = self.h
         await self.check_output(text)
-        await self.persist("completed", output_text=text)
+        await self.persist("completed", output_text=text, stop_reason=self.stop_reason)
         context = {"context_limit": self.context_limit, "tokens_used": budget, "context_left": self.context_left,
                    "utilization": budget / self.context_limit if self.context_limit else None, "message_sizes": sizes}
         await h.emit("run_completed", with_ended({"turn": self.turn, "output_text": text,
@@ -849,7 +907,7 @@ class _Run:
         saw_event = False
         try:
             async for event in self.provider_events(projected):
-                saw_event = True
+                saw_event = saw_event or event.type != "retry"
                 if first_output_ms is None and (event.type == "toolcall_start" or (
                         event.type in {"text_delta", "reasoning_delta"} and event.delta)):
                     first_output_ms = round((time.monotonic() - turn_started) * 1000)
@@ -860,8 +918,11 @@ class _Run:
             return projected, None, first_output_ms
         except asyncio.CancelledError:
             raise
-        except RequestTooLargeError:
-            reduced = reduce_request(projected) if not saw_event and attempt < 3 else None
+        except RequestTooLargeError as exc:
+            reduced = None
+            if not saw_event and attempt < 3:
+                compacted = await self.compact_refused(projected) if exc.context_exceeded and attempt == 0 else None
+                reduced = compacted or reduce_request(projected)
             if reduced is None:
                 raise
             streamed.interruption = None
@@ -880,10 +941,33 @@ class _Run:
             streamed.interruption = _interruption_reason(exc)
             return projected, None, first_output_ms
 
+    async def compact_refused(self, refused: List[Message]) -> Optional[List[Message]]:
+        """Compact after the model refused a request as too long. ``None`` when that frees too little."""
+        h, state = self.h, self.h.state
+        size = estimate_prompt_tokens(refused)
+        self.context_limit = state.lower_context_limit(str(self.model_id), size)
+        self.context_left = None
+        if state.compactor is None or state.context_compact_ratio is None:
+            return None
+        compacted = await state.compact(self.messages, turn=self.turn, context_limit=self.context_limit,
+                                        tokens_used=size, context_left=0, emit=h.emit)
+        if estimate_prompt_tokens(compacted) >= self.context_limit * state.context_compact_ratio:
+            return None
+        await h.notify_addons("on_compact", turn=self.turn, messages=compacted, context_limit=self.context_limit,
+                              tokens_used=size, context_left=0)
+        self.messages[:] = compacted
+        request = list(compacted)
+        await h.notify_addons("before_model", turn=self.turn, messages=request)
+        return request
+
+    def has_fallback(self) -> bool:
+        fallback = self.h.config.fallback_model_id
+        return bool(fallback) and fallback != self.model_id
+
     async def fall_back(self, exc: Exception) -> bool:
         """Switch this run to the fallback model when the primary one is unavailable."""
         fallback = self.h.config.fallback_model_id
-        if not fallback or fallback == self.model_id or not is_retryable(exc):
+        if not self.has_fallback() or not is_retryable(exc):
             return False
         self.model_id = fallback
         self.context_limit = self.h.state.context_limit(fallback)
@@ -916,7 +1000,7 @@ class _Run:
             options["settings"] = _unforced(h.model_settings) if self.tool_calls else h.model_settings
         if self.session_id and str(self.model_id).startswith("grok:"):
             options["extra_headers"] = {"x-grok-conv-id": self.session_id}
-        events = h.registry.stream(self.model_id, request, self.tool_schemas, **options)
+        events = self.through_outages(lambda: h.registry.stream(self.model_id, request, self.tool_schemas, **options))
         try:
             remaining = self.remaining()
             if remaining is None:
@@ -936,6 +1020,36 @@ class _Run:
                 await events.aclose()
             except RuntimeError:
                 pass
+
+    async def through_outages(self, open_stream: Callable[[], AsyncIterator[StreamEvent]]) -> AsyncIterator[StreamEvent]:
+        """Keep asking while the provider can't be reached, for up to ``max_outage_seconds``."""
+        patience = 0.0 if self.has_fallback() else self.h.config.max_outage_seconds or 0.0
+        failed_at: Optional[float] = None
+        for attempt in count(1):
+            answered = False
+            events = open_stream()
+            try:
+                async for event in events:
+                    if event.type == "retry":
+                        answered = answered and not event.retry_resets_stream
+                    else:
+                        answered = True
+                    yield event
+                return
+            except Exception as exc:
+                failed_at = failed_at or time.monotonic()
+                left = patience - (time.monotonic() - failed_at)
+                if answered or left <= 0 or not is_retryable(exc):
+                    raise
+                delay = min(OUTAGE_FIRST_DELAY * 2 ** min(attempt - 1, 10), OUTAGE_MAX_DELAY, left)
+                reason = retry_reason_for(exc)
+            finally:
+                try:
+                    await events.aclose()
+                except RuntimeError:
+                    pass
+            yield StreamEvent(type="retry", retry_after=delay, retry_attempt=attempt, retry_reason=reason)
+            await asyncio.sleep(delay)
 
     async def estimate_usage(self, request: List[Message], streamed: StreamedTurn) -> None:
         prompt = estimate_prompt_tokens(request)

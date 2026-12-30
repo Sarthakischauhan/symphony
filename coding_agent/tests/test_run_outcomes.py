@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from coding_agent.run import cli
 
-from core_harness import HarnessLimitExceeded, HarnessResult, ToolCall
+from core_harness import HarnessConfig, HarnessLimitExceeded, HarnessResult, ToolCall
 
 
 class _Agent:
@@ -15,7 +15,7 @@ class _Agent:
 
     def __init__(self, outcome: HarnessResult | Exception) -> None:
         self.outcome = outcome
-        self.harness = type("H", (), {"model_id": "fake:test-model"})()
+        self.harness = type("H", (), {"model_id": "fake:test-model", "config": HarnessConfig()})()
 
     async def run(self, task: str) -> HarnessResult:
         if isinstance(self.outcome, Exception):

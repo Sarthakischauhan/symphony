@@ -4,6 +4,7 @@ import os
 
 import httpx
 import pytest
+from core_ai.providers.http import RequestTooLargeError
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
 from dotenv import load_dotenv
@@ -305,7 +306,7 @@ def test_retryable_in_stream_error_restarts_openai_request(
     assert events[2].delta == "Recovered"
 
 
-def test_non_retryable_in_stream_error_surfaces_nested_message() -> None:
+def test_context_overflow_inside_a_stream_is_a_request_too_large_with_the_provider_message() -> None:
     requests = 0
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -334,8 +335,9 @@ def test_non_retryable_in_stream_error_surfaces_nested_message() -> None:
         ):
             pass
 
-    with pytest.raises(RuntimeError, match="The input is too long"):
+    with pytest.raises(RequestTooLargeError, match="The input is too long") as caught:
         asyncio.run(collect())
+    assert caught.value.context_exceeded
     assert requests == 1
 
 

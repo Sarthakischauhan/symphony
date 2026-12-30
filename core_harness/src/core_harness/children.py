@@ -79,6 +79,7 @@ class ChildTask:
     last_output_at: float = 0.0
     stalled: bool = False
     runs: int = 0
+    wake: bool = True
     is_stallable_tool: Optional[Callable[[str], bool]] = None
 
     def snapshot(self) -> dict[str, Any]:

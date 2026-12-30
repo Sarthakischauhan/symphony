@@ -18,7 +18,7 @@ uv run --package symphony-code symphony [options]
 | `--model ID` | Select a `provider:model` id; overrides the profile model |
 | `--profile NAME` | Load a named agent profile (also supported by `symphony run`) |
 | `--resume` | Choose a saved session |
-| `--resume --continue` | Continue the most recent headless session if its checkpoint is running or failed, unattended; see [recovery](#recover-an-interrupted-headless-run) |
+| `--resume --continue` | Continue the most recent headless session, unattended, if it was interrupted, failed, or ended on a cut-off reply; see [recovery](#recover-an-interrupted-headless-run) |
 | `--unattended` | Run without human prompts; see [Security](../SECURITY.md) |
 | `--no-learning` | Disable automatic learning for this process (learning is on by default) |
 
@@ -33,7 +33,13 @@ uv run --package symphony-code symphony run --unattended "Fix the failing test" 
   --workspace /path/to/project [--detach] [--model PROVIDER:MODEL]
 ```
 
-The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns, or 1 for missing provider credentials, a raised run error, a run limit, or a tool call waiting for approval; success does not establish that the task or tests passed. At a run limit such as `harness.max_cost_usd`, it prints the text produced so far before the reason. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+The foreground command prints a session ID, progress and the final response. It exits 0 when the run returns a complete reply, or 1 for missing provider credentials, a raised run error, a run limit, a reply that stayed cut off or was refused, or a tool call waiting for approval; success does not establish that the task or tests passed. At a run limit such as `harness.max_cost_usd`, it prints the text produced so far before the reason. `--profile NAME` selects a profile and `--session-id ID` selects the session to write.
+
+Because nobody is there to step in, a headless run:
+
+- **Waits for background work.** It ends only when its subagents, and the `bash` jobs started with `on_close: "wake"`, have finished and the agent has read their results. Jobs started with `"notify"`, such as a dev server, are stopped when the run ends.
+- **Finishes cut-off replies.** If the model hits its output limit or the response breaks off, Symphony asks it to carry on, up to 3 times in a row (`harness.max_reply_continuations`).
+- **Sits out outages.** If the provider cannot be reached after its own retries, Symphony tries again for up to an hour (`harness.max_outage_seconds`), at most a minute apart. With `harness.fallback_model_id` set, it switches to that model instead.
 
 `--detach` starts a background process and prints its pid, log path, and session id. It returns after spawning, **not** after the task succeeds. Inspect the printed log for progress and errors; the session directory also contains `run.json` with the pid, workspace, command and start time. Stop the process with `kill <pid>`; it is not managed by a daemon service. Treat logs and metadata as private: they can contain prompts, code and command arguments. Headless sessions are stored under `~/.symphony/sessions/v2/`, separate from the TUI session picker.
 
@@ -43,7 +49,7 @@ The foreground command prints a session ID, progress and the final response. It 
 symphony --resume --continue --workspace /path/to/project
 ```
 
-This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
+This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint and its last reply was not cut off, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
 
 ### `symphony skills` and `symphony plugins`
 
@@ -266,9 +272,12 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 | `harness.max_tokens` | `null` | Tokens used by one run |
 | `harness.max_cost_usd` | `null` | Catalog-price cost of one run |
 | `harness.fallback_model_id` | `null` | `provider:model` to use when the run's model stays unavailable |
+| `harness.max_outage_seconds` | `null` | How long to keep trying when the provider cannot be reached. `null` is 1 hour in `symphony run` and off elsewhere; `0` turns it off |
+| `harness.max_reply_continuations` | `null` | Times in a row to ask for the rest of a cut-off reply. `null` is 3 in `symphony run` and off elsewhere, where Symphony offers `continue ?` instead |
+| `harness.wait_for_background` | `false` | Keep a run open until its background subagents and waking jobs finish. `symphony run` always does |
 | `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
 | `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
-| `harness.context_limits` | built in | Context window in tokens by model name |
+| `harness.context_limits` | built in | Context window in tokens by model name. If a model is not known, Symphony learns the window the first time the provider refuses a request as too long. Set it for a local server that cuts long requests short without an error |
 | `harness.context_warn_threshold` | `32000` | Warn when this many tokens or fewer are left |
 | `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically |
 | `harness.compaction_keep_recent_tools` | `32` | Recent tool results kept word for word when compacting |

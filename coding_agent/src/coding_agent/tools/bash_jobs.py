@@ -60,10 +60,11 @@ class BashJobs:
         except OSError as exc:
             return f"error: failed to run command: {exc}"
         self.procs[job_id], self.logs[job_id] = proc, log_path
-        record = ChildTask(
-            job_id, self.harness.agent_id, self.harness.current_session_id, f"bash:{command[:80]}", status=JOB_STATUS
-        )
         wake = on_close == "wake"
+        record = ChildTask(
+            job_id, self.harness.agent_id, self.harness.current_session_id, f"bash:{command[:80]}", status=JOB_STATUS,
+            wake=wake,
+        )
         record.task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
         self.harness.child_tasks[job_id] = record
         await asyncio.sleep(0)

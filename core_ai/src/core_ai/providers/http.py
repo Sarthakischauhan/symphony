@@ -42,15 +42,24 @@ _SSL_MAC_MARKERS = (
 
 _RETRYABLE_HTTP_STATUSES = {408, 409, 429}
 _PAYLOAD_TOO_LARGE_STATUSES = {400, 413, 422}
-_PAYLOAD_TOO_LARGE_MARKERS = (
+_CONTEXT_EXCEEDED_MARKERS = (
     "context length",
-    "entity too large",
+    "context limit",
+    "context size",
+    "context window",
+    "context_length_exceeded",
+    "input is too long",
+    "input token count",
     "maximum context",
-    "payload too large",
+    "maximum prompt length",
     "prompt is too long",
-    "request entity too large",
-    "request too large",
     "too many tokens",
+)
+_PAYLOAD_TOO_LARGE_MARKERS = (
+    *_CONTEXT_EXCEEDED_MARKERS,
+    "entity too large",
+    "payload too large",
+    "request too large",
 )
 
 
@@ -61,13 +70,21 @@ class ProviderAuthError(RuntimeError):
 
 
 class RequestTooLargeError(httpx.HTTPStatusError):
-    def __init__(self, response: httpx.Response) -> None:
+    """The provider refused the request for its size.
+
+    ``context_exceeded`` is true when the model's context window is the reason,
+    and false when the body has too many bytes, usually because of images.
+    """
+
+    def __init__(self, response: httpx.Response, *, context_exceeded: bool = False,
+                 detail: str = "") -> None:
         super().__init__(
-            "Request too large for the provider. Reduce the input and try again.",
+            f"Request too large for the provider. Reduce the input and try again. {detail}".rstrip(),
             request=response.request,
             response=response,
         )
         self.status_code = response.status_code
+        self.context_exceeded = context_exceeded
 
 
 class RetryableStreamError(RuntimeError):
@@ -92,17 +109,13 @@ def payload_too_large(response: httpx.Response) -> bool:
         return True
     if response.status_code not in _PAYLOAD_TOO_LARGE_STATUSES:
         return False
-    try:
-        detail = response.text or ""
-    except httpx.ResponseNotRead:
-        detail = ""
-    detail = detail.lower()
+    detail = _error_text(response)
     return any(marker in detail for marker in _PAYLOAD_TOO_LARGE_MARKERS)
 
 
 def raise_if_request_too_large(response: httpx.Response) -> None:
     if payload_too_large(response):
-        raise RequestTooLargeError(response)
+        raise RequestTooLargeError(response, context_exceeded=_exceeds_context(_error_text(response)))
 
 
 def is_ssl_mac_error(exc: BaseException) -> bool:
@@ -277,8 +290,19 @@ async def iter_sse_json(response: httpx.Response) -> AsyncGenerator[Dict[str, An
                 or event_type == "error"
                 or event_type.endswith(".failed")
             ):
-                _raise_stream_error(data)
+                _raise_stream_error(data, response)
             yield data
+
+
+def _error_text(response: httpx.Response) -> str:
+    try:
+        return (response.text or "").lower()
+    except httpx.ResponseNotRead:
+        return ""
+
+
+def _exceeds_context(detail: str) -> bool:
+    return any(marker in detail for marker in _CONTEXT_EXCEEDED_MARKERS)
 
 
 def _exception_chain(exc: BaseException) -> tuple[BaseException, ...]:
@@ -298,7 +322,7 @@ def _http_status(exc: BaseException) -> Optional[int]:
     return None
 
 
-def _raise_stream_error(data: Dict[str, Any]) -> None:
+def _raise_stream_error(data: Dict[str, Any], http_response: httpx.Response) -> None:
     response = data.get("response") or {}
     if not isinstance(response, dict):
         response = {}
@@ -320,6 +344,8 @@ def _raise_stream_error(data: Dict[str, Any]) -> None:
         or response.get("message")
         or "Provider stream error"
     )
+    if _exceeds_context(" ".join((*identifiers, message)).lower()):
+        raise RequestTooLargeError(http_response, context_exceeded=True, detail=message)
 
     numeric_status: Optional[int] = None
     for value in (code_value, status_value):
