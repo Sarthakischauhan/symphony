@@ -16,14 +16,14 @@ def test_workspace_release_dependency_floors():
             projects[directory] = tomllib.load(file)["project"]
 
     for directory, minimum in {
-        "core_ai": "0.0.15", "core_harness": "0.0.20", "coding_agent": "0.0.20", "core_server": "0.0.4",
+        "core_ai": "0.0.15", "core_harness": "0.0.21", "coding_agent": "0.0.21", "core_server": "0.0.4",
     }.items():
         assert Version(projects[directory]["version"]) >= Version(minimum), directory
     for directory, floors in {
         "core_harness": {"symphony-core": ("0.0.15", "0.0.14")},
         "coding_agent": {
             "symphony-core": ("0.0.15", "0.0.14"),
-            "symphony-harness": ("0.0.20", "0.0.19"),
+            "symphony-harness": ("0.0.21", "0.0.20"),
             "symphony-server": ("0.0.4", "0.0.3"),
         },
         "core_server": {"symphony-core": ("0.0.14", "0.0.13"), "symphony-harness": ("0.0.19", "0.0.18")},

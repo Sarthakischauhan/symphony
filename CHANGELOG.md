@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.21
+
+Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.
 
 - A conversation in the terminal app can watch events from an MCP server and act on them: `/mcp watch github issue.created repo=me/app -- suggest labels`. `/mcp events <server>` lists what a server can send, and `/mcp watching` and `/mcp unwatch` manage the list. It is saved with the conversation, which catches up when you open it again if the server kept the events.
 - A run started by an event asks for the same approvals as any other, and Symphony waits for you after five automatic runs in a row. See [SECURITY.md](SECURITY.md) for what an event can start.
