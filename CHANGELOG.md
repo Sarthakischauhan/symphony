@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A crash no longer loses tool results. Calls are saved before they run and each result as soon as it is ready. A call that was running is reported to the model as possibly half done. It used to disappear, so the model could repeat it.
+- Stopping a run keeps the results that were already there, and says which calls were interrupted or never ran. They used to be dropped or labelled "not approved".
+- `Esc` stops a run that is waiting for a foreground subagent. It used to stop only the subagent.
+- A tool call from a reply that was cut off is not run, because its arguments may be incomplete. Anthropic, OpenAI and Gemini streams that end early are now recognized as cut off.
+- Subagents come back after a restart, and `symphony --resume --continue` continues the ones that were working. `message_agent` can continue a subagent that failed or was cancelled. One that hits its turn limit returns what it had written.
+- At most 6 background subagents run at once (`harness.max_background_children`); there was no limit before. A provider error in the main agent no longer stops them.
+- A message or subagent result that was not saved to the conversation is delivered again instead of being lost. One that arrives on the last allowed turn no longer discards the answer.
+- A `bash` timeout and a failed subagent are shown as failed instead of successful.
+- `core-server --database PATH` keeps runs in SQLite and continues them after a crash or restart. Runs can start later (`start_at`), set timers, and wait for a webhook (`POST /signals/{token}`), which continues them once even if it is sent twice.
+- SDK: `harness.recover()` continues a run after a crash, `Tool(replay_safe=True)` marks a tool that may be repeated, and `HarnessConfig` has `max_restarts`. Subagents now save to the parent's `PersistenceAddon` store. A stream that ends without its final marker no longer produces a `done` event.
+
 - `symphony run` waits for its background subagents, and for `bash` jobs started with `on_close: "wake"`, before it ends. It used to stop them and exit 0.
 - `symphony run` asks the model to finish a reply that was cut off. If the reply still isn't complete after 3 tries, the run exits 1 and `--resume --continue` picks it up. It used to exit 0.
 - `symphony run` keeps trying for up to an hour when the provider can't be reached. It used to give up after about 7 seconds.

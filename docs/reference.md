@@ -49,7 +49,7 @@ Because nobody is there to step in, a headless run:
 symphony --resume --continue --workspace /path/to/project
 ```
 
-This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint and its last reply was not cut off, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
+This does not open the interactive picker: it automatically continues **unattended**, so tool approvals are automatic and deny rules still apply. It checks only the most recent session in the headless session store; if that session has no running or failed checkpoint and its last reply was not cut off, it prints `nothing to continue` and exits 0 rather than searching older sessions. It refuses to continue while the recorded detached process is alive. It attempts to stop background process groups recorded in the checkpoint before continuing the saved conversation. Subagents that were working continue as well. A tool call that was running is not repeated: the agent is told that it may have partially run. Specify the original workspace explicitly: this command uses `--workspace` (or the current directory), not the saved workspace. `--model` can override the model; `--profile` is not supported with continuation. Review the workspace and log before and after recovery, especially if interrupted operations may have left partial changes.
 
 ### `symphony skills` and `symphony plugins`
 
@@ -144,11 +144,11 @@ Set options with `--model`, `--max-turns`, `--timeout`, and `--personality`. Def
 #### `core-server`
 
 ```sh
-uv run --package symphony-server core-server [--host HOST] [--port PORT] \
+uv run --package symphony-server core-server [--host HOST] [--port PORT] [--database PATH] \
   [--model PROVIDER:MODEL] [--system-prompt TEXT] [--cors ORIGIN ...] [--version]
 ```
 
-It binds to `127.0.0.1:8000` by default. Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](developer-guide.md#core-server) before exposing it.
+It binds to `127.0.0.1:8000` by default. `--database PATH` stores runs in a SQLite file and continues unfinished ones after a restart; see [durable runs](developer-guide.md#durable-runs). Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](developer-guide.md#core-server) before exposing it.
 
 ### Protocol hosts
 
@@ -277,6 +277,8 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 | `harness.max_reply_continuations` | `null` | Times in a row to ask for the rest of a cut-off reply. `null` is 3 in `symphony run` and off elsewhere, where Symphony offers `continue ?` instead |
 | `harness.wait_for_background` | `false` | Keep a run open until its background subagents and waking jobs finish. `symphony run` always does |
 | `harness.max_parallel_tool_calls` | `3` | Tool calls that run at the same time |
+| `harness.max_background_children` | `6` | Background subagents that run at the same time. Others wait their turn |
+| `harness.max_restarts` | `3` | Times a run may be recovered in a row without finishing a turn |
 | `harness.tool_result_max_chars` | `32000` | Characters of one tool result sent to the model |
 | `harness.context_limits` | built in | Context window in tokens by model name. If a model is not known, Symphony learns the window the first time the provider refuses a request as too long. Set it for a local server that cuts long requests short without an error |
 | `harness.context_warn_threshold` | `32000` | Warn when this many tokens or fewer are left |

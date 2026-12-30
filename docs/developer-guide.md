@@ -260,6 +260,34 @@ The built-in in-process backend is also a `RunControl`, which adds two routes fo
 
 A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).
 
+### Durable runs
+
+By default runs live in memory and end with the process. Give the server a database file to keep them:
+
+```sh
+uv run --package symphony-server core-server --database ~/.symphony/runs.db
+```
+
+```python
+from core_server import DurableRunBackend, RunExecutor, SQLiteRunStore, build_config, create_app
+
+config = build_config()
+app = create_app(config, run_backend=DurableRunBackend(RunExecutor(config), SQLiteRunStore("runs.db")))
+```
+
+`create_app` starts the backend with the application's lifespan. When you mount the router yourself, call `await backend.start()` and `await backend.shutdown()`. The store also holds each session's conversation, so `ServerConfig.persistence` is not used.
+
+- **Restart.** A worker leases a run and renews the lease while it works. If the worker dies, any backend on the same file continues the run once the lease runs out (30 seconds by default), under the same run id and event stream. A normal shutdown hands runs back at once. Several processes on one host can share the file. A worker that lost its lease can no longer write.
+- **Tool calls.** Finished results are kept. A call that was running is reported to the model as interrupted, with a warning that it may have partially run. It is not repeated, unless its tool is `replay_safe`.
+- **Retries.** When the provider still fails after its own retries, the run waits and tries again, up to 60 seconds apart. After 5 restarts or retries (`max_attempts`) it fails.
+- **Scheduled starts.** `POST /runs` accepts `start_at`, a Unix time.
+- **Timers.** The model can call `set_timer`. The run is `waiting` until then and does not use a worker.
+- **Signals.** The model can call `wait_for_signal`, which returns a one-time path. A `POST` to `/signals/{token}` continues the run with the request body as its next message. The first delivery returns `{"accepted": true}`. A repeated, expired or cancelled one returns `{"accepted": false}` and does nothing.
+
+`GET /runs/{id}` adds the `waiting` status, `attempts` and `next_run_at`. The event stream adds `run_waiting` (`waits`), `run_resumed` (`reason`: `restart`, `retry`, `signal` or `timer`) and `run_retry_scheduled` (`attempt`, `delay_seconds`, `message`). A run that goes on to wait or retry does not send a final event first.
+
+Runs of one session start one at a time, but another run can use the session while one is waiting. Questions can only be answered through the process that is running the run. `SQLiteRunStore.prune(finished_before)` deletes old runs; nothing is deleted automatically.
+
 For endpoint details, session ownership, add-ons, and request policy, see the [core-server package README](../core_server/README.md).
 
 ## Browser build verification
@@ -270,7 +298,19 @@ The browser only starts on demand and the default Playwright launch keeps Chromi
 
 ### Sessions
 
-Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
+Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing. Subagents save to the same store.
+
+#### Recover a run after a crash
+
+The harness saves tool calls before they run and each result as soon as it is ready. If the process dies, build the harness again with the same store and session, then call `recover()`:
+
+```python
+result = await harness.recover(session_id="job-42")
+```
+
+The run continues without a new user message. A call that was running is reported to the model as interrupted. Mark a tool `Tool(..., replay_safe=True)` if repeating it is harmless, and it runs again instead. Background subagents that were running continue too. `recover()` raises `ValueError` when the session has no unfinished run, and `HarnessLimitExceeded` after `max_restarts` recoveries in a row without a finished model turn. Make sure the old process is gone first: the harness does not lock the session.
+
+Calling `run()` instead starts a new message on the same history. Interrupted calls are marked the same way, and interrupted subagents wait for `message_agent`.
 
 ### MCP servers
 
@@ -1292,9 +1332,9 @@ return a JSON acknowledgement with `child_id`, `parent_id`, `session_id`,
 coding_agent enables background execution. The model can override it per call.
 
 The harness owns each background task, its result, and shutdown. Children use
-independent harness/session instances; the maximum number of active background
-children is `max_parallel_tool_calls`. Waiting and result delivery are runtime
-operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued. Hosts must await
+independent harness/session instances. At most `max_background_children` (6) of
+one parent run at once; the others wait their turn. Waiting and result delivery are runtime
+operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a stopped child with its prior conversation, whether it completed, failed, was cancelled or was interrupted. A child that hits its turn limit returns what it had written. With a durable store, children come back after a restart; see [recovery](#recover-a-run-after-a-crash). Hosts must await
 `harness.shutdown_children()` on shutdown.
 
 A finished child posts its result to the parent's [session inbox](#session-inbox)
@@ -1302,7 +1342,7 @@ as a waking `subagent` item keyed by child ID and run number. A cancelled child
 posts a non-waking item, and a bash stall notice is non-waking as well. The
 parent receives the result at its next model turn, or, when it is idle and a
 host serves the inbox, in an automatic run. Parent cancellation or a run limit
-stops its background children.
+stops its background children. A provider error in the parent does not.
 
 Every child event carries its own agent, parent, session, run, and sequence
 identity. Parent lifecycle events also include the originating `tool_call_id`
