@@ -925,7 +925,7 @@ def test_plan_keep_drop_does_not_mistake_reports_or_summaries_for_the_user() -> 
 
     assert [m.content for m in plan.pinned] == ["never touch billing"]
     assert plan.previous is summary
-    assert plan.dropped_messages == [report]
+    assert plan.dropped_messages == [summary, report]
 
 
 def test_compaction_addon_fork_uses_fresh_compactor_with_same_settings() -> None:

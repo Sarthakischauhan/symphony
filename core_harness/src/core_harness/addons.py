@@ -57,13 +57,19 @@ class CompactionAddon(Addon):
 
     ``history`` maps a session id to where its full message log is, such as a file
     path, so a summary can say where to look up what it leaves out.
+
+    ``model_id``, ``max_output_tokens``, ``max_transcript_chars`` and ``system_prompt``
+    configure a separate summary request. Setting any of them uses it instead of
+    asking the run's own model from its cached context.
     """
 
     name = "compaction"
 
     def __init__(self, compactor: Compactor | None = None, *, keep_recent_tools: int = 32,
                  target_tokens: Optional[int] = None, prompt: str = SUMMARY_PROMPT,
-                 history: Optional[Callable[[str], str]] = None) -> None:
+                 history: Optional[Callable[[str], str]] = None, model_id: Optional[str] = None,
+                 max_output_tokens: Optional[int] = None, max_transcript_chars: Optional[int] = None,
+                 system_prompt: Optional[str] = None) -> None:
         if isinstance(compactor, KeepSystemRecentCompactor):
             keep_recent_tools, target_tokens = compactor.keep_recent_tools, compactor.target_tokens
         self.compactor = compactor
@@ -71,12 +77,19 @@ class CompactionAddon(Addon):
         self.keep_recent_tools, self.target_tokens = keep_recent_tools, target_tokens
         self.prompt = prompt
         self.history = history
+        given = {"model_id": model_id, "max_output_tokens": max_output_tokens,
+                 "max_transcript_chars": max_transcript_chars, "system_prompt": system_prompt}
+        self.separate = {name: value for name, value in given.items() if value is not None}
+        if self.separate and prompt != SUMMARY_PROMPT:
+            raise ValueError("prompt is for the cached summary; use system_prompt with the separate request options")
 
     def attach(self, harness: Any) -> None:
         history = self.history
         locate = None if history is None else lambda: history(harness.current_session_id)
+        source = {"registry": harness.registry, "model_id": lambda: str(harness.model_id),
+                  **self.separate} if self.separate else {"ask": harness.ask}
         self.compactor = self._supplied or InferenceCompactor(
-            harness.ask, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
+            **source, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
             prompt=self.prompt, footer=lambda: _footer(harness, locate))
         harness.state.compactor = self.compactor
 
@@ -85,7 +98,7 @@ class CompactionAddon(Addon):
         if isinstance(supplied, KeepSystemRecentCompactor):
             supplied = KeepSystemRecentCompactor(supplied.keep_recent_tools, supplied.target_tokens)
         return CompactionAddon(supplied, keep_recent_tools=self.keep_recent_tools, target_tokens=self.target_tokens,
-                               prompt=self.prompt, history=self.history)
+                               prompt=self.prompt, history=self.history, **self.separate)
 
 
 def _footer(harness: Any, locate: Optional[Callable[[], str]]) -> str:

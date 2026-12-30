@@ -9,8 +9,9 @@
 - Compaction keeps at most 32 tool results or `harness.context_target_tokens` (now 40,000), whichever comes first. It used to keep 32 whatever their size.
 - `read_file` shows the start of a line that is over its size limit. It returned nothing and pointed back at the same line.
 - Messages kept through a compaction are no longer written to `messages.jsonl` again. An older Symphony that opens such a session does not see those messages after the last summary.
-- **Breaking:** `compaction.max_output_tokens` and `compaction.max_transcript_chars` are no longer read.
-- **Breaking (SDK):** `CompactionAddon` takes `prompt` and `history` in place of `model_id`, `max_output_tokens`, `max_transcript_chars` and `system_prompt`. `InferenceCompactor` takes a function that asks the model. `DEFAULT_SUMMARY_SYSTEM_PROMPT` is now `SUMMARY_PROMPT`, and `compaction_header` and `compaction_target` are gone.
+- `compaction.max_output_tokens` and `compaction.max_transcript_chars` are no longer read.
+- SDK: `CompactionAddon` takes `prompt` and `history`. Its older options still work: setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request, so another model can write it.
+- SDK: `harness.ask(messages, instruction)` asks the model about a conversation without changing it, and `harness.set_compact_ratio(ratio)` changes when it compacts.
 
 ## 0.0.21
 

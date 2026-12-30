@@ -7,6 +7,8 @@ from core_harness.compaction import (
                                      Compactor,
                                      KeepDropPlan,
                                      KeepSystemRecentCompactor,
+                                     compaction_header,
+                                     compaction_target,
                                      dropped_turn_facts,
                                      plan_keep_drop,
                                      summarize_dropped_turns,
@@ -79,6 +81,7 @@ from core_harness.persistence import (
 from core_harness.state import HarnessState
 from core_harness.subagents import SubagentAddon
 from core_harness.summary_compaction import (
+    DEFAULT_SUMMARY_SYSTEM_PROMPT,
     SUMMARY_PROMPT,
     InferenceCompactor,
     render_dropped_turns,
@@ -111,12 +114,12 @@ __all__ = [
     "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "Decision", "CoreHarness",
     "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
     "ExtensionSnapshot", "GuardrailTripped", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
-    "HumanInteraction", "SUMMARY_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
+    "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "SUMMARY_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
     "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "McpAddon", "McpConfig", "McpServerConfig", "McpServerTool", "McpToolError", "MemoryInboxStore", "MemoryPersistence",
     "NullPersistence", "Op", "OutputNotProduced", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "TURN_CONTEXT_MARK", "Tool", "ToolCall",
     "ToolResult", "UsageTotals", "bound_tool_result", "build_context_report", "compaction_from_config",
-    "current_tool_call_id", "delivered_ids", "dispatch_event",
+    "compaction_header", "compaction_target", "current_tool_call_id", "delivered_ids", "dispatch_event",
     "dispose_addons", "dropped_turn_facts", "duration_human", "duration_ms", "estimate_message_tokens",
     "estimate_prompt_tokens", "estimate_text_tokens", "load_addons", "load_harness_config", "normalize_tool_protocol",
     "parse_envelope", "plan_keep_drop", "render_envelope", "resolve_harness_config", "summarize_dropped_turns",

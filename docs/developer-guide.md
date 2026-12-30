@@ -378,6 +378,41 @@ CompactionAddon(MyCompactor())  # or supply your own
 
 Summary calls count toward the run's usage, cost and limits. Their `usage` events carry `"purpose": "summary"`.
 
+#### Summarize with another model
+
+```python
+CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)
+```
+
+Setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request instead of asking the run's own model:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `model_id` | The run's model | Model that writes the summary |
+| `max_output_tokens` | `700` | Length of the summary |
+| `max_transcript_chars` | `24000` | Characters of the dropped turns it reads. An earlier summary is always added in full |
+| `system_prompt` | `DEFAULT_SUMMARY_SYSTEM_PROMPT` | Instructions for the summary. `prompt` is for the cached summary only |
+
+The separate request reads a shortened transcript, does not use the prompt cache, and is not counted in the run's usage or limits. Raise the first two limits for long sessions.
+
+#### Options from 0.0.21 and earlier
+
+`CompactionAddon(model_id=..., max_output_tokens=..., max_transcript_chars=..., system_prompt=...)` and `InferenceCompactor(registry=..., model_id=...)` still work and still send the separate request. To move to the cached summary, remove those options and put your instructions in `prompt`. `compaction_header`, `compaction_target` and `DEFAULT_SUMMARY_SYSTEM_PROMPT` are still exported. `plan_keep_drop` accepts `context_limit` and ignores it.
+
+### Ask the model without changing the conversation
+
+`await harness.ask(messages, instruction)` sends `messages` with `instruction` as one more user message and returns the reply as text. Compaction uses it to get summaries; use it for anything else the model should answer from the conversation, such as a title.
+
+```python
+result = await harness.run("Fix the failing test")
+title = await harness.ask(result.messages, "Give this session a title of at most six words.")
+```
+
+- `messages` is not modified, and neither the question nor the reply is saved.
+- The request uses the run's model, tools and settings. When `messages` is the conversation as last sent, the provider reads it from the prompt cache.
+- No tool runs. If the model calls one, the result is an empty string.
+- A failed or cut-off reply raises an error. During a run, the call counts toward its usage and limits.
+
 ## Extend the harness
 
 Use an `Addon` when product behavior needs to observe or influence a harness run without adding product-specific dependencies to `core_harness`. Add-ons are invoked at run, turn, tool, and compaction boundaries.

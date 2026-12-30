@@ -11,6 +11,7 @@ from core_ai.types import Message, ModelSettings, StreamEvent
 
 from core_harness import (
     COMPACTED_CONTEXT_MARK,
+    DEFAULT_SUMMARY_SYSTEM_PROMPT,
     SUMMARY_PROMPT,
     CompactionAddon,
     CoreHarness,
@@ -20,7 +21,9 @@ from core_harness import (
     KeepSystemRecentCompactor,
     SubagentAddon,
     Tool,
+    compaction_header,
     estimate_prompt_tokens,
+    plan_keep_drop,
     render_dropped_turns,
 )
 
@@ -253,6 +256,87 @@ def test_compaction_addon_may_be_registered_after_construction() -> None:
     assert isinstance(addon.compactor, InferenceCompactor) and addon.compactor.prompt == "custom prompt"
 
 
+class SeparateRegistry(Registry):
+    """Answers the separate summary request, which starts with its own system prompt."""
+
+    async def stream(self, model_id, messages, tools, **options):
+        if messages[0].content == "system":
+            async for event in super().stream(model_id, messages, tools, **options):
+                yield event
+            return
+        self.separate = [*getattr(self, "separate", []), {"model_id": model_id, "messages": messages, "tools": tools, **options}]
+        yield StreamEvent(type="text_delta", delta=f"note {len(self.separate)}")
+        yield StreamEvent(type="done")
+
+
+def test_older_options_still_send_a_separate_request_to_the_chosen_model() -> None:
+    registry = SeparateRegistry(turns=40)
+    harness = build(registry, addons=[CompactionAddon(model_id="fake:cheap", max_output_tokens=1_000)])
+
+    result = asyncio.run(harness.run("task"))
+
+    first, second = registry.separate[:2]
+    assert not registry.summaries
+    assert (first["model_id"], first["max_output_tokens"], first["tools"]) == ("fake:cheap", 1_000, [])
+    assert first["messages"][0].content == DEFAULT_SUMMARY_SYSTEM_PROMPT
+    assert "note 1" in str(second["messages"][1].content)
+    assert any(f"note {len(registry.separate)}\n" in str(message.content) for message in result.messages)
+
+
+def test_each_older_option_is_passed_on_and_reaches_children() -> None:
+    parent = build(Registry(), addons=[CompactionAddon(system_prompt="mine", max_transcript_chars=500), SubagentAddon()])
+    child = parent.find_addon(CompactionAddon).fork_for_child(parent)
+
+    compactor = parent.state.compactor
+    assert (compactor.model_id, compactor.system_prompt, compactor.max_transcript_chars) == ("fake:m", "mine", 500)
+    assert child.separate == {"system_prompt": "mine", "max_transcript_chars": 500}
+    with pytest.raises(ValueError, match="system_prompt"):
+        CompactionAddon(prompt="new", model_id="fake:cheap")
+
+
+def test_older_compactor_call_still_works_and_a_failed_request_keeps_the_previous_summary() -> None:
+    class Broken:
+        async def stream(self, *args, **options):
+            raise RuntimeError("down")
+            yield
+
+    summary = Message(role="user", content=f"{COMPACTED_CONTEXT_MARK}\n<summary>\nold notes\n</summary>")
+    messages = [Message(role="user", content="task"), summary,
+                *(Message(role="assistant", content=f"{index} " + "x" * 400) for index in range(40))]
+    compactor = InferenceCompactor(registry=Broken(), model_id="fake:m", keep_recent_tools=4)  # type: ignore[arg-type]
+
+    compacted = asyncio.run(compactor.compact(messages, turn=1, context_limit=8_000, tokens_used=6_000, context_left=2_000))
+
+    assert len(compacted) == 6 and "old notes" in str(compacted[1].content)
+    with pytest.raises(TypeError):
+        InferenceCompactor(model_id="fake:m")
+
+
+def test_a_compactor_written_for_the_older_plan_keeps_an_earlier_summary() -> None:
+    summary = Message(role="user", content=f"{COMPACTED_CONTEXT_MARK}\nold notes")
+    long = [Message(role="user", content="task"), summary, *(Message(role="assistant", content="x" * 400) for _ in range(9))]
+
+    plan = plan_keep_drop(long, keep_recent_tools=2, context_limit=8_000)
+    header = compaction_header(len(plan.dropped_messages), tokens=plan.dropped_tokens)
+    assert plan.dropped_messages[0] is summary and "Dropped 8 earlier message(s)" in header[1]
+
+    short = plan_keep_drop(long[:3], keep_recent_tools=2, context_limit=8_000)
+    assert short.template_summary() is None
+    assert short.assemble(short.template_summary()) == long[:3]
+
+
+def test_ask_reads_the_conversation_without_changing_it() -> None:
+    registry = Registry(summarize=lambda request: "a title")
+    harness = build(registry)
+    result = asyncio.run(harness.run("task"))
+    before = list(result.messages)
+
+    answer = asyncio.run(harness.ask(result.messages, SUMMARY_PROMPT))
+
+    assert answer == "a title" and result.messages == before
+    assert registry.requests[-1]["messages"][:-1] == before
+
+
 def test_transcript_drops_the_middle_first_and_never_shortens_an_earlier_summary() -> None:
     summary = Message(role="user", content=f"{COMPACTED_CONTEXT_MARK}\n<summary>\n{'s' * 9_000}\n</summary>")
     turns = [[summary], *([Message(role="user", content=f"line {index} " + "x" * 40)] for index in range(400))]
@@ -261,6 +345,7 @@ def test_transcript_drops_the_middle_first_and_never_shortens_an_earlier_summary
 
     assert "s" * 9_000 in transcript and "line 399 " in transcript
     assert len(transcript) < 20_100 and "lines omitted" in transcript
+    assert "s" * 9_000 in render_dropped_turns(turns, max_chars=1_000)
 
 
 @pytest.mark.parametrize("options", [{"keep_recent_tools": 0}, {"target_tokens": 0}])
