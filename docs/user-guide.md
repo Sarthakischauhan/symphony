@@ -160,6 +160,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
 | Choose the model's effort | `Ctrl+T`, `/effort`, or click the level beside the model name |
+| Choose when context compacts | `/autocompact`, or click the context usage in the footer |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
 
@@ -354,7 +355,11 @@ The `skills` and `plugins` sections of `config.json`:
 
 ### Context
 
-The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
+When a conversation fills most of the model's context window, Symphony asks the model to summarize it and replaces the older turns with that summary. Your first message, your recent messages and the latest turns stay word for word. The full conversation stays in the session's `messages.jsonl`, and the agent knows where that is, so it can look up a detail the summary left out.
+
+`/autocompact` opens a slider for how full the context gets first, from 20% to 90%, or off. The default is 80%. Move with `←`/`→`, a number key, or a click; `d` selects the default, Enter applies, and Esc cancels. `/autocompact 50` sets it directly, from 10 to 95. The change applies from the next model call and to later sessions. A lower threshold sends less with every request, which costs less and suits models with very large windows; a higher one keeps more detail in view.
+
+Use `/context` to inspect usage and `/compact` to compact now. A model whose context window Symphony does not know never compacts on its own.
 
 ## Sessions
 
@@ -390,7 +395,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 
 | File | Holds |
 | --- | --- |
-| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
+| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks. A message that outlives a compaction is written once, then kept by its `seq` |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, artifact references and session memory |

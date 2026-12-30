@@ -30,7 +30,7 @@ from core_ai.types import Content, Message
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core_harness.addons import Addon
-from core_harness.context import bound_tool_result
+from core_harness.context import ENVELOPE_TAG, bound_tool_result
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -40,7 +40,6 @@ ItemState = Literal["pending", "claimed", "delivered"]
 Delivery = Literal["steer", "queue"]
 USER_KIND = "user"
 CLAIM_RETRY_SECONDS = 1.0
-ENVELOPE_TAG = "inbox-item"
 PREVIEW_CHARS = 300
 _SESSION_ID = re.compile(r"[^\s/\\\x00-\x1f\x7f]{1,200}")
 _ENVELOPE = re.compile(rf"<{ENVELOPE_TAG}((?: [a-z_]+=\"[^\"]*\")*)>\n(.*)\n</{ENVELOPE_TAG}>", re.DOTALL)

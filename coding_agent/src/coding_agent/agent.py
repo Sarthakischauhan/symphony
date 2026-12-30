@@ -24,7 +24,6 @@ from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.child_threads import ChildThreads
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.config.config import (
-    CompactionConfig,
     SettingsSource,
     ensure_spawn_settings,
     resolve_coding_agent_config,
@@ -62,16 +61,15 @@ def default_addons(
     *,
     persistence: Persistence,
     harness_config: HarnessConfig,
-    compaction: Optional[CompactionConfig] = None,
     spawn_configure: Any = None,
     include_subagent: bool = True,
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
 ) -> list:
-    compaction = compaction or CompactionConfig()
+    history = persistence.history_path if isinstance(persistence, JsonlPersistence) else None
     addons: list = [
         PersistenceAddon(persistence),
-        ai_compaction_from_config(harness_config, compaction),
+        ai_compaction_from_config(harness_config, history),
     ]
     if include_subagent:
         addons.append(SubagentAddon(configure=spawn_configure, background=True, exclude_tools=("spawn_agent", "message_agent", "browser")))
@@ -162,7 +160,6 @@ class CodingAgent(SessionRuntime, ChildThreads):
         addons = default_addons(
             persistence=self.persistence,
             harness_config=self.config.harness,
-            compaction=self.config.compaction,
             spawn_configure=self._spawn_child_config if include_subagent else None,
             include_subagent=include_subagent,
             learning=self.learning_loop,

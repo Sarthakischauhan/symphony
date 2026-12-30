@@ -12,7 +12,7 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from coding_agent.commands.catalog import (
-    EffortOption,
+    LevelOption,
     ModelOption,
     PersonalityOption,
     SlashCommand,
@@ -52,7 +52,7 @@ class SlashMenu(OptionList):
         self._commands: tuple[SlashCommand, ...] = ()
         self._models: tuple[ModelOption, ...] = ()
         self._personalities: tuple[PersonalityOption, ...] = ()
-        self._efforts: tuple[EffortOption, ...] = ()
+        self._efforts: tuple[LevelOption, ...] = ()
         self._files: tuple[FileOption, ...] = ()
         self._threads: tuple[ThreadOption, ...] = ()
         self._questions: tuple[str, ...] = ()
@@ -189,7 +189,7 @@ class SlashMenu(OptionList):
         commands: tuple[SlashCommand, ...] = (),
         models: tuple[ModelOption, ...] = (),
         personalities: tuple[PersonalityOption, ...] = (),
-        efforts: tuple[EffortOption, ...] = (),
+        efforts: tuple[LevelOption, ...] = (),
         files: tuple[FileOption, ...] = (),
         threads: tuple[ThreadOption, ...] = (),
         questions: tuple[str, ...] = (),
@@ -238,7 +238,7 @@ class SlashMenu(OptionList):
         self._current_personality = current
         self._replace_choices(personalities=personalities)
 
-    def set_efforts(self, efforts: tuple[EffortOption, ...], current: str = "") -> None:
+    def set_efforts(self, efforts: tuple[LevelOption, ...], current: str = "") -> None:
         self._current_effort = current
         selected_index = next(
             (index for index, effort in enumerate(efforts) if effort.id == current),

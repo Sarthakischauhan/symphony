@@ -9,6 +9,16 @@
 - A model with an unknown context window now compacts: Symphony learns the window from the first request the provider refuses.
 - A request shortened after a refusal keeps the system prompt, the first message and the summary. They were dropped once you had sent a second message.
 - SDK: `HarnessConfig` has `wait_for_background`, `max_reply_continuations` and `max_outage_seconds`, all off by default. A context error inside a stream raises `RequestTooLargeError` instead of `RuntimeError`, and the error has `context_exceeded`.
+- Compaction keeps what matters in long sessions. The model now summarizes the whole conversation, with any earlier summary in full, instead of a shortened copy that cut the earlier summary to 700 characters. Your messages stay word for word, and failed attempts get their own section.
+- The summary request is a normal turn with one more message, so providers serve it from the prompt cache. Its tokens and cost now count toward the session and `harness.max_cost_usd`.
+- `/autocompact`, or a click on the context usage in the footer, sets how full the context gets before it compacts. It is saved for later sessions.
+- After a compaction the agent is told where the session's full history is and which subagents and jobs are still running.
+- Compaction keeps at most 32 tool results or `harness.context_target_tokens` (now 40,000), whichever comes first. It used to keep 32 whatever their size.
+- `read_file` shows the start of a line that is over its size limit. It returned nothing and pointed back at the same line.
+- Messages kept through a compaction are no longer written to `messages.jsonl` again. An older Symphony that opens such a session does not see those messages after the last summary.
+- `compaction.max_output_tokens` and `compaction.max_transcript_chars` are no longer read.
+- SDK: `CompactionAddon` takes `prompt` and `history`. Its older options still work: setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request, so another model can write it.
+- SDK: `harness.ask(messages, instruction)` asks the model about a conversation without changing it, and `harness.set_compact_ratio(ratio)` changes when it compacts.
 
 ## 0.0.21
 

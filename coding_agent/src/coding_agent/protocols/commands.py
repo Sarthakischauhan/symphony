@@ -16,10 +16,13 @@ from coding_agent.commands.catalog import (
     EFFORTS,
     SLASH_COMMANDS,
     SlashCommand,
+    compaction_label,
+    compaction_options,
+    parse_compaction,
     supported_effort,
 )
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
-from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
 
@@ -37,6 +40,8 @@ def catalog(
             for item in load_personalities()
         ],
         "effort": [{"value": item.id, "label": item.label, "description": item.description} for item in EFFORT_CATALOG],
+        "autocompact": [{"value": item.id, "label": item.label, "description": item.description}
+                        for item in compaction_options()],
     }
     descriptions = {"dashboard": "List active Symphony agents"}
     return [
@@ -59,6 +64,14 @@ def apply_effort(agent: Any, effort: str) -> None:
     if accepted is None and effort != DEFAULT_EFFORT:
         raise ValueError(f"Unsupported reasoning effort: {effort}")
     agent.harness.reasoning_effort = accepted
+
+
+def apply_compaction(agent: Any, ratio: float | None, *, config: CodingAgentConfig | None = None) -> CodingAgentConfig:
+    """Compact at ``ratio`` of the context window in this session and save it for the next ones."""
+    agent.harness.set_compact_ratio(ratio)
+    return ensure_spawn_settings(
+        agent.workspace, config=config, overrides={"harness": {"context_compact_ratio": ratio}}
+    )
 
 
 def _state_path(agent: Any) -> Path | None:
@@ -129,6 +142,10 @@ async def execute(agent: Any, value: str) -> str:
         agent.harness.reasoning_effort = None if argument.lower() == "default" else argument.lower()
         save_state(agent, effort=argument.lower())
         return f"Reasoning effort: {argument.lower()}."
+    if command == "autocompact":
+        if argument:
+            apply_compaction(agent, parse_compaction(argument))
+        return f"Auto-compact: {compaction_label(agent.harness.state.context_compact_ratio)}."
     if command == "personality":
         choices = {item.id: item for item in load_personalities()}
         if not argument:

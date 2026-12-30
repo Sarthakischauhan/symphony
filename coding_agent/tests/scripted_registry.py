@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 
-from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
 from core_ai.content import text_from_content
 from core_ai.types import Message, StreamEvent
 
-from core_harness import InteractionPort
+from core_harness import SUMMARY_PROMPT, InteractionPort
 
 Turn = list[tuple[str, dict]]
 
@@ -46,7 +45,7 @@ class ScriptedRegistry:
 
     async def stream(self, model_id, messages, tools=None, **kwargs):
         del model_id, tools, kwargs
-        if messages and messages[0].content == COMPACTION_SYSTEM_PROMPT:
+        if messages and str(messages[-1].content).startswith(SUMMARY_PROMPT):
             yield StreamEvent(type="text_delta", delta="- summary of dropped turns")
             yield StreamEvent(type="done")
             return

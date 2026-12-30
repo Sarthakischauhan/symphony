@@ -66,7 +66,7 @@ NARROW_CSS = """
     height: auto;
 }
 
-.-narrow #effort-pane {
+.-narrow #level-pane {
     padding-left: 1;
     padding-right: 1;
 }

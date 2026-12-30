@@ -1,7 +1,6 @@
 import asyncio
 from pathlib import Path
 
-from coding_agent.addons.compaction.prompts import COMPACTION_SYSTEM_PROMPT
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.config.paths import spawn_settings_path
@@ -9,7 +8,7 @@ from core_ai.types import Message, StreamEvent
 from scripted_registry import NoQuestions
 
 from coding_agent import CodingAgent
-from core_harness import EventSink, InferenceCompactor
+from core_harness import SUMMARY_PROMPT, EventSink, InferenceCompactor
 
 
 def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path) -> None:
@@ -33,7 +32,7 @@ def test_coding_agent_defaults_are_safer_and_learning_is_enabled(tmp_path: Path)
     assert saved.harness.max_turns is None
     assert saved.harness.tool_result_max_chars == 32_000
     assert saved.harness.context_compact_ratio == 0.8
-    assert saved.harness.context_target_tokens == 80_000
+    assert saved.harness.context_target_tokens == 40_000
     assert saved.harness.compaction_keep_recent_tools == 32
     assert isinstance(agent.harness.state.compactor, InferenceCompactor)
     assert isinstance(agent.persistence, JsonlPersistence)
@@ -114,7 +113,7 @@ class CapturingRegistry:
         tools: list[dict],
         **kwargs: object,
     ):
-        if messages and messages[0].content == COMPACTION_SYSTEM_PROMPT:
+        if messages and str(messages[-1].content).startswith(SUMMARY_PROMPT):
             self.summary_calls.append(list(messages))
             yield StreamEvent(type="text_delta", delta="- earlier asks handled")
             yield StreamEvent(type="done")
@@ -158,7 +157,7 @@ def test_coding_agent_compacts_oversized_persisted_context(tmp_path: Path) -> No
 
     async def _run() -> None:
         history = [
-            Message(role="user", content=f"old message {index} " * 20)
+            Message(role="user" if index % 2 == 0 else "assistant", content=f"old message {index} " * 20)
             for index in range(6)
         ]
         await agent.persistence.save_conversation(
@@ -171,10 +170,10 @@ def test_coding_agent_compacts_oversized_persisted_context(tmp_path: Path) -> No
         sent = registry.calls[0]
         assert sent[0].role == "system"
         assert sent[1].content == history[0].content
-        assert str(sent[2].content).startswith("[compacted earlier context]")
-        assert "- earlier asks handled" in str(sent[2].content)
+        summary = next(m for m in sent if str(m.content).startswith("[compacted earlier context]"))
+        assert "- earlier asks handled" in str(summary.content)
         assert len(registry.summary_calls) == 1
-        assert sent[-2].content == history[-1].content
+        assert history[1].content not in [m.content for m in sent]
         assert sent[-1].content == "new request"
         assert len(result.messages) == len(sent) + 1
         saved = await agent.persistence.load_conversation(session_id=agent.session_id)

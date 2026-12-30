@@ -166,6 +166,7 @@ class CoreHarness:
         self.inbox = SessionInbox(self)
         self.run_prompt = ""
         self._run_task: Optional[asyncio.Task[Any]] = None
+        self._run: Optional[_Run] = None
         self._interrupt_reason: Optional[str] = None
         self._last_run_status = "idle"
         self.addons: List[Addon] = []
@@ -201,6 +202,23 @@ class CoreHarness:
 
     def tool_schemas(self) -> List[Dict[str, Any]]:
         return [tool.get_schema() for tool in self.tools.values()]
+
+    def set_compact_ratio(self, ratio: Optional[float]) -> None:
+        """Compact at this share of the context window from now on; ``None`` never does. New subagents follow it."""
+        self.config = self.config.model_copy(update={"context_compact_ratio": ratio})
+        self.state.context_compact_ratio = ratio
+
+    async def ask(self, messages: List[Message], instruction: str) -> str:
+        """Ask the model one more thing about ``messages`` without adding to them.
+
+        The request is a normal turn with ``instruction`` at the end, so it reads the
+        conversation from the prompt cache. No tool runs: a reply that calls one is "".
+        """
+        run = self._run
+        if run is None:
+            run = _Run(self, self.current_session_id)
+            run.load_tools()
+        return await run.ask(messages, instruction)
 
     def register_addon(self, addon: Addon) -> None:
         if any(existing.name == addon.name for existing in self.addons):
@@ -311,7 +329,8 @@ class CoreHarness:
         self._interrupt_reason = None
         status = "failed"
         try:
-            result = await start(_Run(self, session))
+            self._run = _Run(self, session)
+            result = await start(self._run)
             status = "paused" if result.approvals else "completed"
             return result
         except HarnessCancelled:
@@ -321,7 +340,7 @@ class CoreHarness:
             status = "limit_exceeded"
             raise
         finally:
-            self._run_task = None
+            self._run_task = self._run = None
             await self.inbox.end_run(session, status)
 
     async def fork_session(self, session_id: Optional[str] = None) -> str:
@@ -588,9 +607,13 @@ class _Run:
         if user_input is not None:
             await self.check_input(user_input)
         self.context_limit = h.state.context_limit(h.model_id)
-        self.disabled_tools = frozenset(name for name, tool in h.tools.items() if not tool.is_enabled())
-        self.tool_schemas = [schema for schema in h.tool_schemas() if schema["name"] not in self.disabled_tools]
+        self.load_tools()
+        h.state.settled_tokens = 0
         await self.persist("running")
+
+    def load_tools(self) -> None:
+        self.disabled_tools = frozenset(name for name, tool in self.h.tools.items() if not tool.is_enabled())
+        self.tool_schemas = [schema for schema in self.h.tool_schemas() if schema["name"] not in self.disabled_tools]
 
     async def _run_turns(self) -> HarnessResult:
         h = self.h
@@ -884,6 +907,29 @@ class _Run:
         self.messages[:] = compacted
         return estimate_prompt_tokens(self.messages)
 
+    async def ask(self, messages: List[Message], instruction: str) -> str:
+        h = self.h
+        request = list(messages)
+        await h.notify_addons("before_model", turn=self.turn, messages=request)
+        request = [*project_images(request), Message(role="user", content=instruction)]
+        streamed = StreamedTurn()
+
+        async def emit(name: str, payload: Dict[str, Any]) -> None:
+            if name in {"usage", "model_retry_scheduled"}:
+                await h.emit(name, {**payload, "purpose": "summary"})
+
+        try:
+            async for event in self.provider_events(request, free_choice=True):
+                await streamed.fold(event, turn=self.turn, usage=self.usage, emit=emit,
+                                    model_id=str(self.model_id or ""))
+            if not streamed.saw_usage:
+                await self.estimate_usage(request, streamed)
+        finally:
+            self.charge(streamed.attempt_usage)
+        if streamed.incomplete_reason or not streamed.saw_done:
+            raise RuntimeError(f"the reply was cut off: {streamed.incomplete_reason or 'stream_ended'}")
+        return "" if streamed.pending_calls else streamed.assistant_text.strip()
+
     async def stream(self, request: List[Message], estimate: int, turn_started: float) -> tuple[StreamedTurn, List[Message]]:
         streamed = StreamedTurn(budget_tokens=estimate, estimated_message_tokens=estimate)
         first_output_ms: Optional[int] = None
@@ -991,13 +1037,14 @@ class _Run:
         await self.h.emit("turn_completed", with_ended({"turn": self.turn, "had_tool_calls": bool(streamed.pending_calls),
                                                         "first_output_ms": first_output_ms}, turn_started))
 
-    async def provider_events(self, request: List[Message]) -> AsyncIterator[StreamEvent]:
+    async def provider_events(self, request: List[Message], *, free_choice: bool = False) -> AsyncIterator[StreamEvent]:
         h = self.h
         options: Dict[str, Any] = {}
         if h.reasoning_effort is not None:
             options["reasoning_effort"] = h.reasoning_effort
         if h.model_settings is not None:
-            options["settings"] = _unforced(h.model_settings) if self.tool_calls else h.model_settings
+            options["settings"] = (
+                _unforced(h.model_settings) if self.tool_calls or free_choice else h.model_settings)
         if self.session_id and str(self.model_id).startswith("grok:"):
             options["extra_headers"] = {"x-grok-conv-id": self.session_id}
         events = self.through_outages(lambda: h.registry.stream(self.model_id, request, self.tool_schemas, **options))

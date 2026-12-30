@@ -18,12 +18,15 @@ from coding_agent.child_threads import ChildRunning, UnknownChild
 from coding_agent.commands.catalog import (
     DEFAULT_EFFORT,
     SLASH_COMMANDS,
+    compaction_label,
+    compaction_options,
     effort_label,
     effort_options_for_model,
     find_model,
     find_personality,
     model_options,
     model_supports_effort,
+    parse_compaction,
     personality_options,
     supported_effort,
 )
@@ -33,10 +36,10 @@ from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
-from coding_agent.protocols.commands import load_state, save_state
+from coding_agent.protocols.commands import apply_compaction, load_state, save_state
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.screens.diff import DiffModal
-from coding_agent.tui.screens.effort import EffortPickerScreen
+from coding_agent.tui.screens.levels import CompactionPickerScreen, EffortPickerScreen
 from coding_agent.tui.screens.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
 from coding_agent.tui.screens.onboard import ProviderOnboardScreen
 from coding_agent.tui.theme import ThemePalette, palette_for, selected_palette
@@ -193,6 +196,37 @@ def open_effort_picker(app: CodingAgentApp) -> None:
 
     current = effort_label(model_id, agent.harness.reasoning_effort)
     app.push_screen(EffortPickerScreen(efforts, current, model_id.split(":", 1)[-1]), chosen)
+
+
+def select_compaction(app: CodingAgentApp, argument: str) -> None:
+    agent = app._agent
+    assert agent is not None
+    try:
+        ratio = parse_compaction(argument)
+    except ValueError as exc:
+        app.add_notice(str(exc), "warning")
+        return
+    app.config = apply_compaction(agent, ratio, config=app.config)
+    chosen = f"at {compaction_label(ratio)} of the context window" if ratio is not None else "off"
+    timing = " · applies from the next model call" if app._busy else ""
+    app.add_update(f"Auto-compact {chosen}{timing}")
+
+
+def open_compaction_picker(app: CodingAgentApp) -> None:
+    agent = app._agent
+    if agent is None:
+        app.add_notice(OFFLINE_HINT, "error")
+        return
+
+    def chosen(value: str | None) -> None:
+        if value is not None:
+            select_compaction(app, value)
+
+    model_id = agent.harness.model_id
+    current = compaction_label(agent.harness.state.context_compact_ratio)
+    limit = agent.harness.state.context_limit(model_id)
+    subject = model_id.split(":", 1)[-1] if limit else "context window unknown, so this model never compacts on its own"
+    app.push_screen(CompactionPickerScreen(compaction_options(current, limit), current, subject), chosen)
 
 
 def show_installed(app: CodingAgentApp) -> None:
@@ -390,6 +424,7 @@ def show_status(app: CodingAgentApp) -> None:
             f"approval  {app._agent.approval.approvals.mode}",
             f"session   {app._agent.session_id}",
             f"context   {context}",
+            f"compact   {compaction_label(app._agent.harness.state.context_compact_ratio)}",
             f"current   {metrics.tokens_used:,} tokens",
             f"cumulative input   {metrics.cumulative_tokens:,} tokens",
         ]
@@ -516,6 +551,11 @@ class CommandManager:
                 select_effort(app, argument)
             else:
                 open_effort_picker(app)
+        elif command == "autocompact":
+            if argument and app._agent is not None:
+                select_compaction(app, argument)
+            else:
+                open_compaction_picker(app)
         elif command == "addons":
             if app._agent is None:
                 app.add_notice(OFFLINE_HINT, "error")

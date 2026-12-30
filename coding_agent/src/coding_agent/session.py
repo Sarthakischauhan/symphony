@@ -154,7 +154,6 @@ class SessionRuntime:
         addons = default_addons(
             persistence=self.persistence,
             harness_config=parent.config,
-            compaction=self.config.compaction,
             include_subagent=False,
         )
         addons.append(
@@ -307,6 +306,7 @@ class SessionRuntime:
         before = len(messages)
         if not messages:
             return (0, 0)
+        messages = self._with_system_prompt(messages)
 
         context_limit = state.context_limit(self.harness.model_id)
         tokens_used = estimate_prompt_tokens(messages)
@@ -336,13 +336,15 @@ class SessionRuntime:
         )
         return (before, len(compacted))
 
-    async def context_report(self) -> ContextReport:
-        messages = await self.persistence.load_conversation(session_id=self.session_id)
-        messages = [
+    def _with_system_prompt(self, messages: List[Message]) -> List[Message]:
+        return [
             Message(role="system", content=self.harness.system_prompt),
             *(message for message in messages if message.role != "system"),
         ]
+
+    async def context_report(self) -> ContextReport:
+        messages = await self.persistence.load_conversation(session_id=self.session_id)
         return build_context_report(
-            messages,
+            self._with_system_prompt(messages),
             context_limit=self.harness.state.context_limit(self.harness.model_id),
         )
