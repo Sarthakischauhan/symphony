@@ -17,7 +17,8 @@ class Tool:
                  parallel: bool = False, timeout: Optional[float] = None,
                  enabled: Union[bool, Callable[[], bool]] = True,
                  on_error: Optional[Callable[[Exception], str]] = None,
-                 requires_approval: Union[bool, Callable[[Dict[str, Any]], bool]] = False) -> None:
+                 requires_approval: Union[bool, Callable[[Dict[str, Any]], bool]] = False,
+                 replay_safe: bool = False) -> None:
         self.func = func
         self.name = name or (func.__name__ if func else "")
         self.description = description or (inspect.getdoc(func) if func else None) or "No description provided."
@@ -31,6 +32,7 @@ class Tool:
         self.enabled = enabled
         self.on_error = on_error
         self.requires_approval = requires_approval
+        self.replay_safe = replay_safe
 
     def needs_approval(self, arguments: Dict[str, Any]) -> bool:
         check = self.requires_approval

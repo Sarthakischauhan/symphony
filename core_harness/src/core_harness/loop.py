@@ -32,20 +32,27 @@ from core_ai.types import Content, Message, ModelSettings, StreamEvent
 
 from core_harness.addons import HOOKS, Addon, compaction_from_config
 from core_harness.approval import (
+    ABANDONED,
     APPROVAL_OF,
+    INTERRUPTED,
+    NOT_RUN,
     Decision,
-    close_unanswered,
+    close_open_calls,
     fingerprint,
+    open_calls,
     require_decisions,
     stale_calls,
     unanswered_calls,
 )
+from core_harness.children import saved_children
 from core_harness.context import (
     TURN_CONTEXT_MARK,
     estimate_completion_tokens,
     estimate_prompt_tokens,
     message_size_breakdown,
     normalize_tool_protocol,
+    open_call_ids,
+    order_tool_results,
     with_turn_context,
 )
 from core_harness.events import TERMINAL_RUN_EVENTS, EventSink, event_name, with_ended, with_started
@@ -61,7 +68,7 @@ from core_harness.output import (
 from core_harness.persistence import Checkpoint, MemoryPersistence
 from core_harness.request_projection import project_images, reduce_request
 from core_harness.state import HarnessState
-from core_harness.tool_runner import run_tools
+from core_harness.tool_runner import report_interrupted, run_tools
 from core_harness.tools import Tool
 from core_harness.types import (
     CUT_OFF_REASONS,
@@ -91,6 +98,11 @@ CONTINUE_REPLY = (
     "Your last reply was cut off before it finished. If the task is not done, carry on with it now. Otherwise "
     "write the rest of the reply from exactly where it stopped, without repeating what you already wrote."
 )
+RESTARTED = (
+    "The process running you stopped and has been started again. Your work so far is above. If the task is done, "
+    "give your final reply. Otherwise carry on from here; don't redo finished work."
+)
+RECOVERABLE = frozenset({"running", "failed"})
 
 
 async def _invoke_addon_hook(addon: Addon, hook: str, payload: dict[str, Any]) -> Any:
@@ -163,6 +175,8 @@ class CoreHarness:
         self._active_run_started_ts: Optional[float] = None
         self._event_seq = 0
         self.child_tasks: Dict[str, Any] = {}
+        self.child_slots = asyncio.Semaphore(config.max_background_children)
+        self._restored_sessions: set[str] = set()
         self.inbox = SessionInbox(self)
         self.run_prompt = ""
         self._run_task: Optional[asyncio.Task[Any]] = None
@@ -320,6 +334,28 @@ class CoreHarness:
         """
         return await self._drive(session_id, lambda run: run.resume(approvals))
 
+    async def recover(self, *, session_id: Optional[str] = None) -> HarnessResult:
+        """Continue a run that a stopped process left unfinished, without a new user message.
+
+        Works from the stored conversation and checkpoint. Calls that were running are
+        reported to the model as interrupted, or run again when their tool is
+        ``replay_safe``. Background subagents that were running continue too.
+        """
+        return await self._drive(session_id, lambda run: run.recover())
+
+    async def restore_children(self, session_id: str, *, restart: bool) -> None:
+        """Bring back the subagents an earlier process saved for this session, once per session."""
+        from core_harness.subagents import SubagentAddon
+
+        addon = self.find_addon(SubagentAddon)
+        if addon is None or session_id in self._restored_sessions:
+            return
+        self._restored_sessions.add(session_id)
+        checkpoint = await self.persistence.load_checkpoint(session_id=session_id)
+        rows = checkpoint.metadata.get("children") if checkpoint is not None else None
+        if rows:
+            await addon.restore(self, rows, session_id=session_id, restart=restart)
+
     async def _drive(self, session_id: Optional[str],
                      start: Callable[["_Run"], Awaitable[HarnessResult]]) -> HarnessResult:
         if self.running:
@@ -360,7 +396,12 @@ class CoreHarness:
         prior = conversation
         if prior is None:
             prior = await self.persistence.load_conversation(session_id=session_id)
-        prior = normalize_tool_protocol(close_unanswered(prior or []))
+        prior = list(prior or [])
+        if open_call_ids(prior):
+            checkpoint = await self.persistence.load_checkpoint(session_id=session_id)
+            crashed = checkpoint is not None and checkpoint.status == "running"
+            prior = close_open_calls(prior, lambda _: INTERRUPTED if crashed else ABANDONED)
+        prior = normalize_tool_protocol(prior)
         history = [message for message in prior if message.role != "system"]
         messages = [Message(role="system", content=self.system_prompt), *history]
         if user_input is not None:
@@ -525,6 +566,11 @@ class _Run:
         self.disabled_tools: frozenset[str] = frozenset()
         self.decisions: Mapping[str, Decision] = {}
         self.pending: List[ToolCall] = []
+        self.started_calls: Dict[str, ToolCall] = {}
+        self.refused: set[str] = set()
+        self.restarts = 0
+        self.first_turn = 0
+        self.saving = asyncio.Lock()
         self.stop_reason = "completed"
         self.model_id = harness.model_id
 
@@ -578,6 +624,52 @@ class _Run:
             await self._handle_run_error(exc)
             raise
 
+    async def recover(self) -> HarnessResult:
+        h = self.h
+        checkpoint = await h.persistence.load_checkpoint(session_id=self.session_id)
+        stored = await h.persistence.load_conversation(session_id=self.session_id)
+        if checkpoint is None or checkpoint.status not in RECOVERABLE or not stored:
+            raise ValueError(f"session {self.session_id!r} has no unfinished run to recover")
+        self.restarts = int(checkpoint.metadata.get("restarts") or 0) + 1
+        h._active_run_id = self.run_id
+        h._active_run_started_ts, h._event_seq = None, 0
+        await h.inbox.begin_run(self.session_id, automatic=False)
+        await h.notify_addons("prepare", emit=h.emit)
+        self.usage = checkpoint.usage.model_copy(deep=True)
+        h.spent = checkpoint.usage.model_copy(deep=True)
+        history = [message for message in stored if message.role != "system"]
+        repeat = [call for call in open_calls(history) if self.can_repeat(call)]
+        kept = normalize_tool_protocol(close_open_calls(history, lambda _: INTERRUPTED))
+        again = {call.id for call in repeat}
+        asked = max((i for i, message in enumerate(kept) if message.role == "assistant"), default=0)
+        self.messages = [Message(role="system", content=h.system_prompt), *(
+            message for i, message in enumerate(kept) if i < asked or message.tool_call_id not in again)]
+        last = self.messages[-1]
+        if last.role == "assistant" and not repeat:
+            self.messages.append(Message(role="user", content=f"{TURN_CONTEXT_MARK}\n\n{RESTARTED}"))
+        self.first_turn = checkpoint.turn + (last.role != "user")
+        if h.output is not None:
+            h.output.clear()
+        try:
+            await self._begin_run(None, None, time.time(), origin="recovery")
+            if self.restarts > h.config.max_restarts:
+                raise HarnessLimitExceeded("max_restarts", float(self.restarts), float(h.config.max_restarts),
+                                           f"Run stopped {self.restarts} times in a row without finishing a turn")
+            if repeat:
+                self.tool_calls.extend(repeat)
+                await run_tools(self, repeat)
+                order_tool_results(self.messages)
+                await self.persist("running")
+            return await self._run_turns()
+        except (asyncio.CancelledError, Exception) as exc:
+            await self._handle_run_error(exc)
+            raise
+
+    def can_repeat(self, call: ToolCall) -> bool:
+        tool = self.h.tools.get(call.name)
+        return (tool is not None and tool.replay_safe and tool.is_enabled()
+                and "_decode_error" not in call.arguments and not tool.needs_approval(call.arguments))
+
     def needs_approval(self, call: ToolCall) -> bool:
         tool = self.h.tools.get(call.name)
         return tool is not None and "_decode_error" not in call.arguments and tool.needs_approval(call.arguments)
@@ -601,14 +693,15 @@ class _Run:
             "origin": origin or ("automated" if user_input is None else "user"),
             **({"input": {"inbox_id": opening.id, "content": opening.content, "payload": dict(opening.payload)}}
                if opening else {})}, at=started_at))
-        if origin != "resume":
+        if origin not in {"resume", "recovery"}:
             await h.notify_addons("prepare", emit=h.emit)
         await h.notify_addons("before_run", messages=self.messages, emit=h.emit)
         if user_input is not None:
-            await self.check_input(user_input)
+            await self.check_input(user_input, opening)
         self.context_limit = h.state.context_limit(h.model_id)
         self.load_tools()
         h.state.settled_tokens = 0
+        await h.restore_children(self.session_id, restart=origin == "recovery")
         await self.persist("running")
 
     def load_tools(self) -> None:
@@ -620,7 +713,9 @@ class _Run:
         answer: Optional[Tuple[str, int, List[Dict[str, Any]]]] = None
         reminders = cut_offs = 0
         earlier_text = ""
-        for self.turn in count() if h.max_turns is None else range(h.max_turns):
+        for self.turn in count(self.first_turn) if h.max_turns is None else range(self.first_turn, h.max_turns):
+            if h._interrupt_reason is not None:
+                raise asyncio.CancelledError(h._interrupt_reason)
             self.check_limit("max_runtime_seconds", time.monotonic() - self.started)
             self.check_budget()
             arrived = await h.inbox.deliver(self.session_id)
@@ -633,6 +728,7 @@ class _Run:
             context: Dict[str, str] = {}
             await h.notify_addons("before_turn", turn=self.turn, messages=self.messages, context=context)
             text, calls, budget, sizes = await self.model_turn(context)
+            self.restarts = 0
             await h.notify_addons("after_turn", turn=self.turn, messages=self.messages,
                                   had_tool_calls=bool(calls))
             self.tool_calls.extend(calls)
@@ -660,6 +756,8 @@ class _Run:
                     return await self.complete(*answer)
             cut_offs, earlier_text = 0, ""
             await self.persist("running")
+        if answer is not None:
+            return await self.complete(*answer)
         raise HarnessLimitExceeded("max_turns", float(h.max_turns), float(h.max_turns),
                                    f"Harness exceeded max_turns={h.max_turns}")
 
@@ -765,11 +863,13 @@ class _Run:
                             persisted={"limit": exc.limit, "message": str(exc)})
             return
         error = {"error_type": type(exc).__name__, "message": str(exc)}
-        await self.stop("run_failed", "failed", "failed", error)
+        await self.stop("run_failed", "failed", "failed", error, keep_children=True)
 
-    async def check_input(self, content: Content) -> None:
+    async def check_input(self, content: Content, item: Optional[InboxItem] = None) -> None:
         reason = await self.h.notify_addons("check_input", content=content)
         if reason:
+            if item is not None:
+                self.refused.add(item.id)
             self.messages.pop()
             raise GuardrailTripped("input", str(reason))
 
@@ -802,11 +902,21 @@ class _Run:
         return result
 
     async def stop(self, event: str, summary: str, status: str, details: Dict[str, Any],
-                   persisted: Optional[Dict[str, Any]] = None) -> None:
-        await self.h.shutdown_children()
+                   persisted: Optional[Dict[str, Any]] = None, keep_children: bool = False) -> None:
+        if not keep_children:
+            await self.h.shutdown_children()
+        await self.close_calls()
         await self.h.emit(event, with_ended({"turn": self.turn, **details}, self.started))
         await self.summary(summary)
         await self.persist(status, **(details if persisted is None else persisted))
+
+    async def close_calls(self) -> None:
+        """Give every call this run leaves behind a result, so the model knows what happened to it."""
+        interrupted = [call_id for call_id in open_call_ids(self.messages) if call_id in self.started_calls]
+        self.messages[:] = close_open_calls(
+            self.messages, lambda call_id: INTERRUPTED if call_id in self.started_calls else NOT_RUN)
+        for call_id in interrupted:
+            await report_interrupted(self, self.started_calls[call_id])
 
     async def summary(self, status: str) -> None:
         await self.h.emit("run_summary", with_ended({"label": "summary so far", "summary": "", "status": status,
@@ -814,23 +924,31 @@ class _Run:
 
     async def persist(self, status: str, **metadata: Any) -> None:
         store = self.h.persistence
-        await store.save_conversation(session_id=self.session_id, messages=list(self.messages))
-        await store.save_checkpoint(checkpoint=Checkpoint(
-            session_id=self.session_id, turn=self.turn, messages=list(self.messages),
-            usage=self.usage.model_copy(deep=True), context_limit=self.context_limit,
-            context_left=self.context_left, status=status, metadata={**metadata, "run_id": self.run_id}))
-        await self.h.inbox.acknowledge(self.session_id)
+        if self.restarts:
+            metadata["restarts"] = self.restarts
+        async with self.saving:
+            messages = list(self.messages)
+            if children := saved_children(self.h, self.session_id):
+                metadata["children"] = children
+            await store.save_conversation(session_id=self.session_id, messages=messages)
+            await store.save_checkpoint(checkpoint=Checkpoint(
+                session_id=self.session_id, turn=self.turn, messages=messages,
+                usage=self.usage.model_copy(deep=True), context_limit=self.context_limit,
+                context_left=self.context_left, status=status, metadata={**metadata, "run_id": self.run_id}))
+            await self.h.inbox.acknowledge(self.session_id, messages, self.refused)
 
     async def inject(self, items: List[InboxItem]) -> None:
         for item in items:
             self.messages.append(inbox_message(item))
             user = item.origin == "user"
             if user:
-                await self.check_input(item.content)
+                await self.check_input(item.content, item)
             await self.h.emit("message_injected", {
                 "turn": self.turn, "role": "user", "content": item.content, "source": "user" if user else item.kind,
                 "kind": "user_input" if user else item.kind, "origin": item.origin, "inbox_id": item.id,
                 "source_id": item.source_id, "wake": item.wake, "payload": dict(item.payload), "injected_at": time.time()})
+        if items:
+            await self.persist("running")
 
     def check_limit(self, name: str, value: float, limits: Optional[RunLimits] = None) -> None:
         limits = limits or self.h.limits
@@ -882,7 +1000,10 @@ class _Run:
                                              "threshold": h.state.context_warn_threshold})
         calls = build_tool_calls(streamed.pending_calls)
         pauses = h.spawn_depth == 0 and h.approver is None
-        gated = [call for call in calls if pauses and self.needs_approval(call)]
+        if streamed.interruption:
+            for call in calls:
+                call.problem, call.result_status = _cut_off_call(streamed.interruption), "error"
+        gated = [call for call in calls if pauses and not call.problem and self.needs_approval(call)]
         for call in gated:
             call.metadata[APPROVAL_OF] = fingerprint(h.tools[call.name])
         h.state.add_assistant_message(self.messages, streamed.assistant_text, calls or None,
@@ -890,6 +1011,7 @@ class _Run:
         if calls:
             self.pending = gated
         if calls and not self.pending:
+            await self.persist("running")
             await run_tools(self, calls)
         return streamed.assistant_text, calls, budget, sizes
 
@@ -1145,6 +1267,11 @@ def _interruption_reason(exc: BaseException) -> str:
         elif not reason and any(token in text for token in ("connect", "reset", "closed", "broken", "protocol", "network")):
             reason = "connection"
     return reason or "connection"
+
+
+def _cut_off_call(reason: str) -> str:
+    hint = " Use shorter arguments or split the work." if reason == "max_output_tokens" else ""
+    return f"Not run: the reply was cut off ({reason}), so this call may be incomplete. Send it again if needed.{hint}"
 
 
 def _interruption_message(reason: str) -> str:

@@ -199,7 +199,7 @@ def test_parallel_tool_slot_refills_before_an_earlier_tool_finishes() -> None:
                 StreamEvent(type="toolcall_start", content_index=index, tool_call_id=str(index), tool_name="work"),
                 StreamEvent(type="toolcall_delta", content_index=index, delta=f'{{"index": {index}}}'),
             )
-        ]
+        ] + [StreamEvent(type="done")]
         harness = CoreHarness(
             registry=ScriptedRegistry([calls, _text_turn()]),
             model_id="fake:parallel",

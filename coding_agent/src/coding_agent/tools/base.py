@@ -29,7 +29,8 @@ class WorkspaceTool(Tool, ABC):
     description: str
     args_model: ClassVar[Type[BaseModel]]
 
-    def __init__(self, workspace: str | Path, *, parallel: bool = False) -> None:
+    def __init__(self, workspace: str | Path, *, parallel: bool = False,
+                 replay_safe: bool = False) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         super().__init__(
@@ -37,6 +38,7 @@ class WorkspaceTool(Tool, ABC):
             description=type(self).description,
             parameters=self.parameters_schema(),
             parallel=parallel,
+            replay_safe=replay_safe,
         )
 
     def resolve_path(self, path: str) -> Path:

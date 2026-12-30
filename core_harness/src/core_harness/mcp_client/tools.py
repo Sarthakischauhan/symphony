@@ -27,7 +27,8 @@ class McpServerTool(Tool):
                  requires_approval: bool) -> None:
         super().__init__(name=name, description=info.description or info.title or info.name,
                          parameters=info.input_schema or {"type": "object", "properties": {}},
-                         parallel=bool(info.read_only), requires_approval=requires_approval)
+                         parallel=bool(info.read_only), replay_safe=bool(info.read_only),
+                         requires_approval=requires_approval)
         self.connection = connection
         self.info = info
         self.max_output_chars = max_output_chars

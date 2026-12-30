@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import TYPE_CHECKING, Callable, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from core_ai.content import text_from_content
 from core_ai.registry import ModelRegistry
-from core_ai.types import Content
+from core_ai.types import Content, Message
 
 from core_harness.addons import Addon
 from core_harness.children import (
@@ -22,7 +22,7 @@ from core_harness.children import (
     start_child,
 )
 from core_harness.tools import Tool, current_tool_call_id
-from core_harness.types import HarnessResult
+from core_harness.types import HarnessResult, ToolResult
 
 if TYPE_CHECKING:
     from core_harness.loop import CoreHarness
@@ -60,7 +60,7 @@ _MESSAGE_PARAMETERS = {
         "child_id": {"type": "string", "description": "The child_id returned by spawn_agent. Pass an empty "
                                                       "string to list all children and their status."},
         "message": {"type": "string", "description": "Guidance for a running child, or the follow-up task for "
-                                                     "a completed one. Ignored when listing."},
+                                                     "a stopped one. Ignored when listing."},
     },
     "required": ["child_id"],
     "additionalProperties": False,
@@ -120,7 +120,8 @@ class SubagentAddon(Addon):
         return child
 
     async def spawn(self, parent: "CoreHarness", prompt: Content, *, label: str = "",
-                    config: Optional[ChildConfig] = None, background: bool = False) -> HarnessResult:
+                    config: Optional[ChildConfig] = None, background: bool = False,
+                    spawn: Optional[Dict[str, Any]] = None) -> HarnessResult:
         config = config or ChildConfig()
         identity = ChildIdentity(
             agent_id=str(uuid.uuid4()), parent_id=parent.agent_id, spawn_depth=parent.spawn_depth + 1, label=label,
@@ -130,9 +131,66 @@ class SubagentAddon(Addon):
         )
         child = self.build_child(parent, identity, config=config)
         if background:
-            record = await start_child(parent, child, prompt, identity, is_stallable_tool=config.is_stallable_tool)
+            record = await start_child(parent, child, prompt, identity, is_stallable_tool=config.is_stallable_tool,
+                                       spawn=spawn or {"prompt": prompt, "label": label, "model_id": child.model_id,
+                                                       "max_turns": config.max_turns})
             return HarnessResult(output_text=json.dumps(record.snapshot()), messages=[])
         return await run_child(parent, child, prompt, identity=identity)
+
+    def child_config(self, *, prompt: str = "", label: str = "", model_id: Optional[str] = None,
+                     max_turns: Optional[int] = None, profile: str = "") -> ChildConfig:
+        config = ChildConfig(model_id=model_id or None, max_turns=max_turns or None)
+        if self.configure is not None:
+            override = self.configure(prompt=prompt, label=label, model_id=model_id or None,
+                                      max_turns=max_turns or None, **({"profile": profile} if profile else {}))
+            if override is not None:
+                config = config.merge(override)
+        if config.max_turns is None:
+            config.max_turns = self.max_turns
+        return config
+
+    async def restore(self, parent: "CoreHarness", rows: Sequence[Dict[str, Any]], *, session_id: str,
+                      restart: bool) -> None:
+        """Rebuild the background subagents in ``rows`` from their own saved conversations.
+
+        One that was running continues when ``restart`` is true. Otherwise it is
+        marked ``interrupted`` and the parent is told it can be continued.
+        """
+        for row in rows:
+            if row["child_id"] not in parent.child_tasks:
+                await self._restore_child(parent, row, session_id=session_id, restart=restart)
+
+    async def _restore_child(self, parent: "CoreHarness", row: Dict[str, Any], *, session_id: str,
+                             restart: bool) -> None:
+        spawn = row.get("spawn") or {}
+        prompt = spawn.get("prompt") or ""
+        config = self.child_config(**spawn)
+        identity = ChildIdentity(
+            agent_id=row["child_id"], parent_id=parent.agent_id, spawn_depth=parent.spawn_depth + 1,
+            label=row.get("label") or "", prompt_text=text_from_content(prompt), sink=config.sink or parent.sink,
+            parent_session_id=session_id, tool_call_id=row.get("tool_call_id") or "")
+        child = self.build_child(parent, identity, config=config)
+        record = ChildTask(
+            child.agent_id, parent.agent_id, child.session_id, identity.label, status=row["status"], child=child,
+            identity=identity, runs=int(row.get("runs") or 1), is_stallable_tool=config.is_stallable_tool, spawn=spawn)
+        record.messages = await child.persistence.load_conversation(session_id=child.session_id)
+        parent.child_tasks[record.child_id] = record
+        if record.status != "running":
+            return
+        saved = await child.persistence.load_checkpoint(session_id=child.session_id)
+        if saved is not None and saved.status != "running":
+            record.status, record.output_text = saved.status, _last_reply(record.messages)
+            await report_child(parent, record, _news(record, record.output_text), event="finished",
+                               wake=record.status != "cancelled")
+        elif restart and saved is not None:
+            await continue_child(parent, record, prompt, recover=True)
+        elif restart:
+            await continue_child(parent, record, prompt)
+        else:
+            record.status = "interrupted"
+            await report_child(parent, record, _news(
+                record, "The process running it stopped. Use message_agent to continue it."),
+                event="interrupted", wake=False)
 
     def make_spawn_tool(self, harness: "CoreHarness") -> Tool:
         registry = harness.registry
@@ -147,20 +205,17 @@ class SubagentAddon(Addon):
                       + ", ".join(models) + ".") if models else ""
 
         async def spawn_agent(prompt: str, label: str = "", model_id: str = "", max_turns: int = 0,
-                              background: bool = self.background, profile: str = "") -> str:
-            config = ChildConfig(model_id=model_id or None, max_turns=max_turns or None)
+                              background: bool = self.background, profile: str = "") -> str | ToolResult:
             if profile and self.configure is None:
-                return "error: named child profiles are not supported by this host"
-            if self.configure is not None:
-                override = self.configure(prompt=prompt, label=label, model_id=model_id or None,
-                                          max_turns=max_turns or None, **({"profile": profile} if profile else {}))
-                if override is not None:
-                    config = config.merge(override)
-            if config.max_turns is None:
-                config.max_turns = self.max_turns
-            result = await self.spawn(harness, prompt, label=label, config=config, background=background)
-            if background or result.output_text.startswith("error:"):
+                return _failed("named child profiles are not supported by this host")
+            chosen = {"prompt": prompt, "label": label, "model_id": model_id or None, "max_turns": max_turns or None,
+                      **({"profile": profile} if profile else {})}
+            result = await self.spawn(harness, prompt, label=label, config=self.child_config(**chosen),
+                                      background=background, spawn=chosen)
+            if background:
                 return result.output_text
+            if result.output_text.startswith("error:"):
+                return _failed(result.output_text.removeprefix("error:").strip())
             return f"Subagent {label.strip() or 'child'} completed.\n\n{result.output_text}"
 
         return Tool(spawn_agent, name="spawn_agent", parameters=_SPAWN_PARAMETERS, parallel=True, description=(
@@ -175,26 +230,37 @@ class SubagentAddon(Addon):
             "Children cannot spawn further agents." + model_hint))
 
     def make_message_tool(self, harness: "CoreHarness") -> Tool:
-        async def message_agent(child_id: str, message: str = "") -> str:
+        async def message_agent(child_id: str, message: str = "") -> str | ToolResult:
             if not child_id:
                 return json.dumps([record.snapshot() for record in harness.child_tasks.values()])
             record = harness.child_tasks.get(child_id)
             if record is None:
-                return "error: unknown child"
+                return _failed("unknown child")
             if not message.strip():
-                return "error: message cannot be empty"
+                return _failed("message cannot be empty")
             if record.task is not None and not record.task.done():
-                if not record.child.running:
-                    return "error: child is not accepting input"
+                if not record.child.running and not record.queued:
+                    return _failed("child is not accepting input")
                 await record.child.send(message)
                 return "Message queued"
-            if record.status != "completed":
-                return f"error: cannot continue child with status {record.status}"
             await continue_child(harness, record, message)
             return "Child continued"
 
         return Tool(message_agent, name="message_agent", parameters=_MESSAGE_PARAMETERS, description=(
             "Talk to a child agent started with spawn_agent. Send guidance or a correction to a running child, "
-            "or give a completed child a follow-up task so it keeps its context instead of starting over. Pass "
-            "an empty child_id to list children as JSON with their status. A failed or cancelled child cannot "
-            "be continued; spawn a new one. Do not poll: results arrive automatically."))
+            "or give a stopped child a follow-up task so it keeps its context instead of starting over. This also "
+            "continues a child that failed, was cancelled or was interrupted. Pass an empty child_id to list "
+            "children as JSON with their status. Do not poll: results arrive automatically."))
+
+
+def _failed(message: str) -> ToolResult:
+    return ToolResult(status="error", content=message)
+
+
+def _last_reply(messages: Sequence[Message]) -> str:
+    return next((text_from_content(message.content) for message in reversed(messages)
+                 if message.role == "assistant" and message.content), "")
+
+
+def _news(record: ChildTask, text: str) -> str:
+    return f"Subagent {record.label} ({record.child_id}) {record.status}.\n{text}"

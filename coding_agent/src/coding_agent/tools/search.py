@@ -112,7 +112,7 @@ class SearchTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self.hits: dict[str, list[SearchHit]] = {}
-        super().__init__(workspace, parallel=True)
+        super().__init__(workspace, parallel=True, replay_safe=True)
         properties = self.parameters["properties"]
         properties["max_results"]["default"] = config.default_max_results
         properties["max_line_chars"]["default"] = config.default_max_line_chars

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from coding_agent.tools.bash import BashTool, stop_process_group
+from coding_agent.tools.bash import BashTool, CommandTimedOut, stop_process_group
 
 IGNORES_SIGTERM = (
     "python3 -c \"import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
@@ -45,8 +45,9 @@ async def _wait_until_gone(pid: int) -> bool:
 )
 def test_timeout_kills_backgrounded_children(tmp_path: Path, child_pid_file: Path, command: str) -> None:
     async def _run() -> tuple[str, bool]:
-        result = await BashTool(tmp_path).execute(sink=None, args={"command": command, "timeout": 1})
-        return result, await _wait_until_gone(int(child_pid_file.read_text()))
+        with pytest.raises(CommandTimedOut) as failed:
+            await BashTool(tmp_path).execute(sink=None, args={"command": command, "timeout": 1})
+        return str(failed.value), await _wait_until_gone(int(child_pid_file.read_text()))
 
     result, gone = asyncio.run(_run())
     assert result.startswith("timed out after 1s")

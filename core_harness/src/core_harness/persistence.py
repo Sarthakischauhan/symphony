@@ -89,3 +89,6 @@ class PersistenceAddon(Addon):
 
     def attach(self, harness: Any) -> None:
         harness.persistence = self.store
+
+    def fork_for_child(self, parent_harness: Any) -> "PersistenceAddon":
+        return PersistenceAddon(self.store)

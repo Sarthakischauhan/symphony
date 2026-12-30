@@ -52,7 +52,8 @@ def see_it_through(harness: CoreHarness) -> None:
     })
 
 
-def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session_id: Optional[str] = None, profile_name: Optional[str] = None) -> int:
+def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session_id: Optional[str] = None,
+             profile_name: Optional[str] = None, restarted: bool = False) -> int:
     load_provider_env(workspace)
     if not has_configured_provider():
         print("error: no provider credentials configured", file=sys.stderr)
@@ -78,6 +79,8 @@ def run_task(workspace: Path, task: str, *, model: Optional[str] = None, session
 
     async def _run() -> HarnessResult:
         try:
+            if restarted:
+                await agent.harness.restore_children(agent.session_id, restart=True)
             result = await agent.run(task)
             await agent.wait_for_learning()
             return result
@@ -120,7 +123,8 @@ def continue_interrupted(workspace: Path, *, model: Optional[str] = None) -> int
         return 1
     stopped = stop_orphaned_jobs(checkpoint.metadata.get("background_jobs"))
     print(f"continuing interrupted session {summary.session_id} unattended", flush=True)
-    return run_task(workspace, resume_note(summary, checkpoint, stopped), model=model, session_id=summary.session_id)
+    return run_task(workspace, resume_note(summary, checkpoint, stopped), model=model, session_id=summary.session_id,
+                    restarted=True)
 
 
 def main(argv: Sequence[str]) -> int:

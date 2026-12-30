@@ -419,8 +419,13 @@ class SessionInbox:
         self._armed.difference_update(item.id for item in batch)
         return batch
 
-    async def acknowledge(self, session_id: str) -> None:
-        ids = self._claimed.pop(session_id, [])
+    async def acknowledge(self, session_id: str, messages: Sequence[Message], refused: Collection[str] = ()) -> None:
+        """Settle the claimed items that are in the saved ``messages`` or were ``refused``; keep the rest."""
+        claimed = self._claimed.pop(session_id, [])
+        settled = delivered_ids(messages) | set(refused) if claimed else set()
+        ids = [item_id for item_id in claimed if item_id in settled]
+        if kept := [item_id for item_id in claimed if item_id not in settled]:
+            self._claimed[session_id] = kept
         if ids:
             await self._guard("acknowledge", None, self.store.acknowledge(session_id, owner=self.owner, ids=ids))
 

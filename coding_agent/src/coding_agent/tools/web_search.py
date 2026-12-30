@@ -85,7 +85,7 @@ class WebSearchTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self._transport = transport
-        super().__init__(workspace)
+        super().__init__(workspace, replay_safe=True)
         self.parameters["properties"]["max_results"]["default"] = config.default_max_results
 
     def prepare_args(self, args: dict[str, Any]) -> dict[str, Any]:

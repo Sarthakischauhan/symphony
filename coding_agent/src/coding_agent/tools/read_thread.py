@@ -39,7 +39,7 @@ class ReadThreadTool(WorkspaceTool):
     args_model = ReadThreadArgs
 
     def __init__(self, workspace: str | Path, *, store: JsonlPersistence) -> None:
-        super().__init__(workspace, parallel=True)
+        super().__init__(workspace, parallel=True, replay_safe=True)
         self.store = store
 
     async def run(self, thread: str, before: int | None = None) -> str:

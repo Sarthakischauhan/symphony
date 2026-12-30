@@ -56,6 +56,8 @@ class HarnessConfig(BaseModel):
     max_spawn_depth: int = Field(default=1, ge=0)
     spawn_max_turns: Optional[int] = Field(default=None, ge=1)
     max_parallel_tool_calls: int = Field(default=3, ge=1)
+    max_background_children: int = Field(default=6, ge=1)
+    max_restarts: int = Field(default=3, ge=0)
     inbox_batch_items: int = Field(default=16, ge=1)
     inbox_batch_chars: int = Field(default=64_000, ge=1)
     inbox_wake_budget: Optional[int] = Field(default=5, ge=0)
@@ -90,6 +92,7 @@ class ToolCall(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)
     result_status: Optional[ToolResultStatus] = None
+    problem: Optional[str] = Field(default=None, exclude=True)
 
 
 class ToolResult(BaseModel):

@@ -441,22 +441,14 @@ def test_store_failure_is_reported_and_the_item_is_still_delivered() -> None:
 
 def test_failed_transcript_write_releases_claims_for_redelivery() -> None:
     class FailingPersistence(NullPersistence):
-        def __init__(self) -> None:
-            self.fail = False
-
         async def save_conversation(self, *, session_id: str, messages: list) -> None:
-            if self.fail:
+            if any("inbox-item" in str(message.content) for message in messages):
                 raise OSError("cannot write transcript")
 
     async def scenario() -> None:
         persistence = FailingPersistence()
-        harness: CoreHarness
 
-        async def on_call(call: int) -> None:
-            persistence.fail = True
-
-        registry = Registry(on_call)
-        harness = build(registry, addons=[PersistenceAddon(persistence)])
+        harness = build(Registry(), addons=[PersistenceAddon(persistence)])
         await harness.inbox.post(item("result", wake=False))
         with pytest.raises(OSError):
             await harness.run("go")

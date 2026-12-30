@@ -82,7 +82,7 @@ class ReadFileTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self.start_lines: dict[str, int] = {}
-        super().__init__(workspace, parallel=True)
+        super().__init__(workspace, parallel=True, replay_safe=True)
 
     def run(
         self, path: str, offset: int = 1, limit: int = 0,

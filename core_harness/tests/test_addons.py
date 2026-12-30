@@ -214,7 +214,7 @@ def test_register_addon_rejects_duplicate_name() -> None:
         harness.register_addon(CompactionAddon())
 
 
-def test_children_do_not_inherit_persistence_by_default() -> None:
+def test_children_save_to_the_store_of_their_parent() -> None:
     stores: list[object] = []
     orig_init = CoreHarness.__init__
 
@@ -241,9 +241,8 @@ def test_children_do_not_inherit_persistence_by_default() -> None:
     finally:
         CoreHarness.__init__ = orig_init  # type: ignore[method-assign]
     assert result.output_text == "child"
-    assert isinstance(harness.persistence, MemoryStore)
-    assert stores and all(isinstance(item, MemoryPersistence) for item in stores)
-    assert all(item is not store for item in stores)
+    assert harness.persistence is store
+    assert stores and all(item is store for item in stores)
 
 
 def test_custom_addon_does_not_inherit_without_fork() -> None:
