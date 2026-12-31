@@ -144,11 +144,11 @@ Set options with `--model`, `--max-turns`, `--timeout`, and `--personality`. Def
 #### `core-server`
 
 ```sh
-uv run --package symphony-server core-server [--host HOST] [--port PORT] [--database PATH] \
+uv run --package symphony-server core-server [--host HOST] [--port PORT] [--database PATH_OR_URL] \
   [--model PROVIDER:MODEL] [--system-prompt TEXT] [--cors ORIGIN ...] [--version]
 ```
 
-It binds to `127.0.0.1:8000` by default. `--database PATH` stores runs in a SQLite file and continues unfinished ones after a restart; see [durable runs](developer-guide.md#durable-runs). Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](developer-guide.md#core-server) before exposing it.
+It binds to `127.0.0.1:8000` by default. `--database` stores runs in a SQLite file or a `postgresql://` database and continues unfinished ones after a restart; see [durable runs](developer-guide.md#durable-runs). Repeat `--cors ORIGIN` to allow each browser origin; with none, cross-origin requests are refused. `--cors '*'` is rejected, because the server has no authentication. `--version` prints `core-server <version>`. The server has no built-in authentication; see the [server guide](developer-guide.md#core-server) before exposing it.
 
 ### Protocol hosts
 

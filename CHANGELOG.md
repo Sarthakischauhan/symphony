@@ -12,6 +12,7 @@
 - A `bash` timeout and a failed subagent are shown as failed instead of successful.
 - `core-server --database PATH` keeps runs in SQLite and continues them after a crash or restart. Runs can start later (`start_at`), set timers, and wait for a webhook (`POST /signals/{token}`), which continues them once even if it is sent twice.
 - SDK: `DurableRunBackend` works with any database through a `RunStorage` adapter. `SQLiteRunStorage` is included.
+- `symphony-server[postgres]` adds `PostgresRunStorage`, and `core-server --database` accepts a `postgresql://` URL. Workers on several machines can then share the runs.
 - SDK: `harness.recover()` continues a run after a crash, `Tool(replay_safe=True)` marks a tool that may be repeated, and `HarnessConfig` has `max_restarts`. Subagents now save to the parent's `PersistenceAddon` store. A stream that ends without its final marker no longer produces a `done` event.
 
 - `symphony run` waits for its background subagents, and for `bash` jobs started with `on_close: "wake"`, before it ends. It used to stop them and exit 0.

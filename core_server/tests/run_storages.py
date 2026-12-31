@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import importlib
 import os
 from pathlib import Path
@@ -24,6 +25,14 @@ def open_storage(path: Path) -> RunStorage:
         module, factory = chosen.split(":")
         return getattr(importlib.import_module(module), factory)(path)
     return SQLiteRunStorage(path)
+
+
+def postgres(path: Path) -> RunStorage:
+    """A schema of its own for each path, in the database ``SYMPHONY_TEST_POSTGRES`` points to."""
+    from core_server.runs.postgres import PostgresRunStorage
+
+    schema = f"test_{hashlib.sha256(str(path).encode()).hexdigest()[:16]}"
+    return PostgresRunStorage(os.environ["SYMPHONY_TEST_POSTGRES"], schema=schema, max_connections=4)
 
 
 class MemoryRunStorage:

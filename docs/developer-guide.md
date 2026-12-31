@@ -290,9 +290,18 @@ Runs of one session start one at a time, but another run can use the session whi
 
 #### Use another database
 
-`DurableRunBackend` takes any `RunStorage`, so you can swap SQLite for PostgreSQL, MongoDB or something else. SQLite is the one adapter that ships.
+`DurableRunBackend` takes any `RunStorage`, so you can swap SQLite for PostgreSQL, MongoDB or something else. Adapters for SQLite and PostgreSQL are included.
 
-An adapter has two methods, `transaction(work)` and `close()`. The transaction it passes to `work` reads and writes plain records: runs, events, waits and documents. Leases, retries, timers and signals are decided above it, so an adapter contains none of those rules. The full contract is in [`storage.py`](../core_server/src/core_server/runs/storage.py).
+PostgreSQL lets workers on several hosts share the runs. Install the extra and pass a URL:
+
+```sh
+pip install 'symphony-server[postgres]'
+core-server --database postgresql://user@db.example/symphony
+```
+
+In Python, use `PostgresRunStorage(url)` from `core_server.runs.postgres`. It creates its tables in a schema named `symphony` on first use, so the user needs permission to create one; pass `schema=` to pick another. Other users of the host can see a password on the command line, so put it in `PGPASSWORD` or `~/.pgpass`.
+
+To add another database, write an adapter. It has two methods, `transaction(work)` and `close()`. The transaction it passes to `work` reads and writes plain records: runs, events, waits and documents. Leases, retries, timers and signals are decided above it, so an adapter contains none of those rules. The full contract is in [`storage.py`](../core_server/src/core_server/runs/storage.py).
 
 - Store each record as JSON (`run.model_dump_json()`), next to the few fields that queries use: `run_id`, `session_id`, `mid_run`, `due_at`, `created_at` and `finished_at`. New fields then need no migration.
 - A transaction sees one snapshot, and two that write the same record must not both succeed. When the database reports a conflict, call `work` again. PostgreSQL's `REPEATABLE READ` is enough.
