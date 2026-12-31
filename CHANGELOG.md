@@ -33,6 +33,13 @@
 - SDK: `CompactionAddon` takes `prompt` and `history`. Its older options still work: setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request, so another model can write it.
 - SDK: `harness.ask(messages, instruction)` asks the model about a conversation without changing it, and `harness.set_compact_ratio(ratio)` changes when it compacts.
 
+- OpenAI models with an API key get their earlier reasoning back between calls, as with a ChatGPT sign-in. It used to be dropped after every tool call.
+- A session stays with one upstream provider on OpenRouter and Vercel AI Gateway, so its prompt cache is found again. The session id is sent as a hash.
+- Qwen models on OpenRouter, and Anthropic models behind another base URL, now cache the conversation. Only the system prompt and tools were cached for the latter.
+- One-hour Anthropic cache writes are priced at twice the input price. They were counted at the five-minute price.
+- When a conversation holds too many pictures for a model, the oldest half is left out at once. Leaving out one with every new picture made the cache miss each time.
+- Two runs that share a provider no longer swap request headers when one of them is retried.
+
 ## 0.0.21
 
 Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.

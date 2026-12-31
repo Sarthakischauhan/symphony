@@ -12,6 +12,7 @@ from core_ai.models.types import ModelPrice
 __all__ = ["format_cost", "model_price", "turn_cost"]
 
 MILLION = 1_000_000
+HOUR_WRITE_RATE = 2.0
 
 
 def model_price(model_id: str) -> ModelPrice | None:
@@ -29,6 +30,7 @@ def turn_cost(
     output_tokens: int,
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
+    cache_write_1h_tokens: int = 0,
     reasoning_tokens: int = 0,
 ) -> float:
     price = model_price(model_id)
@@ -36,6 +38,7 @@ def turn_cost(
         return 0.0
     cached = max(cache_read_tokens, 0)
     written = max(cache_write_tokens, 0)
+    long_lived = min(max(cache_write_1h_tokens, 0), written)
     fresh = max(input_tokens - cached - written, 0)
     read_rate = price.input if price.cache_read is None else price.cache_read
     write_rate = price.input if price.cache_write is None else price.cache_write
@@ -43,7 +46,8 @@ def turn_cost(
         fresh * price.input
         + max(output_tokens, 0) * price.output
         + cached * read_rate
-        + written * write_rate
+        + (written - long_lived) * write_rate
+        + long_lived * price.input * HOUR_WRITE_RATE
     ) / MILLION
 
 

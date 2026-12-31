@@ -15,6 +15,11 @@ _MEDIA_NOTE = {"type": "text", "text": "[Media omitted due to request size.]"}
 
 
 def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES) -> list[Message]:
+    """Leave out the oldest images of a request that is over ``limit``.
+
+    They go half a limit at a time, so the start of the prompt changes once and then
+    stays the same for many requests, which keeps it in the prompt cache.
+    """
     latest_user = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"
                         and not is_turn_context(messages[i])), None)
     tail = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role != "tool"), -1) + 1
@@ -24,14 +29,15 @@ def project_images(messages: list[Message], limit: int = MAX_REQUEST_IMAGE_BYTES
         for j, part in enumerate(message.content)
         if (data := _image_data(part)) is not None
     ]
-    total = sum(size for _, _, size in sized)
+    step = max(limit // 2, 1)
+    excess = -(-max(sum(size for _, _, size in sized) - limit, 0) // step) * step
     drop = set()
     for i, j, size in sized:
-        if total <= limit:
+        if excess <= 0:
             break
         if i != latest_user and i < tail:
             drop.add((i, j))
-            total -= size
+            excess -= size
     if not drop:
         return messages
     result = list(messages)

@@ -19,6 +19,7 @@ from core_ai.providers.http import (
 from core_ai.providers.settings import apply_anthropic
 from core_ai.types import Message, ModelSettings, StreamEvent
 
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 DEFAULT_MAX_TOKENS = 8192
 EFFORT_MAX_TOKENS = 64_000
 _EPHEMERAL = {"type": "ephemeral"}
@@ -35,7 +36,7 @@ class AnthropicProvider(BaseProvider):
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.anthropic.com",
+        base_url: str = ANTHROPIC_BASE_URL,
         transport: Optional[httpx.AsyncBaseTransport] = None,
         api_version: str = "2023-06-01",
         extra_headers: Optional[Dict[str, str]] = None,
@@ -121,8 +122,10 @@ class AnthropicProvider(BaseProvider):
         }
         if effort is not None:
             payload["output_config"] = {"effort": effort}
-        if self.base_url == "https://api.anthropic.com":
+        if self.base_url == ANTHROPIC_BASE_URL:
             payload["cache_control"] = _EPHEMERAL
+        else:
+            payload["messages"] = _with_tail_marker(payload_messages)
         if system:
             payload["system"] = [
                 {"type": "text", "text": system, "cache_control": _EPHEMERAL}
@@ -396,6 +399,17 @@ class _AnthropicStreamParser:
         return []
 
 
+def _with_tail_marker(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Mark the end of the conversation for caching where the endpoint may not know the top-level field."""
+    if not messages:
+        return messages
+    blocks = AnthropicProvider._as_blocks(messages[-1]["content"])
+    if not blocks or blocks[-1].get("type") in ("thinking", "redacted_thinking"):
+        return messages
+    blocks[-1] = {**blocks[-1], "cache_control": _EPHEMERAL}
+    return [*messages[:-1], {**messages[-1], "content": blocks}]
+
+
 def _effort_value(model_name: str, requested: Optional[str]) -> Optional[str]:
     model = get_model("anthropic", model_name)
     if requested is None or model is None:
@@ -415,6 +429,7 @@ def message_usage(usage: Dict[str, Any]) -> StreamEvent:
         total_tokens=prompt_tokens + completion_tokens,
         cache_read_tokens=cache_read,
         cache_write_tokens=cache_write,
+        cache_write_1h_tokens=(usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens"),
     )
 
 

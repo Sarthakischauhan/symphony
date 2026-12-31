@@ -62,6 +62,8 @@ class StreamEvent(BaseModel):
     prompt_tokens: Optional[int] = None
     cache_read_tokens: Optional[int] = None
     cache_write_tokens: Optional[int] = None
+    cache_write_1h_tokens: Optional[int] = None
+    """The part of ``cache_write_tokens`` that Anthropic keeps for an hour, at a higher price."""
     completion_tokens: Optional[int] = None
     reasoning_tokens: Optional[int] = None
     total_tokens: Optional[int] = None
