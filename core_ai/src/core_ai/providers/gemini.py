@@ -205,6 +205,7 @@ class _GeminiStreamParser:
         self._tool_index = 0
         self._call_ids: set[str] = set()
         self._latest_usage: Optional[StreamEvent] = None
+        self._ended = False
 
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
         prompt_feedback = data.get("promptFeedback") or {}
@@ -217,6 +218,7 @@ class _GeminiStreamParser:
             content = candidate.get("content") or {}
             for part in content.get("parts") or []:
                 events.extend(self._part_events(part))
+            self._ended = self._ended or bool(candidate.get("finishReason"))
             incomplete = _INCOMPLETE_REASONS.get(str(candidate.get("finishReason")))
             if incomplete:
                 events.append(StreamEvent(type="incomplete", incomplete_reason=incomplete))
@@ -229,7 +231,8 @@ class _GeminiStreamParser:
         events: List[StreamEvent] = []
         if self._latest_usage is not None:
             events.append(self._latest_usage)
-        events.append(StreamEvent(type="done", content_index=0))
+        if self._ended:
+            events.append(StreamEvent(type="done", content_index=0))
         return events
 
     def _part_events(self, part: Dict[str, Any]) -> List[StreamEvent]:

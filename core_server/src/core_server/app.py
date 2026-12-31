@@ -18,10 +18,18 @@ from core_server.models import (
     RunRequest,
     RunStatusResponse,
     RunSubmission,
+    SignalReceived,
 )
 from core_server.runs.backend import InProcessRunBackend, RunExecutor
 from core_server.runs.manager import RunManager
-from core_server.runs.protocols import RunBackend, RunCapacityError, RunControl, RunNotFoundError, RunState
+from core_server.runs.protocols import (
+    DurableControl,
+    RunBackend,
+    RunCapacityError,
+    RunControl,
+    RunNotFoundError,
+    RunState,
+)
 from core_server.sse import encode_sse, parse_last_event_id
 
 try:
@@ -67,6 +75,8 @@ def create_router(config: ServerConfig, *, run_backend: RunBackend, prefix: str 
     @router.post("/runs", response_model=RunAccepted, status_code=status.HTTP_202_ACCEPTED)
     async def start_run(run: RunRequest, request: Request) -> RunAccepted:
         _validate_request(run, config)
+        if run.start_at is not None and not isinstance(run_backend, DurableControl):
+            raise HTTPException(status_code=422, detail="This server does not store runs, so it cannot start one later")
         context = await config.resolve_run_context(request, run.session_id)
         if not context.session_id.strip():
             raise HTTPException(status_code=500, detail="Run context has an empty session_id")
@@ -115,6 +125,19 @@ def create_router(config: ServerConfig, *, run_backend: RunBackend, prefix: str 
         async def interrupt_run(run_id: str, _: RunState = Depends(authorized)) -> RunInterrupted:
             return RunInterrupted(interrupted=await control.interrupt(run_id))
 
+    if isinstance(run_backend, DurableControl):
+        durable = run_backend
+
+        @router.post("/signals/{token}", response_model=SignalReceived)
+        async def receive_signal(token: str, request: Request) -> SignalReceived:
+            payload = (await request.body()).decode("utf-8", errors="replace")
+            if len(payload) > config.max_message_chars:
+                raise HTTPException(status_code=413, detail="Signal is too large")
+            try:
+                return SignalReceived(accepted=await durable.signal(token, payload))
+            except RunNotFoundError:
+                raise HTTPException(status_code=404, detail="Signal not found") from None
+
     return router
 
 
@@ -126,6 +149,8 @@ def create_app(config: ServerConfig, *, run_backend: RunBackend | None = None,
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if isinstance(backend, DurableControl):
+            await backend.start()
         yield
         await backend.shutdown()
 

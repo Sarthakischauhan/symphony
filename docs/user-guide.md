@@ -160,6 +160,7 @@ Reads and edits count distinct files, so six edits to one file read `Edited 1 fi
 | Open subagent sessions | `Ctrl+G` |
 | Open the agent dashboard | `Ctrl+B` |
 | Choose the model's effort | `Ctrl+T`, `/effort`, or click the level beside the model name |
+| Choose when context compacts | `/autocompact`, or click the context usage in the footer |
 
 You can ask for a plan as an ordinary conversation request, but there is no separate planning mode or plan-approval gate. Such a request does not restrict tools or replace normal tool approvals. Commands and shell side effects still require careful review. See the [security policy](../SECURITY.md).
 
@@ -251,7 +252,7 @@ tools:
   - search
 ```
 
-To use a profile for a delegated task, ask the main agent to use that profile when spawning a child. Child profiles may only select tools already available to the parent, and cannot change approval rules. The parent can select a model from the configured providers' model catalog; an explicit choice overrides the profile model, and otherwise the child inherits the parent model. Catalog entries do not guarantee availability on your account. While a child is running, `Ctrl+G` opens its transcript, where you can send guidance from the same composer as the main conversation. A finished child takes no more messages from you: press `f` on its screen to fork its conversation into a new one, which opens the way `/fork` does. The parent can use `message_agent` (which can still continue a completed child) to message a child or list its children with an empty child ID. Children remain available for reuse during the current process only.
+To use a profile for a delegated task, ask the main agent to use that profile when spawning a child. Child profiles may only select tools already available to the parent, and cannot change approval rules. The parent can select a model from the configured providers' model catalog; an explicit choice overrides the profile model, and otherwise the child inherits the parent model. Catalog entries do not guarantee availability on your account. While a child is running, `Ctrl+G` opens its transcript, where you can send guidance from the same composer as the main conversation. A finished child takes no more messages from you: press `f` on its screen to fork its conversation into a new one, which opens the way `/fork` does. The parent can use `message_agent` to message a child, continue a stopped one, or list its children with an empty child ID. After a restart, children of the conversation come back when you send the next message; one that was still working is marked `interrupted` until the agent continues it.
 
 All fields are optional; if supplied, `name` must match the filename. `model` is a default, overridden by `--model`. `instructions` supplement the base prompt. `tools` is an exact allowlist of registered tools, including addon tools, `spawn_agent`, and `message_agent`; omit it to keep the normal tool set. Unknown tools and fields are errors. An allowlist is not a sandbox: tools such as `bash` can perform arbitrary actions with your permissions. Profiles do not change approvals or child-agent security policy. Profiles are selected explicitly and are not saved with a session; select the same profile when resuming. `--resume --continue` does not accept a profile.
 
@@ -354,7 +355,11 @@ The `skills` and `plugins` sections of `config.json`:
 
 ### Context
 
-The coding agent can warn about model context use and compact older conversation history. Use `/context` to inspect usage and `/compact` to request compaction. Details depend on the active model and product config.
+When a conversation fills most of the model's context window, Symphony asks the model to summarize it and replaces the older turns with that summary. Your first message, your recent messages and the latest turns stay word for word. The full conversation stays in the session's `messages.jsonl`, and the agent knows where that is, so it can look up a detail the summary left out.
+
+`/autocompact` opens a slider for how full the context gets first, from 20% to 90%, or off. The default is 80%. Move with `←`/`→`, a number key, or a click; `d` selects the default, Enter applies, and Esc cancels. `/autocompact 50` sets it directly, from 10 to 95. The change applies from the next model call and to later sessions. A lower threshold sends less with every request, which costs less and suits models with very large windows; a higher one keeps more detail in view.
+
+Use `/context` to inspect usage and `/compact` to compact now. A model whose context window Symphony does not know never compacts on its own.
 
 ## Sessions
 
@@ -390,7 +395,7 @@ Each session is a folder under `~/.symphony/sessions/v2/<session_id>/` (TUI sess
 
 | File | Holds |
 | --- | --- |
-| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks |
+| `messages.jsonl` | The conversation, append-only: messages, compaction boundaries and completed-turn marks. A message that outlives a compaction is written once, then kept by its `seq` |
 | `events.jsonl` | The event journal used to redraw history (never token deltas) |
 | `session.json` | Client, workspace (for TUI sessions), title, message count, latest checkpoint, costs and fork lineage |
 | `images/`, `artifacts/`, `memories/` | Image attachments, artifact references and session memory |

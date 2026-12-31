@@ -82,7 +82,7 @@ class ReadFileTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self.start_lines: dict[str, int] = {}
-        super().__init__(workspace, parallel=True)
+        super().__init__(workspace, parallel=True, replay_safe=True)
 
     def run(
         self, path: str, offset: int = 1, limit: int = 0,
@@ -196,7 +196,7 @@ class ReadFileTool(WorkspaceTool):
                 lines: list[str] = []
                 bytes_read = 0
                 collected = 0
-                truncated = False
+                truncated = clipped = False
                 for line_no, line in enumerate(fh, start=1):
                     if line_no < offset:
                         continue
@@ -205,6 +205,10 @@ class ReadFileTool(WorkspaceTool):
                     encoded = line.encode("utf-8")
                     if bytes_read + len(encoded) > self.config.max_text_bytes:
                         truncated = True
+                        if not lines:
+                            clipped = True
+                            lines.append(encoded[: self.config.max_text_bytes].decode("utf-8", errors="ignore"))
+                            bytes_read, collected = len(encoded), 1
                         break
                     lines.append(line)
                     bytes_read += len(encoded)
@@ -218,7 +222,12 @@ class ReadFileTool(WorkspaceTool):
         call_id = current_tool_call_id.get()
         if call_id and lines:
             self.start_lines[call_id] = offset
-        if truncated:
+        if clipped:
+            text += (
+                f"\n<line {offset} is {bytes_read:,} bytes; only its start is shown. "
+                f"Use bash to print another part of it, or offset={offset + 1} for the next line>"
+            )
+        elif truncated:
             text += (
                 f"\n<output truncated at {bytes_read} bytes; "
                 f"read again with offset={offset + collected} to continue>"

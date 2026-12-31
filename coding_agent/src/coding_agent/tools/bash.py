@@ -36,6 +36,12 @@ class CommandFailed(RuntimeError):
         super().__init__(f"exit={exit_code}\n{output}".rstrip() if output else f"exit={exit_code}")
 
 
+class CommandTimedOut(RuntimeError):
+
+    def __init__(self, seconds: int, output: str) -> None:
+        super().__init__(f"timed out after {seconds}s\n{output}".rstrip())
+
+
 class BashArgs(ToolArgsModel):
     command: str = Field(
         default="",
@@ -165,8 +171,7 @@ class BashTool(WorkspaceTool):
 
         text = decode_capped(output, truncated, self.config.max_output_bytes)
         if timed_out:
-            prefix = f"timed out after {timeout}s"
-            return f"{prefix}\n{text}".rstrip() if text else prefix
+            raise CommandTimedOut(timeout, text)
         if proc.returncode is not None and tool_call_id:
             self.exit_codes[tool_call_id] = proc.returncode
         if proc.returncode not in (0, None):

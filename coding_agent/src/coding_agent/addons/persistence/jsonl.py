@@ -1,7 +1,8 @@
 """Session store, format v2: one folder per session.
 
     <root>/<session_id>/
-      messages.jsonl   the conversation: messages, compaction boundaries, completed-turn marks
+      messages.jsonl   the conversation: messages, compaction boundaries, completed-turn marks;
+                       a message that outlives a compaction is written once and then kept by ``seq``
       events.jsonl     the control-plane journal (never token deltas) plus ``collected`` overlays
       session.json     manifest: client, title, counts, latest checkpoint, costs, lineage
       images/          image blobs referenced from both logs
@@ -182,7 +183,13 @@ class _Session:
             return self.transcript()
         compaction = records[boundary]["compaction"]
         head = [item for item in (compaction.get("system"), compaction.get("summary")) if isinstance(item, dict)]
-        return head + [record["message"] for record in records[boundary + 1:] if "message" in record]
+        by_seq = {record.get("seq"): record["message"] for record in records if "message" in record}
+        return head + [by_seq[record["kept"]] if "kept" in record else record["message"]
+                       for record in records[boundary + 1:] if "message" in record or record.get("kept") in by_seq]
+
+    def stored_seqs(self) -> Dict[str, int]:
+        return {json.dumps(record["message"], sort_keys=True): record["seq"]
+                for record in self.messages.read() if "message" in record and "seq" in record}
 
     def compactions(self) -> List[Dict[str, Any]]:
         return [{"seq": record.get("seq"), **record["compaction"]} for record in self.messages.read()
@@ -223,6 +230,9 @@ class JsonlPersistence:
         if session_id in {".", ".."} or not _SESSION_ID.fullmatch(session_id):
             raise ValueError(f"invalid session_id: {session_id!r}")
         return safe_path(self.root, session_id)
+
+    def history_path(self, session_id: str) -> str:
+        return str(self.session_dir(session_id) / "messages.jsonl")
 
     def _session(self, session_id: str) -> _Session:
         self._active = {session_id, *self._held}
@@ -320,8 +330,11 @@ class JsonlPersistence:
                     rest.remove(system)
                 summary = rest.pop(0) if rest else {"role": "user", "content": ""}
                 boundary = {"through_seq": seq - 1, "summary": summary, "system": system, "created_at": _now()}
-                records = [{"seq": seq, "compaction": boundary},
-                           *({"seq": seq + i, "message": item} for i, item in enumerate(rest, 1))]
+                known = session.stored_seqs()
+                records = [{"seq": seq, "compaction": boundary}]
+                for i, item in enumerate(rest, 1):
+                    first = known.get(json.dumps(item, sort_keys=True))
+                    records.append({"seq": seq + i, **({"message": item} if first is None else {"kept": first})})
             if not records and session.messages.path.exists():
                 return
             session.messages.append(records)

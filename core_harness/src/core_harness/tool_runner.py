@@ -12,7 +12,7 @@ from core_ai.content import text_from_content
 from core_ai.types import Content
 
 from core_harness.approval import denial
-from core_harness.context import bound_tool_result
+from core_harness.context import bound_tool_result, order_tool_results
 from core_harness.events import with_ended, with_started
 from core_harness.tools import Tool, current_tool_call_id
 from core_harness.types import HarnessLimitExceeded, ToolCall, ToolResult
@@ -51,9 +51,9 @@ async def _dispatch(run: _Run, calls: list[ToolCall], state: _ToolBatchState, *,
     slots = asyncio.Semaphore(h.config.max_parallel_tool_calls)
     for batch in _batches(calls, lambda call: bool((tool := h.tools.get(call.name)) is not None and tool.parallel)):
         if len(batch) == 1:
-            results = [await _run_one_tool(run, batch[0], state)]
+            results = [await _run_and_save(run, batch[0], state, record=record)]
         else:
-            tasks = [asyncio.create_task(_run_tool_in_slot(run, call, slots, state)) for call in batch]
+            tasks = [asyncio.create_task(_run_tool_in_slot(run, call, slots, state, record=record)) for call in batch]
             try:
                 results = await asyncio.gather(*tasks)
             except BaseException:
@@ -63,10 +63,18 @@ async def _dispatch(run: _Run, calls: list[ToolCall], state: _ToolBatchState, *,
                 raise
         for call, result in zip(batch, results):
             outcomes.append(result)
-            if record:
-                h.state.add_tool_message(run.messages, call, _bounded(run, result.for_model()))
             await h.notify_addons("on_tool", tool_call=call, result=result)
+    if record:
+        order_tool_results(run.messages)
     return outcomes
+
+
+async def _run_and_save(run: _Run, call: ToolCall, state: _ToolBatchState, *, record: bool) -> ToolResult:
+    result = await _run_one_tool(run, call, state)
+    if record:
+        run.h.state.add_tool_message(run.messages, call, _bounded(run, result.for_model()))
+        await run.persist("running")
+    return result
 
 
 async def _run_one_tool(run: _Run, call: ToolCall, state: _ToolBatchState) -> ToolResult:
@@ -88,15 +96,16 @@ async def _run_one_tool(run: _Run, call: ToolCall, state: _ToolBatchState) -> To
 
 
 async def _run_tool_in_slot(run: _Run, call: ToolCall, slots: asyncio.Semaphore,
-                            state: _ToolBatchState) -> ToolResult:
+                            state: _ToolBatchState, *, record: bool) -> ToolResult:
     async with slots:
-        return await _run_one_tool(run, call, state)
+        return await _run_and_save(run, call, state, record=record)
 
 
 async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
     h = run.h
     tool = h.tools.get(call.name)
-    problem = call.arguments.pop("_decode_error", None)
+    decode_error = call.arguments.pop("_decode_error", None)
+    problem = call.problem or decode_error
     error_type = "ValueError"
     if not problem and tool is None:
         problem, error_type = f"Tool '{call.name}' is not registered.", "KeyError"
@@ -117,6 +126,7 @@ async def _execute_tool(run: _Run, call: ToolCall) -> ToolResult:
         result = ToolResult(status="error", content=str(problem), error_type=error_type)
         await _report_tool(run, call, result)
         return result
+    run.started_calls[call.id] = call
     started = await _tool_started(run, call)
     result = await _invoke_tool(run, tool, call)
     result = await h.notify_addons("after_tool", tool_name=call.name, tool_call=call, result=result) or result
@@ -132,7 +142,7 @@ async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
     try:
         async with asyncio.timeout(min(limits, default=None)) as deadline:
             raw = await tool.execute(sink=run.h.sink, args=call.arguments)
-        return ToolResult(status="success", content=_as_content(raw))
+        return raw if isinstance(raw, ToolResult) else ToolResult(status="success", content=_as_content(raw))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -147,6 +157,10 @@ async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
         current_tool_call_id.reset(token)
 
 
+async def report_interrupted(run: _Run, call: ToolCall) -> None:
+    await _tool_completed(run, call, ToolResult(status="cancelled", content="Interrupted before it finished."), None)
+
+
 async def _report_tool(run: _Run, call: ToolCall, result: ToolResult) -> None:
     await _tool_completed(run, call, result, await _tool_started(run, call))
 
@@ -157,14 +171,14 @@ async def _tool_started(run: _Run, call: ToolCall) -> float:
     return time.monotonic()
 
 
-async def _tool_completed(run: _Run, call: ToolCall, result: ToolResult, started: float) -> None:
+async def _tool_completed(run: _Run, call: ToolCall, result: ToolResult, started: Optional[float]) -> None:
     original = result.for_model()
     original_text = original if isinstance(original, str) else text_from_content(original)
     bounded = _bounded(run, original)
     preview = bounded if isinstance(bounded, str) else text_from_content(bounded)
-    await run.h.emit("tool_execution_completed", with_ended({
-        "tool_call_id": call.id, "tool_name": call.name, "status": result.status, "result": preview,
-        "truncated": preview != original_text, "original_chars": len(original_text)}, started))
+    payload = {"tool_call_id": call.id, "tool_name": call.name, "status": result.status, "result": preview,
+               "truncated": preview != original_text, "original_chars": len(original_text)}
+    await run.h.emit("tool_execution_completed", payload if started is None else with_ended(payload, started))
 
 
 def _bounded(run: _Run, value: Content) -> Content:

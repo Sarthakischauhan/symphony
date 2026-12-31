@@ -34,6 +34,7 @@ def test_anthropic_streams_text_tools_and_usage() -> None:
             '{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file"}}',
             '{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"a.py\\"}"}}',
             '{"type":"message_delta","usage":{"output_tokens":7}}',
+            '{"type":"message_stop"}',
         )
         return httpx.Response(200, text=body)
 
@@ -80,7 +81,8 @@ def test_anthropic_rate_limit_retries_using_retry_after_header() -> None:
         return httpx.Response(
             200,
             text=_sse(
-                '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done"}}'
+                '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done"}}',
+                '{"type":"message_stop"}',
             ),
         )
 
@@ -121,7 +123,8 @@ def test_anthropic_retries_retryable_in_stream_error(
         return httpx.Response(
             200,
             text=_sse(
-                '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done"}}'
+                '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done"}}',
+                '{"type":"message_stop"}',
             ),
         )
 

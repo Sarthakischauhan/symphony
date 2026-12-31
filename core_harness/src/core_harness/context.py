@@ -13,9 +13,10 @@ CLEARED_TOOL_RESULT_MARK = "[tool result cleared:"
 COMPACTED_CONTEXT_MARK = "[compacted earlier context]"
 TURN_CONTEXT_MARK = "[turn context]"
 COMPACTION_CONTINUATION = (
-    "Continue from the messages below. Do not re-fetch already observed "
-    "paths unless they changed. Do not ask the user to repeat dropped work."
+    "The user's messages above are word for word: what they ruled out still applies, and the summary says "
+    "which requests are done. Continue from the messages below without redoing finished work."
 )
+ENVELOPE_TAG = "inbox-item"
 DEFAULT_CONTEXT_LIMITS = context_limits()
 _REF_KEYS = ("path", "file", "filename", "target", "query", "pattern", "command")
 _ROLE_LABELS = {"system": "System", "user": "Messages", "assistant": "Assistant", "tool": "Tool results"}
@@ -96,9 +97,7 @@ def bound_tool_result(text: str, *, max_chars: Optional[int]) -> str:
     if max_chars is None or len(text) <= max_chars:
         return text
     details = f"{len(text) - max_chars:,} chars omitted"
-    stamp = f"\n...[tool result truncated; {details} — already observed; do not re-run]...\n"
-    if len(stamp) + 10 > max_chars:
-        stamp = f"\n...[tool result truncated; {details}]...\n"
+    stamp = f"\n...[tool result truncated; {details}]...\n"
     if len(stamp) >= max_chars:
         return stamp[:max_chars]
     head = (max_chars - len(stamp)) * 2 // 5
@@ -127,7 +126,33 @@ def normalize_tool_protocol(messages: Sequence[Message]) -> List[Message]:
             index += 1
         if expected and seen == expected:
             out.extend(group)
+            order_tool_results(out)
     return out
+
+
+def order_tool_results(messages: List[Message]) -> None:
+    """Put the results at the end of ``messages`` in the order of their calls. They are saved as they finish."""
+    start = _results_start(messages)
+    if start is None:
+        return
+    position = {str(call.get("id")): index for index, call in enumerate(messages[start - 1].tool_calls or [])}
+    messages[start:] = sorted(messages[start:], key=lambda message: position.get(str(message.tool_call_id), len(position)))
+
+
+def open_call_ids(messages: Sequence[Message]) -> List[str]:
+    """The calls of the last assistant message that have no result, when nothing follows its results."""
+    start = _results_start(messages)
+    if start is None:
+        return []
+    answered = {str(message.tool_call_id) for message in messages[start:]}
+    return [str(call["id"]) for call in messages[start - 1].tool_calls or [] if str(call["id"]) not in answered]
+
+
+def _results_start(messages: Sequence[Message]) -> Optional[int]:
+    start = len(messages)
+    while start and messages[start - 1].role == "tool":
+        start -= 1
+    return start if start and messages[start - 1].role == "assistant" and messages[start - 1].tool_calls else None
 
 
 def with_turn_context(messages: List[Message], context: Optional[Mapping[str, str]]) -> List[Message]:

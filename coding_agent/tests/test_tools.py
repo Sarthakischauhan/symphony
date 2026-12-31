@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from coding_agent.config.config import ApprovalConfig, ReadFileConfig
 from coding_agent.tools.ask_user import AskUserFailed, AskUserTool
-from coding_agent.tools.bash import BashTool, CommandFailed
+from coding_agent.tools.bash import BashTool, CommandFailed, CommandTimedOut
 from coding_agent.tools.generate_image import GenerateImageTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
@@ -392,20 +392,18 @@ def test_bash_caps_and_times_out_without_blocking(tmp_path: Path) -> None:
         assert len(capped.encode("utf-8")) < tool.config.max_output_bytes + 200
 
         started = time.monotonic()
-        timed_out = await tool.execute(
-            sink=None,
-            args={
-                "command": (
-                    "python3 -c \"import sys,time; print('HELLO_BEFORE_SLEEP', "
-                    "flush=True); time.sleep(30)\""
-                ),
-                "timeout": 1,
-                "activity": {"verb": "Running", "reason": "Check the timeout"},
-            },
-        )
-        assert "timed out" in timed_out
-        assert "HELLO_BEFORE_SLEEP" in timed_out
-        assert not timed_out.startswith("error:")
+        with pytest.raises(CommandTimedOut, match="timed out after 1s\nHELLO_BEFORE_SLEEP"):
+            await tool.execute(
+                sink=None,
+                args={
+                    "command": (
+                        "python3 -c \"import sys,time; print('HELLO_BEFORE_SLEEP', "
+                        "flush=True); time.sleep(30)\""
+                    ),
+                    "timeout": 1,
+                    "activity": {"verb": "Running", "reason": "Check the timeout"},
+                },
+            )
         assert time.monotonic() - started < 5
 
         with pytest.raises(CommandFailed) as failed:

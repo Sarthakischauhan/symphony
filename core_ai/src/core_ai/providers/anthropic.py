@@ -287,6 +287,7 @@ class _AnthropicStreamParser:
         self._thinking: Dict[int, Dict[str, Any]] = {}
         self._usage: Dict[str, Any] = {}
         self._incomplete: Optional[str] = None
+        self._ended = False
 
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
         event_type = data.get("type")
@@ -295,6 +296,7 @@ class _AnthropicStreamParser:
             return []
         if event_type == "message_delta":
             stop_reason = (data.get("delta") or {}).get("stop_reason")
+            self._ended = self._ended or bool(stop_reason)
             self._incomplete = _INCOMPLETE_REASONS.get(str(stop_reason), self._incomplete)
             self._usage.update(
                 {
@@ -303,6 +305,9 @@ class _AnthropicStreamParser:
                     if value is not None
                 }
             )
+            return []
+        if event_type == "message_stop":
+            self._ended = True
             return []
         if event_type == "content_block_start":
             self._collect_thinking(data.get("index"), data.get("content_block") or {})
@@ -321,7 +326,8 @@ class _AnthropicStreamParser:
             events.append(message_usage(self._usage))
         if self._incomplete:
             events.append(StreamEvent(type="incomplete", incomplete_reason=self._incomplete))
-        events.append(StreamEvent(type="done", content_index=0))
+        if self._ended:
+            events.append(StreamEvent(type="done", content_index=0))
         return events
 
     def _collect_thinking(self, index: Any, part: Dict[str, Any]) -> None:

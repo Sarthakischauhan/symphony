@@ -25,6 +25,9 @@ DEFAULT_SUBAGENT_SYSTEM_PROMPT = (
     "parent agent."
 )
 EVENT_SCHEMA_VERSION = 1
+CUT_OFF_REASONS = frozenset({
+    "max_output_tokens", "context_window_exceeded", "stream_ended", "connection", "stalled", "sleep",
+})
 _REMOVED_KEYS = {
     "tool_output_dir", "tool_result_keep_recent", "tool_result_prune_tokens",
     "context_compact_threshold", "compaction_keep_recent",
@@ -42,6 +45,9 @@ class HarnessConfig(BaseModel):
     max_tokens: Optional[int] = Field(default=None, ge=1)
     max_cost_usd: Optional[float] = Field(default=None, gt=0)
     fallback_model_id: Optional[str] = None
+    wait_for_background: bool = False
+    max_reply_continuations: Optional[int] = Field(default=None, ge=0)
+    max_outage_seconds: Optional[float] = Field(default=None, ge=0)
     tool_result_max_chars: Optional[int] = Field(default=32_000, ge=1)
     context_warn_threshold: Optional[int] = Field(default=None, ge=0)
     context_compact_ratio: Optional[float] = Field(default=0.8, gt=0, le=1)
@@ -50,6 +56,8 @@ class HarnessConfig(BaseModel):
     max_spawn_depth: int = Field(default=1, ge=0)
     spawn_max_turns: Optional[int] = Field(default=None, ge=1)
     max_parallel_tool_calls: int = Field(default=3, ge=1)
+    max_background_children: int = Field(default=6, ge=1)
+    max_restarts: int = Field(default=3, ge=0)
     inbox_batch_items: int = Field(default=16, ge=1)
     inbox_batch_chars: int = Field(default=64_000, ge=1)
     inbox_wake_budget: Optional[int] = Field(default=5, ge=0)
@@ -84,6 +92,7 @@ class ToolCall(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)
     result_status: Optional[ToolResultStatus] = None
+    problem: Optional[str] = Field(default=None, exclude=True)
 
 
 class ToolResult(BaseModel):

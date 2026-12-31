@@ -433,6 +433,11 @@ class CodingAgentApp(
 
         self.run_worker(resume_session(self, message.session_id), exclusive=True, group="resume-session")
 
+    def on_status_bar_context_clicked(self) -> None:
+        from coding_agent.tui.commands import open_compaction_picker
+
+        open_compaction_picker(self)
+
     def on_status_bar_cost_breakdown_requested(self, message: StatusBar.CostBreakdownRequested) -> None:
         message.stop()
         self.show_cost_breakdown()

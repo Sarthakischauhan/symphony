@@ -26,7 +26,7 @@ def test_gemini_streams_reasoning_text_tools_and_usage() -> None:
         assert payload["tools"][0]["functionDeclarations"][0]["name"] == "read_file"
         body = _sse(
             '{"candidates":[{"content":{"parts":[{"text":"Checking","thought":true}]}}]}',
-            '{"candidates":[{"content":{"parts":[{"text":"Done"},{"functionCall":{"name":"read_file","args":{"path":"a.py"}},"thoughtSignature":"sig-1"}]}}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":4,"thoughtsTokenCount":2,"totalTokenCount":15}}',
+            '{"candidates":[{"content":{"parts":[{"text":"Done"},{"functionCall":{"name":"read_file","args":{"path":"a.py"}},"thoughtSignature":"sig-1"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":4,"thoughtsTokenCount":2,"totalTokenCount":15}}',
         )
         return httpx.Response(200, text=body)
 
@@ -100,7 +100,7 @@ def test_gemini_rate_limit_retries_using_retry_after_header() -> None:
             return httpx.Response(429, headers={"Retry-After": "0"})
         return httpx.Response(
             200,
-            text=_sse('{"candidates":[{"content":{"parts":[{"text":"Done"}]}}]}'),
+            text=_sse('{"candidates":[{"content":{"parts":[{"text":"Done"}]},"finishReason":"STOP"}]}'),
         )
 
     async def collect() -> list[StreamEvent]:
@@ -138,7 +138,7 @@ def test_gemini_retries_retryable_in_stream_error(
             )
         return httpx.Response(
             200,
-            text=_sse('{"candidates":[{"content":{"parts":[{"text":"Done"}]}}]}'),
+            text=_sse('{"candidates":[{"content":{"parts":[{"text":"Done"}]},"finishReason":"STOP"}]}'),
         )
 
     monkeypatch.setattr("core_ai.providers.http.asyncio.sleep", no_sleep)

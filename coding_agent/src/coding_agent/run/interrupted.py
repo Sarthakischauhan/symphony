@@ -7,6 +7,8 @@ import os
 import signal
 from typing import Optional
 
+from core_harness.types import CUT_OFF_REASONS
+
 from coding_agent.addons.persistence.files import safe_path
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
 from core_harness import Checkpoint
@@ -17,9 +19,10 @@ async def interrupted_session(persistence: JsonlPersistence) -> Optional[tuple[S
     if not sessions:
         return None
     checkpoint = await persistence.load_checkpoint(session_id=sessions[0].session_id)
-    if checkpoint is None or checkpoint.status not in {"running", "failed"}:
+    if checkpoint is None:
         return None
-    return sessions[0], checkpoint
+    cut_off = checkpoint.metadata.get("stop_reason") in CUT_OFF_REASONS
+    return (sessions[0], checkpoint) if cut_off or checkpoint.status in {"running", "failed"} else None
 
 
 def detached_run_pid(persistence: JsonlPersistence, session_id: str) -> Optional[int]:

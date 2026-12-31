@@ -140,14 +140,6 @@ class PluginsConfig(BaseModel):
     authorized_roots: list[Any] = Field(default_factory=list)
 
 
-class CompactionConfig(BaseModel):
-
-    model_config = ConfigDict(extra="forbid")
-
-    max_output_tokens: int = Field(default=700, ge=1)
-    max_transcript_chars: int = Field(default=24_000, ge=1)
-
-
 def default_coding_agent_harness() -> HarnessConfig:
     return HarnessConfig(
         max_turns=None,
@@ -157,7 +149,7 @@ def default_coding_agent_harness() -> HarnessConfig:
         tool_result_max_chars=32_000,
         context_warn_threshold=32_000,
         context_compact_ratio=0.8,
-        context_target_tokens=80_000,
+        context_target_tokens=40_000,
         compaction_keep_recent_tools=32,
         subagent_system_prompt=SUBAGENT_SYSTEM_PROMPT,
     )
@@ -178,7 +170,6 @@ class CodingAgentConfig(BaseModel):
     approvals: ApprovalConfig = Field(default_factory=ApprovalConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
-    compaction: CompactionConfig = Field(default_factory=CompactionConfig)
     recap_enabled: bool = True
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
@@ -315,7 +306,6 @@ __all__ = [
     "ApprovalConfig",
     "BashConfig",
     "CodingAgentConfig",
-    "CompactionConfig",
     "LEARNING_MIN_OUTPUT_TOKENS",
     "LearningConfig",
     "McpConfig",

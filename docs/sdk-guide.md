@@ -89,7 +89,7 @@ assert schema["parameters"]["required"] == ["text"]
 
 Parameters without defaults are required. Inference maps `str`, `int`, `float`, `bool`, `dict`, and `list` to JSON types; unrecognized annotations map to string. Avoid postponed or string annotations when relying on inference. For nested or complex schemas, pass `parameters=` and inspect `tool.get_schema()`. Use `name=` and `description=` to override the defaults.
 
-A parameter named `sink` is injected by the harness and omitted from the model schema. The harness filters unknown arguments unless the function accepts `**kwargs`. Duplicate tool names raise `ValueError`. Set `parallel=True` only for operations safe to run concurrently; `max_parallel_tool_calls` bounds parallelism.
+A parameter named `sink` is injected by the harness and omitted from the model schema. The harness filters unknown arguments unless the function accepts `**kwargs`. Duplicate tool names raise `ValueError`. Set `parallel=True` only for operations safe to run concurrently; `max_parallel_tool_calls` bounds parallelism. Set `replay_safe=True` when repeating a call is harmless, so a [recovered run](developer-guide.md#recover-a-run-after-a-crash) runs it again instead of reporting it as interrupted. A tool can return a `ToolResult` to report a failure without raising.
 
 **Protect tool access:** Tools run with the host process's permissions. Reads can disclose data, and shell, network, or write operations can have irreversible effects. Validate inputs, enforce authorization, isolate untrusted workloads, and implement approvals where needed. Prompts and schemas aren't security boundaries. Tool outputs and errors return to the model, so avoid exposing secrets or unnecessarily large results. See [SECURITY.md](../SECURITY.md).
 
@@ -135,12 +135,14 @@ Pass a `HarnessConfig` when constructing `CoreHarness`. You can also load JSON w
 | `max_tokens` | `None` |
 | `tool_result_max_chars` | `32000` |
 | `max_parallel_tool_calls` | `3` |
+| `max_background_children` | `6` |
+| `max_restarts` | `3` |
 
 `None` disables the corresponding optional limit. Set explicit budgets appropriate to your application.
 
 Handle `HarnessLimitExceeded` alongside provider and tool failures. The exception exposes `limit`, `value`, and `maximum`. An interrupt can raise `HarnessCancelled`. Check terminal events as well as handling exceptions. Cancellation and failure don't undo tool side effects; a run isn't a transaction.
 
-Model context is finite. The harness tracks context and can emit warnings. Register `CompactionAddon` to install a compactor, or use `compaction_from_config(config)` to create one from configuration. Compaction changes what the model sees and may lose details; it doesn't change the external world. Result length limits, token estimates, and context budgets don't replace provider-specific context limits. See [compaction events](developer-guide.md#compaction_started-conditional) and the [implementation](../core_harness/src/core_harness/compaction.py).
+Model context is finite. The harness tracks context and can emit warnings. It compacts at 80% of the window by default: the model summarizes the conversation and the summary replaces the older turns. Change the point with `context_compact_ratio` or `harness.set_compact_ratio(ratio)`, or pass your own `CompactionAddon`; see [compaction](developer-guide.md#compaction). Compaction changes what the model sees and may lose details; it doesn't change the external world. Result length limits, token estimates, and context budgets don't replace provider-specific context limits. See [compaction events](developer-guide.md#compaction_started-conditional) and the [implementation](../core_harness/src/core_harness/compaction.py).
 
 ## Extend the harness
 

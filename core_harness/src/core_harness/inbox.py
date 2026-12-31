@@ -30,7 +30,7 @@ from core_ai.types import Content, Message
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core_harness.addons import Addon
-from core_harness.context import bound_tool_result
+from core_harness.context import ENVELOPE_TAG, bound_tool_result
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -40,7 +40,6 @@ ItemState = Literal["pending", "claimed", "delivered"]
 Delivery = Literal["steer", "queue"]
 USER_KIND = "user"
 CLAIM_RETRY_SECONDS = 1.0
-ENVELOPE_TAG = "inbox-item"
 PREVIEW_CHARS = 300
 _SESSION_ID = re.compile(r"[^\s/\\\x00-\x1f\x7f]{1,200}")
 _ENVELOPE = re.compile(rf"<{ENVELOPE_TAG}((?: [a-z_]+=\"[^\"]*\")*)>\n(.*)\n</{ENVELOPE_TAG}>", re.DOTALL)
@@ -420,8 +419,13 @@ class SessionInbox:
         self._armed.difference_update(item.id for item in batch)
         return batch
 
-    async def acknowledge(self, session_id: str) -> None:
-        ids = self._claimed.pop(session_id, [])
+    async def acknowledge(self, session_id: str, messages: Sequence[Message], refused: Collection[str] = ()) -> None:
+        """Settle the claimed items that are in the saved ``messages`` or were ``refused``; keep the rest."""
+        claimed = self._claimed.pop(session_id, [])
+        settled = delivered_ids(messages) | set(refused) if claimed else set()
+        ids = [item_id for item_id in claimed if item_id in settled]
+        if kept := [item_id for item_id in claimed if item_id not in settled]:
+            self._claimed[session_id] = kept
         if ids:
             await self._guard("acknowledge", None, self.store.acknowledge(session_id, owner=self.owner, ids=ids))
 

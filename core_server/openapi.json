@@ -561,6 +561,7 @@
             "enum": [
               "queued",
               "running",
+              "waiting",
               "completed",
               "failed",
               "cancelled"
@@ -659,6 +660,19 @@
               }
             ],
             "title": "Reasoning Effort"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At",
+            "description": "Start the run at this Unix time. Only a server that stores its runs accepts it."
           }
         },
         "additionalProperties": false,
@@ -683,6 +697,7 @@
             "enum": [
               "queued",
               "running",
+              "waiting",
               "completed",
               "failed",
               "cancelled"
@@ -725,6 +740,24 @@
               }
             ],
             "title": "Error"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "description": "Restarts and retries so far",
+            "default": 0
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At",
+            "description": "When a stored run is due to start or continue"
           }
         },
         "type": "object",

@@ -260,6 +260,62 @@ The built-in in-process backend is also a `RunControl`, which adds two routes fo
 
 A custom `RunBackend` that does not implement `RunControl` keeps only the routes above them. The run manager keeps the 1024 most recently finished runs (`RunManager(max_finished_runs=...)`); older ones return `404`. The full API is in [`core_server/openapi.json`](../core_server/openapi.json).
 
+### Durable runs
+
+By default runs live in memory and end with the process. Give the server a database file to keep them:
+
+```sh
+uv run --package symphony-server core-server --database ~/.symphony/runs.db
+```
+
+```python
+from core_server import DurableRunBackend, RunExecutor, SQLiteRunStorage, build_config, create_app
+
+config = build_config()
+app = create_app(config, run_backend=DurableRunBackend(RunExecutor(config), SQLiteRunStorage("runs.db")))
+```
+
+`create_app` starts the backend with the application's lifespan. When you mount the router yourself, call `await backend.start()` and `await backend.shutdown()`. The storage also holds each session's conversation, so `ServerConfig.persistence` is not used.
+
+- **Restart.** A worker leases a run and renews the lease while it works. If the worker dies, any backend on the same storage continues the run once the lease runs out (30 seconds by default), under the same run id and event stream. A normal shutdown hands runs back at once. Several processes on one host can share a SQLite file. A worker that lost its lease can no longer write.
+- **Tool calls.** Finished results are kept. A call that was running is reported to the model as interrupted, with a warning that it may have partially run. It is not repeated, unless its tool is `replay_safe`.
+- **Retries.** When the provider still fails after its own retries, the run waits and tries again, up to 60 seconds apart. After 5 restarts or retries (`max_attempts`) it fails.
+- **Scheduled starts.** `POST /runs` accepts `start_at`, a Unix time.
+- **Timers.** The model can call `set_timer`. The run is `waiting` until then and does not use a worker.
+- **Signals.** The model can call `wait_for_signal`, which returns a one-time path. A `POST` to `/signals/{token}` continues the run with the request body as its next message. The first delivery returns `{"accepted": true}`. A repeated, expired or cancelled one returns `{"accepted": false}` and does nothing.
+
+`GET /runs/{id}` adds the `waiting` status, `attempts` and `next_run_at`. The event stream adds `run_waiting` (`waits`), `run_resumed` (`reason`: `restart`, `retry`, `signal` or `timer`) and `run_retry_scheduled` (`attempt`, `delay_seconds`, `message`). A run that goes on to wait or retry does not send a final event first.
+
+Runs of one session start one at a time, but another run can use the session while one is waiting. Questions can only be answered through the process that is running the run. `await backend.store.prune(finished_before)` deletes old runs; nothing is deleted automatically.
+
+#### Use another database
+
+`DurableRunBackend` takes any `RunStorage`, so you can swap SQLite for PostgreSQL, MongoDB or something else. Adapters for SQLite and PostgreSQL are included.
+
+PostgreSQL lets workers on several hosts share the runs. Install the extra and pass a URL:
+
+```sh
+pip install 'symphony-server[postgres]'
+core-server --database postgresql://user@db.example/symphony
+```
+
+In Python, use `PostgresRunStorage(url)` from `core_server.runs.postgres`. It creates its tables in a schema named `symphony` on first use, so the user needs permission to create one; pass `schema=` to pick another. Other users of the host can see a password on the command line, so put it in `PGPASSWORD` or `~/.pgpass`.
+
+To add another database, write an adapter. It has two methods, `transaction(work)` and `close()`. The transaction it passes to `work` reads and writes plain records: runs, events, waits and documents. Leases, retries, timers and signals are decided above it, so an adapter contains none of those rules. The full contract is in [`storage.py`](../core_server/src/core_server/runs/storage.py).
+
+- Store each record as JSON (`run.model_dump_json()`), next to the few fields that queries use: `run_id`, `session_id`, `mid_run`, `due_at`, `created_at` and `finished_at`. New fields then need no migration.
+- A transaction sees one snapshot, and two that write the same record must not both succeed. When the database reports a conflict, call `work` again. PostgreSQL's `REPEATABLE READ` is enough.
+- `lock_session` must make two transactions on one session conflict. Updating a row or document per session does that.
+- Workers on several hosts compare times, so keep their clocks in sync.
+
+Run the contract tests against your adapter before you use it. The factory gets a path that names the database:
+
+```sh
+SYMPHONY_RUN_STORAGE=my_package.storage:factory uv run pytest core_server/tests/test_run_storage.py core_server/tests/test_durable_runs.py
+```
+
+[`run_storages.py`](../core_server/tests/run_storages.py) has a complete in-memory adapter to start from.
+
 For endpoint details, session ownership, add-ons, and request policy, see the [core-server package README](../core_server/README.md).
 
 ## Browser build verification
@@ -270,7 +326,19 @@ The browser only starts on demand and the default Playwright launch keeps Chromi
 
 ### Sessions
 
-Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing.
+Calls to `run()` with the same `session_id` continue one conversation (without an id, each harness uses its own). The default `MemoryPersistence` keeps it for the life of the harness, and `await harness.fork_session(session_id)` copies it into a new session (not while that session is running). Passing `conversation=` overrides the stored history. For durable storage, implement the `Persistence` protocol and mount `PersistenceAddon(store)`; `PersistenceAddon(NullPersistence())` keeps nothing. Subagents save to the same store.
+
+#### Recover a run after a crash
+
+The harness saves tool calls before they run and each result as soon as it is ready. If the process dies, build the harness again with the same store and session, then call `recover()`:
+
+```python
+result = await harness.recover(session_id="job-42")
+```
+
+The run continues without a new user message. A call that was running is reported to the model as interrupted. Mark a tool `Tool(..., replay_safe=True)` if repeating it is harmless, and it runs again instead. Background subagents that were running continue too. `recover()` raises `ValueError` when the session has no unfinished run, and `HarnessLimitExceeded` after `max_restarts` recoveries in a row without a finished model turn. Make sure the old process is gone first: the harness does not lock the session.
+
+Calling `run()` instead starts a new message on the same history. Interrupted calls are marked the same way, and interrupted subagents wait for `message_agent`.
 
 ### MCP servers
 
@@ -316,6 +384,15 @@ Events need MCP protocol 2026-07-28, which is used only with servers that offer 
 
 `HarnessConfig` bounds a run with `max_turns`, `max_tool_calls`, `max_runtime_seconds`, `max_tokens`, and `max_cost_usd` (at catalog prices, checked between turns, so one turn can overshoot). Tokens and cost spent by subagents count against the `max_tokens` and `max_cost_usd` of every run above them. `HarnessLimitExceeded.result` holds the partial `HarnessResult`. With `fallback_model_id="provider:model"`, a run switches to that model when the primary one stays unavailable after the provider's retries; errors such as bad credentials or an invalid request are still raised.
 
+Three settings keep a run going when nobody is watching it. All are off by default; `symphony run` turns them on.
+
+| Setting | Effect |
+| --- | --- |
+| `wait_for_background=True` | The run stays open until its background children finish and their results have been read. It still ends at its limits |
+| `max_reply_continuations=3` | A reply that was cut off is continued, up to this many times in a row. `output_text` holds the whole reply. A refusal or a content filter stop is not continued |
+| `max_outage_seconds=3600` | When the provider still can't be reached after its own retries, the harness tries again until this much time has passed. Not used while a fallback model is available |
+
+
 ### Approval
 
 A tool registered with `requires_approval=True` (or a predicate over its arguments) pauses the run before any call of that turn executes. The result has `stop_reason="approval_required"` and the waiting calls in `approvals`:
@@ -356,16 +433,62 @@ CoreHarness(..., model_settings=ModelSettings(temperature=0.2, max_output_tokens
 
 ### Compaction
 
-Every `CoreHarness` compacts by default. When a request reaches `context_compact_ratio` (0.8) of the model's context window, older turns are replaced by a summary that the run's own model writes; if that call fails, a template summary is used. Set `context_compact_ratio=None` to turn it off.
+Every `CoreHarness` compacts by default. When a conversation reaches `context_compact_ratio` (0.8) of the model's context window, the model is asked to summarize it and the older turns are replaced by that summary. Set `context_compact_ratio=None` to turn it off, or call `harness.set_compact_ratio(0.5)` to change it during a session.
+
+The request is an ordinary turn with one more message at the end: same model, system prompt, tools and settings. The provider therefore reads everything before it from the prompt cache. The model sees any earlier summary in full and is asked to update it. A tool call in the reply is not run; the model is asked once more. If the conversation no longer fits, a shortened transcript is summarized instead. If that fails too, the earlier summary is kept with a list of the dropped work.
+
+After compaction the conversation holds, in order:
+
+1. The system prompt and the first user message.
+2. The user's later messages, word for word, newest first up to 20,000 tokens or an eighth of the context in use.
+3. The summary, with the subagents and jobs still running and where the full history is.
+4. The latest turns, up to `compaction_keep_recent_tools` tool results (32) or `context_target_tokens` (40,000, at most a quarter of the context in use), whichever comes first. The newest turn always stays.
 
 ```python
 from core_harness import CompactionAddon
 
-CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)  # tune the built-in
+CompactionAddon(prompt="Summarize ...", history=lambda session_id: f"/logs/{session_id}.jsonl")  # tune the built-in
 CompactionAddon(MyCompactor())  # or supply your own
 ```
 
-Pass either one in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` is the summary-without-a-model alternative.
+`history` tells the model where to look up what a summary leaves out, so pass it only if the agent has a tool that can read that place. Pass the add-on in `addons=[...]`. A custom compactor implements `async compact(messages, *, turn, context_limit, tokens_used, context_left) -> list[Message]`, and child agents share it. `KeepSystemRecentCompactor` compacts without a model call.
+
+Summary calls count toward the run's usage, cost and limits. Their `usage` events carry `"purpose": "summary"`.
+
+#### Summarize with another model
+
+```python
+CompactionAddon(model_id="provider:cheaper-model", max_output_tokens=1000)
+```
+
+Setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request instead of asking the run's own model:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `model_id` | The run's model | Model that writes the summary |
+| `max_output_tokens` | `700` | Length of the summary |
+| `max_transcript_chars` | `24000` | Characters of the dropped turns it reads. An earlier summary is always added in full |
+| `system_prompt` | `DEFAULT_SUMMARY_SYSTEM_PROMPT` | Instructions for the summary. `prompt` is for the cached summary only |
+
+The separate request reads a shortened transcript, does not use the prompt cache, and is not counted in the run's usage or limits. Raise the first two limits for long sessions.
+
+#### Options from 0.0.21 and earlier
+
+`CompactionAddon(model_id=..., max_output_tokens=..., max_transcript_chars=..., system_prompt=...)` and `InferenceCompactor(registry=..., model_id=...)` still work and still send the separate request. To move to the cached summary, remove those options and put your instructions in `prompt`. `compaction_header`, `compaction_target` and `DEFAULT_SUMMARY_SYSTEM_PROMPT` are still exported. `plan_keep_drop` accepts `context_limit` and ignores it.
+
+### Ask the model without changing the conversation
+
+`await harness.ask(messages, instruction)` sends `messages` with `instruction` as one more user message and returns the reply as text. Compaction uses it to get summaries; use it for anything else the model should answer from the conversation, such as a title.
+
+```python
+result = await harness.run("Fix the failing test")
+title = await harness.ask(result.messages, "Give this session a title of at most six words.")
+```
+
+- `messages` is not modified, and neither the question nor the reply is saved.
+- The request uses the run's model, tools and settings. When `messages` is the conversation as last sent, the provider reads it from the prompt cache.
+- No tool runs. If the model calls one, the result is an empty string.
+- A failed or cut-off reply raises an error. During a run, the call counts toward its usage and limits.
 
 ## Extend the harness
 
@@ -607,10 +730,18 @@ retried up to three times. When `resets_stream` is true, consumers should
 discard partial output from the failed attempt. A payload-too-large rejection
 before any provider stream event can instead trigger up to three immediate
 retries with `reason` set to `request_too_large`, `resets_stream` false, and a
-user-facing `message`. HTTP 413 counts, as do 400 and 422 responses whose body
-says the request or context is too large. Each retry sends a smaller projection
-and leaves stored conversation history unchanged. The projection is per model
-turn, so a later turn may retry again from the full history.
+user-facing `message`. HTTP 413 counts, as do 400 and 422 responses, and errors
+inside a stream, that say the request or context is too large.
+
+When the context window is the reason, the harness lowers the limit it uses for
+that model, compacts the conversation and tries again. If compaction is off or
+frees too little, or the body simply has too many bytes, the retry sends a
+smaller projection instead: the system prompt, the first user message, any
+summary and the newest exchanges. A projection leaves the stored conversation
+unchanged and lasts one model turn.
+
+With `max_outage_seconds` set, retries go on after the provider's own three,
+5 to 60 seconds apart, and `attempt` starts again at 1.
 
 ```json
 {
@@ -1063,9 +1194,9 @@ events carry the child's `agent_id` and the parent's id as `parent_id`.
 
 ### `waiting_for_children` (conditional)
 
-Emitted when the parent finishes independent work while background children
-remain active. Payload: `turn` and `child_ids`. The runtime waits for a child
-completion, cancellation, or its deadline, then delivers results through
+Emitted when `wait_for_background` is set and the parent has replied while
+background children remain active. Payload: `turn` and `child_ids`. The runtime
+waits for a child completion, cancellation, or its deadline, then delivers results through
 `message_injected` (`source: "subagent"`) before the next model turn. Waiting
 does not invoke a model tool. Parent `run_completed` follows final synthesis.
 
@@ -1112,7 +1243,8 @@ provider reported that it cut the response short. The partial output is kept.
 `reason` is `sleep`, `connection`, `stalled`, `stream_ended`,
 `max_output_tokens`, `context_window_exceeded`, `content_filter`, or `refusal`. The message names that cause and says the visible response may
 be incomplete. It does not name a provider outage. The TUI shows the message
-and asks `continue ?` in the composer.
+and asks `continue ?` in the composer. With `max_reply_continuations` set, the
+harness asks the model for the rest itself.
 
 ```json
 {
@@ -1228,9 +1360,9 @@ return a JSON acknowledgement with `child_id`, `parent_id`, `session_id`,
 coding_agent enables background execution. The model can override it per call.
 
 The harness owns each background task, its result, and shutdown. Children use
-independent harness/session instances; the maximum number of active background
-children is `max_parallel_tool_calls`. Waiting and result delivery are runtime
-operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a completed child with its prior conversation. Reuse is in-process only; cancelled and failed children cannot be continued. Hosts must await
+independent harness/session instances. At most `max_background_children` (6) of
+one parent run at once; the others wait their turn. Waiting and result delivery are runtime
+operations. `message_agent` lists children (empty child ID), queues input to a running child, or continues a stopped child with its prior conversation, whether it completed, failed, was cancelled or was interrupted. A child that hits its turn limit returns what it had written. With a durable store, children come back after a restart; see [recovery](#recover-a-run-after-a-crash). Hosts must await
 `harness.shutdown_children()` on shutdown.
 
 A finished child posts its result to the parent's [session inbox](#session-inbox)
@@ -1238,7 +1370,7 @@ as a waking `subagent` item keyed by child ID and run number. A cancelled child
 posts a non-waking item, and a bash stall notice is non-waking as well. The
 parent receives the result at its next model turn, or, when it is idle and a
 host serves the inbox, in an automatic run. Parent cancellation or a run limit
-stops its background children.
+stops its background children. A provider error in the parent does not.
 
 Every child event carries its own agent, parent, session, run, and sequence
 identity. Parent lifecycle events also include the originating `tool_call_id`

@@ -12,7 +12,7 @@ from coding_agent.tui import commands as tui_commands
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import ComposerOverlay, TopBar, cache_hit_percent
 from coding_agent.tui.commands import reload_project, resume_session
-from coding_agent.tui.screens.effort import EffortPickerScreen, EffortSlider
+from coding_agent.tui.screens.levels import EffortPickerScreen, LevelSlider
 from coding_agent.tui.subagents import SubagentRecord, SubagentScreen
 from rich.console import Console
 from scripted_registry import ScriptedRegistry
@@ -165,8 +165,8 @@ def test_clicking_the_label_opens_the_slider_and_clicking_a_level_selects_it(run
         await pilot.click(TopBar, offset=(bar.styles.padding.left + bar.content_size.width - 2, 0))
         await pilot.pause()
         assert isinstance(app.screen, EffortPickerScreen)
-        slider = app.screen.query_one(EffortSlider)
-        await pilot.click(EffortSlider, offset=(slider.cell(slider.content_size.width) * 2 + 3, 1))
+        slider = app.screen.query_one(LevelSlider)
+        await pilot.click(LevelSlider, offset=(slider.cell(slider.content_size.width) * 2 + 3, 1))
         await pilot.pause()
         assert app.screen.choice.id == "high"
         await pilot.press("escape")
@@ -346,7 +346,7 @@ def test_narrow_terminals_hide_the_label_and_keep_every_level_on_screen(run_app)
         assert "default" not in topbar(app)
         await pilot.press("ctrl+t")
         await pilot.pause()
-        slider = app.screen.query_one(EffortSlider)
+        slider = app.screen.query_one(LevelSlider)
         width = slider.content_size.width
         assert all(len(line) <= width for line in slider.track(width).plain.splitlines())
 

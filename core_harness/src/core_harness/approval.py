@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, List, Mapping, Union
+from typing import Any, Callable, Dict, List, Mapping, Union
 
 from core_ai.types import Message
 
+from core_harness.context import open_call_ids, order_tool_results
 from core_harness.tools import Tool
 from core_harness.types import ToolCall
 
@@ -16,6 +17,9 @@ Decision = Union[bool, str]
 
 UNAVAILABLE = "This call needs approval, which isn't available here."
 ABANDONED = "This call was not approved; the conversation moved on."
+INTERRUPTED = ("[tool:cancelled] Interrupted before it finished. It may have partially run; "
+               "check its effects before repeating it.")
+NOT_RUN = "[tool:cancelled] Not run: the run stopped first."
 APPROVAL_OF = "approval_of"
 """Call metadata naming the tool definition a person was asked to approve."""
 
@@ -54,9 +58,23 @@ def _arguments(raw: str | None) -> Dict[str, Any]:
     return arguments if isinstance(arguments, dict) else {"_decode_error": f"Invalid tool arguments: {raw}"}
 
 
-def close_unanswered(messages: List[Message]) -> List[Message]:
-    closing = [Message(role="tool", content=ABANDONED, tool_call_id=call.id) for call in unanswered_calls(messages)]
-    return [*messages, *closing] if closing else messages
+def open_calls(messages: List[Message]) -> List[ToolCall]:
+    """The calls behind ``open_call_ids``."""
+    missing = set(open_call_ids(messages))
+    if not missing:
+        return []
+    asking = next(message for message in reversed(messages) if message.role == "assistant")
+    return [call for call in unanswered_calls([asking]) if call.id in missing]
+
+
+def close_open_calls(messages: List[Message], text: Callable[[str], str]) -> List[Message]:
+    """Answer the last calls that have no result with ``text(call_id)``, in call order."""
+    missing = open_call_ids(messages)
+    if not missing:
+        return messages
+    closed = [*messages, *(Message(role="tool", content=text(call_id), tool_call_id=call_id) for call_id in missing)]
+    order_tool_results(closed)
+    return closed
 
 
 def denial(decision: Decision | None) -> str | None:

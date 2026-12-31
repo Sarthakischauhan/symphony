@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
-from coding_agent.tools.bash import OUTPUT_EVENT, OUTPUT_EVENT_CHARS, BashTool
+from coding_agent.tools.bash import OUTPUT_EVENT, OUTPUT_EVENT_CHARS, BashTool, CommandTimedOut
 from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
@@ -68,9 +68,10 @@ def test_timeout_streams_output_before_the_kill(tmp_path: Path) -> None:
     command = "echo before-sleep; sleep 30"
 
     started = time.monotonic()
-    result = asyncio.run(_execute(tool, sink, "call-1", command=command, timeout=1))
+    with pytest.raises(CommandTimedOut) as failed:
+        asyncio.run(_execute(tool, sink, "call-1", command=command, timeout=1))
     assert time.monotonic() - started < 5
-    assert result == "timed out after 1s\nbefore-sleep"
+    assert str(failed.value) == "timed out after 1s\nbefore-sleep"
     assert "".join(_deltas(sink)) == "before-sleep\n"
 
 

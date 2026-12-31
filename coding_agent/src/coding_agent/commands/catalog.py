@@ -29,7 +29,7 @@ class ModelOption:
 
 
 @dataclass(frozen=True)
-class EffortOption:
+class LevelOption:
     id: str
     label: str
     description: str
@@ -82,22 +82,22 @@ def model_matches(
 
 DEFAULT_EFFORT = "default"
 EFFORT_CATALOG = (
-    EffortOption(DEFAULT_EFFORT, "Default", "Use the model's own default"),
-    EffortOption("none", "None", "Fastest · no deliberate reasoning"),
-    EffortOption("minimal", "Minimal", "Very fast · barely any reasoning"),
-    EffortOption("low", "Low", "Fast · lightweight reasoning"),
-    EffortOption("medium", "Medium", "Balanced speed and depth"),
-    EffortOption("high", "High", "Deeper reasoning"),
-    EffortOption("xhigh", "Extra high", "Extended reasoning"),
-    EffortOption("max", "Maximum", "Deepest reasoning · slowest"),
+    LevelOption(DEFAULT_EFFORT, "Default", "Use the model's own default"),
+    LevelOption("none", "None", "Fastest · no deliberate reasoning"),
+    LevelOption("minimal", "Minimal", "Very fast · barely any reasoning"),
+    LevelOption("low", "Low", "Fast · lightweight reasoning"),
+    LevelOption("medium", "Medium", "Balanced speed and depth"),
+    LevelOption("high", "High", "Deeper reasoning"),
+    LevelOption("xhigh", "Extra high", "Extended reasoning"),
+    LevelOption("max", "Maximum", "Deepest reasoning · slowest"),
 )
 EFFORTS = tuple(option.id for option in EFFORT_CATALOG)
 
 
 def effort_matches(
     value: str,
-    efforts: Iterable[EffortOption] = EFFORT_CATALOG,
-) -> tuple[EffortOption, ...]:
+    efforts: Iterable[LevelOption] = EFFORT_CATALOG,
+) -> tuple[LevelOption, ...]:
     needle = value.strip().lower()
     return tuple(
         effort
@@ -108,7 +108,7 @@ def effort_matches(
     )
 
 
-def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
+def effort_options_for_model(model_id: str) -> tuple[LevelOption, ...]:
     model = model_info(model_id)
     if model is None or not model.thinking_level_map:
         return ()
@@ -123,6 +123,48 @@ def effort_options_for_model(model_id: str) -> tuple[EffortOption, ...]:
         for option in EFFORT_CATALOG
         if option.id == DEFAULT_EFFORT or option.id in supported
     )
+
+
+DEFAULT_COMPACTION = "80%"
+COMPACTION_OFF = "off"
+COMPACTION_PERCENTS = (20, 30, 40, 50, 60, 70, 80, 90)
+MIN_COMPACTION_PERCENT, MAX_COMPACTION_PERCENT = 10, 95
+
+
+def compaction_options(current: str = DEFAULT_COMPACTION, context_limit: int | None = None) -> tuple[LevelOption, ...]:
+    """Thresholds for the slider, with ``current`` among them when the settings file holds another value."""
+    percents = {*COMPACTION_PERCENTS, *([int(current[:-1])] if current != COMPACTION_OFF else [])}
+    levels = [LevelOption(f"{percent}%", f"{percent}%", _compaction_detail(percent, context_limit))
+              for percent in sorted(percents)]
+    return (*levels, LevelOption(COMPACTION_OFF, "Off", "Never compact on its own · /compact still works"))
+
+
+def compaction_label(ratio: float | None) -> str:
+    return COMPACTION_OFF if ratio is None else f"{round(ratio * 100)}%"
+
+
+def parse_compaction(value: str) -> float | None:
+    """Read ``70``, ``70%``, ``off`` or ``default`` into a share of the context window."""
+    text = value.strip().lower()
+    if text == COMPACTION_OFF:
+        return None
+    number = (DEFAULT_COMPACTION if text == "default" else text).removesuffix("%")
+    if not number.isascii() or not number.isdigit() \
+            or not MIN_COMPACTION_PERCENT <= int(number) <= MAX_COMPACTION_PERCENT:
+        raise ValueError(
+            f"Unknown threshold: {value}. Use {MIN_COMPACTION_PERCENT} to {MAX_COMPACTION_PERCENT}, default or off."
+        )
+    return int(number) / 100
+
+
+def _compaction_detail(percent: int, context_limit: int | None) -> str:
+    if not context_limit:
+        return "Compact when this much of the context window is used"
+    return f"Compact at about {short_tokens(context_limit * percent // 100)} of {short_tokens(context_limit)} tokens"
+
+
+def short_tokens(count: int) -> str:
+    return f"{count / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M" if count >= 1_000_000 else f"{round(count / 1000)}k"
 
 
 def model_info(model_id: str) -> Optional[ModelInfo]:
@@ -165,6 +207,7 @@ SLASH_COMMANDS = (
     SlashCommand("reload", "Reload configuration, skills, plugins, user addons, and MCP servers"),
     SlashCommand("addons", "List loaded and failed user addons"),
     SlashCommand("compact", "Keep recent messages and compact saved context"),
+    SlashCommand("autocompact", "Set how full the context gets before it compacts", "[percent|off]"),
     SlashCommand("status", "Show session, model, and context details"),
     SlashCommand("dashboard", "Show live agents and their CPU, memory, and disk"),
     SlashCommand("context", "Inspect active model context"),

@@ -5,6 +5,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from core_ai.content import split_text_and_images, to_openai_chat_content
+from core_ai.providers.http import STREAM_END
 from core_ai.types import Message, StreamEvent
 
 _MISSING_TOOL_OUTPUT = "No tool output was recorded for this function call."
@@ -90,8 +91,10 @@ class _ChatStreamParser:
     def __init__(self, reasoning_scope: Optional[str] = None) -> None:
         self._reasoning_scope = reasoning_scope
         self._reasoning_details: List[Dict[str, Any]] = []
+        self._ended = False
 
     def feed(self, data: Dict[str, Any]) -> List[StreamEvent]:
+        self._ended = self._ended or data == STREAM_END
         events: List[StreamEvent] = []
         usage = data.get("usage")
         if usage:
@@ -102,11 +105,11 @@ class _ChatStreamParser:
         return events
 
     def finish(self) -> List[StreamEvent]:
-        done = StreamEvent(type="done", content_index=0)
+        done = [StreamEvent(type="done", content_index=0)] if self._ended else []
         if self._reasoning_scope is None or not self._reasoning_details:
-            return [done]
+            return done
         state = {"scope": self._reasoning_scope, "reasoning_details": self._reasoning_details}
-        return [StreamEvent(type="provider_state", provider_state=state), done]
+        return [StreamEvent(type="provider_state", provider_state=state), *done]
 
     @staticmethod
     def _usage_event(usage: Dict[str, Any]) -> StreamEvent:
@@ -152,6 +155,7 @@ class _ChatStreamParser:
             )
         for tool_call in delta.get("tool_calls", []):
             events.extend(self._tool_call_events(tool_call))
+        self._ended = self._ended or bool(choice.get("finish_reason"))
         incomplete = _INCOMPLETE_REASONS.get(str(choice.get("finish_reason")))
         if incomplete:
             events.append(StreamEvent(type="incomplete", incomplete_reason=incomplete))

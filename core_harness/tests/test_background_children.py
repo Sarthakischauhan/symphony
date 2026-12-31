@@ -5,7 +5,7 @@ import json
 
 from core_ai.types import StreamEvent
 
-from core_harness import ChildConfig, CoreHarness, EventSink, HarnessConfig, SubagentAddon
+from core_harness import ChildConfig, CoreHarness, EventSink, HarnessConfig, SubagentAddon, ToolResult
 
 
 class GatedRegistry:
@@ -94,7 +94,8 @@ def test_message_running_and_continue_completed_child() -> None:
         assert child.status == "completed"
         assert any("Follow up" in str(m.content) for m in registry.requests[-1])
         assert any("Child result" in str(m.content) for m in registry.requests[-1])
-        assert await tool.execute(sink=parent.sink, args={"child_id": "bad", "message": "hi"}) == "error: unknown child"
+        assert await tool.execute(sink=parent.sink, args={"child_id": "bad", "message": "hi"}) == ToolResult(
+            status="error", content="unknown child")
         await parent.shutdown_children()
     asyncio.run(run())
 

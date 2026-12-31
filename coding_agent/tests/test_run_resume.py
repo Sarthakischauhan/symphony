@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.config.paths import symphony_dir
 from coding_agent.run.cli import continue_interrupted
 from core_ai.content import text_from_content
+from core_ai.types import StreamEvent
 from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
@@ -108,6 +111,73 @@ def test_resume_continue_finishes_interrupted_run_once(
 
     assert continue_interrupted(tmp_path) == 0
     assert "nothing to continue" in capsys.readouterr().out
+
+
+class HangAt(ScriptedRegistry):
+    """Stops answering once the child has a tool result, as if the process died there."""
+
+    def __init__(self, scripts):
+        super().__init__(scripts)
+        self.child_working = asyncio.Event()
+
+    async def stream(self, model_id, messages, tools=None, **kwargs):
+        if messages[-1].role == "tool":
+            if text_from_content(messages[1].content) == "count files":
+                self.child_working.set()
+            await asyncio.sleep(60)
+        async for event in super().stream(model_id, messages, tools, **kwargs):
+            yield event
+
+
+class Counted(ScriptedRegistry):
+    async def stream(self, model_id, messages, tools=None, **kwargs):
+        if text_from_content(messages[1].content) == "count files":
+            yield StreamEvent(type="text_delta", delta="SEVEN FILES")
+            yield StreamEvent(type="done")
+            return
+        async for event in super().stream(model_id, messages, tools, **kwargs):
+            yield event
+
+
+def test_resume_continue_also_continues_a_subagent_that_was_working(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ensure_spawn_settings(tmp_path, overrides={"learning": {"enabled": False}})
+    root, left = symphony_dir(), tmp_path / "left"
+
+    async def die() -> str:
+        registry = HangAt({
+            GOAL: [[("spawn_agent", {"prompt": "count files"})]],
+            "count files": [[("bash", {"command": "echo counted >> child.log"})]],
+        })
+        agent = CodingAgent(
+            registry=registry,  # type: ignore[arg-type]
+            model_id="fake:test-model",
+            workspace=tmp_path,
+            config=ensure_spawn_settings(tmp_path, overrides={"unattended": True}),
+        )
+        run = asyncio.create_task(agent.run(GOAL))
+        await asyncio.wait_for(registry.child_working.wait(), 20)
+        shutil.copytree(root, left)
+        run.cancel()
+        await asyncio.gather(run, return_exceptions=True)
+        await agent.shutdown()
+        return agent.session_id
+
+    session_id = asyncio.run(die())
+    shutil.rmtree(root)
+    shutil.copytree(left, root)
+    registry = Counted({})
+    monkeypatch.setattr("core_ai.build_default_registry", lambda: registry)
+    monkeypatch.setattr("core_ai.default_model_id", lambda _registry, _model: "fake:test-model")
+    monkeypatch.setattr("coding_agent.run.cli.has_configured_provider", lambda: True)
+    monkeypatch.setattr("coding_agent.run.cli.load_provider_env", lambda _ws: None)
+
+    assert continue_interrupted(tmp_path) == 0
+    assert f"continuing interrupted session {session_id}" in capsys.readouterr().out
+    assert (tmp_path / "child.log").read_text() == "counted\n"
+    saved = asyncio.run(JsonlPersistence(sessions_dir()).load_conversation(session_id=session_id))
+    assert any("SEVEN FILES" in text_from_content(message.content) for message in saved)
 
 
 def test_goal_survives_forced_manual_compaction(tmp_path: Path) -> None:

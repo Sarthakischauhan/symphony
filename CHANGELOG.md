@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- A crash no longer loses tool results. Calls are saved before they run and each result as soon as it is ready. A call that was running is reported to the model as possibly half done. It used to disappear, so the model could repeat it.
+- Stopping a run keeps the results that were already there, and says which calls were interrupted or never ran. They used to be dropped or labelled "not approved".
+- `Esc` stops a run that is waiting for a foreground subagent. It used to stop only the subagent.
+- A tool call from a reply that was cut off is not run, because its arguments may be incomplete. Anthropic, OpenAI and Gemini streams that end early are now recognized as cut off.
+- Subagents come back after a restart, and `symphony --resume --continue` continues the ones that were working. `message_agent` can continue a subagent that failed or was cancelled. One that hits its turn limit returns what it had written.
+- At most 6 background subagents run at once (`harness.max_background_children`); there was no limit before. A provider error in the main agent no longer stops them.
+- A message or subagent result that was not saved to the conversation is delivered again instead of being lost. One that arrives on the last allowed turn no longer discards the answer.
+- A `bash` timeout and a failed subagent are shown as failed instead of successful.
+- `core-server --database PATH` keeps runs in SQLite and continues them after a crash or restart. Runs can start later (`start_at`), set timers, and wait for a webhook (`POST /signals/{token}`), which continues them once even if it is sent twice.
+- SDK: `DurableRunBackend` works with any database through a `RunStorage` adapter. `SQLiteRunStorage` is included.
+- `symphony-server[postgres]` adds `PostgresRunStorage`, and `core-server --database` accepts a `postgresql://` URL. Workers on several machines can then share the runs.
+- SDK: `harness.recover()` continues a run after a crash, `Tool(replay_safe=True)` marks a tool that may be repeated, and `HarnessConfig` has `max_restarts`. Subagents now save to the parent's `PersistenceAddon` store. A stream that ends without its final marker no longer produces a `done` event.
+
+- `symphony run` waits for its background subagents, and for `bash` jobs started with `on_close: "wake"`, before it ends. It used to stop them and exit 0.
+- `symphony run` asks the model to finish a reply that was cut off. If the reply still isn't complete after 3 tries, the run exits 1 and `--resume --continue` picks it up. It used to exit 0.
+- `symphony run` keeps trying for up to an hour when the provider can't be reached. It used to give up after about 7 seconds.
+- "Context too long" errors from OpenAI Responses, Gemini and llama.cpp, and ones that arrive inside a stream, now lead to a compaction and a retry instead of ending the run.
+- A model with an unknown context window now compacts: Symphony learns the window from the first request the provider refuses.
+- A request shortened after a refusal keeps the system prompt, the first message and the summary. They were dropped once you had sent a second message.
+- SDK: `HarnessConfig` has `wait_for_background`, `max_reply_continuations` and `max_outage_seconds`, all off by default. A context error inside a stream raises `RequestTooLargeError` instead of `RuntimeError`, and the error has `context_exceeded`.
+- Compaction keeps what matters in long sessions. The model now summarizes the whole conversation, with any earlier summary in full, instead of a shortened copy that cut the earlier summary to 700 characters. Your messages stay word for word, and failed attempts get their own section.
+- The summary request is a normal turn with one more message, so providers serve it from the prompt cache. Its tokens and cost now count toward the session and `harness.max_cost_usd`.
+- `/autocompact`, or a click on the context usage in the footer, sets how full the context gets before it compacts. It is saved for later sessions.
+- After a compaction the agent is told where the session's full history is and which subagents and jobs are still running.
+- Compaction keeps at most 32 tool results or `harness.context_target_tokens` (now 40,000), whichever comes first. It used to keep 32 whatever their size.
+- `read_file` shows the start of a line that is over its size limit. It returned nothing and pointed back at the same line.
+- Messages kept through a compaction are no longer written to `messages.jsonl` again. An older Symphony that opens such a session does not see those messages after the last summary.
+- `compaction.max_output_tokens` and `compaction.max_transcript_chars` are no longer read.
+- SDK: `CompactionAddon` takes `prompt` and `history`. Its older options still work: setting `model_id`, `max_output_tokens`, `max_transcript_chars` or `system_prompt` sends the summary as a separate request, so another model can write it.
+- SDK: `harness.ask(messages, instruction)` asks the model about a conversation without changing it, and `harness.set_compact_ratio(ratio)` changes when it compacts.
+
 ## 0.0.21
 
 Release: `symphony-code` 0.0.21, `symphony-harness` 0.0.21. `symphony-core` stays at 0.0.15 and `symphony-server` at 0.0.4.

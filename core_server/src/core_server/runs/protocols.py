@@ -33,6 +33,15 @@ class RunControl(Protocol):
     async def interrupt(self, run_id: str) -> bool: ...
 
 
+@runtime_checkable
+class DurableControl(Protocol):
+    """What a backend adds when its runs can start later and be continued from outside."""
+
+    async def start(self) -> None: ...
+
+    async def signal(self, token: str, payload: str) -> bool: ...
+
+
 class RunCapacityError(Exception):
     pass
 
