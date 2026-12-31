@@ -1,6 +1,6 @@
 ---
 name: create-profile
-description: Create or update a Symphony agent profile, a named YAML file of model, instructions, and tool allowlist.
+description: Create or update a Symphony agent profile, a named YAML file of model, instructions, and tool and plugin allowlists.
 invocation: manual
 ---
 
@@ -33,6 +33,7 @@ tools:
 - `model` is `provider:model`. It is a default. `--model` and an explicit child `model_id` override it. Leave it empty when the user wants the parent model.
 - `instructions` are added to the base system prompt. State the job, the checks, and when to stop. Do not copy standing rules that already live in the system prompt.
 - `tools` is an exact allowlist of tools the parent already has, including addon tools, `spawn_agent`, and `message_agent`. Omit `tools` to keep the normal tool set. An unknown tool is a load error. A child profile cannot add a tool the parent does not have.
+- `plugins` is a list of plugins whose tools the profile gets on top of `tools`, for example `[coding-tools]` for `read_file`, `write_file`, `patch`, `bash`, `search`, `web_search` and `codemode`. Omit it to leave plugin tools to the `tools` rule. `[]` means no plugin tools. A plugin that is off or not installed is a load error.
 - A tool allowlist is not a sandbox. `bash` can do anything the user can do. Profiles do not change approval rules. Do not add a permissions, sandbox, or hooks field.
 - Keep the file under 64 KiB.
 

@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Literal
 
+from core_harness.extensions import LoadedAddon
+
+from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS, PLUGIN_OF
 from coding_agent.addons.plugins.manifest import LoadedManifest, read_manifest
 from coding_agent.addons.plugins.state import PluginState, load_state, plugins_dir
 from coding_agent.addons.plugins.themes import PluginTheme, discover_plugin_themes
@@ -41,11 +44,17 @@ class ResolvedPlugin:
     themes: tuple[PluginTheme, ...] = ()
 
     @property
+    def tools(self) -> tuple[str, ...]:
+        return BUILTIN_TOOLS.get(self.name, ())
+
+    @property
     def runs_addon(self) -> bool:
         return self.enabled and self.addon_root is not None
 
     @property
     def addon_note(self) -> str:
+        if self.tools:
+            return f"tools: {', '.join(self.tools)}"
         if self.addon_root is None:
             return ""
         if self.enabled:
@@ -74,6 +83,25 @@ class PluginSet:
     @property
     def addon_roots(self) -> tuple[Path, ...]:
         return tuple(plugin.addon_root for plugin in self.plugins if plugin.runs_addon and plugin.addon_root)
+
+    @property
+    def off_tools(self) -> frozenset[str]:
+        return frozenset(tool for plugin in self.plugins if not plugin.enabled for tool in plugin.tools)
+
+    def tool_owners(self, loaded: Iterable[LoadedAddon] = ()) -> dict[str, str]:
+        names = {plugin.addon_root: plugin.name for plugin in self.plugins if plugin.runs_addon}
+        owners = dict(PLUGIN_OF)
+        for addon in loaded:
+            for tool in addon.tools:
+                owners.setdefault(tool.name, names.get(addon.root.parent, ""))
+        return owners
+
+    def require(self, names: Iterable[str]) -> None:
+        known = {plugin.name: plugin.enabled for plugin in self.plugins}
+        missing = [name for name in names if not known.get(name, name in BUILTIN_TOOLS)]
+        if missing:
+            raise ValueError(f"profile needs plugins that are off or not installed: {', '.join(sorted(missing))}; "
+                             "see: symphony plugins list")
 
     def find(self, reference: str) -> ResolvedPlugin:
         matches = [item for item in self.plugins if reference in {item.key, item.name}]
@@ -135,6 +163,9 @@ def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> 
             diagnostics.append(Diagnostic(str(root), str(exc)))
             continue
         name = loaded.manifest.name
+        if name in BUILTIN_TOOLS and scope != "bundled":
+            diagnostics.append(Diagnostic(str(root), f"plugin name {name!r} belongs to Symphony"))
+            continue
         if name in plugins:
             diagnostics.append(Diagnostic(str(root), f"plugin {name!r} is shadowed by the one at {plugins[name].root}", "notice"))
             continue

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -10,7 +12,7 @@ from core_harness.types import ToolCall
 from pydantic import ConfigDict, Field
 
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
-from core_harness import Tool
+from core_harness import Addon, Tool
 
 MAX_CALLS = 64
 TIMEOUT = 60
@@ -49,14 +51,23 @@ class CodeModeTool(WorkspaceTool):
         "Use keyword arguments, activity is inherited. Import asyncio and use await asyncio.gather(...) "
         "for independent reads. Tool failures raise RuntimeError. Filter locally, use print() or a final "
         "expression for output. No direct file, network or package access. Earlier writes survive errors. "
-        "64 calls, 60 seconds. Available methods on tools: "
+        "64 calls, 60 seconds not counting the calls. Available methods on tools: "
     )
     args_model = CodeModeArgs
 
     def __init__(self, workspace: str | Path, tools: list[Tool]) -> None:
         super().__init__(workspace)
-        self.names = [tool.name for tool in tools if tool.name.isidentifier()]
-        self.description += ", ".join(self.names)
+        self._offer([tool.name for tool in tools if tool.name.isidentifier()])
+
+    def beside(self, names: Collection[str]) -> CodeModeTool:
+        """The same tool, offering a script only those of its tools that are in ``names``."""
+        kept = copy.copy(self)
+        kept._offer([name for name in self.names if name in names])
+        return kept
+
+    def _offer(self, names: list[str]) -> None:
+        self.names = names
+        self.description = type(self).description + ", ".join(names)
         methods = "".join(
             f"    async def {name}(self, **kwargs):\n        return await _call({name!r}, kwargs)\n"
             for name in self.names
@@ -90,12 +101,12 @@ class CodeModeTool(WorkspaceTool):
 
         limits = {"max_memory": 64 * 1024 * 1024, "max_feed_duration_secs": TIMEOUT}
         try:
-            async with asyncio.timeout(TIMEOUT):
+            async with asyncio.timeout(TIMEOUT) as clock:
                 async with monty.AsyncMonty(max_processes=1, request_timeout=TIMEOUT) as pool:
                     async with pool.checkout(limits=limits) as session:
                         await session.feed_run(self.setup)
                         step = await session.feed_start(code, print_callback=emit)
-                        value = await self._evaluate(step, activity)
+                        value = await self._evaluate(step, activity, clock)
                         if value is not None:
                             emit("stdout", value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
         except TimeoutError as exc:
@@ -104,7 +115,7 @@ class CodeModeTool(WorkspaceTool):
             raise ValueError(f"{''.join(output)}Script error: {exc}") from exc
         return "".join(output).removesuffix("\n")
 
-    async def _evaluate(self, step: Any, activity: dict[str, Any]) -> Any:
+    async def _evaluate(self, step: Any, activity: dict[str, Any], clock: asyncio.Timeout) -> Any:
         import pydantic_monty as monty
 
         try:
@@ -118,7 +129,11 @@ class CodeModeTool(WorkspaceTool):
         batch_bytes = 0
         while not isinstance(step, monty.MontyComplete):
             if isinstance(step, monty.AsyncFutureSnapshot):
+                now = asyncio.get_running_loop().time
+                left = clock.when() - now()
+                clock.reschedule(None)
                 results = await dispatch(list(pending.values()))
+                clock.reschedule(now() + left)
                 if sum(len(json.dumps(result.content)) for result in results) > 16 * 1024 * 1024:
                     raise ValueError("Code Mode batch exceeds 16 MiB. Request smaller results.")
                 replies = {
@@ -150,3 +165,17 @@ class CodeModeTool(WorkspaceTool):
             else:
                 step = await step.resume_auto()
         return step.output
+
+
+class CodeModeScope(Addon):
+    """Keeps code mode's list of tools to the ones its own agent has, for the agent and its children."""
+
+    name = "codemode-scope"
+
+    def attach(self, harness: Any) -> None:
+        tool = harness.tools.get(CodeModeTool.name)
+        if isinstance(tool, CodeModeTool):
+            harness.tools[tool.name] = tool.beside(harness.tools)
+
+    def fork_for_child(self, parent_harness: Any) -> CodeModeScope:
+        return CodeModeScope()

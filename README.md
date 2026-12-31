@@ -63,7 +63,7 @@ going while an agent works in the background.
 - **MCP servers.** Connect stdio, streamable HTTP, or SSE servers with
   `symphony mcp add`, sign in with OAuth, and watch them in `/mcp`. The agent
   reaches every server through one `mcp` tool. [Guide](docs/user-guide.md#mcp-servers).
-- **Agent profiles.** Put a model, instructions, and a tool allowlist in a YAML
+- **Agent profiles.** Put a model, instructions, tools and plugins in a YAML
   file (`reviewer`, `docs-writer`, …) and select it with `--profile`.
 - **Extensible.** Install skills and plugins from a path, a git URL, or a
   marketplace. Add themes, tools, and lifecycle hooks.
