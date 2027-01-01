@@ -1605,7 +1605,7 @@ dev = [
 
 [[package]]
 name = "symphony-code"
-version = "0.0.22"
+version = "0.0.23"
 source = { editable = "coding_agent" }
 dependencies = [
     { name = "certifi" },
@@ -1692,7 +1692,7 @@ dev = [
 
 [[package]]
 name = "symphony-harness"
-version = "0.0.22"
+version = "0.0.23"
 source = { editable = "core_harness" }
 dependencies = [
     { name = "jsonschema" },
