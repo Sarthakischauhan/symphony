@@ -587,7 +587,12 @@ class SlashMenu(OptionList):
             Option(self._row_prompt(index), id=f"choice-{index}") for index in range(len(rows))
         )
         if self._stacked and rows:
-            hint = " space toggle  ·  enter submit" if self._multi_select and self._question_text else ""
+            if self._question_tabs:
+                hint = " space toggle  ·  enter next" if self._multi_select else ""
+            elif self._multi_select and self._question_text:
+                hint = " space toggle  ·  enter submit"
+            else:
+                hint = ""
         if hint:
             options.append(Option(Text(hint, style="#505050"), disabled=True))
         self.set_options(options)

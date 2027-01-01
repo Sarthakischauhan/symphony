@@ -2982,6 +2982,46 @@ def test_ask_user_single_question_recommends_an_option(
     asyncio.run(_run())
 
 
+def test_ask_user_form_fits_the_narrow_card(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+    questions = [
+        {"id": "db", "header": "Database", "question": "Which database?",
+         "options": [{"label": "SQLite"}, {"label": "Postgres"}]},
+        {"id": "features", "header": "Features", "question": "Which features?", "multi_select": True,
+         "options": [{"label": "History"}, {"label": "Search"}]},
+    ]
+
+    async def _run() -> None:
+        async with app.run_test(size=(58, 34)) as pilot:
+            await pilot.pause()
+            app.sink.interaction.expect("form-narrow")
+            app._show_question({
+                "request_id": "form-narrow",
+                "question": questions[0]["question"],
+                "choices": ["SQLite", "Postgres"],
+                "kind": "question",
+                "question_header": "Database",
+                "question_index": 1,
+                "question_count": 2,
+                "question_options": questions[0]["options"],
+                "questions": questions,
+            })
+            await pilot.pause()
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert menu.border_title == "Database · 1 of 2"
+            assert str(menu.options[0].prompt) == " Which database?"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert menu.border_title == "Features · 2 of 2"
+            hint = str(menu.options[-1].prompt)
+            assert "space toggle" in hint and "enter next" in hint
+
+    asyncio.run(_run())
+
+
 def test_ask_user_card_matches_the_approval_card_design(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
