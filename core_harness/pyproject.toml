@@ -1,6 +1,6 @@
 [project]
 name = "symphony-harness"
-version = "0.0.22"
+version = "0.0.23"
 description = "Symphony Harness: an async Python agent runtime with tool calling, subagents, context compaction and typed streaming events"
 keywords = ["agent harness", "AI agents", "tool calling", "subagents", "asyncio"]
 readme = "README.md"
