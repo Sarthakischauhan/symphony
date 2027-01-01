@@ -30,7 +30,7 @@ CUT_OFF_REASONS = frozenset({
 })
 _REMOVED_KEYS = {
     "tool_output_dir", "tool_result_keep_recent", "tool_result_prune_tokens",
-    "context_compact_threshold", "compaction_keep_recent",
+    "context_compact_threshold", "compaction_keep_recent", "inbox_wake_budget",
 }
 
 ToolResultStatus = Literal["success", "error", "timeout", "cancelled"]

@@ -204,8 +204,7 @@ answers. When one finishes, its result reaches the agent in one of two ways:
 If a run is already going, the result joins it at the next model turn instead.
 An automatic run uses the same approval rules and limits as one you start.
 After a run that was cancelled, failed or hit a limit, Symphony stops continuing
-on its own and shows how many results are waiting; your next message delivers
-them.
+on its own and says what is waiting; your next message delivers it.
 
 Results wait only while Symphony is open; nothing watches for them after you
 close it, and closing stops your background jobs and subagents. A result that
