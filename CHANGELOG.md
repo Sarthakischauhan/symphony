@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The terminal app shows an `ask_user` question as a card above the composer, like an approval prompt: the question's header in the border, aligned choices and descriptions, checkboxes for a multiple-choice question, and its place in a series of questions. Its row in the conversation shows the question instead of the tool's arguments.
+
 ## 0.0.22
 
 Release: `symphony-code` 0.0.22, `symphony-core` 0.0.16, `symphony-harness` 0.0.22, `symphony-server` 0.0.5.

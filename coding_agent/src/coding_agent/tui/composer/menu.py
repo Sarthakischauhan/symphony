@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -41,6 +42,18 @@ APPROVAL_CHOICES: dict[str, tuple[str, str]] = {
 _SUBJECT = re.compile(r"`([^`]*)`")
 
 
+def _quoted_block(lines: Sequence[str], *, bar: str, prefix: str = "") -> Text:
+    block = Text()
+    for index, line in enumerate(lines):
+        if index:
+            block.append("\n")
+        block.append(" ┃ ", style=bar)
+        if prefix:
+            block.append(prefix if index == 0 else " " * len(prefix), style="#8a8a8a")
+        block.append(line, style="#d8d8d8")
+    return block
+
+
 class SlashMenu(OptionList):
     _files_cache: tuple[FileOption, ...] | None = None
     _matches_cache: dict[tuple[str, str], tuple[Option, ...]] = {}
@@ -59,6 +72,9 @@ class SlashMenu(OptionList):
         self._question_text = ""
         self._question_kind = ""
         self._question_tool = ""
+        self._question_header = ""
+        self._question_index: int | None = None
+        self._question_count: int | None = None
         self._question_descriptions: dict[str, str] = {}
         self._multi_select = False
         self._selected_questions: set[str] = set()
@@ -195,6 +211,9 @@ class SlashMenu(OptionList):
         questions: tuple[str, ...] = (),
         question_text: str = "",
         question_kind: str = "",
+        question_header: str = "",
+        question_index: int | None = None,
+        question_count: int | None = None,
         selected_index: int = 0,
     ) -> None:
         self._commands = commands
@@ -206,9 +225,19 @@ class SlashMenu(OptionList):
         self._questions = questions
         self._question_text = question_text
         self._question_kind = question_kind
+        self._question_header = question_header
+        self._question_index = question_index
+        self._question_count = question_count
         self.selected_index = selected_index
+        is_question = bool(question_text) and question_kind != "approval"
         self.set_class(question_kind == "approval", "permission-menu")
-        self.border_title = self.approval_label() if question_kind == "approval" else None
+        self.set_class(is_question, "question-menu")
+        if question_kind == "approval":
+            self.border_title = self.approval_label()
+        elif is_question:
+            self.border_title = Text(self.question_label())
+        else:
+            self.border_title = None
         self.set_class(bool(files or threads), "file-menu")
 
         if self._choice_count or question_text:
@@ -220,9 +249,13 @@ class SlashMenu(OptionList):
         self._option_offset = 0
         self.clear_options()
         self.remove_class("permission-menu")
+        self.remove_class("question-menu")
         self.remove_class("file-menu")
         self.border_title = None
         self._question_tool = ""
+        self._question_header = ""
+        self._question_index = None
+        self._question_count = None
         self.display = False
 
     def set_commands(self, commands: tuple[SlashCommand, ...]) -> None:
@@ -266,6 +299,9 @@ class SlashMenu(OptionList):
         descriptions: dict[str, str] | None = None,
         multi_select: bool = False,
         tool_name: str = "",
+        header: str = "",
+        index: int | None = None,
+        count: int | None = None,
     ) -> None:
         self._question_tool = tool_name
         self._question_descriptions = descriptions or {}
@@ -276,6 +312,9 @@ class SlashMenu(OptionList):
             questions=tuple(choices),
             question_text=question,
             question_kind=kind,
+            question_header=header,
+            question_index=index,
+            question_count=count,
             selected_index=selected_index,
         )
 
@@ -310,22 +349,52 @@ class SlashMenu(OptionList):
             rows = [self._approval_choice(choice) for choice in self._questions]
             return rows, self._approval_headers(), " ↑↓ choose  ·  Enter confirm  ·  Esc deny"
 
-        rows = []
-        for index, choice in enumerate(self._questions, 1):
-            mark = ("[x] " if choice in self._selected_questions else "[ ] ") if self._multi_select else ""
-            row = Text(f"   {index}. {mark}{choice}", style="#c5c5c5")
-            detail = self._question_descriptions.get(choice, "")
-            if detail and not self._narrow:
-                detail = f"  — {detail}"
-            rows.append(self._paired_row(row, detail, style="#858585"))
-        headers = [Text(f"?  {self._question_text}", style="bold #d7d7d7")]
-        hint = (
-            "   ↑/↓ move  ·  Space toggle  ·  Enter submit  ·  type a custom answer"
-            if self._multi_select else
-            "   ↑/↓ select  ·  Enter choose  ·  type a custom answer"
-            if self._questions else "   Type an answer  ·  Enter submit"
-        )
-        return rows, headers, hint
+        column = self._question_column()
+        rows = [self._question_choice(choice, column) for choice in self._questions]
+        return rows, self._question_headers(), self._question_hint()
+
+    def _question_headers(self) -> list[Text]:
+        lines = self._question_text.splitlines() or [self._question_text]
+        headers = [Text(f" {lines[0]}", style="bold #e8e8e8")]
+        if len(lines) > 1:
+            headers.append(_quoted_block(lines[1:], bar="#7a5cc7"))
+        headers.append(Text(""))
+        return headers
+
+    def _question_column(self) -> int:
+        prefix = 4 if self._multi_select else 0
+        widest = max((prefix + len(choice) for choice in self._questions), default=0)
+        return min(max(20, widest + 2), 34)
+
+    def _question_hint(self) -> str:
+        if not self._questions:
+            return " Type your answer  ·  Enter submit"
+        if self._multi_select:
+            return " ↑↓ move  ·  Space toggle  ·  Enter submit  ·  type your own answer"
+        return " ↑↓ choose  ·  Enter confirm  ·  type your own answer"
+
+    def _question_choice(self, choice: str, column: int) -> Text | Group:
+        checked = choice in self._selected_questions
+        mark = ("[x] " if checked else "[ ] ") if self._multi_select else ""
+        label = Text(" ")
+        if mark:
+            label.append(mark, style="bold #8fc49a" if checked else "#8a8a8a")
+        label.append(choice, style="bold #e8e8e8")
+        detail = self._question_descriptions.get(choice, "")
+        if not detail:
+            return label
+        lines = detail.splitlines() or [detail]
+        if self._narrow:
+            indent = len(mark) + 3
+            return Group(label, Padding(Text("\n".join(lines), style="#7e7e7e"), (0, 0, 0, indent)))
+        padding = max(2, column - len(mark) - len(choice))
+        label.append(" " * padding)
+        label.append(lines[0], style="#7e7e7e")
+        indent = 1 + len(mark) + len(choice) + padding
+        for line in lines[1:]:
+            label.append("\n" + " " * indent)
+            label.append(line, style="#7e7e7e")
+        return label
 
     def _approval_choice(self, choice: str) -> Text | Group:
         colour, meaning = APPROVAL_CHOICES.get(choice, ("#c5c5c5", ""))
@@ -423,7 +492,7 @@ class SlashMenu(OptionList):
             Option(self._row_prompt(index), id=f"choice-{index}") for index in range(len(rows))
         )
         if self._stacked and rows:
-            hint = "   space toggle  ·  enter submit" if self._multi_select and self._question_text else ""
+            hint = " space toggle  ·  enter submit" if self._multi_select and self._question_text else ""
         if hint:
             options.append(Option(Text(hint, style="#505050"), disabled=True))
         self.set_options(options)
@@ -447,16 +516,23 @@ class SlashMenu(OptionList):
             heading.append(f"  {size.group(1)}", style="#6e6e6e")
         headers = [heading]
         if subject:
-            block = Text()
-            for index, line in enumerate(subject.splitlines() or [subject]):
-                if index:
-                    block.append("\n")
-                block.append(" ┃ ", style="#a77f3d")
-                block.append(prefix if index == 0 else " " * len(prefix), style="#8a8a8a")
-                block.append(line, style="#d8d8d8")
-            headers.append(block)
+            headers.append(_quoted_block(subject.splitlines() or [subject], bar="#a77f3d", prefix=prefix))
         headers.append(Text(""))
         return headers
 
     def approval_label(self) -> str:
         return APPROVAL_TOOLS.get(self._question_tool, ("Permission", "", ""))[0] or "Permission"
+
+    def question_label(self) -> str:
+        header = self._question_header.strip()
+        progress = (
+            f"{self._question_index} of {self._question_count}"
+            if self._question_count and self._question_count > 1 and self._question_index else ""
+        )
+        if header and progress:
+            return f"{header} · {progress}"
+        if header:
+            return header
+        if progress:
+            return f"Question {progress}"
+        return "Question"

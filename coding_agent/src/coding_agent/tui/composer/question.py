@@ -36,15 +36,17 @@ class QuestionSurface:
         header = str(payload.get("question_header") or "")
         count = payload.get("question_count")
         index = payload.get("question_index")
-        progress = f"Question {index}/{count} · " if isinstance(count, int) and count > 1 else ""
         menu.set_question(
-            f"{progress}{header + ' · ' if header else ''}{question}",
+            question,
             choices,
             default=default,
             kind=kind,
             descriptions=descriptions,
             multi_select=bool(payload.get("multi_select")),
             tool_name=str(payload.get("tool_name") or ""),
+            header=header,
+            index=index if isinstance(index, int) else None,
+            count=count if isinstance(count, int) else None,
         )
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = kind == "approval"

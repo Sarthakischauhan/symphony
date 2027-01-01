@@ -68,7 +68,7 @@ from coding_agent.tui.sink import TextualEventSink
 from coding_agent.tui.subagents import SubagentRecord, SubagentScreen, SubagentWidget
 from coding_agent.tui.syntax import SYMPHONY_CODE_THEME
 from coding_agent.tui.theme import SYMPHONY_COLORS, PaletteVariables, themed_markdown
-from coding_agent.tui.tools import header_target, tool_header_text
+from coding_agent.tui.tools import header_target, tool_detail, tool_header_text
 from coding_agent.tui.transcript import AssistantMessage, LazyRow, TranscriptScroll, UserMessage, clip_text
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import (
@@ -2827,6 +2827,99 @@ def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
             assert json.loads(await asyncio.wait_for(task, 2)) == {"answers": {"features": ["A", "B"], "name": "custom"}}
 
     asyncio.run(_run())
+
+
+def test_ask_user_card_matches_the_approval_card_design(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 32)) as pilot:
+            await pilot.pause()
+            answer = app.sink.interaction.expect("q-1")
+            app._show_question(
+                {
+                    "request_id": "q-1",
+                    "question": "Which features should the first cut include?",
+                    "choices": ["History", "Search"],
+                    "kind": "question",
+                    "question_header": "Features",
+                    "question_index": 2,
+                    "question_count": 3,
+                    "multi_select": True,
+                    "question_options": [
+                        {"label": "History", "description": "Reopen earlier conversations."},
+                        {
+                            "label": "Search",
+                            "description": "Find a past message by text.",
+                            "preview": "search box in the top bar",
+                        },
+                    ],
+                }
+            )
+            await pilot.pause()
+
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert menu.has_class("question-menu")
+            assert not menu.has_class("permission-menu")
+            assert menu.border_title == "Features · 2 of 3"
+            assert app.query_one("#approval-menu", SlashMenu).display is False
+            assert str(menu.options[0].prompt) == " Which features should the first cut include?"
+            assert str(menu.options[1].prompt) == ""
+            first, second = (
+                str(menu.options[index].prompt) for index in (menu._option_offset, menu._option_offset + 1)
+            )
+            assert "[ ] History" in first and "Reopen earlier conversations." in first
+            assert "[ ] Search" in second and "Find a past message by text." in second
+            assert "\n" in second and "search box in the top bar" in second
+            assert menu.region.bottom <= app.query_one("#composer").region.y
+            assert "Space toggle" in str(menu.options[-1].prompt)
+
+            await pilot.press("space")
+            await pilot.pause()
+            assert "[x] History" in str(menu.options[menu._option_offset].prompt)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert json.loads(answer.result()) == ["History"]
+            assert not menu.has_class("question-menu")
+            assert menu.border_title is None
+
+    asyncio.run(_run())
+
+
+def test_question_card_titles_a_plain_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.sink.interaction.expect("q-2")
+            app._show_question(
+                {"request_id": "q-2", "question": "Which name?", "choices": [], "kind": "question"}
+            )
+            await pilot.pause()
+
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert menu.has_class("question-menu")
+            assert menu.border_title == "Question"
+            assert str(menu.options[0].prompt) == " Which name?"
+            assert "Type your answer" in str(menu.options[-1].prompt)
+
+    asyncio.run(_run())
+
+
+def test_ask_user_transcript_row_shows_the_question() -> None:
+    assert tool_detail("ask_user", {"question": "Which database?", "choices": ["SQLite"]}) == "Which database?"
+    assert tool_detail("ask_user", {}, '{"question": "Which database?", "choices": [') == "Which database?"
+    assert tool_detail(
+        "ask_user",
+        {"questions": [{"id": "a", "question": "Which features?"}, {"id": "b", "question": "Which name?"}]},
+    ) == "Which features? (+1 more)"
 
 
 def test_permission_question_has_distinct_secure_design(

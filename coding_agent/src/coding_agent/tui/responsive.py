@@ -28,7 +28,8 @@ NARROW_CSS = """
     padding: 1 0;
 }
 
-.-narrow #approval-menu.permission-menu {
+.-narrow #approval-menu.permission-menu,
+.-narrow #slash-menu.question-menu {
     max-height: 55%;
 }
 
