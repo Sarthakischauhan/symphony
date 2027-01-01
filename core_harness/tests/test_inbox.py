@@ -301,23 +301,18 @@ def test_automatic_run_without_waking_items_does_nothing() -> None:
     asyncio.run(scenario())
 
 
-def test_wake_budget_requires_the_user_after_consecutive_automatic_runs() -> None:
+def test_consecutive_automatic_wakes_all_start_runs() -> None:
     async def scenario() -> None:
         registry = Registry()
-        harness = build(registry, config=HarnessConfig(inbox_wake_budget=1))
+        harness = build(registry)
         host = Host(harness)
         harness.inbox.serve(host)
-        await harness.inbox.post(item("first"))
-        await wait_for_runs(host, 1)
-        await harness.inbox.post(item("second"))
-        await settle()
-        assert len(host.results) == 1
-        [suppressed] = events(harness, "inbox_wake_suppressed")
-        assert suppressed["reason"] == "budget" and suppressed["pending"] == 1
-        await harness.run("continue")
-        assert parse_envelope(user_texts(registry.seen[-1])[-1])[1] == "second"
-        await harness.inbox.post(item("third"))
-        await wait_for_runs(host, 2)
+        for count in range(1, 4):
+            await harness.inbox.post(item(f"job {count}"))
+            await wait_for_runs(host, count)
+            await settle()
+        assert len(host.results) == 3
+        assert events(harness, "inbox_wake_suppressed") == []
         await harness.inbox.close()
 
     asyncio.run(scenario())
@@ -550,7 +545,6 @@ def test_queued_messages_open_one_run_each_in_order() -> None:
         assert "input" not in started[0]
         assert started[1]["input"]["content"] == "second" and started[1]["input"]["payload"] == {"text": "second"}
         assert not events(harness, "message_injected")
-        assert harness.inbox.automatic_runs == 0
         assert (await harness.inbox.stats()).delivered == 2
         await harness.inbox.close()
 
@@ -628,25 +622,6 @@ def test_steer_after_the_last_turn_opens_the_next_run() -> None:
         await settle()
         assert user_texts(registry.seen[-1])[-1] == "also add tests"
         assert addon.tasks == ["go", "also add tests"]
-        await harness.inbox.close()
-
-    asyncio.run(scenario())
-
-
-def test_queued_message_runs_even_when_the_wake_budget_is_spent() -> None:
-    async def scenario() -> None:
-        registry = Registry()
-        harness = build(registry, config=HarnessConfig(inbox_wake_budget=0))
-        host = Host(harness)
-        harness.inbox.serve(host)
-        await harness.inbox.post(item("job done"))
-        await settle()
-        assert registry.seen == []
-        await harness.send("typed", delivery="queue")
-        await wait_for_runs(host, 1)
-        await settle()
-        opening, job = user_texts(registry.seen[0])
-        assert opening == "typed" and parse_envelope(job)[1] == "job done"
         await harness.inbox.close()
 
     asyncio.run(scenario())

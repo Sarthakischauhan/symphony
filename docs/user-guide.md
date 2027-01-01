@@ -203,11 +203,9 @@ answers. When one finishes, its result reaches the agent in one of two ways:
 
 If a run is already going, the result joins it at the next model turn instead.
 An automatic run uses the same approval rules and limits as one you start.
-After five automatic runs in a row, or after a run that was cancelled, failed
-or hit a limit, Symphony stops continuing on its own and shows how many results
-are waiting; your next message delivers them. Set `harness.inbox_wake_budget`
-in the [settings file](#settings-file) to change the five, or to `0` to never
-continue automatically.
+After a run that was cancelled, failed or hit a limit, Symphony stops continuing
+on its own and shows how many results are waiting; your next message delivers
+them.
 
 Results wait only while Symphony is open; nothing watches for them after you
 close it, and closing stops your background jobs and subagents. A result that

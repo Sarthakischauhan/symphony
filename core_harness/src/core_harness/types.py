@@ -60,7 +60,6 @@ class HarnessConfig(BaseModel):
     max_restarts: int = Field(default=3, ge=0)
     inbox_batch_items: int = Field(default=16, ge=1)
     inbox_batch_chars: int = Field(default=64_000, ge=1)
-    inbox_wake_budget: Optional[int] = Field(default=5, ge=0)
     subagent_system_prompt: str = Field(default=DEFAULT_SUBAGENT_SYSTEM_PROMPT, min_length=1)
     context_limits: dict[str, int] = Field(default_factory=context_limits)
 

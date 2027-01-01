@@ -285,7 +285,6 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 | `harness.context_compact_ratio` | `0.8` | Compact when the conversation fills this share of the context window; `null` never compacts automatically. Set by `/autocompact` |
 | `harness.compaction_keep_recent_tools` | `32` | Most recent tool results kept word for word when compacting |
 | `harness.context_target_tokens` | `40000` | Most tokens of recent turns kept word for word when compacting, up to a quarter of the context in use |
-| `harness.inbox_wake_budget` | `5` | Automatic runs in a row before Symphony waits for you |
 | `harness.inbox_batch_items` | `16` | Waiting messages and results delivered at once |
 | `harness.inbox_batch_chars` | `64000` | Characters of them delivered at once |
 | `harness.subagent_system_prompt` | built in | Base prompt for subagents |

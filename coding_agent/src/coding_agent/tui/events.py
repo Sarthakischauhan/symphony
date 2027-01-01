@@ -1041,11 +1041,8 @@ class EventPresenter:
         what = "event" if kinds == {EVENT_ITEM} else "background result"
         noun = f"{what} is" if pending == 1 else f"{what}s are"
         reason = str(payload.get("reason") or "")
-        if reason == "budget":
-            why = f"automatic follow-up paused after {payload.get('automatic_runs')} automatic runs"
-        else:
-            ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
-            why = f"automatic follow-up paused because the last run {ended}"
+        ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
+        why = f"automatic follow-up paused because the last run {ended}"
         self.view.add_notice(f"{pending} {noun} waiting · {why}; send a message to continue", "warning")
 
     def _on_waiting_for_children(self, payload: Mapping[str, Any]) -> None:
