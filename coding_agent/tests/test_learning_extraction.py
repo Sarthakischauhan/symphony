@@ -17,7 +17,7 @@ from core_ai.content import text_from_content
 from core_ai.types import StreamEvent
 
 from coding_agent import CodingAgent
-from core_harness import EventSink
+from core_harness import EventSink, HarnessResult, UsageTotals
 
 FACT = "The deploy script is scripts/ship.sh and needs --staging first"
 OBSERVATIONS = json.dumps({"observations": [{"text": FACT, "topic": "deploy", "confidence": 0.9}]})
@@ -120,6 +120,65 @@ def test_stream_reset_drops_partial_capture_text(tmp_path: Path) -> None:
     store = asyncio.run(scenario())
     assert store.pending_jobs() == []
     assert FACT in store.get_topic("deploy")
+
+
+def test_oversized_transcript_summary_keeps_the_review(tmp_path: Path) -> None:
+    summary = "Redesigned the ask_user card and verified the retry path. " * 20
+    payload = json.dumps({
+        "observations": [{"text": FACT, "topic": "deploy", "confidence": 0.9}],
+        "transcript_summary": summary,
+    })
+
+    class VerboseRegistry:
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            del model_id, messages, tools, kwargs
+            yield StreamEvent(type="text_delta", delta=payload)
+            yield StreamEvent(type="done")
+
+    recaps: list[tuple[str, dict]] = []
+
+    async def emit(kind: str, body: dict) -> None:
+        recaps.append((kind, body))
+
+    async def scenario() -> LearningStore:
+        store = LearningStore(tmp_path)
+        loop = LearningLoop(store, registry=VerboseRegistry(), model_id="test:model")  # type: ignore[arg-type]
+        loop.schedule(
+            "how do I deploy?",
+            HarnessResult(output_text="deployed", messages=[], usage=UsageTotals()),
+            emit=emit,
+        )
+        await loop.wait()
+        return store
+
+    store = asyncio.run(scenario())
+    assert store.pending_jobs() == []
+    assert FACT in store.get_topic("deploy")
+    assert recaps and recaps[0][0] == "run_summary"
+    assert len(recaps[0][1]["summary"]) <= 400
+    assert recaps[0][1]["summary"].endswith("...")
+
+
+def test_non_length_capture_error_still_retries(tmp_path: Path) -> None:
+    class InvalidRegistry:
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            del model_id, messages, tools, kwargs
+            yield StreamEvent(type="text_delta", delta=json.dumps({"observations": "not-a-list"}))
+            yield StreamEvent(type="done")
+
+    async def scenario() -> dict:
+        store = LearningStore(tmp_path)
+        loop = LearningLoop(store, registry=InvalidRegistry(), model_id="test:model")  # type: ignore[arg-type]
+        job_id = loop.capture("how do I deploy?", [{"role": "user", "content": "deploy"}])
+        await loop.wait()
+        job = json.loads((store.memory_dir / "jobs" / f"{job_id}.json").read_text(encoding="utf-8"))
+        return {"job": job, "pending": store.pending_jobs(), "topic": store.get_topic("deploy")}
+
+    result = asyncio.run(scenario())
+    assert result["job"]["status"] == "pending"
+    assert result["job"]["attempts"] == 1
+    assert result["pending"]
+    assert result["topic"] == ""
 
 
 def test_repeated_bad_output_marks_job_failed_and_stops_retrying(tmp_path: Path) -> None:
