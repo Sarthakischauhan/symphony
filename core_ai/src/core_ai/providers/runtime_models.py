@@ -51,7 +51,10 @@ def _replace_runtime_models(provider: str, models: list[ListedModel]) -> None:
                 id=model.id,
                 provider=provider,
                 api="chat_completions",
+                reasoning=model.reasoning,
+                thinking_level_map=model.thinking_level_map,
                 context_limit=model.context_limit or upstream_context_limit(model.id),
+                price=model.price,
             )
         )
 

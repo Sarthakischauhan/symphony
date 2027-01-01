@@ -5,6 +5,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 
 import core_ai.providers.vercel_evaluation as _evaluation
+from core_ai.models import get_model
 from core_ai.providers.http import stream_with_retries
 from core_ai.providers.listing import (
     ListedModel,
@@ -125,7 +126,9 @@ class VercelProvider(OpenAIProvider):
         return True
 
     def _effort_value(self, model_name: str, requested: Optional[str]) -> Optional[str]:
-        return gateway_effort(requested)
+        if get_model(self.catalog_provider, model_name) is None:
+            return gateway_effort(requested)
+        return super()._effort_value(model_name, requested)
 
     async def generate_image(
         self,

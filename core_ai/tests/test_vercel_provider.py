@@ -5,7 +5,8 @@ import json
 
 import httpx
 import pytest
-from core_ai.models import get_model, unregister_model
+from core_ai.models import ModelInfo, ModelPrice, get_model, register_model, unregister_model
+from core_ai.models.pricing import turn_cost
 from core_ai.providers.credentials import (
     configured_provider_ids,
     find_provider,
@@ -130,19 +131,122 @@ def test_vercel_streams_reasoning_text_and_tokens() -> None:
     assert next(event for event in events if event.type == "usage").reasoning_tokens == 12
 
 
-def test_discover_vercel_models_lists_ids() -> None:
+def test_discover_vercel_models_lists_price_and_reasoning() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/models"
         return httpx.Response(
             200,
-            json={"data": [{"id": "openai/gpt-4o"}, {"id": "anthropic/claude-sonnet-5", "context_window": 1000000}]},
+            json={
+                "data": [
+                    {"id": "openai/gpt-4o"},
+                    {
+                        "id": "openai/gpt-5.4",
+                        "context_window": 1050000,
+                        "tags": ["reasoning", "tool-use"],
+                        "reasoning_options": [
+                            {"type": "toggle"},
+                            {"type": "effort", "values": ["none", "low", "medium", "high", "xhigh"]},
+                        ],
+                        "pricing": {
+                            "input": "0.0000025",
+                            "output": "0.000015",
+                            "input_cache_read": "0.00000025",
+                            "input_tiers": [{"cost": "0.000005", "min": 272000}],
+                        },
+                    },
+                    {
+                        "id": "anthropic/claude-sonnet-4.5",
+                        "tags": ["reasoning"],
+                        "reasoning_options": [{"type": "budget_tokens", "min": 1024}],
+                        "pricing": {"input": "0.000003", "output": "0.000015"},
+                    },
+                    {"id": "alibaba/qwen-3-14b", "pricing": {"input": "0", "output": "0"}},
+                ]
+            },
         )
 
     names = discover_vercel_models(
         api_key="gw-key",
         transport=httpx.MockTransport(handler),
     )
-    assert names == [ListedModel("openai/gpt-4o"), ListedModel("anthropic/claude-sonnet-5", 1000000)]
+    by_id = {model.id: model for model in names}
+    assert by_id["openai/gpt-4o"] == ListedModel("openai/gpt-4o")
+    priced = by_id["openai/gpt-5.4"]
+    assert priced.context_limit == 1050000
+    assert priced.reasoning is True
+    assert dict(priced.thinking_level_map)["off"] == "none"
+    assert dict(priced.thinking_level_map)["max"] is None
+    assert priced.price == ModelPrice(input=2.5, output=15.0, cache_read=0.25)
+    budget = by_id["anthropic/claude-sonnet-4.5"]
+    assert budget.reasoning is True and budget.thinking_level_map == ()
+    assert budget.price == ModelPrice(input=3.0, output=15.0)
+    assert by_id["alibaba/qwen-3-14b"].price == ModelPrice(input=0.0, output=0.0)
+
+
+def test_vercel_registration_prices_a_turn_and_limits_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discovered = ListedModel(
+        "openai/gpt-5.4",
+        context_limit=1050000,
+        reasoning=True,
+        thinking_level_map=(
+            ("off", "none"),
+            ("minimal", None),
+            ("low", "low"),
+            ("medium", "medium"),
+            ("high", "high"),
+            ("xhigh", "xhigh"),
+            ("max", None),
+        ),
+        price=ModelPrice(input=2.5, output=15.0, cache_read=0.25),
+    )
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "gw-key")
+    monkeypatch.setattr(
+        "core_ai.providers.vercel.discover_vercel_models",
+        lambda *args, **kwargs: [discovered],
+    )
+    try:
+        build_default_registry()
+        model = get_model("vercel", "openai/gpt-5.4")
+        assert model is not None
+        assert model.price == discovered.price
+        assert model.thinking_level_map == discovered.thinking_level_map
+        assert turn_cost(
+            "vercel:openai/gpt-5.4",
+            input_tokens=1_000_000,
+            output_tokens=0,
+            cache_read_tokens=1_000_000,
+        ) == 0.25
+        provider = VercelProvider(api_key="gw-key")
+        sent = provider._chat_payload(
+            "openai/gpt-5.4",
+            [Message(role="user", content="Hi")],
+            reasoning_effort="max",
+        )
+        assert "reasoning_effort" not in sent
+        kept = provider._chat_payload(
+            "openai/gpt-5.4",
+            [Message(role="user", content="Hi")],
+            reasoning_effort="high",
+        )
+        assert kept["reasoning_effort"] == "high"
+    finally:
+        unregister_model("vercel", "openai/gpt-4o")
+        unregister_model("vercel", "openai/gpt-5.4")
+
+
+def test_vercel_effort_passes_through_before_discovery() -> None:
+    register_model(ModelInfo(id="openai/gpt-5.4", provider="vercel", api="chat_completions"))
+    try:
+        payload = VercelProvider(api_key="gw-key")._chat_payload(
+            "openai/gpt-5.4",
+            [Message(role="user", content="Hi")],
+            reasoning_effort="max",
+        )
+        assert payload["reasoning_effort"] == "max"
+    finally:
+        unregister_model("vercel", "openai/gpt-5.4")
 
 
 def test_vercel_model_ids_keeps_evaluation_models() -> None:
