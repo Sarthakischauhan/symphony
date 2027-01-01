@@ -509,13 +509,17 @@ For video files (MP4, M4V, MOV, MKV, WebM, AVI, MPEG, MPG, OGV, TS), `read_file`
 
 ### Questions
 
-`ask_user` can ask one question or up to four independent questions in sequence.
-Options can include descriptions, and questions can allow multiple selections.
-In the TUI, use ↑/↓ and Enter to choose; for multiple selections, use Space to
-mark choices and Enter to submit. Type a custom answer and press Enter instead
-when the options do not fit. Other hosts receive one question event at a time;
-for a multi-select question, an answer may be a JSON array of labels or a custom
-text answer. In unattended mode the tool does not wait for input.
+`ask_user` can ask one question or up to four independent questions. Options can
+include descriptions and a `recommended` flag; questions can allow multiple
+selections. In the TUI, a multi-question call opens one multi-step form: Tab or
+←/→ switches steps, Enter records the answer and moves to the next step, and the
+final Submit step reviews every answer before sending them as JSON keyed by
+question id. Recommended options appear with `(Recommended)` and are highlighted
+by default. Use ↑/↓ to choose; for multiple selections, use Space to toggle
+choices. Type a custom answer instead when the options do not fit. Other hosts
+receive one question event at a time; for a multi-select question, an answer may
+be a JSON array of labels or a custom text answer. In unattended mode the tool
+does not wait for input.
 
 ### Paths and shell commands
 

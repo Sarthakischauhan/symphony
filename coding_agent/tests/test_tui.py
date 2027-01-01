@@ -2823,8 +2823,161 @@ def test_ask_user_structured_questions_through_tui(tmp_path: Path) -> None:
                 if menu._question_text.endswith("Which name?"):
                     break
             await pilot.press("c", "u", "s", "t", "o", "m", "enter")
+            for _ in range(30):
+                await pilot.pause()
+                if menu._question_text == "Review your answers":
+                    break
+            assert menu._question_text == "Review your answers"
+            rows = [str(option.prompt) for option in menu.options]
+            assert any("A, B" in row for row in rows)
+            assert any("custom" in row for row in rows)
+            await pilot.press("enter")
             await pilot.pause()
             assert json.loads(await asyncio.wait_for(task, 2)) == {"answers": {"features": ["A", "B"], "name": "custom"}}
+
+    asyncio.run(_run())
+
+
+def test_ask_user_multi_step_form_recommends_navigates_and_submits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+    questions = [
+        {
+            "id": "db",
+            "header": "Database",
+            "question": "Which database?",
+            "options": [
+                {"label": "SQLite", "description": "Local file."},
+                {"label": "Postgres", "description": "Server.", "recommended": True},
+                {"label": "MySQL", "description": "Another server."},
+            ],
+        },
+        {
+            "id": "features",
+            "header": "Features",
+            "question": "Which features?",
+            "multi_select": True,
+            "options": [
+                {"label": "History", "description": "Earlier chats."},
+                {"label": "Search", "description": "Find text."},
+            ],
+        },
+    ]
+    payload = {
+        "request_id": "form-1",
+        "question": questions[0]["question"],
+        "choices": [option["label"] for option in questions[0]["options"]],
+        "kind": "question",
+        "question_header": "Database",
+        "question_index": 1,
+        "question_count": 2,
+        "multi_select": False,
+        "question_options": questions[0]["options"],
+        "questions": questions,
+    }
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 32)) as pilot:
+            await pilot.pause()
+            answer = app.sink.interaction.expect("form-1")
+            app._show_question(payload)
+            await pilot.pause()
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert menu.border_title == "Database · 1 of 2"
+            tabs = str(menu.options[0].prompt)
+            assert "←" in tabs and "▸ Database" in tabs and "○ Features" in tabs and "○ Submit" in tabs
+            first = str(menu.options[menu._option_offset].prompt)
+            second = str(menu.options[menu._option_offset + 1].prompt)
+            assert "SQLite" in first and "(Recommended)" not in first
+            assert "Postgres (Recommended)" in second
+            assert menu.selected_index == 1
+            hint = str(menu.options[-1].prompt)
+            assert "Tab/←→ switch" in hint and "Enter next" in hint
+
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert menu.border_title == "Features · 2 of 2"
+            tabs = str(menu.options[0].prompt)
+            assert "✓ Database" in tabs and "▸ Features" in tabs and "○ Submit" in tabs
+            hint = str(menu.options[-1].prompt)
+            assert "Space toggle" in hint and "Enter review" in hint
+
+            await pilot.press("tab")
+            await pilot.pause()
+            assert menu.border_title == "Submit"
+            review = [str(option.prompt) for option in menu.options]
+            assert any("MySQL" in row for row in review)
+            assert any("not answered" in row for row in review)
+            assert any("Enter next unanswered" in row for row in review)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert menu.border_title == "Features · 2 of 2"
+
+            await pilot.press("space", "down", "space")
+            await pilot.pause()
+            assert "[x] History" in str(menu.options[menu._option_offset].prompt)
+            assert "[x] Search" in str(menu.options[menu._option_offset + 1].prompt)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert menu.border_title == "Submit"
+            review = [str(option.prompt) for option in menu.options]
+            assert any("MySQL" in row for row in review)
+            assert any("History, Search" in row for row in review)
+            assert any("Enter submit" in row for row in review)
+
+            await pilot.press("left")
+            await pilot.pause()
+            assert menu.border_title == "Features · 2 of 2"
+            assert "[x] History" in str(menu.options[menu._option_offset].prompt)
+            assert "[x] Search" in str(menu.options[menu._option_offset + 1].prompt)
+            await pilot.press("left")
+            await pilot.pause()
+            assert menu.border_title == "Database · 1 of 2"
+            assert menu.selected_index == 2
+
+            await pilot.press("shift+tab")
+            await pilot.pause()
+            assert menu.border_title == "Submit"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert json.loads(answer.result()) == {"answers": {"db": "MySQL", "features": ["History", "Search"]}}
+
+    asyncio.run(_run())
+
+
+def test_ask_user_single_question_recommends_an_option(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = CodingAgentApp(workspace=tmp_path)
+
+    async def _run() -> None:
+        async with app.run_test(size=(100, 32)) as pilot:
+            await pilot.pause()
+            answer = app.sink.interaction.expect("q-rec")
+            app._show_question(
+                {
+                    "request_id": "q-rec",
+                    "question": "Which database?",
+                    "choices": ["SQLite", "Postgres"],
+                    "kind": "question",
+                    "question_header": "Database",
+                    "question_options": [
+                        {"label": "SQLite", "description": "Local file."},
+                        {"label": "Postgres", "description": "Server.", "recommended": True},
+                    ],
+                }
+            )
+            await pilot.pause()
+            menu = app.query_one("#slash-menu", SlashMenu)
+            assert menu.selected_index == 1
+            assert "Postgres (Recommended)" in str(menu.options[menu._option_offset + 1].prompt)
+            assert "Tab/←→ switch" not in str(menu.options[-1].prompt)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert answer.result() == "Postgres"
 
     asyncio.run(_run())
 

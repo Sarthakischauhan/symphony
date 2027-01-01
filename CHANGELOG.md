@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The terminal app shows an `ask_user` question as a card above the composer, like an approval prompt: the question's header in the border, aligned choices and descriptions, checkboxes for a multiple-choice question, and its place in a series of questions. Its row in the conversation shows the question instead of the tool's arguments.
+- The terminal app shows an `ask_user` question as a card above the composer, like an approval prompt: the question's header in the border, aligned choices and descriptions, checkboxes for a multiple-choice question, and its place in a series of questions. Its row in the conversation shows the question instead of the tool's arguments. Structured `questions` are asked in one multi-step form with a tab row (`← ✓ Database ▸ Features ○ Submit →`), Tab/←/→ navigation, a final Submit review step, and `(Recommended)` markers with the recommended choice highlighted by default; `ask_user` accepts `recommended` on each option and other hosts still receive one question event at a time.
 
 ## 0.0.22
 

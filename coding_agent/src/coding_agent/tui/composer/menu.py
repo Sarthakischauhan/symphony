@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -54,6 +54,16 @@ def _quoted_block(lines: Sequence[str], *, bar: str, prefix: str = "") -> Text:
     return block
 
 
+def _recommended_parts(label: str, recommended: frozenset[str]) -> tuple[str, str]:
+    trimmed = label.rstrip()
+    suffix = "(recommended)"
+    if trimmed.lower().endswith(suffix):
+        return trimmed[: len(trimmed) - len(suffix)].rstrip(), trimmed[len(trimmed) - len(suffix):]
+    if label in recommended:
+        return label, "(Recommended)"
+    return label, ""
+
+
 class SlashMenu(OptionList):
     _files_cache: tuple[FileOption, ...] | None = None
     _matches_cache: dict[tuple[str, str], tuple[Option, ...]] = {}
@@ -76,6 +86,10 @@ class SlashMenu(OptionList):
         self._question_index: int | None = None
         self._question_count: int | None = None
         self._question_descriptions: dict[str, str] = {}
+        self._question_recommended: frozenset[str] = frozenset()
+        self._question_tabs: tuple[tuple[str, str], ...] = ()
+        self._question_details: tuple[tuple[str, str, str], ...] = ()
+        self._question_hint_text = ""
         self._multi_select = False
         self._selected_questions: set[str] = set()
         self._current_model = ""
@@ -214,6 +228,10 @@ class SlashMenu(OptionList):
         question_header: str = "",
         question_index: int | None = None,
         question_count: int | None = None,
+        question_recommended: frozenset[str] = frozenset(),
+        question_tabs: tuple[tuple[str, str], ...] = (),
+        question_details: tuple[tuple[str, str, str], ...] = (),
+        question_hint: str = "",
         selected_index: int = 0,
     ) -> None:
         self._commands = commands
@@ -228,6 +246,10 @@ class SlashMenu(OptionList):
         self._question_header = question_header
         self._question_index = question_index
         self._question_count = question_count
+        self._question_recommended = question_recommended
+        self._question_tabs = question_tabs
+        self._question_details = question_details
+        self._question_hint_text = question_hint
         self.selected_index = selected_index
         is_question = bool(question_text) and question_kind != "approval"
         self.set_class(question_kind == "approval", "permission-menu")
@@ -256,6 +278,10 @@ class SlashMenu(OptionList):
         self._question_header = ""
         self._question_index = None
         self._question_count = None
+        self._question_recommended = frozenset()
+        self._question_tabs = ()
+        self._question_details = ()
+        self._question_hint_text = ""
         self.display = False
 
     def set_commands(self, commands: tuple[SlashCommand, ...]) -> None:
@@ -302,12 +328,24 @@ class SlashMenu(OptionList):
         header: str = "",
         index: int | None = None,
         count: int | None = None,
+        recommended: Iterable[str] = (),
+        checked: Iterable[str] = (),
+        tabs: Iterable[tuple[str, str]] = (),
+        details: Iterable[tuple[str, str, str]] = (),
+        hint: str = "",
     ) -> None:
         self._question_tool = tool_name
         self._question_descriptions = descriptions or {}
         self._multi_select = multi_select
-        self._selected_questions = set()
-        selected_index = choices.index(default) if default in choices else 0
+        self._selected_questions = set(checked)
+        marked = frozenset(str(label) for label in recommended)
+        if default in choices:
+            selected_index = choices.index(default)
+        else:
+            selected_index = next(
+                (index for index, choice in enumerate(choices) if _recommended_parts(choice, marked)[1]),
+                0,
+            )
         self._replace_choices(
             questions=tuple(choices),
             question_text=question,
@@ -315,6 +353,10 @@ class SlashMenu(OptionList):
             question_header=header,
             question_index=index,
             question_count=count,
+            question_recommended=marked,
+            question_tabs=tuple(tabs),
+            question_details=tuple(details),
+            question_hint=hint,
             selected_index=selected_index,
         )
 
@@ -355,18 +397,67 @@ class SlashMenu(OptionList):
 
     def _question_headers(self) -> list[Text]:
         lines = self._question_text.splitlines() or [self._question_text]
-        headers = [Text(f" {lines[0]}", style="bold #e8e8e8")]
+        headers: list[Text] = []
+        if self._question_tabs and not self._narrow:
+            headers.append(self._tabs_row())
+        headers.append(Text(f" {lines[0]}", style="bold #e8e8e8"))
         if len(lines) > 1:
             headers.append(_quoted_block(lines[1:], bar="#7a5cc7"))
+        if self._question_details:
+            headers.append(Text(""))
+            headers.extend(self._detail_rows())
         headers.append(Text(""))
         return headers
 
+    def _tabs_row(self) -> Text:
+        tabs = self._question_tabs
+        width = self.app.size.width if self.is_attached else 100
+        room = max(24, width - 10) - 7 - 3 * (len(tabs) - 1) - 2 * len(tabs)
+        limit = max(4, min(14, room // max(len(tabs), 1)))
+        row = Text(" ←  ", style="#6e6e6e")
+        for index, (label, state) in enumerate(tabs):
+            if index:
+                row.append("   ")
+            text = label if len(label) <= limit else f"{label[: limit - 1]}…"
+            if state == "current":
+                row.append("▸ ", style="bold #c9a7ff")
+                row.append(text, style="bold #c9a7ff")
+            elif state == "answered":
+                row.append("✓ ", style="#8fc49a")
+                row.append(text, style="#8fc49a")
+            else:
+                row.append("○ ", style="#8a8a8a")
+                row.append(text, style="#8a8a8a")
+        row.append("  →", style="#6e6e6e")
+        return row
+
+    def _detail_rows(self) -> list[Text]:
+        widest = max((len(label) for label, _, _ in self._question_details), default=0)
+        column = min(max(18, widest + 2), 32)
+        rows: list[Text] = []
+        for label, value, tone in self._question_details:
+            row = Text(" ")
+            row.append(label, style="bold #e8e8e8")
+            row.append(" " * max(2, column - len(label)))
+            row.append(value, style="#e0b66b" if tone == "missing" else "#7e7e7e")
+            rows.append(row)
+        return rows
+
     def _question_column(self) -> int:
         prefix = 4 if self._multi_select else 0
-        widest = max((prefix + len(choice) for choice in self._questions), default=0)
+        widest = max(
+            (prefix + self._question_label_width(choice) for choice in self._questions),
+            default=0,
+        )
         return min(max(20, widest + 2), 34)
 
+    def _question_label_width(self, choice: str) -> int:
+        base, suffix = _recommended_parts(choice, self._question_recommended)
+        return len(base) + (len(suffix) + 1 if suffix else 0)
+
     def _question_hint(self) -> str:
+        if self._question_hint_text:
+            return self._question_hint_text
         if not self._questions:
             return " Type your answer  ·  Enter submit"
         if self._multi_select:
@@ -376,21 +467,25 @@ class SlashMenu(OptionList):
     def _question_choice(self, choice: str, column: int) -> Text | Group:
         checked = choice in self._selected_questions
         mark = ("[x] " if checked else "[ ] ") if self._multi_select else ""
+        base, suffix = _recommended_parts(choice, self._question_recommended)
         label = Text(" ")
         if mark:
             label.append(mark, style="bold #8fc49a" if checked else "#8a8a8a")
-        label.append(choice, style="bold #e8e8e8")
+        label.append(base or choice, style="bold #e8e8e8")
+        if suffix:
+            label.append(f" {suffix}", style="bold #8fc49a")
         detail = self._question_descriptions.get(choice, "")
         if not detail:
             return label
         lines = detail.splitlines() or [detail]
+        width = len(mark) + self._question_label_width(choice)
         if self._narrow:
             indent = len(mark) + 3
             return Group(label, Padding(Text("\n".join(lines), style="#7e7e7e"), (0, 0, 0, indent)))
-        padding = max(2, column - len(mark) - len(choice))
+        padding = max(2, column - width)
         label.append(" " * padding)
         label.append(lines[0], style="#7e7e7e")
-        indent = 1 + len(mark) + len(choice) + padding
+        indent = 1 + width + padding
         for line in lines[1:]:
             label.append("\n" + " " * indent)
             label.append(line, style="#7e7e7e")

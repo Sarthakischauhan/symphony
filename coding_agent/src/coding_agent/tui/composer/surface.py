@@ -76,6 +76,9 @@ class ComposerSurface:
                     turn = QueuedTurn(build_user_content(text, images), text, pasted_chunks, images)
                     await self._submit_turn(turn, steer=event.steer)
                 return
+            if self.question_form_active:
+                self.confirm_question(text)
+                return
             await self.answer_question(self._submitted_question_answer(text))
             return
         if not text:
@@ -359,11 +362,11 @@ class ComposerSurface:
             event.prevent_default()
             event.stop()
             return
-        if event.key in {"tab", "enter"} and menu.selected_value:
+        if event.key in {"tab", "enter"} and menu.selected_value and not self.question_form_active:
             self.choose_menu_option(menu, submit=event.key == "enter")
             event.prevent_default()
             event.stop()
-        elif event.key == "enter" and self._pending_question_id is not None:
+        elif event.key == "enter" and self._pending_question_id is not None and not self.question_form_active:
             self.call_later(prompt.action_submit)
             event.prevent_default()
             event.stop()
@@ -376,7 +379,21 @@ class ComposerSurface:
         menu = event.option_list
         assert isinstance(menu, SlashMenu)
         if menu.select_option_index(event.option_index):
-            if self._pending_question_id is not None and menu._multi_select:
+            if self._pending_question_id is not None and self.question_form_active:
+                prompt = self.query_one("#prompt", PromptInput)
+                if menu._multi_select:
+                    choice = menu.selected_value
+                    if choice in menu._selected_questions:
+                        menu._selected_questions.remove(choice)
+                    else:
+                        menu._selected_questions.add(choice)
+                    menu._render_options()
+                else:
+                    prompt.value = ""
+                    prompt.cursor_position = 0
+                    self.confirm_question()
+                prompt.focus()
+            elif self._pending_question_id is not None and menu._multi_select:
                 choice = menu.selected_value
                 if choice in menu._selected_questions:
                     menu._selected_questions.remove(choice)

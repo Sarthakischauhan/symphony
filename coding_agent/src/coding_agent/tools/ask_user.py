@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any, Mapping
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -20,6 +21,8 @@ class QuestionOption(BaseModel):
     label: str = Field(..., min_length=1, description="Short answer text shown as the choice, e.g. 'Keep v1 API'.")
     description: str = Field(default="", description="One line on what this choice means or its trade-off.")
     preview: str = Field(default="", description="Optional plain-text or Markdown visual preview.")
+    recommended: bool = Field(default=False, description=(
+        "Set true on the choice you recommend when one is clearly best; the card marks it Recommended."))
 
 
 class Question(BaseModel):
@@ -34,15 +37,15 @@ class Question(BaseModel):
 
 class AskUserArgs(ToolArgsModel):
     question: str = Field(default="", description=(
-        "One question for the simple form. Use either question or questions, not both."))
+        "One question. Use either question or questions, not both."))
     questions: list[Question] = Field(default_factory=list, max_length=4, description=(
-        "Up to four independent questions, each with its own options. Answers come back "
-        "as JSON: {\"answers\": {id: answer}}."))
+        "Up to four independent questions, shown together as one form in the terminal app. "
+        "Answers come back as JSON: {\"answers\": {id: answer}}."))
     choices: list[str] = Field(default_factory=list, description=(
-        "Simple form only: preset answers to offer, e.g. ['yes', 'no']."))
+        "Preset answers for a single question, e.g. ['yes', 'no']."))
     default: str = Field(default="", description=(
-        "Simple form only: the answer used when the user just presses enter. Also "
-        "reported back when no human is present."))
+        "Answer used for a single question when the user just presses enter; also "
+        "reported when no human is present."))
 
     @model_validator(mode="after")
     def validate_questions(self) -> "AskUserArgs":
@@ -60,20 +63,80 @@ class AskUserArgs(ToolArgsModel):
         return self
 
 
+def _question_steps(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": item["id"],
+            "header": item.get("header", ""),
+            "question": item["question"],
+            "options": [dict(option) for option in item.get("options") or []],
+            "multi_select": bool(item.get("multi_select", False)),
+        }
+        for item in questions
+    ]
+
+
+def _question_metadata(
+    item: Mapping[str, Any], index: int, count: int, steps: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    metadata: dict[str, Any] = {
+        "question_options": item.get("options") or [],
+        "multi_select": bool(item.get("multi_select", False)),
+        "question_header": item.get("header", ""),
+        "question_index": index,
+        "question_count": count,
+    }
+    call_id = current_tool_call_id.get()
+    if call_id:
+        metadata["tool_call_id"] = call_id
+    if steps is not None:
+        metadata["questions"] = steps
+    return metadata
+
+
+def _multi_answer(answer: str) -> list[str]:
+    try:
+        selected = json.loads(answer)
+    except (ValueError, TypeError):
+        selected = None
+    if isinstance(selected, list) and all(isinstance(value, str) for value in selected):
+        return selected
+    return [answer] if answer else []
+
+
+def _question_answer(item: Mapping[str, Any], value: Any) -> str | list[str]:
+    if item.get("multi_select"):
+        if isinstance(value, list) and all(isinstance(entry, str) for entry in value):
+            return value
+        return _multi_answer("" if value is None else str(value))
+    return "" if value is None else str(value)
+
+
+def _form_answers(answer: str, questions: list[dict[str, Any]]) -> dict[str, str | list[str]] | None:
+    try:
+        payload = json.loads(answer)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("answers"), dict):
+        return None
+    answers = payload["answers"]
+    if not all(item["id"] in answers for item in questions):
+        return None
+    return {item["id"]: _question_answer(item, answers[item["id"]]) for item in questions}
+
+
 class AskUserTool(WorkspaceTool):
     name = "ask_user"
     description = (
-        "Ask the user a question and wait for the answer. Use it only when the task is "
-        "blocked on a decision only they can make: unclear requirements, a choice "
-        "between valid approaches with real trade-offs, or permission for a risky or "
-        "irreversible step. Do not ask for facts you can find in the repo, with search, "
-        "or with web_search, and do not ask whether to continue work you were asked to "
-        "do. For one question, pass question, plus choices and default when there are "
-        "a few real options. For several independent decisions, pass questions: each "
-        "has an id, optional header, described options, and optional multi_select; the "
-        "user may also type a custom answer. Returns the answer text, or JSON answers "
-        "keyed by id for questions. In an unattended run nobody answers and the call "
-        "fails; pick a sensible option yourself, say which, and continue."
+        "Ask the user a question and wait for the answer. Use it only when blocked on "
+        "a decision only they can make: unclear requirements, a real trade-off, or "
+        "permission for a risky or irreversible step; do not ask for facts the repo or "
+        "tools can answer, or whether to continue. Use question (with optional choices "
+        "and default) for one question, or questions (id, optional header, described "
+        "options, optional multi_select, recommended on the advised option) for up to "
+        "four; the user may also type a custom answer. Returns the answer text or JSON "
+        "answers keyed by id. Unattended, nobody answers: pick the safest option and "
+        "continue."
     )
     args_model = AskUserArgs
 
@@ -94,30 +157,24 @@ class AskUserTool(WorkspaceTool):
                 raise AskUserFailed(f"{NO_HUMAN_ANSWER}\nquestions: {json.dumps(questions)}")
             if sink is None:
                 raise AskUserFailed("interactive user questions require an interactive control plane")
-            answers = {}
-            for index, item in enumerate(questions, 1):
-                options = item.get("options") or []
-                labels = [option["label"] for option in options]
-                call_id = current_tool_call_id.get()
-                metadata = {"tool_call_id": call_id} if call_id else {}
-                metadata["question_options"] = options
-                metadata["multi_select"] = item.get("multi_select", False)
-                metadata["question_header"] = item.get("header", "")
-                metadata["question_index"] = index
-                metadata["question_count"] = len(questions)
+            steps = _question_steps(questions)
+            first = questions[0]
+            answer = await sink.interaction.request_user_input(
+                question=first["question"],
+                choices=[option["label"] for option in first.get("options") or []],
+                metadata=_question_metadata(first, 1, len(questions), steps=steps),
+            )
+            submitted = _form_answers(answer, questions)
+            if submitted is not None:
+                return json.dumps({"answers": submitted}, ensure_ascii=False)
+            answers: dict[str, str | list[str]] = {first["id"]: _question_answer(first, answer)}
+            for index, item in enumerate(questions[1:], 2):
                 answer = await sink.interaction.request_user_input(
-                    question=item["question"], choices=labels, metadata=metadata,
+                    question=item["question"],
+                    choices=[option["label"] for option in item.get("options") or []],
+                    metadata=_question_metadata(item, index, len(questions)),
                 )
-                if item.get("multi_select"):
-                    try:
-                        selected = json.loads(answer)
-                    except (ValueError, TypeError):
-                        selected = None
-                    answers[item["id"]] = selected if isinstance(selected, list) and all(
-                        isinstance(value, str) for value in selected
-                    ) else [answer] if answer else []
-                else:
-                    answers[item["id"]] = answer
+                answers[item["id"]] = _question_answer(item, answer)
             return json.dumps({"answers": answers}, ensure_ascii=False)
         question = question.strip()
         if not question:
