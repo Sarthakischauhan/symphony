@@ -36,6 +36,7 @@ from core_ai.providers.openai_responses import (
 from core_ai.providers.settings import apply_chat, apply_responses
 from core_ai.types import Message, ModelSettings, StreamEvent
 
+OPENAI_BASE_URL = "https://api.openai.com/v1"
 _FORMAT_MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
 
 
@@ -49,7 +50,7 @@ class OpenAIProvider(BaseProvider):
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.openai.com/v1",
+        base_url: str = OPENAI_BASE_URL,
         transport: Optional[httpx.AsyncBaseTransport] = None,
         extra_headers: Optional[Dict[str, str]] = None,
         credential_refresher: Optional[Any] = None,
@@ -71,7 +72,7 @@ class OpenAIProvider(BaseProvider):
         extra_headers: Optional[Dict[str, str]] = None,
         settings: Optional[ModelSettings] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
-        self._request_headers = dict(extra_headers or {})
+        request_headers = dict(extra_headers or {})
         once = (
             self._stream_responses
             if self._uses_codex_responses() or not self._uses_chat_completions(model_name)
@@ -79,6 +80,7 @@ class OpenAIProvider(BaseProvider):
         )
 
         async def attempt() -> AsyncGenerator[StreamEvent, None]:
+            self._request_headers = request_headers
             try:
                 async for event in once(
                     model_name, messages, tools, max_output_tokens, reasoning_effort, settings
@@ -87,6 +89,7 @@ class OpenAIProvider(BaseProvider):
             except Exception as exc:
                 if not is_auth_failure(exc) or not self._refresh_credentials():
                     raise
+                self._request_headers = request_headers
                 async for event in once(
                     model_name, messages, tools, max_output_tokens, reasoning_effort, settings
                 ):
@@ -246,7 +249,7 @@ class OpenAIProvider(BaseProvider):
                 cache_key,
                 effort,
             )
-            if codex
+            if codex or self._replays_openai_reasoning(model_name)
             else None
         )
         payload, input_items = responses_payload(
@@ -285,6 +288,9 @@ class OpenAIProvider(BaseProvider):
         headers.update(self.extra_headers)
         headers.update(self._request_headers)
         return headers
+
+    def _replays_openai_reasoning(self, model_name: str) -> bool:
+        return self.base_url == OPENAI_BASE_URL and self._is_reasoning_model(model_name)
 
     def _uses_codex_responses(self) -> bool:
         return is_codex_base_url(self.base_url) or bool(

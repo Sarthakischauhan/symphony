@@ -431,6 +431,25 @@ CoreHarness(..., model_settings=ModelSettings(temperature=0.2, max_output_tokens
 
 `ModelSettings` also takes `top_p`, `cache_ttl` (`"5m"` or `"1h"`, Anthropic only) and `extra_body`, which is merged into the provider request. Unset fields keep the provider default. A forced `tool_choice` (`required` or a tool name) applies until the run has made a tool call. Some models reject sampling settings or forced tool use; the provider's error is raised.
 
+### Prompt caching
+
+The harness sets up caching for every provider. There is nothing to turn on:
+
+| Provider | What is sent |
+| --- | --- |
+| Anthropic | Cache markers on the tools, the system prompt and the end of the conversation. `cache_ttl="1h"` keeps them for an hour, and those writes cost twice the input price instead of 1.25 times |
+| OpenAI | A `prompt_cache_key` made of the model, system prompt and tools. Reasoning goes back with the conversation |
+| Gemini | Nothing; it caches by itself |
+| Grok | `x-grok-conv-id` with the session's id |
+| OpenRouter | `x-session-id`, so a session stays with one upstream provider. Cache markers for Claude and Qwen models |
+| Vercel AI Gateway | `x-session-affinity` and automatic caching |
+
+Session ids are hashed before they are sent. Give a conversation the same `session_id` on every run, or a router may send it to a machine that has not cached it.
+
+A cache holds a prompt from the start up to the first difference, so add to a conversation and do not change what was already sent. Put facts that change into the turn context (see [Add an add-on](#add-an-add-on)), not into `system_prompt`. When a conversation holds more pictures than a model takes, the oldest half goes at once instead of one with every new picture.
+
+`usage.cache_read_tokens / usage.prompt_tokens` is the share that was cached.
+
 ### Compaction
 
 Every `CoreHarness` compacts by default. When a conversation reaches `context_compact_ratio` (0.8) of the model's context window, the model is asked to summarize it and the older turns are replaced by that summary. Set `context_compact_ratio=None` to turn it off, or call `harness.set_compact_ratio(0.5)` to change it during a session.

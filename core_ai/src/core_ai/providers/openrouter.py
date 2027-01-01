@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -12,6 +12,7 @@ from core_ai.providers.listing import (
 )
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.providers.openai_compat import gateway_effort, openai_compat_base_url
+from core_ai.types import Message
 
 OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_DOCS_URL = "https://github.com/Sarthakischauhan/symphony"
@@ -48,6 +49,12 @@ class OpenRouterProvider(OpenAIProvider):
             return {"cache_control": {"type": "ephemeral"}}
         return {}
 
+    def _chat_payload(self, model_name: str, messages: List[Message], *args: Any, **kwargs: Any) -> Dict[str, Any]:
+        payload = super()._chat_payload(model_name, messages, *args, **kwargs)
+        if model_name.removeprefix("~").startswith("qwen/"):
+            payload["messages"] = _with_cache_markers(payload["messages"])
+        return payload
+
     @staticmethod
     def _uses_chat_completions(model_name: str) -> bool:
         return True
@@ -67,6 +74,19 @@ class OpenRouterProvider(OpenAIProvider):
     ) -> tuple[bytes, str]:
         del model_name, prompt, output_format
         raise NotImplementedError("OpenRouterProvider does not support image generation")
+
+
+def _with_cache_markers(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Mark the system prompt and the end of the conversation, for models that cache only what is marked."""
+    texts = [i for i, message in enumerate(messages) if message.get("content") and message["role"] != "assistant"]
+    marked = {i for i in texts if messages[i]["role"] == "system"} | set(texts[-1:])
+    return [_marked(message) if i in marked else message for i, message in enumerate(messages)]
+
+
+def _marked(message: Dict[str, Any]) -> Dict[str, Any]:
+    content = message["content"]
+    parts = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+    return {**message, "content": [*parts[:-1], {**parts[-1], "cache_control": {"type": "ephemeral"}}]}
 
 
 def openrouter_chat_base_url(value: str = "") -> str:

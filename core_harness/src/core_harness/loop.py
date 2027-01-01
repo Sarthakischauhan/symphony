@@ -26,6 +26,7 @@ from typing import (
 
 from core_ai.content import text_from_content
 from core_ai.models.pricing import turn_cost
+from core_ai.providers.affinity import session_headers
 from core_ai.providers.http import RequestTooLargeError, is_retryable, retry_reason_for
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message, ModelSettings, StreamEvent
@@ -501,7 +502,8 @@ class StreamedTurn:
         attempt.cost_usd = turn_cost(model_id, input_tokens=attempt.prompt_tokens,
                                      output_tokens=attempt.completion_tokens,
                                      cache_read_tokens=attempt.cache_read_tokens,
-                                     cache_write_tokens=attempt.cache_write_tokens)
+                                     cache_write_tokens=attempt.cache_write_tokens,
+                                     cache_write_1h_tokens=event.cache_write_1h_tokens or 0)
         usage.add(attempt)
         self.attempt_usage.add(attempt)
         self.saw_usage = True
@@ -1169,8 +1171,8 @@ class _Run:
         if h.model_settings is not None:
             options["settings"] = (
                 _unforced(h.model_settings) if self.tool_calls or free_choice else h.model_settings)
-        if self.session_id and str(self.model_id).startswith("grok:"):
-            options["extra_headers"] = {"x-grok-conv-id": self.session_id}
+        if headers := session_headers(str(self.model_id), self.session_id):
+            options["extra_headers"] = headers
         events = self.through_outages(lambda: h.registry.stream(self.model_id, request, self.tool_schemas, **options))
         try:
             remaining = self.remaining()

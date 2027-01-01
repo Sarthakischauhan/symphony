@@ -66,7 +66,9 @@ def _named_tool(settings: ModelSettings) -> Optional[str]:
 
 
 def _set_cache_ttl(payload: Dict[str, Any], ttl: str) -> None:
-    for block in (payload, *(payload.get("system") or []), *(payload.get("tools") or [])):
+    last = (payload.get("messages") or [{}])[-1].get("content")
+    tail = last if isinstance(last, list) else []
+    for block in (payload, *(payload.get("system") or []), *(payload.get("tools") or []), *tail):
         if "cache_control" in block:
             block["cache_control"] = {**block["cache_control"], "ttl": ttl}
 

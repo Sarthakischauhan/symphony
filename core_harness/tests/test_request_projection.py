@@ -32,6 +32,21 @@ def test_image_budget_protects_latest_user_and_tool_batch():
     assert reduce_request(projected) is None
 
 
+def test_the_start_of_the_prompt_stays_put_while_images_are_trimmed():
+    def sent(count):
+        shots = [Message(role="tool", tool_call_id=str(i), content=[image("A" * 40)]) for i in range(count)]
+        talk = [part for shot in shots for part in (Message(role="assistant", content="look"), shot)]
+        return project_images([Message(role="user", content="go"), *talk], 300)
+
+    def same_start(one, two):
+        return two[: len(one)] == one
+
+    held = [same_start(sent(n), sent(n + 1)) for n in range(1, 41)]
+    assert held.count(False) <= 7
+    assert all(sum(isinstance(part, dict) and part["type"] == "image" for m in sent(n) if isinstance(m.content, list)
+                   for part in m.content) * 30 <= 300 for n in range(1, 41))
+
+
 def test_reduce_request_drops_one_old_exchange_then_shrinks_text():
     old = [
         Message(role="user", content="first"),

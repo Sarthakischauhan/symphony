@@ -64,9 +64,10 @@ def responses_payload(
     }
     if codex:
         payload["store"] = False
-        payload["include"] = ["reasoning.encrypted_content"]
         if instructions:
             payload["instructions"] = instructions
+    if scope:
+        payload["include"] = ["reasoning.encrypted_content"]
     if is_reasoning:
         reasoning: Dict[str, Any] = {"summary": "detailed"}
         if reasoning_effort is not None:
@@ -112,7 +113,7 @@ def responses_input(
             pending_images.extend(images)
             continue
         _flush_responses_images(items, pending_images, codex)
-        if codex and replay_scope and message.role == "assistant":
+        if replay_scope and message.role == "assistant":
             prefix_hex, hashed_items = _update_prefix_digest(prefix, items, hashed_items)
             replayed = _replayed_assistant_items(message, replay_scope, prefix_hex, result_ids)
             if replayed is not None:
