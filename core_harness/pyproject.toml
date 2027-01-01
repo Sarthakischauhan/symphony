@@ -1,6 +1,6 @@
 [project]
 name = "symphony-harness"
-version = "0.0.21"
+version = "0.0.22"
 description = "Symphony Harness: an async Python agent runtime with tool calling, subagents, context compaction and typed streaming events"
 keywords = ["agent harness", "AI agents", "tool calling", "subagents", "asyncio"]
 readme = "README.md"
@@ -11,7 +11,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "symphony-core>=0.0.15",
+    "symphony-core>=0.0.16",
     "pydantic>=2.0.0",
     # core_harness.mcp_client, imported only when a server is configured.
     "mcp>=2.3.0",
