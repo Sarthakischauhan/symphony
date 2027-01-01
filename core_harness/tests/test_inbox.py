@@ -150,6 +150,23 @@ def test_waking_item_starts_one_automatic_run_on_an_idle_session() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.skipif(not hasattr(asyncio, "eager_task_factory"), reason="eager tasks need Python 3.12")
+def test_an_eager_event_loop_keeps_waking_and_closes() -> None:
+    """Textual sets this task factory, so the dispatcher starts inside ``serve``."""
+    async def scenario() -> None:
+        asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
+        harness = build(Registry())
+        host = Host(harness)
+        for runs in (1, 2):
+            harness.inbox.serve(host)
+            await harness.inbox.post(item(f"build {runs} passed"))
+            await wait_for_runs(host, runs)
+            await asyncio.wait_for(harness.inbox.close(), 1)
+        assert len(host.results) == 2
+
+    asyncio.run(scenario())
+
+
 def test_notify_item_waits_for_the_next_user_run() -> None:
     async def scenario() -> None:
         registry = Registry()
