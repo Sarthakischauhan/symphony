@@ -465,7 +465,7 @@ class SessionInbox:
         if self._dispatcher is not None and not self._dispatcher.done():
             raise InboxError("the inbox is already served by a host")
         self._host = host
-        self._dispatcher = asyncio.create_task(self._dispatch(), name=f"inbox:{self.harness.agent_id}")
+        self._dispatcher = asyncio.create_task(self._dispatch(host), name=f"inbox:{self.harness.agent_id}")
         self._signal.set()
 
     def poke(self) -> None:
@@ -487,8 +487,9 @@ class SessionInbox:
         self._armed &= {item.id for item in pending}
         return [item for item in pending if item.id in self._armed]
 
-    async def _dispatch(self) -> None:
-        while self._dispatcher is asyncio.current_task():
+    async def _dispatch(self, host: SessionRunHost) -> None:
+        # An eager task runs before serve() can assign _dispatcher, so test the host, which is set first.
+        while self._host is host:
             await self._signal.wait()
             self._signal.clear()
             try:
