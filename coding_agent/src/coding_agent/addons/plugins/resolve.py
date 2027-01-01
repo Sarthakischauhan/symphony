@@ -7,14 +7,14 @@ and themes does it add. An enabled plugin's addon is loaded; disabling it is how
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import Iterable, Literal, Mapping
 
 from core_harness.extensions import LoadedAddon
 
-from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS, PLUGIN_OF
-from coding_agent.addons.plugins.manifest import LoadedManifest, read_manifest
+from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS
+from coding_agent.addons.plugins.manifest import LoadedManifest, ToolInfo, read_manifest
 from coding_agent.addons.plugins.state import PluginState, load_state, plugins_dir
 from coding_agent.addons.plugins.themes import PluginTheme, discover_plugin_themes
 from coding_agent.addons.skills.models import SkillSource
@@ -42,10 +42,7 @@ class ResolvedPlugin:
     addon_root: Path | None
     skipped: tuple[tuple[str, str], ...]
     themes: tuple[PluginTheme, ...] = ()
-
-    @property
-    def tools(self) -> tuple[str, ...]:
-        return BUILTIN_TOOLS.get(self.name, ())
+    tools: Mapping[str, ToolInfo] = field(default_factory=dict)
 
     @property
     def runs_addon(self) -> bool:
@@ -53,10 +50,8 @@ class ResolvedPlugin:
 
     @property
     def addon_note(self) -> str:
-        if self.tools:
-            return f"tools: {', '.join(self.tools)}"
         if self.addon_root is None:
-            return ""
+            return f"tools: {', '.join(self.tools)}" if self.tools else ""
         if self.enabled:
             return "addon loads while this plugin is enabled"
         return f"addon not loaded: plugin disabled (run: symphony plugins enable {self.name})"
@@ -64,6 +59,13 @@ class ResolvedPlugin:
     @property
     def skill_sources(self) -> tuple[SkillSource, ...]:
         return tuple(SkillSource(f"plugin:{self.name}", path, self.name) for path in self.skill_dirs)
+
+
+@dataclass(frozen=True)
+class ToolOrigin:
+
+    plugin: str = ""
+    info: ToolInfo = field(default_factory=ToolInfo)
 
 
 @dataclass(frozen=True)
@@ -86,15 +88,19 @@ class PluginSet:
 
     @property
     def off_tools(self) -> frozenset[str]:
-        return frozenset(tool for plugin in self.plugins if not plugin.enabled for tool in plugin.tools)
+        return frozenset(
+            tool for plugin in self.plugins if not plugin.enabled for tool in BUILTIN_TOOLS.get(plugin.name, ()))
 
-    def tool_owners(self, loaded: Iterable[LoadedAddon] = ()) -> dict[str, str]:
-        names = {plugin.addon_root: plugin.name for plugin in self.plugins if plugin.runs_addon}
-        owners = dict(PLUGIN_OF)
+    def tool_origins(self, loaded: Iterable[LoadedAddon] = ()) -> dict[str, ToolOrigin]:
+        """Where each plugin or addon tool comes from, and what its plugin says about it."""
+        origins = {tool: ToolOrigin(name, info) for name, tools in BUILTIN_TOOLS.items() for tool, info in tools.items()}
+        plugins = {plugin.addon_root: plugin for plugin in self.plugins if plugin.runs_addon}
         for addon in loaded:
+            plugin = plugins.get(addon.root.parent)
             for tool in addon.tools:
-                owners.setdefault(tool.name, names.get(addon.root.parent, ""))
-        return owners
+                info = plugin.tools.get(tool.name, ToolInfo()) if plugin else ToolInfo(load="full")
+                origins.setdefault(tool.name, ToolOrigin(plugin.name if plugin else "", info))
+        return origins
 
     def require(self, names: Iterable[str]) -> None:
         known = {plugin.name: plugin.enabled for plugin in self.plugins}
@@ -158,7 +164,6 @@ def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> 
     for scope, root, key in _candidates(workspace, state):
         try:
             loaded = read_manifest(root)
-            symphony = loaded.manifest.symphony
         except ValueError as exc:
             diagnostics.append(Diagnostic(str(root), str(exc)))
             continue
@@ -170,7 +175,7 @@ def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> 
             diagnostics.append(Diagnostic(str(root), f"plugin {name!r} is shadowed by the one at {plugins[name].root}", "notice"))
             continue
         record = state.plugins.get(key)
-        addon_root = (root / symphony.addons).resolve() if symphony else None
+        addon_root = loaded.addon_dir
         if addon_root is not None and not addon_root.is_relative_to(root):
             diagnostics.append(Diagnostic(str(root), "extensions.symphony.addons leaves the plugin"))
             continue
@@ -181,9 +186,9 @@ def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> 
             key=key, name=name, version=loaded.manifest.version, description=loaded.manifest.description,
             root=root, scope=scope, enabled=record.enabled if record else True,
             skill_dirs=skill_dirs, skill_count=sum(len(skill_directories(path)) for path in skill_dirs), addon_root=addon_root,
-            skipped=loaded.skipped, themes=themes,
+            skipped=loaded.skipped, themes=themes, tools=loaded.tools,
         )
     return PluginSet(tuple(plugins.values()), tuple(diagnostics))
 
 
-__all__ = ["PluginSet", "ResolvedPlugin", "resolve_plugins"]
+__all__ = ["PluginSet", "ResolvedPlugin", "ToolOrigin", "resolve_plugins"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,11 @@ from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS
 from coding_agent.addons.plugins.install import set_enabled
 from coding_agent.addons.plugins.resolve import resolve_plugins
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
+from coding_agent.config.config import CodingAgentConfig, ToolsConfig
 from core_harness.loop import _Run
 from core_harness.tool_runner import run_tools
 from core_harness.types import ToolCall
-from extension_fixtures import addon_plugin_tree, plugin_tree
+from extension_fixtures import addon_plugin_tree, plugin_tree, write_json
 from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
@@ -107,7 +109,7 @@ def test_plugins_switched_off_in_config_leave_the_built_in_tools(workspace: Path
 def test_a_script_cannot_reach_what_the_profile_leaves_out(workspace: Path) -> None:
     agent = _agent(workspace, AgentProfile("reader", tools=("read_file", "codemode")))
     offered = agent.harness.tools["codemode"].description.rpartition("Available methods on tools: ")[2]
-    assert offered == "read_file"
+    assert offered == "read_file" and not agent.harness.unlisted_tools
     status, content = _script(agent.harness, 'await tools.bash(command="touch b")')
     assert status == "error" and "bash" in content
     assert not (workspace / "b").exists()
@@ -160,3 +162,73 @@ def test_waiting_for_an_answer_does_not_use_up_the_script(workspace: Path, monke
     assert _script(agent.harness, 'await tools.bash(command="echo made > b")\n"done"') == ("success", "done")
     assert (workspace / "b").read_text() == "made\n"
     assert _script(agent.harness, 'await tools.bash(command="true")\nwhile True: pass')[0] == "error"
+
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+
+def _sent(agent: CodingAgent) -> dict[str, str]:
+    return {schema["name"]: schema["description"] for schema in agent.harness.tool_schemas()}
+
+
+def _plugin(workspace: Path, tools: dict | None = None) -> None:
+    root = addon_plugin_tree(workspace / ".symphony" / "plugins" / "coded", "coded")
+    write_json(root / "plugin.json", {"name": "coded", "extensions": {"symphony": {"addons": "./addons", "tools": tools or {}}}})
+    (root / "addons" / "hello" / "addon.py").write_text(
+        "from core_harness import Tool\n"
+        "def greet(name: str, times: int = 1) -> str:\n"
+        "    '''Say hello to somebody. It can repeat itself.'''\n"
+        "    return ' '.join([f'hello {name}'] * times)\n"
+        "def setup(api):\n"
+        "    api.register_tool(Tool(greet))\n"
+    )
+
+
+def test_a_plugin_tool_costs_a_line_and_works_from_a_script(workspace: Path) -> None:
+    _plugin(workspace)
+    agent = _agent(workspace)
+    sent = _sent(agent)
+    assert not {"greet", "browser", "web_search"} & set(sent) and {"read_file", "bash", "codemode"} <= set(sent)
+    assert "\n- greet(name, [times]): Say hello to somebody\n" in sent["codemode"] + "\n"
+    assert _script(agent.harness, 'await tools.greet(name="you", times=2)') == ("success", "hello you hello you")
+    status, content = _script(agent.harness, 'tools.help("greet")')
+    assert status == "success" and '"times"' in content and "It can repeat itself" in content
+    status, content = _script(agent.harness, 'await tools.greet(who="you")')
+    assert status == "error" and "Required: name" in content
+
+
+def test_a_plugin_can_ask_for_its_tool_in_full(workspace: Path) -> None:
+    _plugin(workspace, {"greet": {"load": "full", "access": "read"}})
+    agent = _agent(workspace)
+    assert "greet" in _sent(agent) and "greet" not in _sent(agent)["codemode"]
+    assert agent.tool_origins()["greet"].plugin == "coded" and agent.tool_origins()["greet"].info.access == "read"
+    assert agent.tool_origins()["bash"].info.access == "run"
+
+
+def test_without_code_mode_every_tool_is_sent_in_full(workspace: Path) -> None:
+    _plugin(workspace)
+    config = CodingAgentConfig(tools=ToolsConfig(codemode=False))
+    agent = CodingAgent(registry=ScriptedRegistry({}), model_id="fake:test", workspace=workspace, config=config)  # type: ignore[arg-type]
+    assert {"greet", "browser", "web_search"} <= set(_sent(agent))
+    assert {"greet", "web_search"} <= set(_sent(_agent(workspace, AgentProfile("plain", tools=("greet", "web_search")))))
+
+
+def test_the_sent_tools_are_the_same_on_every_turn(workspace: Path) -> None:
+    _plugin(workspace)
+    agent = _agent(workspace)
+    before = agent.harness.tool_schemas()
+    _script(agent.harness, 'print(tools.help("greet"))\nawait tools.greet(name="you")')
+    assert agent.harness.tool_schemas() == before == _agent(workspace).harness.tool_schemas()
+
+
+def test_a_picture_comes_back_with_the_script_that_fetched_it(workspace: Path) -> None:
+    (workspace / "dot.png").write_bytes(PNG)
+    agent = _agent(workspace)
+    call = ToolCall(id="outer", name="codemode", arguments={
+        "code": 'for _ in range(5):\n    seen = await tools.read_file(path="dot.png")\nseen', "activity": ACTIVITY})
+    run = _Run(agent.harness, "test")
+    asyncio.run(run_tools(run, [call]))
+    text, *pictures = run.messages[0].content
+    assert "comes with this script's result" in text["text"] and "1 earlier pictures left out" in text["text"]
+    assert [part["type"] for part in pictures] == ["image"] * 4

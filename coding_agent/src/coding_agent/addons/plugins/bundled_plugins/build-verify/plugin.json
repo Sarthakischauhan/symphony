@@ -3,5 +3,16 @@
   "version": "1.0.0",
   "description": "Build, inspect, and verify the actual local web application with a real headless browser.",
   "skills": "./skills/",
-  "extensions": {"symphony": {"addons": "./addons"}}
+  "extensions": {
+    "symphony": {
+      "addons": "./addons",
+      "tools": {
+        "browser": {
+          "access": "read",
+          "summary": "Open, use and screenshot a local web app in a real browser. Load the build-verify skill first.",
+          "show": {"label": "Browser", "subject": ["action", "url"], "wants": "use the browser"}
+        }
+      }
+    }
+  }
 }

@@ -185,6 +185,7 @@ class CoreHarness:
         self._last_run_status = "idle"
         self.addons: List[Addon] = []
         self.tools: Dict[str, Tool] = {}
+        self.unlisted_tools: frozenset[str] = frozenset()
         for tool in tools or []:
             self.register_tool(tool)
         self.output = None if output_type is None else OutputTool(output_type)
@@ -215,7 +216,8 @@ class CoreHarness:
         self.tools[tool.name] = tool
 
     def tool_schemas(self) -> List[Dict[str, Any]]:
-        return [tool.get_schema() for tool in self.tools.values()]
+        """The tools the model is sent. ``unlisted_tools`` are left out, but can still be called by name."""
+        return [tool.get_schema() for name, tool in self.tools.items() if name not in self.unlisted_tools]
 
     def set_compact_ratio(self, ratio: Optional[float]) -> None:
         """Compact at this share of the context window from now on; ``None`` never does. New subagents follow it."""

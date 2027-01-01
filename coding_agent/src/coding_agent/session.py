@@ -16,7 +16,7 @@ from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.plugins.resolve import PluginSet
+from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import SkillSet
 from coding_agent.config.agent_profiles import load_agent_profile
@@ -88,7 +88,7 @@ class SessionRuntime:
     turn_recap: TurnRecap
     _active_runs: int
 
-    def tool_owners(self) -> dict[str, str]:
+    def tool_origins(self) -> dict[str, ToolOrigin]:
         raise NotImplementedError
 
     def start_mcp(self) -> None:
@@ -123,8 +123,8 @@ class SessionRuntime:
             if unavailable:
                 raise ValueError(f"child profile requests unavailable tools: {', '.join(sorted(unavailable))}")
             self.plugins.require(child_profile.plugins or ())
-            owners = self.tool_owners()
-            allowed = tuple(name for name in available if child_profile.allows(name, owners.get(name, "")))
+            origins = self.tool_origins()
+            allowed = tuple(name for name in available if child_profile.allows(name, origins.get(name, ToolOrigin()).plugin))
         prompt = self.config.harness.subagent_system_prompt
         if "codemode" in self.harness.tools and (allowed is None or "codemode" in allowed):
             prompt += "\n\n" + CODEMODE_GUIDANCE
@@ -176,7 +176,7 @@ class SessionRuntime:
                 learning_enabled=self.config.learning.enabled,
             )
         )
-        addons.append(CodeModeScope())
+        addons.append(CodeModeScope(self.tool_origins()))
         gate = self.approval.fork_for_child(parent)
         return addons + ([gate] if gate is not None else [])
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -45,11 +45,42 @@ _TREE_MARKERS = {
 }
 
 
+class ToolShow(BaseModel):
+    """How an app can show a call: which arguments say what it is about, and what its result counts."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    label: str = ""
+    kind: Literal["read", "search", "edit", "run", "other"] = "other"
+    subject: tuple[str, ...] = ()
+    body: str = ""
+    old: str = ""
+    new: str = ""
+    counts: tuple[str, ...] = ()
+    wants: str = ""
+
+
+class ToolInfo(BaseModel):
+    """What a plugin says about one of its tools.
+
+    ``access`` is what a call does, for a host's permissions; left out, a host should assume
+    the most. ``load`` "full" sends the model the whole definition; "listed" only a line.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    access: Literal["", "none", "read", "write", "run"] = ""
+    load: Literal["listed", "full"] = "listed"
+    summary: Annotated[str, AfterValidator(fold_whitespace), Field(max_length=200)] = ""
+    show: ToolShow = ToolShow()
+
+
 class SymphonyExtension(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
     addons: str = "addons"
+    tools: dict[str, ToolInfo] = Field(default_factory=dict)
 
     @field_validator("addons")
     @classmethod
@@ -97,6 +128,17 @@ class LoadedManifest:
     root: Path
     skipped: tuple[tuple[str, str], ...]
 
+    @property
+    def tools(self) -> dict[str, ToolInfo]:
+        return self.manifest.symphony.tools if self.manifest.symphony else {}
+
+    @property
+    def addon_dir(self) -> Path | None:
+        symphony = self.manifest.symphony
+        if symphony is None or not (self.root / symphony.addons).is_dir():
+            return None
+        return (self.root / symphony.addons).resolve()
+
 
 def _unsupported(root: Path, raw: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     found = {key for key in UNSUPPORTED if key in raw}
@@ -117,8 +159,10 @@ def read_manifest(root: Path) -> LoadedManifest:
             if not isinstance(raw, dict):
                 raise ValueError("manifest must be a JSON object")
             manifest = PluginManifest.model_validate(raw)
-            if manifest.symphony is not None and not (root / manifest.symphony.addons).is_dir():
-                raise ValueError(f"extensions.symphony.addons {manifest.symphony.addons!r} is not a directory")
+            symphony = manifest.symphony
+            needs_addons = symphony is not None and ("addons" in symphony.model_fields_set or not symphony.tools)
+            if needs_addons and not (root / symphony.addons).is_dir():
+                raise ValueError(f"extensions.symphony.addons {symphony.addons!r} is not a directory")
         except (OSError, UnicodeError, ValueError, ValidationError) as exc:
             errors.append(f"{relative}: {_reason(exc)}")
             continue
@@ -134,4 +178,4 @@ def _reason(exc: Exception) -> str:
     return str(exc)
 
 
-__all__ = ["MANIFEST_PATHS", "UNSUPPORTED", "LoadedManifest", "PluginManifest", "SymphonyExtension", "read_manifest"]
+__all__ = ["MANIFEST_PATHS", "UNSUPPORTED", "LoadedManifest", "PluginManifest", "SymphonyExtension", "ToolInfo", "ToolShow", "read_manifest"]

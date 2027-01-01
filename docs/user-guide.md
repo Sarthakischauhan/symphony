@@ -462,6 +462,8 @@ The exact tool schemas and options are defined in the coding-agent source and ma
 
 `read_file`, `write_file`, `patch`, `bash`, `search`, `web_search` and `codemode` belong to the bundled `coding-tools` plugin. It is on by default. `symphony plugins disable coding-tools` takes them away from every profile, and a [profile](#agent-profiles) can name the plugin to get all of them. Approvals work the same either way. No other plugin can use this name or these tool names.
 
+A tool that few tasks need costs one line instead of its full definition. The model is sent the everyday tools in full, and sees the rest (`web_search`, `browser` and the tools of plugins you install) as a name, its arguments and a line about it, inside `codemode`'s description. It calls them from a [Code Mode](#code-mode) script, where `tools.help("browser")` returns the full definition. The list does not change during a run, so the prompt cache holds. A profile without `codemode` gets every tool in full.
+
 ### Build and verify web apps
 
 The bundled `build-verify` plugin gives the coding agent a real Chromium browser and a skill for testing its own frontend work. Ask Symphony to build or change a web interface and check the resulting user flow. The coding agent starts the app with its existing shell tool, opens the reported local URL, inspects the rendered accessibility tree, interacts with the page, checks expected behavior and runtime diagnostics, and fixes and verifies defects. Screenshots are returned as images and can be published as session artifacts.
@@ -734,6 +736,21 @@ my-plugin/
 ```
 
 `name` is required. It starts with a letter or number and then contains at most 63 more letters, numbers, dots, underscores, or hyphens. `skills` defaults to `./skills/` and must stay inside the plugin. `extensions.symphony.addons` points at the addon directory and defaults to `addons`.
+
+`extensions.symphony.tools` describes the tools the addon registers. Every part is optional:
+
+```json
+"tools": {
+  "deploy": {
+    "access": "run",
+    "load": "listed",
+    "summary": "Deploy a branch to staging.",
+    "show": {"label": "Deploy", "kind": "run", "subject": ["branch"], "wants": "deploy"}
+  }
+}
+```
+
+`access` says what a call does (`read`, `write`, `run`, or `none` when it only makes other calls), so a host can apply its permissions. A host should treat a tool that says nothing as the strictest. `load` is `listed` by default, which sends the model one line about the tool, or `full`. `summary` is that line; without it, it is the first sentence of the tool's description. `show` tells an app how to display a call: a label, a kind (`read`, `search`, `edit`, `run`, `other`), and the names of the arguments that say what it is about.
 
 A skill is a `SKILL.md` file:
 

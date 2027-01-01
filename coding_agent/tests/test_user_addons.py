@@ -57,7 +57,7 @@ def test_user_addon_tools_and_commands_are_merged(addons_dir: Path, tmp_path: Pa
     _write(addons_dir, "alpha", ("alpha_tool",))
     agent = _agent(tmp_path / "ws")
     assert "alpha_tool" in agent.harness.tools
-    assert [schema["name"] for schema in agent.harness.tool_schemas()[-2:]] == ["alpha_tool", "browser"]
+    assert agent.harness.tool_schemas()[-1]["name"] == "alpha_tool" and "browser" in agent.harness.unlisted_tools
     assert [c.name for c in agent.user_addons.surface.slash_commands] == ["alpha_cmd"]
     names = {item["name"] for item in stdio_commands.catalog(extra=agent.user_addons.surface.slash_commands)}
     assert {"alpha_cmd", "addons"} <= names

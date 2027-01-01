@@ -19,7 +19,7 @@ from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.addons.plugins.builtin import PLUGIN_OF
-from coding_agent.addons.plugins.resolve import PluginSet, resolve_plugins
+from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin, resolve_plugins
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import discover_skills
 from coding_agent.addons.skills.registry import SkillRegistry
@@ -301,11 +301,11 @@ class CodingAgent(SessionRuntime, ChildThreads):
         current.config = self.mcp.config
         current.refresh_description()
 
-    def tool_owners(self) -> dict[str, str]:
-        return self.plugins.tool_owners(self.user_addons.surface.snapshot.loaded)
+    def tool_origins(self) -> dict[str, ToolOrigin]:
+        return self.plugins.tool_origins(self.user_addons.surface.snapshot.loaded)
 
     def _allows(self, tool: str) -> bool:
-        return self.profile is None or self.profile.allows(tool, self.tool_owners().get(tool, ""))
+        return self.profile is None or self.profile.allows(tool, self.tool_origins().get(tool, ToolOrigin()).plugin)
 
     def _sync_builtin_tools(self) -> None:
         """Keep the built-in tools whose plugin is on and that the profile allows, in the order they were built."""
@@ -316,7 +316,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         kept = {name: tool for name, tool in self.harness.tools.items() if name not in owned}
         kept.update((tool.name, tool) for tool in wanted)
         self.harness.tools = {name: kept[name] for name in sorted(kept, key=lambda name: place.get(name, len(place)))}
-        CodeModeScope().attach(self.harness)
+        CodeModeScope(self.tool_origins()).attach(self.harness)
         others = [tool for tool in self.tools if tool.name not in owned]
         self.tools[:] = sorted([*others, *wanted], key=lambda tool: place.get(tool.name, len(place)))
 

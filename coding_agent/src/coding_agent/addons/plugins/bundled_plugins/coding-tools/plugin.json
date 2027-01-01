@@ -1,5 +1,46 @@
 {
   "name": "coding-tools",
   "version": "1.0.0",
-  "description": "Work on files and code: read, write, patch, search, run commands, search the web, and combine those calls in one script with code mode."
+  "description": "Work on files and code: read, write, patch, search, run commands, search the web, and combine those calls in one script with code mode.",
+  "extensions": {
+    "symphony": {
+      "tools": {
+        "read_file": {
+          "access": "read",
+          "load": "full",
+          "show": {"label": "Read", "kind": "read", "subject": ["path"], "counts": ["line", "lines"]}
+        },
+        "write_file": {
+          "access": "write",
+          "load": "full",
+          "show": {"label": "Write", "kind": "edit", "subject": ["path"], "new": "content", "wants": "write a file"}
+        },
+        "patch": {
+          "access": "write",
+          "load": "full",
+          "show": {"label": "Edit", "kind": "edit", "subject": ["path"], "old": "old_str", "new": "new_str", "wants": "edit a file"}
+        },
+        "bash": {
+          "access": "run",
+          "load": "full",
+          "show": {"label": "Run", "kind": "run", "subject": ["command"], "body": "command", "wants": "run a command"}
+        },
+        "search": {
+          "access": "read",
+          "load": "full",
+          "show": {"label": "Search", "kind": "search", "subject": ["query", "pattern", "path"], "counts": ["match", "matches"]}
+        },
+        "web_search": {
+          "access": "read",
+          "summary": "Search the web for current documentation, release notes, error messages and recent facts.",
+          "show": {"label": "Search the web", "kind": "search", "subject": ["query"], "wants": "search the web"}
+        },
+        "codemode": {
+          "access": "none",
+          "load": "full",
+          "show": {"label": "Run a script", "kind": "run", "body": "code"}
+        }
+      }
+    }
+  }
 }
