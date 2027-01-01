@@ -118,13 +118,20 @@ class QuestionForm:
     def current_state(self) -> FormState | None:
         return None if self.reviewing else self.states[self.index]
 
+    def answered(self, step: FormStep) -> bool:
+        """A step counts as answered only if the answer carries something."""
+        if step.id not in self.answers:
+            return False
+        answer = self.answers[step.id]
+        return bool(answer.strip()) if isinstance(answer, str) else bool(answer)
+
     @property
     def complete(self) -> bool:
-        return all(step.id in self.answers for step in self.steps)
+        return all(self.answered(step) for step in self.steps)
 
     def first_unanswered(self) -> int:
         return next(
-            (index for index, step in enumerate(self.steps) if step.id not in self.answers),
+            (index for index, step in enumerate(self.steps) if not self.answered(step)),
             self.submit_index,
         )
 

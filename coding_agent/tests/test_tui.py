@@ -4654,3 +4654,18 @@ def test_approval_card_titles_each_kind_of_request(
     assert menu.border_title == label
     assert [menu._questions[i] for i in range(3)] == ["Allow once", "Always allow", "Deny"]
     assert menu.selected_value == "Allow once"
+
+
+def test_ask_user_form_treats_a_blank_answer_as_unanswered() -> None:
+    from coding_agent.tui.composer.form import QuestionForm
+
+    form = QuestionForm([
+        {"id": "what", "question": "What should it be called?"},
+        {"id": "why", "question": "Why?", "options": [{"label": "Speed"}]},
+    ])
+    form.answers["what"] = ""
+    assert not form.complete
+    assert form.first_unanswered() == 0
+    form.answers["what"] = "Chronometer"
+    form.answers["why"] = "Speed"
+    assert form.complete
