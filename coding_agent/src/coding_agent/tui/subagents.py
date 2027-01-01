@@ -499,11 +499,13 @@ class SubagentSurface:
             self._pending_question_id = None
             self._pending_question_agent_id = ""
             self._pending_question_default = ""
+            self._question_form = None
             self.query_one("#slash-menu", SlashMenu).set_commands(())
             self.query_one("#approval-menu", SlashMenu).set_commands(())
             prompt = self.query_one("#prompt", PromptInput)
             prompt.submit_on_enter = False
             prompt.disabled = self._busy
+            prompt.read_only = False
             self._update_composer_hint()
             if self._agent is not None:
                 self._agent.harness.inbox.poke()

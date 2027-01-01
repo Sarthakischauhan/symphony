@@ -57,11 +57,18 @@ class PromptMenus(Protocol):
     @property
     def question_pending(self) -> bool: ...
 
+    @property
+    def question_form_active(self) -> bool: ...
+
     def slash_menu(self) -> SlashMenu: ...
 
     def approval_menu(self) -> SlashMenu: ...
 
     def choose_menu_option(self, menu: SlashMenu, *, submit: bool) -> None: ...
+
+    def navigate_question(self, offset: int) -> None: ...
+
+    def confirm_question(self, text: str | None = None) -> None: ...
 
     async def answer_question(self, answer: str) -> None: ...
 
@@ -132,6 +139,22 @@ class PromptInput(TextArea):
             event.prevent_default()
             event.stop()
             return
+        if pending and menus.question_form_active:
+            if event.key == "enter":
+                menus.confirm_question()
+                event.prevent_default()
+                event.stop()
+                return
+            if event.key in {"tab", "backtab", "shift+tab"}:
+                menus.navigate_question(-1 if event.key in {"backtab", "shift+tab"} else 1)
+                event.prevent_default()
+                event.stop()
+                return
+            if event.key in {"left", "right"} and not self.value:
+                menus.navigate_question(-1 if event.key == "left" else 1)
+                event.prevent_default()
+                event.stop()
+                return
         if event.key == "up" and not (
             self.text or pending or menu.display or menus.approval_menu().display
         ) and menus.edit_last_queued():

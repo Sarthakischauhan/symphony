@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The terminal app shows an `ask_user` question as a card above the composer, like an approval prompt: the question's header in the border, aligned choices and descriptions, checkboxes for a multiple-choice question, and its place in a series of questions. Its row in the conversation shows the question instead of the tool's arguments. Structured `questions` are asked in one multi-step form with a tab row (`← ✓ Database ▸ Features ○ Submit →`), Tab/←/→ navigation, a final Submit review step, and `(Recommended)` markers with the recommended choice highlighted by default; `ask_user` accepts `recommended` on each option and other hosts still receive one question event at a time.
 - A memory capture whose summary runs past 400 characters is kept, with the summary shortened, instead of being thrown out and retried next run. The facts it found are saved.
 - Background work that keeps finishing keeps the session going: there is no longer a cap of five automatic runs in a row. Automatic runs still stop after one that was cancelled, failed or hit a limit, until you send a message. `harness.inbox_wake_budget` is removed; a config that still sets it loads and ignores it.
 - When a run is cancelled, fails or hits a limit, a message you queued is held and the notice says so, instead of sitting there silently.

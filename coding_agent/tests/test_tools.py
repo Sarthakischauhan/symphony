@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import inspect
+import json
 import time
 from pathlib import Path
 
@@ -504,6 +505,75 @@ def test_ask_user_structured_validation() -> None:
         AskUserArgs(questions=[{"id": "same", "question": "A?"}, {"id": "same", "question": "B?"}])
     with pytest.raises(ValidationError, match="either"):
         AskUserArgs(question="A?", questions=[{"id": "a", "question": "A?"}])
+    AskUserArgs(questions=[{
+        "id": "db",
+        "question": "Which db?",
+        "options": [{"label": "SQLite"}, {"label": "Postgres", "recommended": True}],
+    }])
+
+
+def test_ask_user_questions_are_sent_as_one_form(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class Interaction:
+        def __init__(self) -> None:
+            self.requests: list[dict[str, object]] = []
+
+        async def request_user_input(self, *, question: str, **kwargs: object) -> str:
+            self.requests.append({"question": question, **kwargs})
+            return json.dumps({"answers": {"db": "Postgres", "features": "History"}})
+
+    interaction = Interaction()
+    questions = [
+        {"id": "db", "header": "Database", "question": "Which db?",
+         "options": [{"label": "SQLite"}, {"label": "Postgres", "recommended": True}]},
+        {"id": "features", "header": "Features", "question": "Which features?",
+         "options": [{"label": "History"}, {"label": "Search"}], "multi_select": True},
+    ]
+    result = asyncio.run(AskUserTool(str(tmp_path)).execute(
+        sink=SimpleNamespace(interaction=interaction),  # type: ignore[arg-type]
+        args={"questions": questions},
+    ))
+    assert json.loads(result) == {"answers": {"db": "Postgres", "features": ["History"]}}
+    assert len(interaction.requests) == 1
+    request = interaction.requests[0]
+    assert request["choices"] == ["SQLite", "Postgres"]
+    metadata = request["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata["question_index"] == 1 and metadata["question_count"] == 2
+    assert metadata["questions"][0]["options"][1]["recommended"] is True
+
+
+def test_ask_user_questions_fall_back_to_one_question_at_a_time(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class Interaction:
+        def __init__(self) -> None:
+            self.requests: list[dict[str, object]] = []
+            self.answers = iter(["SQLite", "History"])
+
+        async def request_user_input(self, *, question: str, **kwargs: object) -> str:
+            self.requests.append({"question": question, **kwargs})
+            return next(self.answers)
+
+    interaction = Interaction()
+    questions = [
+        {"id": "db", "header": "Database", "question": "Which db?",
+         "options": [{"label": "SQLite"}, {"label": "Postgres"}]},
+        {"id": "features", "header": "Features", "question": "Which features?",
+         "options": [{"label": "History"}, {"label": "Search"}], "multi_select": True},
+    ]
+    result = asyncio.run(AskUserTool(str(tmp_path)).execute(
+        sink=SimpleNamespace(interaction=interaction),  # type: ignore[arg-type]
+        args={"questions": questions},
+    ))
+    assert json.loads(result) == {"answers": {"db": "SQLite", "features": ["History"]}}
+    assert [request["question"] for request in interaction.requests] == ["Which db?", "Which features?"]
+    first_metadata = interaction.requests[0]["metadata"]
+    second_metadata = interaction.requests[1]["metadata"]
+    assert isinstance(first_metadata, dict) and isinstance(second_metadata, dict)
+    assert "questions" in first_metadata and "questions" not in second_metadata
+    assert second_metadata["question_index"] == 2 and second_metadata["question_count"] == 2
 
 
 def test_ask_user_without_an_answer_fails_the_call(tmp_path: Path) -> None:

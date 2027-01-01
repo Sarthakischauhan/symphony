@@ -804,6 +804,36 @@ composer = '''
     color: $foreground;
     background: $panel-light;
 }
+
+/* The ask_user card shares the approval card's shape and position above the
+   composer, in violet rather than amber: a question asks for an answer, not a
+   permission. */
+#slash-menu.question-menu {
+    width: 1fr;
+    height: auto;
+    max-height: 16;
+    margin: 0 $space-page 0 $space-page;
+    padding: 0 $space-inset;
+    background: $background;
+    border: round #7a5cc7;
+    border-title-color: #c9a7ff;
+    border-title-style: bold;
+}
+
+#slash-menu.question-menu > .option-list--option,
+#slash-menu.question-menu > .option-list--option-disabled {
+    padding: 0 $space-inset;
+    background: $background;
+}
+
+#slash-menu.question-menu > .option-list--option-highlighted {
+    background: $panel-light;
+    text-style: none;
+}
+
+#slash-menu.question-menu > .option-list--option-hover {
+    background: $panel-light;
+}
 '''
 resume = '''
 ResumeApp {

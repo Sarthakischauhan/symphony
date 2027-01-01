@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent
     from coding_agent.config.config import CodingAgentConfig
     from coding_agent.tui.commands import CommandManager
+    from coding_agent.tui.composer.form import QuestionForm
     from coding_agent.tui.events import EventPresenter
     from coding_agent.tui.sink import TextualEventSink
     from coding_agent.tui.subagents import SubagentRecord
@@ -229,6 +230,7 @@ class CodingAgentApp(
         self._pending_question_id: str | None = None
         self._pending_question_agent_id = ""
         self._pending_question_default = ""
+        self._question_form: QuestionForm | None = None
         self._continuation_pending = False
         self._model_options = ()
         self._stream_flush_timer: Optional[Timer] = None
@@ -509,6 +511,7 @@ class CodingAgentApp(
         already = self.sink.cancelled
         self._pending_question_id = None
         self._pending_question_default = ""
+        self._question_form = None
         menu.set_commands(())
         approval_menu.set_commands(())
         self._cancel_active_run("user_cancel")
@@ -521,6 +524,7 @@ class CodingAgentApp(
         prompt = self.query_one("#prompt", PromptInput)
         prompt.submit_on_enter = True
         prompt.disabled = self._editing_input
+        prompt.read_only = False
         self._update_composer_hint()
         prompt.focus()
 

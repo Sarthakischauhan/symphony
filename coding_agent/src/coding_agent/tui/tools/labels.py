@@ -212,7 +212,21 @@ def tool_detail(
         if path:
             return path
         return compact_json(args) or raw_arguments
+    if tool_name == "ask_user":
+        return _ask_user_detail(args, raw_arguments)
     return compact_json(args) or raw_arguments
+
+
+def _ask_user_detail(arguments: Mapping[str, Any], raw_arguments: str) -> str:
+    questions = arguments.get("questions")
+    if isinstance(questions, list) and questions:
+        first = questions[0] if isinstance(questions[0], dict) else {}
+        question = str(first.get("question") or "").strip()
+        rest = len(questions) - 1
+        if question and rest:
+            return f"{question} (+{rest} more)"
+        return question or f"{len(questions)} questions"
+    return str(arguments.get("question") or string_field(raw_arguments, "question") or "").strip()
 
 
 def patch_path(arguments: Mapping[str, Any], raw_arguments: str = "", result: str = "") -> str:

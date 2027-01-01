@@ -37,6 +37,11 @@ class TurnSurface:
         )
         if self._pending_question_id is not None and not self.query_one("#approval-menu").display:
             hint = "↵ answer   ↑↓ choose   esc cancel"
+            if self._question_form is not None:
+                complete = self._question_form.reviewing and self._question_form.complete
+                hint = "↵ submit   tab switch   esc cancel" if complete else (
+                    "↵ next   tab switch   esc cancel"
+                )
         self.query_one("#status").update(
             render_footer(
                 self._ui_state,
@@ -236,10 +241,12 @@ class TurnSurface:
             if not child_question_pending:
                 self._pending_question_id = None
                 self._pending_question_default = ""
+                self._question_form = None
             self.sink.reset_cancel()
             prompt = self.query_one("#prompt", PromptInput)
             if not child_question_pending:
                 prompt.submit_on_enter = True
+                prompt.read_only = False
             prompt.disabled = self._editing_input and not child_question_pending
             self._update_composer_hint()
             prompt.focus()
