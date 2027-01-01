@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A compaction summary request no longer lowers the terminal app's cache hit rate. The summary is sent once with the whole conversation, so its prompt was counted as uncached input and pulled the rate down after every compaction.
+
 ## 0.0.23
 
 Release: `symphony-code` 0.0.23, `symphony-harness` 0.0.23. `symphony-core` stays at 0.0.16 and `symphony-server` at 0.0.5.

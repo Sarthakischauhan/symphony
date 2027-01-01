@@ -496,6 +496,19 @@ def test_cache_hit_rate_accumulates_like_opencode_and_survives_runs() -> None:
     assert cache_hit_percent(state.metrics) is None
 
 
+def test_a_compaction_summary_request_does_not_lower_the_cache_rate() -> None:
+    state = UiRunState(model_id="claude-opus-4-5")
+    state.record_cache({"prompt_tokens": 10_000, "cache_read_tokens": 8_000, "cache_write_tokens": 0})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (8_000, 10_000)
+    assert cache_hit_percent(state.metrics) == 80
+    state.record_cache({"purpose": "summary", "prompt_tokens": 150_000, "cache_read_tokens": 0})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (8_000, 10_000)
+    assert cache_hit_percent(state.metrics) == 80
+    state.record_cache({"prompt_tokens": 20_000, "cache_read_tokens": 18_000, "cache_write_tokens": 0})
+    assert (state.metrics.cache_read_tokens, state.metrics.cacheable_tokens) == (26_000, 30_000)
+    assert cache_hit_percent(state.metrics) == 87
+
+
 def test_usage_event_updates_footer_cache_rate_live() -> None:
     state = UiRunState(model_id="claude-opus-4-5")
     state.metrics = RunMetrics(context_limit=200_000, tokens_used=130_000)
