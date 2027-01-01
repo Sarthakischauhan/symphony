@@ -53,8 +53,18 @@ def test_load_harness_config_ignores_removed_context_settings(tmp_path: Path) ->
         "tool_result_keep_recent",
         "context_compact_threshold",
         "compaction_keep_recent",
+        "inbox_wake_budget",
     ):
         assert removed not in dumped
+
+
+def test_load_harness_config_ignores_the_removed_wake_budget(tmp_path: Path) -> None:
+    """A config saved with `inbox_wake_budget` must still load: the field is gone."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"max_turns": 3, "inbox_wake_budget": 5}), encoding="utf-8")
+    config = load_harness_config(path)
+    assert config.max_turns == 3
+    assert "inbox_wake_budget" not in config.model_dump()
 
 
 def test_removed_context_settings_log_a_deprecation_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

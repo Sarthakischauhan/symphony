@@ -1033,20 +1033,23 @@ class EventPresenter:
         self.view.add_notice(f"Inbox {operation} failed · {message}", "error")
 
     def _on_inbox_wake_suppressed(self, payload: Mapping[str, Any]) -> None:
-        pending = int(payload.get("pending") or 0) - int(payload.get("inputs") or 0)
+        pending = int(payload.get("pending") or 0)
+        inputs = int(payload.get("inputs") or 0)
         if not pending:
             return
         self._wakes_paused = True
         kinds = {self._waking_kinds.get(str(item)) for item in payload.get("inbox_ids") or ()}
-        what = "event" if kinds == {EVENT_ITEM} else "background result"
-        noun = f"{what} is" if pending == 1 else f"{what}s are"
-        reason = str(payload.get("reason") or "")
-        if reason == "budget":
-            why = f"automatic follow-up paused after {payload.get('automatic_runs')} automatic runs"
+        if pending == inputs:
+            subject = "Your message is" if pending == 1 else "Your messages are"
+        elif inputs:
+            subject = f"{pending} messages are"
         else:
-            ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
-            why = f"automatic follow-up paused because the last run {ended}"
-        self.view.add_notice(f"{pending} {noun} waiting · {why}; send a message to continue", "warning")
+            what = "event" if kinds == {EVENT_ITEM} else "background result"
+            subject = f"{what} is" if pending == 1 else f"{what}s are"
+        reason = str(payload.get("reason") or "")
+        ended = {"cancelled": "was cancelled", "limit_exceeded": "hit a limit"}.get(reason, reason or "stopped")
+        why = f"automatic follow-up paused because the last run {ended}"
+        self.view.add_notice(f"{subject} waiting · {why}; send a message to continue", "warning")
 
     def _on_waiting_for_children(self, payload: Mapping[str, Any]) -> None:
         count = len(payload.get("child_ids") or [])

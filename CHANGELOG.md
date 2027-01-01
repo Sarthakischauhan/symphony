@@ -3,6 +3,8 @@
 ## Unreleased
 
 - A memory capture whose summary runs past 400 characters is kept, with the summary shortened, instead of being thrown out and retried next run. The facts it found are saved.
+- Background work that keeps finishing keeps the session going: there is no longer a cap of five automatic runs in a row. Automatic runs still stop after one that was cancelled, failed or hit a limit, until you send a message. `harness.inbox_wake_budget` is removed; a config that still sets it loads and ignores it.
+- When a run is cancelled, fails or hits a limit, a message you queued is held and the notice says so, instead of sitting there silently.
 
 ## 0.0.22
 

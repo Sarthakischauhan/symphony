@@ -502,7 +502,7 @@ async def _shown(pilot: Any, condition: Callable[[], Any]) -> None:
     raise AssertionError(_notices(pilot.app))
 
 
-def test_events_start_runs_in_the_tui_until_the_budget_is_spent(tmp_path: Path) -> None:
+def test_events_keep_starting_runs_in_the_tui(tmp_path: Path) -> None:
     app = CodingAgentApp(workspace=tmp_path)
 
     async def scenario() -> None:
@@ -510,7 +510,6 @@ def test_events_start_runs_in_the_tui_until_the_budget_is_spent(tmp_path: Path) 
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             agent = _agent(tmp_path, FakeEventManager(github), sink=app.sink)
-            agent.harness.config.inbox_wake_budget = 1
             app._agent, app.session_id = agent, agent.session_id
             agent.harness.inbox.serve(app)
             agent.subscriptions.start()
@@ -527,12 +526,8 @@ def test_events_start_runs_in_the_tui_until_the_budget_is_spent(tmp_path: Path) 
             assert "Event received · continuing" in _notices(app)
 
             github.push(Batch((occurrence("e2"),), cursor="c2"))
-            stopped = ("1 event is waiting · automatic follow-up paused after 1 automatic runs; "
-                       "send a message to continue")
-            await _shown(pilot, lambda: stopped in _notices(app))
-            github.push(Batch((occurrence("e3"),), cursor="c3"))
-            await _shown(pilot, lambda: "github · issue.created arrived · waiting for your next message" in _notices(app))
-            assert len(calls) == 1
+            await _shown(pilot, lambda: len(calls) == 2 and not app._busy)
+            assert not any("automatic follow-up paused" in notice for notice in _notices(app))
             restored = await load_session_history(agent, app)
             assert ("Event received · issue.created from github",) in [
                 row.args for row in restored or [] if isinstance(row, LazyRow)]

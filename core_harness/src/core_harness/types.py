@@ -30,7 +30,7 @@ CUT_OFF_REASONS = frozenset({
 })
 _REMOVED_KEYS = {
     "tool_output_dir", "tool_result_keep_recent", "tool_result_prune_tokens",
-    "context_compact_threshold", "compaction_keep_recent",
+    "context_compact_threshold", "compaction_keep_recent", "inbox_wake_budget",
 }
 
 ToolResultStatus = Literal["success", "error", "timeout", "cancelled"]
@@ -60,7 +60,6 @@ class HarnessConfig(BaseModel):
     max_restarts: int = Field(default=3, ge=0)
     inbox_batch_items: int = Field(default=16, ge=1)
     inbox_batch_chars: int = Field(default=64_000, ge=1)
-    inbox_wake_budget: Optional[int] = Field(default=5, ge=0)
     subagent_system_prompt: str = Field(default=DEFAULT_SUBAGENT_SYSTEM_PROMPT, min_length=1)
     context_limits: dict[str, int] = Field(default_factory=context_limits)
 

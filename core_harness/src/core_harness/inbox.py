@@ -250,7 +250,6 @@ class SessionInbox:
         self.harness = harness
         self.store: InboxStore = MemoryInboxStore()
         self.owner = _new_id()
-        self.automatic_runs = 0
         self.paused: Optional[str] = None
         self._mounted = False
         self._used = False
@@ -378,7 +377,7 @@ class SessionInbox:
         return True
 
     def unpause(self) -> None:
-        self.automatic_runs, self.paused, self._reported = 0, None, None
+        self.paused, self._reported = None, None
 
     async def resume(self) -> None:
         self.unpause()
@@ -452,7 +451,6 @@ class SessionInbox:
 
     async def begin_run(self, session_id: str, *, automatic: bool) -> None:
         if automatic:
-            self.automatic_runs += 1
             return
         self.unpause()
         self._armed.update(item.id for item in await self.user_items(session_id) if item.delivery == "steer")
@@ -505,24 +503,15 @@ class SessionInbox:
         waiting = await self._waiting(session_id)
         if not waiting:
             return
-        inputs = sum(item.origin == "user" for item in waiting)
-        reason = self._suppression(inputs=inputs)
-        if reason is None:
-            await host.run_automatically(session_id)
-        elif reason != self._reported:
-            self._reported = reason
-            await self.harness.emit("inbox_wake_suppressed", {
-                "reason": reason, "pending": len(waiting), "inputs": inputs,
-                "inbox_ids": sorted(item.id for item in waiting),
-                "automatic_runs": self.automatic_runs, "wake_budget": self.harness.config.inbox_wake_budget})
-
-    def _suppression(self, *, inputs: int) -> Optional[str]:
         if self.paused is not None:
-            return self.paused
-        if inputs:
-            return None
-        budget = self.harness.config.inbox_wake_budget
-        return "budget" if budget is not None and self.automatic_runs >= budget else None
+            if self.paused != self._reported:
+                self._reported = self.paused
+                await self.harness.emit("inbox_wake_suppressed", {
+                    "reason": self.paused, "pending": len(waiting),
+                    "inputs": sum(item.origin == "user" for item in waiting),
+                    "inbox_ids": sorted(item.id for item in waiting)})
+            return
+        await host.run_automatically(session_id)
 
     def _fallback(self, session_id: str) -> List[InboxItem]:
         return [item for item in self._volatile if item.session_id == session_id]

@@ -1035,22 +1035,19 @@ precedes it. `preview` holds at most 300 characters.
 {
   "event_type": "inbox_wake_suppressed",
   "payload": {
-    "reason": "budget",
+    "reason": "cancelled",
     "pending": 2,
-    "inputs": 0,
-    "inbox_ids": ["5be0…", "9a7c…"],
-    "automatic_runs": 5,
-    "wake_budget": 5
+    "inputs": 1,
+    "inbox_ids": ["5be0…", "9a7c…"]
   }
 }
 ```
 
 Waking items are pending on an idle session, but the dispatcher will not start
-an automatic run. `reason` is `"budget"` after `inbox_wake_budget` consecutive
-automatic runs, or the status of the last run when it did not complete
-(`"cancelled"`, `"failed"`, `"limit_exceeded"`). `inputs` counts the user
-messages in `pending`; they are never held back by the budget. Emitted once
-until a user-started run or `inbox.resume()` resets the state.
+an automatic run. `reason` is the status of the last run when it did not
+complete (`"cancelled"`, `"failed"`, `"limit_exceeded"`). `inputs` counts the
+user messages in `pending`. Emitted once until a user-started run or
+`inbox.resume()` resets the state.
 
 ### `inbox_failed` (conditional)
 
@@ -1441,7 +1438,7 @@ A user message can open a run the way a typed prompt does: steers first, then
 queued messages, one per run. `run_started` then has `"origin": "user"`, the
 message as `prompt`, and an `input` object with its `inbox_id`, `content` and
 `payload`; a message that joins a run is reported by `message_injected`
-instead. Runs opened by the user do not count against `inbox_wake_budget`.
+instead.
 
 While a message is pending, `inbox.user_items()` lists it,
 `inbox.redirect(id, "steer")` changes its delivery and `inbox.withdraw(id)`
@@ -1487,8 +1484,7 @@ most one automatic run, through the host, when the session is idle and a waking
 item that this process accepted is still pending. Items left from an earlier
 process do not start a run on open. The host returns `False` to decline (for
 example while it is busy) and calls `harness.inbox.poke()` once it can accept
-again; the items stay pending meanwhile. After `inbox_wake_budget` consecutive
-automatic runs with no user message waiting, or a run that did not complete, the dispatcher emits
+again; the items stay pending meanwhile. After a run that did not complete, the dispatcher emits
 `inbox_wake_suppressed` and waits for a user-started run. `await
 harness.inbox.close()` stops wakeups; posts are still recorded.
 

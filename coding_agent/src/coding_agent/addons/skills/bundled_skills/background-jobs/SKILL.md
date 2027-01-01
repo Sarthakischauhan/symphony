@@ -34,7 +34,7 @@ A finished job is an automated `<inbox-item>`, not the user. Its text starts wit
 - A non-zero `exit=N` is a failure. Read the tail, fix the cause, and rerun only what failed.
 - `timed out (max_background_seconds=...)` means the job was killed at the background cap. Do not start the same command again in the background unless the command itself changes.
 - `stopped` and `cancelled` do not wake, even when the job was started with `on_close: "wake"`. Do not restart a job you or the user stopped unless asked.
-- After `harness.inbox_wake_budget` automatic runs in a row (default 5), or after a cancelled, failed, or limit-stopped run, Symphony does not continue on its own. Waiting results arrive with the next user message.
+- After a cancelled, failed, or limit-stopped run, Symphony does not continue on its own. Waiting results arrive with the next user message.
 
 If the tail is not enough, read the full log with `read_file`. Use `action: "output"` with the job id only while the job is still running and you have a real reason to inspect it.
 
