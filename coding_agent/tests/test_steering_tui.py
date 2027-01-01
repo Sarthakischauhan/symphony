@@ -144,7 +144,11 @@ def test_cancel_keeps_undelivered_messages_until_enter_resumes(running) -> None:
         await pilot.pause(0.1)
         assert not app._busy and _row(app) == "Steering: use bcrypt\nQueued: later"
         assert app.query_one("#queued-send-now").display
-        assert not any("waiting" in row.message_text for row in app.query(Notice))
+        [waiting] = [row.message_text for row in app.query(Notice) if "waiting" in row.message_text]
+        assert waiting == (
+            "Your messages are waiting · automatic follow-up paused because the last run was "
+            "cancelled; send a message to continue"
+        )
         registry.gate.set()
         await pilot.press("enter")
         await _wait_for(pilot, lambda: not app._busy and not app._pending_inputs)
