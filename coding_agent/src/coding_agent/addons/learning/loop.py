@@ -54,6 +54,13 @@ class LearningReview(BaseModel):
     transcript_summary: str = Field(default="", max_length=400)
     model_config = {"extra": "forbid"}
 
+    @field_validator("transcript_summary", mode="before")
+    @classmethod
+    def clip_summary(cls, value: object) -> object:
+        if not isinstance(value, str) or len(value) <= 400:
+            return value
+        return value[:397].rstrip() + "..."
+
 
 def two_line_summary(text: str) -> str:
     lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]

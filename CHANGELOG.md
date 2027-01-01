@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A memory capture whose summary runs past 400 characters is kept, with the summary shortened, instead of being thrown out and retried next run. The facts it found are saved.
+
 ## 0.0.22
 
 Release: `symphony-code` 0.0.22, `symphony-core` 0.0.16, `symphony-harness` 0.0.22, `symphony-server` 0.0.5.
