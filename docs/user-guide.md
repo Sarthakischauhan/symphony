@@ -252,9 +252,17 @@ tools:
   - search
 ```
 
+To give a profile everything a plugin brings, name the plugin instead of each tool. This one can only talk to you and use the [coding tools](#coding-tools), Code Mode included:
+
+```yaml
+name: builder
+tools: [ask_user]
+plugins: [coding-tools]
+```
+
 To use a profile for a delegated task, ask the main agent to use that profile when spawning a child. Child profiles may only select tools already available to the parent, and cannot change approval rules. The parent can select a model from the configured providers' model catalog; an explicit choice overrides the profile model, and otherwise the child inherits the parent model. Catalog entries do not guarantee availability on your account. While a child is running, `Ctrl+G` opens its transcript, where you can send guidance from the same composer as the main conversation. A finished child takes no more messages from you: press `f` on its screen to fork its conversation into a new one, which opens the way `/fork` does. The parent can use `message_agent` to message a child, continue a stopped one, or list its children with an empty child ID. After a restart, children of the conversation come back when you send the next message; one that was still working is marked `interrupted` until the agent continues it.
 
-All fields are optional; if supplied, `name` must match the filename. `model` is a default, overridden by `--model`. `instructions` supplement the base prompt. `tools` is an exact allowlist of registered tools, including addon tools, `spawn_agent`, and `message_agent`; omit it to keep the normal tool set. Unknown tools and fields are errors. An allowlist is not a sandbox: tools such as `bash` can perform arbitrary actions with your permissions. Profiles do not change approvals or child-agent security policy. Profiles are selected explicitly and are not saved with a session; select the same profile when resuming. `--resume --continue` does not accept a profile.
+All fields are optional; if supplied, `name` must match the filename. `model` is a default, overridden by `--model`. `instructions` supplement the base prompt. `tools` is an exact allowlist of registered tools, including addon tools, `spawn_agent`, and `message_agent`; omit it to keep the normal tool set. `plugins` lists the plugins whose tools the profile gets, on top of `tools`; omit it to leave plugins to the `tools` rule, or set it to `[]` for a profile without any plugin's tools. A plugin that is off or not installed, an unknown tool and an unknown field are errors. An allowlist is not a sandbox: tools such as `bash` can perform arbitrary actions with your permissions. Profiles do not change approvals or child-agent security policy. Profiles are selected explicitly and are not saved with a session; select the same profile when resuming. `--resume --continue` does not accept a profile.
 
 
 Set up a model provider, choose defaults, and decide how the coding agent asks before acting. For workspace setup, start with the [quickstart](#your-first-coding-task); the complete environment-variable list is in the [environment reference](reference.md#environment-variables).
@@ -450,6 +458,12 @@ The list holds the threads of the interface you are in: the terminal and the web
 
 The exact tool schemas and options are defined in the coding-agent source and may change. The model generally chooses tools based on the task; it does not need users to specify an API call.
 
+### Coding tools
+
+`read_file`, `write_file`, `patch`, `bash`, `search`, `web_search` and `codemode` belong to the bundled `coding-tools` plugin. It is on by default. `symphony plugins disable coding-tools` takes them away from every profile, and a [profile](#agent-profiles) can name the plugin to get all of them. Approvals work the same either way. No other plugin can use this name or these tool names.
+
+A tool that few tasks need costs one line instead of its full definition. The model is sent the everyday tools in full, and sees the rest (`web_search`, `browser` and the tools of plugins you install) as a name, its arguments and a line about it, inside `codemode`'s description. It calls them from a [Code Mode](#code-mode) script, where `tools.help("browser")` returns the full definition. The list does not change during a run, so the prompt cache holds. A profile without `codemode` gets every tool in full.
+
 ### Build and verify web apps
 
 The bundled `build-verify` plugin gives the coding agent a real Chromium browser and a skill for testing its own frontend work. Ask Symphony to build or change a web interface and check the resulting user flow. The coding agent starts the app with its existing shell tool, opens the reported local URL, inspects the rendered accessibility tree, interacts with the page, checks expected behavior and runtime diagnostics, and fixes and verifies defects. Screenshots are returned as images and can be published as session artifacts.
@@ -474,7 +488,7 @@ files = await asyncio.gather(*[tools.read_file(path=p) for p in paths])
 
 Use keyword arguments and await calls. The model sees printed text, the final non-None expression (text or a JSON-compatible value) and errors. Each nested call inherits the outer activity, counts against the run limit, goes through normal approvals and can appear in events or logs. Catch `RuntimeError` to handle a tool failure. Writes completed before a failure persist.
 
-Each script starts a fresh Monty worker with a 64 MiB heap limit, 60 seconds including approval waits, up to 64 calls and 128,000 characters of output. Each batch allows 1 MiB of JSON arguments and 16 MiB of JSON results. Only enabled workspace tools are exposed, including the MCP gateway when configured. Tools retain their normal host access.
+Each script starts a fresh Monty worker with a 64 MiB heap limit, 60 seconds of its own time, up to 64 calls and 128,000 characters of output. Waiting for a tool or for your approval does not count toward the 60 seconds; each tool keeps its own timeout. Each batch allows 1 MiB of JSON arguments and 16 MiB of JSON results. A script only sees tools its own agent has, including the MCP gateway when configured. Tools retain their normal host access.
 
 #### Calling MCP tools from Python
 
@@ -722,6 +736,21 @@ my-plugin/
 ```
 
 `name` is required. It starts with a letter or number and then contains at most 63 more letters, numbers, dots, underscores, or hyphens. `skills` defaults to `./skills/` and must stay inside the plugin. `extensions.symphony.addons` points at the addon directory and defaults to `addons`.
+
+`extensions.symphony.tools` describes the tools the addon registers. Every part is optional:
+
+```json
+"tools": {
+  "deploy": {
+    "access": "run",
+    "load": "listed",
+    "summary": "Deploy a branch to staging.",
+    "show": {"label": "Deploy", "kind": "run", "subject": ["branch"], "wants": "deploy"}
+  }
+}
+```
+
+`access` says what a call does (`read`, `write`, `run`, or `none` when it only makes other calls), so a host can apply its permissions. A host should treat a tool that says nothing as the strictest. `load` is `listed` by default, which sends the model one line about the tool, or `full`. `summary` is that line; without it, it is the first sentence of the tool's description. `show` tells an app how to display a call: a label, a kind (`read`, `search`, `edit`, `run`, `other`), and the names of the arguments that say what it is about.
 
 A skill is a `SKILL.md` file:
 

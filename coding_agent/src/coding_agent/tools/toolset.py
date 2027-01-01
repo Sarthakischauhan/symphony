@@ -50,6 +50,7 @@ def build_tools(
     learning_store: object | None = None,
     mcp_manager: object | None = None,
     thread_store: JsonlPersistence | None = None,
+    shell: Type[BashTool] = BashTool,
 ) -> List[Tool]:
     tools_config = config or ToolsConfig()
     configured = {
@@ -75,7 +76,7 @@ def build_tools(
         skipped.add(McpTool)
     classes = tuple(tool for tool in TOOL_CLASSES if tool not in skipped)
     tools = [
-        tool_class(workspace, **configured.get(tool_class, {})).as_harness_tool()
+        (shell if tool_class is BashTool else tool_class)(workspace, **configured.get(tool_class, {})).as_harness_tool()
         for tool_class in classes
     ]
     if tools_config.codemode:

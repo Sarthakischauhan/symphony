@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The coding tools, Code Mode included, are now a bundled plugin, `coding-tools`, on by default. An agent profile gets all of them with one line, `plugins: [coding-tools]`, and `symphony plugins disable coding-tools` turns them off everywhere.
+- Plugin tools cost one line instead of a full definition. `web_search`, `browser` and the tools of installed plugins are listed inside `codemode` with their arguments and a summary, and called from a script. `tools.help(name)` returns the full definition. A plugin sets `load: full` for a tool most runs need.
+- A plugin manifest can describe its tools under `extensions.symphony.tools`: what a call does, for a host's permissions, and how to show it.
+- A picture that a Code Mode script fetches, such as a screenshot, now comes back with the script's result.
+- SDK: `CoreHarness.unlisted_tools` names tools that are left out of the model request but can still be called.
+- Agent profiles have a `plugins` field: the plugins whose tools the profile gets, on top of `tools`.
+- Code Mode's 60 seconds no longer count the time a script waits for a tool or for your approval. A slow approval used to end the script.
+- Code Mode lists only the tools its agent has. A profile or subagent with fewer tools was told about all of them.
+
 - A crash no longer loses tool results. Calls are saved before they run and each result as soon as it is ready. A call that was running is reported to the model as possibly half done. It used to disappear, so the model could repeat it.
 - Stopping a run keeps the results that were already there, and says which calls were interrupted or never ran. They used to be dropped or labelled "not approved".
 - `Esc` stops a run that is waiting for a foreground subagent. It used to stop only the subagent.

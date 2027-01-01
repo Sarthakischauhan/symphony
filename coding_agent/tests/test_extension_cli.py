@@ -87,7 +87,7 @@ def test_plugin_commands_end_to_end_in_a_shell(workspace: Path, tmp_path: Path) 
     assert plugins_cli.run(["marketplace", "remove", "acme"], context).text == "Removed marketplace acme (1 installed plugins kept)"
     assert plugins_cli.run(["remove", "demo"], context).text == "Removed demo@acme"
     remaining = plugins_cli.run(["list"], context).text
-    assert remaining.startswith("Plugins (1)") and "build-verify" in remaining and "demo" not in remaining
+    assert remaining.startswith("Plugins (2)") and "build-verify" in remaining and "\ndemo" not in remaining
 
 
 def test_enable_and_disable_an_addon_from_the_command_line(workspace: Path, tmp_path: Path) -> None:
@@ -149,7 +149,7 @@ def test_tui_slash_commands_install_and_the_installed_screen_shows_cost_and_skip
     assert "hello" in texts and "plug:alpha" in texts
     assert "plug 1.0.0" in texts and "ENABLED" in texts
     assert "skipped  hooks: hooks are not supported; Symphony runs plugin code only as an addon" in texts
-    assert "PLUGINS  ·  2" in texts
+    assert "PLUGINS  ·  3" in texts
     assert "build-verify 1.0.0" in texts
 
 

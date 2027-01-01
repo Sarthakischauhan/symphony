@@ -16,6 +16,7 @@ from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import SkillSet
 from coding_agent.config.agent_profiles import load_agent_profile
@@ -24,6 +25,7 @@ from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
 from coding_agent.mcp_client.subscriptions import EventSubscriptions
 from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.codemode import CodeModeScope
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
 from core_harness import (
     ChildConfig,
@@ -73,6 +75,7 @@ class SessionRuntime:
     base_system_prompt: str
     learning_store: LearningStore
     learning_loop: Optional[LearningLoop]
+    plugins: PluginSet
     skills: SkillSet
     bash_jobs: BashJobs
     tools: List[Tool]
@@ -84,6 +87,9 @@ class SessionRuntime:
     subscriptions: EventSubscriptions
     turn_recap: TurnRecap
     _active_runs: int
+
+    def tool_origins(self) -> dict[str, ToolOrigin]:
+        raise NotImplementedError
 
     def start_mcp(self) -> None:
         raise NotImplementedError
@@ -110,11 +116,15 @@ class SessionRuntime:
         namespaces = self.registry.namespaces() if isinstance(self.registry, ModelRegistry) else ()
         if namespaces and selected_provider not in namespaces:
             raise ValueError(f"Child provider {selected_provider!r} is not configured; no fallback was used.")
-        if child_profile and child_profile.tools is not None:
-            unavailable = set(child_profile.tools) - (set(self.harness.tools) - {"spawn_agent", "message_agent", "browser"})
+        allowed = None
+        if child_profile and (child_profile.tools, child_profile.plugins) != (None, None):
+            available = [name for name in self.harness.tools if name not in {"spawn_agent", "message_agent", "browser"}]
+            unavailable = set(child_profile.tools or ()) - set(available)
             if unavailable:
                 raise ValueError(f"child profile requests unavailable tools: {', '.join(sorted(unavailable))}")
-        allowed = child_profile.tools if child_profile else None
+            self.plugins.require(child_profile.plugins or ())
+            origins = self.tool_origins()
+            allowed = tuple(name for name in available if child_profile.allows(name, origins.get(name, ToolOrigin()).plugin))
         prompt = self.config.harness.subagent_system_prompt
         if "codemode" in self.harness.tools and (allowed is None or "codemode" in allowed):
             prompt += "\n\n" + CODEMODE_GUIDANCE
@@ -166,6 +176,7 @@ class SessionRuntime:
                 learning_enabled=self.config.learning.enabled,
             )
         )
+        addons.append(CodeModeScope(self.tool_origins()))
         gate = self.approval.fork_for_child(parent)
         return addons + ([gate] if gate is not None else [])
 

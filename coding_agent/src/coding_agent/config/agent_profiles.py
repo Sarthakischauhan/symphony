@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -17,6 +18,15 @@ class AgentProfile:
     model: str = ""
     instructions: str = ""
     tools: tuple[str, ...] | None = None
+    plugins: tuple[str, ...] | None = None
+
+    def allows(self, tool: str, plugin: str = "") -> bool:
+        """``tools`` names single tools and ``plugins`` everything a plugin brings; leaving one out does not limit it."""
+        if self.tools is not None and tool in self.tools:
+            return True
+        if plugin and self.plugins is not None:
+            return plugin in self.plugins
+        return self.tools is None
 
 
 def load_agent_profile(workspace: str | Path, name: str) -> AgentProfile:
@@ -32,13 +42,20 @@ def load_agent_profile(workspace: str | Path, name: str) -> AgentProfile:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ValueError(f"cannot read agent profile {path}: {exc}") from exc
-    if not isinstance(data, dict) or set(data) - {"name", "model", "instructions", "tools"}:
+    if not isinstance(data, dict) or set(data) - {"name", "model", "instructions", "tools", "plugins"}:
         raise ValueError(f"invalid agent profile fields in {path}")
     if data.get("name", name) != name:
         raise ValueError(f"agent profile name must match filename: {path}")
-    model, instructions, tools = data.get("model", ""), data.get("instructions", ""), data.get("tools")
+    model, instructions = data.get("model", ""), data.get("instructions", "")
     if not isinstance(model, str) or not isinstance(instructions, str):
         raise ValueError(f"profile model and instructions must be strings: {path}")
-    if tools is not None and (not isinstance(tools, list) or any(not isinstance(t, str) or not t for t in tools)):
-        raise ValueError(f"profile tools must be a list of tool names: {path}")
-    return AgentProfile(name, model.strip(), instructions.strip(), None if tools is None else tuple(tools))
+    return AgentProfile(name, model.strip(), instructions.strip(), _names(data, "tools", path), _names(data, "plugins", path))
+
+
+def _names(data: dict[str, Any], field: str, path: Path) -> tuple[str, ...] | None:
+    value = data.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
+        raise ValueError(f"profile {field} must be a list of {field.removesuffix('s')} names: {path}")
+    return tuple(value)
