@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.22
+
+Release: `symphony-code` 0.0.22, `symphony-core` 0.0.16, `symphony-harness` 0.0.22, `symphony-server` 0.0.5.
 
 - The coding tools, Code Mode included, are now a bundled plugin, `coding-tools`, on by default. An agent profile gets all of them with one line, `plugins: [coding-tools]`, and `symphony plugins disable coding-tools` turns them off everywhere.
 - Plugin tools cost one line instead of a full definition. `web_search`, `browser` and the tools of installed plugins are listed inside `codemode` with their arguments and a summary, and called from a script. `tools.help(name)` returns the full definition. A plugin sets `load: full` for a tool most runs need.

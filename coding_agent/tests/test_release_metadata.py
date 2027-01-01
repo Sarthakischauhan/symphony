@@ -16,17 +16,17 @@ def test_workspace_release_dependency_floors():
             projects[directory] = tomllib.load(file)["project"]
 
     for directory, minimum in {
-        "core_ai": "0.0.15", "core_harness": "0.0.21", "coding_agent": "0.0.21", "core_server": "0.0.4",
+        "core_ai": "0.0.16", "core_harness": "0.0.22", "coding_agent": "0.0.22", "core_server": "0.0.5",
     }.items():
         assert Version(projects[directory]["version"]) >= Version(minimum), directory
     for directory, floors in {
-        "core_harness": {"symphony-core": ("0.0.15", "0.0.14")},
+        "core_harness": {"symphony-core": ("0.0.16", "0.0.15")},
         "coding_agent": {
-            "symphony-core": ("0.0.15", "0.0.14"),
-            "symphony-harness": ("0.0.21", "0.0.20"),
-            "symphony-server": ("0.0.4", "0.0.3"),
+            "symphony-core": ("0.0.16", "0.0.15"),
+            "symphony-harness": ("0.0.22", "0.0.21"),
+            "symphony-server": ("0.0.5", "0.0.4"),
         },
-        "core_server": {"symphony-core": ("0.0.14", "0.0.13"), "symphony-harness": ("0.0.19", "0.0.18")},
+        "core_server": {"symphony-core": ("0.0.16", "0.0.15"), "symphony-harness": ("0.0.22", "0.0.21")},
     }.items():
         dependencies = {req.name: req for req in map(Requirement, projects[directory]["dependencies"])}
         for name, (minimum, previous) in floors.items():
