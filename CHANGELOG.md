@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.0.24
 
+Release: `symphony-code` 0.0.24, `symphony-core` 0.0.17, `symphony-harness` 0.0.24. `symphony-server` stays at 0.0.5.
+
+- Codex sends the system prompt as the first developer message in the input, so GPT-6.2 serves it from the prompt cache instead of billing it at the uncached input rate on every request.
+- Addons can now hook into the run lifecycle, add their own system-prompt sections, and clean up when unmounted or reloaded. `api.hook(stage, handler, priority=..., fail_closed=...)` registers any harness hook (`before_model`, `before_tool`, `after_tool`, `after_turn`, …), `api.contribute_prompt(...)` adds prompt text, `api.on_close(...)` runs during reload and shutdown, and `api.on_child("share")` gives the addon to subagents. A hook that raises is isolated and reported in `/addons` instead of ending the run.
+- SDK: `Tool.call_metadata(call_id)` supplies `ToolResult.metadata`, and `tool_execution_completed` events carry it. The coding tools report the bash exit code, the line a read or patch started at, and search hits this way.
+- SDK: `CoreHarness.unregister_tool`, `register_addon`, `unregister_addon` and `unmount_addon` change tools and addons while a session runs, `EventSink(max_events=...)` bounds the stored event list, and MCP event subscriptions live in `core_harness.mcp_client.subscriptions`. The remaining `coding_agent.mcp_client` modules moved to `coding_agent.commands` and are removed.
+- The terminal app names a session from its first completed turn with a short, tool-free side call and saves the title in the session manifest; the name appears in the terminal title and session lists. `title_enabled` and `title_model` control it.
+- The terminal title uses a musical-score icon, and local iTerm2 sessions get the Symphony logo as their tab icon. `notifications.sound` (`bell`, `osc9`, `off`), `notifications.on_turn_end` and `notifications.on_approval` control the attention sound when a run ends or a question waits.
+- A memory capture that returns more than eight observations keeps the eight most confident instead of rejecting the whole review and retrying until the job fails.
+- Quitting a session now stops background bash jobs and settles their watchers before the harness closes, and a shutdown step that fails is logged instead of skipped. The terminal app stops its timers on exit, and screens and optional imports load on demand.
 - A compaction summary request no longer lowers the terminal app's cache hit rate. The summary is sent once with the whole conversation, so its prompt was counted as uncached input and pulled the rate down after every compaction.
 
 ## 0.0.23
