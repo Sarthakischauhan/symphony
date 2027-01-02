@@ -8,8 +8,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from coding_agent.addons.persistence.files import publish
 from coding_agent.config.paths import stats_path, symphony_dir
+from coding_agent.storage.files import publish
 
 STATS_VERSION = 1
 

@@ -103,8 +103,8 @@ def publish_html_player(
     )
     if list(player.rglob("*.gif")):
         raise RuntimeError("GIF files are forbidden in the MP4 HTML player folder.")
-    from coding_agent.addons.artifacts.kinds import ArtifactKind
-    from coding_agent.addons.artifacts.store import ArtifactIndex
+    from coding_agent.storage.artifact_kinds import ArtifactKind
+    from coding_agent.storage.artifacts import ArtifactIndex
 
     index = ArtifactIndex(output / "sessions", output)
     manifest, _ = index.present(artifact_name, str(player.resolve() / "index.html"), ArtifactKind.HTML, title)

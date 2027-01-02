@@ -576,7 +576,7 @@ view using the spawning tool call ID.
 `ready` reports `"protocol_version": 3` and the `widget_fields` capability. Every
 protocol 2 key is unchanged; hosts that ignore unknown keys keep working.
 The stdio server and the TUI add these fields through one shared
-`coding_agent.tools.event_fields.EventFields`. `parent_call_id` is the
+`coding_agent.runtime.event_fields.EventFields`. `parent_call_id` is the
 `tool_call_id` of the `spawn_agent` call that started the emitting subagent,
 and `null` for top-level events.
 

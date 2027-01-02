@@ -6,7 +6,7 @@ from typing import Any, Callable, Optional
 
 from coding_agent.addons.learning.addon import LearningAddon
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.persistence.protocol import as_local_store
+from coding_agent.storage.protocol import as_local_store
 from core_harness import CompactionAddon, HarnessConfig, Persistence, PersistenceAddon, SubagentAddon
 
 

@@ -13,14 +13,14 @@ from typing import Iterable, Literal, Mapping
 
 from core_harness.extensions import LoadedAddon
 
-from coding_agent.addons.plugins.builtin import builtin_tools
-from coding_agent.addons.plugins.manifest import LoadedManifest, ToolInfo, read_manifest
-from coding_agent.addons.plugins.state import PluginState, load_state, plugins_dir
-from coding_agent.addons.plugins.themes import PluginTheme, discover_plugin_themes
-from coding_agent.addons.skills.models import SkillSource
-from coding_agent.addons.skills.registry import skill_directories
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.plugins.builtin import builtin_tools
+from coding_agent.extensions.plugins.manifest import LoadedManifest, ToolInfo, read_manifest
+from coding_agent.extensions.plugins.state import PluginState, load_state, plugins_dir
+from coding_agent.extensions.plugins.themes import PluginTheme, discover_plugin_themes
 from coding_agent.extensions.roots import extension_roots
+from coding_agent.extensions.skills.models import SkillSource
+from coding_agent.extensions.skills.registry import skill_directories
 
 Scope = Literal["project", "user", "agents", "installed", "bundled"]
 _RESERVED_DIRECTORIES = frozenset({"cache", "marketplaces"})

@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 
 from coding_agent.config.config import ReadFileConfig
 from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
-from coding_agent.tools.video import VIDEO_EXTENSIONS, sample_video
+from coding_agent.tools.support.video import VIDEO_EXTENSIONS, sample_video
 from core_harness import current_tool_call_id
 
 DEFAULT_READ_FILE_CONFIG = ReadFileConfig()

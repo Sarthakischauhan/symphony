@@ -18,7 +18,7 @@ from coding_agent.config.paths import (
     user_theme_path,
 )
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT
-from coding_agent.policy.rules import PolicyRule, parse_rule_string
+from coding_agent.permissions.rules import PolicyRule, parse_rule_string
 from core_harness import HarnessConfig
 
 SettingsSource = Union["CodingAgentConfig", str, Path]

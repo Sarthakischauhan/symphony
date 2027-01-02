@@ -5,7 +5,7 @@ import asyncio
 import threading
 from types import SimpleNamespace
 
-from coding_agent.addons.persistence.active import ActiveSession
+from coding_agent.storage.active_sessions import ActiveSession
 from coding_agent.system.usage import AgentUsage
 from coding_agent.tui.screens.dashboard import AgentDashboard
 from coding_agent.tui.theme import PaletteVariables

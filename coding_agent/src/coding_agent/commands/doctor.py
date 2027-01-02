@@ -214,8 +214,8 @@ def check_config(ctx: DoctorContext) -> Iterable[Finding]:
 
     if config.theme.casefold() == DEFAULT_THEME:
         return
-    from coding_agent.addons.plugins.themes import find_theme
     from coding_agent.commands.themes_cli import available_themes
+    from coding_agent.extensions.plugins.themes import find_theme
 
     try:
         find_theme(available_themes(ctx.workspace, config), config.theme)
@@ -348,7 +348,7 @@ def _is_plaintext_json_file(path: Path, json_mod: object, is_encrypted_json: obj
 
 
 def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.addons.persistence.active import list_active
+    from coding_agent.storage.active_sessions import list_active
     from coding_agent.system.usage import process_alive
 
     directory = ctx.home / "active"
@@ -419,7 +419,7 @@ def check_session_store(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_inbox(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.addons.inbox import SCHEMA_VERSION
+    from coding_agent.storage.inbox import SCHEMA_VERSION
 
     path = ctx.home / "inbox" / "inbox.sqlite3"
     if not path.exists():

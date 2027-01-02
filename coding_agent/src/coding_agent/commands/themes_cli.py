@@ -10,13 +10,13 @@ import argparse
 from pathlib import Path
 from typing import Sequence
 
-from coding_agent.addons.plugins.resolve import resolve_plugins
-from coding_agent.addons.plugins.themes import PluginTheme, find_theme
 from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command, table
 from coding_agent.commands.cli_support import main as run_main
 from coding_agent.commands.installed import saved_config
 from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
+from coding_agent.extensions.plugins.resolve import resolve_plugins
+from coding_agent.extensions.plugins.themes import PluginTheme, find_theme
 
 
 def build_parser(prog: str = "symphony themes") -> Parser:

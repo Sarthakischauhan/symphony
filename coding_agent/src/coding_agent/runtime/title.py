@@ -6,8 +6,8 @@ import asyncio
 import logging
 from typing import Awaitable, Callable
 
-from coding_agent.addons.learning.sanitize import sanitize_text
-from coding_agent.runtime.side_call import SideCall, printable, turn_evidence
+from coding_agent.runtime.background_completion import BackgroundCompletion, printable, turn_evidence
+from coding_agent.storage.sanitize import sanitize_text
 from core_harness import HarnessResult
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ def clean_title(raw: str) -> str:
     return sanitize_text(plain, max_chars=TITLE_MAX_CHARS).rstrip(" .,:;!?")
 
 
-class SessionTitle(SideCall):
+class SessionTitle(BackgroundCompletion):
 
     def schedule(
         self,

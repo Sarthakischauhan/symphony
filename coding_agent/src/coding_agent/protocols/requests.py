@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING
 
 from core_ai.models import ModelInfo
 
-from coding_agent.addons.artifacts.store import ArtifactIndex
-from coding_agent.addons.persistence.active import active_session_ids
-from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local_store
-from coding_agent.addons.persistence.threads import thread_handle
 from coding_agent.config.config import ensure_spawn_settings
+from coding_agent.storage.active_sessions import active_session_ids
+from coding_agent.storage.artifacts import ArtifactIndex
+from coding_agent.storage.protocol import LocalSessionStore, as_local_store
+from coding_agent.storage.threads import thread_handle
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent

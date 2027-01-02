@@ -18,7 +18,7 @@ from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
 from core_harness import EventSink, current_tool_call_id
 
 if TYPE_CHECKING:
-    from coding_agent.tools.bash_jobs import BashJobs
+    from coding_agent.tools.support.bash_jobs import BashJobs
 
 DEFAULT_BASH_CONFIG = BashConfig()
 OUTPUT_EVENT = "tool_execution_output"

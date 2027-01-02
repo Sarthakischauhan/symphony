@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
+from coding_agent.storage.jsonl import JsonlPersistence, SessionSummary
 
 _SEPARATORS = re.compile(r"[\W_]+")
 _SLUG_CHARS = 32

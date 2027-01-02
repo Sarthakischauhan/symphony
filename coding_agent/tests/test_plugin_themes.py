@@ -7,10 +7,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.plugins.install import install_plugin, set_enabled
-from coding_agent.addons.plugins.resolve import resolve_plugins
-from coding_agent.addons.plugins.themes import MAX_THEME_BYTES, PluginTheme, discover_plugin_themes, find_theme
 from coding_agent.commands.installed import plugin_details
+from coding_agent.extensions.plugins.install import install_plugin, set_enabled
+from coding_agent.extensions.plugins.resolve import resolve_plugins
+from coding_agent.extensions.plugins.themes import MAX_THEME_BYTES, PluginTheme, discover_plugin_themes, find_theme
 from extension_fixtures import plugin_tree, write_json
 
 DRACULA = Path(__file__).parent / "fixtures" / "claude-themes" / "dracula"

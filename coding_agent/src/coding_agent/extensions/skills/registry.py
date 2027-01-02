@@ -11,8 +11,8 @@ import logging
 from pathlib import Path
 from typing import Iterable
 
-from coding_agent.addons.skills.models import SKILL_NAME, Skill, SkillSource, read_front_matter
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.skills.models import SKILL_NAME, Skill, SkillSource, read_front_matter
 
 logger = logging.getLogger(__name__)
 MAX_SKILL_FILE_BYTES = 128_000

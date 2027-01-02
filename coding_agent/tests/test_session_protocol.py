@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.protocols import commands
+from coding_agent.storage.jsonl import JsonlPersistence
 
 SESSION_ID = "0876c78a-9f47-4bd5-a495-a8e912c3757c"
 
@@ -40,7 +40,7 @@ def test_state_is_saved_and_loaded_within_session_bundle(tmp_path, monkeypatch, 
 
 
 def test_learning_command_uses_agent_store_including_mock(tmp_path, monkeypatch):
-    from coding_agent.addons.learning import store
+    from coding_agent.storage import memories as store
 
     fallback = Mock(side_effect=AssertionError("must not create a workspace store"))
     monkeypatch.setattr(store, "LearningStore", fallback)
@@ -55,7 +55,7 @@ def test_learning_command_uses_agent_store_including_mock(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("has_attribute", [False, True])
 def test_learning_command_falls_back_for_lightweight_agents(tmp_path, monkeypatch, has_attribute):
-    from coding_agent.addons.learning import store
+    from coding_agent.storage import memories as store
 
     fallback_store = Mock()
     fallback_store.to_markdown.return_value = "Workspace lessons"

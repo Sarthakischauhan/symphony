@@ -2,7 +2,7 @@
 
 The harness calls ``Addon.before_tool`` before running a tool. In auto mode
 (``mode == "always_allow"``), everything that no deny rule matches runs without
-a prompt. In ask mode (``mode == "ask"``), ``coding_agent.policy`` evaluates each
+a prompt. In ask mode (``mode == "ask"``), ``coding_agent.permissions`` evaluates each
 tool call, and each parsed command for ``bash``, into ``allow``, ``ask``, or
 ``deny``. Unattended runs never prompt and emit ``auto_decision``
 events instead. Child agents never prompt either, but deny rules always apply
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
 from coding_agent.config.config import ApprovalConfig, ensure_spawn_settings
-from coding_agent.policy.rules import (
+from coding_agent.permissions.rules import (
     SUBJECT_FIELDS,
     PolicyDecision,
     PolicyRule,
@@ -26,7 +26,7 @@ from coding_agent.policy.rules import (
     session_rule_for,
     tool_subjects,
 )
-from coding_agent.policy.safe_commands import controls_git
+from coding_agent.permissions.safe_commands import controls_git
 from core_harness import Addon, EventSink, ToolCall
 
 ALLOW_ONCE = "Allow once"

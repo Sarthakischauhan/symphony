@@ -4,8 +4,8 @@ import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.runtime.children import ChildThreads
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.transcript import AssistantMessage
 from fake_inbox import FakeInbox

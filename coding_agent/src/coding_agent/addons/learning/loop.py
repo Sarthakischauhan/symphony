@@ -14,9 +14,9 @@ from core_ai.types import Message
 from pydantic import BaseModel, Field, field_validator
 
 from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
-from coding_agent.addons.learning.sanitize import sanitize_task, sanitize_text
-from coding_agent.addons.learning.store import MAX_CAPTURE_ATTEMPTS, LearningStore
 from coding_agent.config.config import LearningConfig
+from coding_agent.storage.memories import MAX_CAPTURE_ATTEMPTS, LearningStore
+from coding_agent.storage.sanitize import sanitize_task, sanitize_text
 from core_harness import HarnessResult
 
 logger = logging.getLogger(__name__)

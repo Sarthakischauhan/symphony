@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 from coding_agent.addons.learning.addon import LearningAddon, SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore, Lesson
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
+from coding_agent.storage.memories import LearningStore, Lesson
 from coding_agent.tools.memory import MemoryTool
 from core_ai.types import Message, StreamEvent
 

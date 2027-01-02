@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tui.commands import resume_session
 
 

@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from coding_agent.addons.skills.models import fold_whitespace
+from coding_agent.extensions.skills.models import fold_whitespace
 
 MANIFEST_PATHS = (
     "plugin.json",

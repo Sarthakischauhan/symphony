@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig, ReadFileConfig
 from coding_agent.config.prompts import SUBAGENT_SYSTEM_PROMPT, SYSTEM_PROMPT
 from coding_agent.runtime.default_addons import default_addons
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tools.read_file import ReadFileTool
 from core_ai.types import Message, StreamEvent
 from scripted_registry import ScriptedRegistry

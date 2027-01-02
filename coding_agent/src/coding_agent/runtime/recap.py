@@ -8,8 +8,8 @@ from typing import Awaitable, Callable
 
 from core_ai.registry import ModelRegistry
 
-from coding_agent.addons.learning.sanitize import sanitize_text
-from coding_agent.runtime.side_call import SideCall, printable, turn_evidence
+from coding_agent.runtime.background_completion import BackgroundCompletion, printable, turn_evidence
+from coding_agent.storage.sanitize import sanitize_text
 from core_harness import HarnessResult
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def recap_evidence(result: HarnessResult) -> str:
     return turn_evidence(result, answer_chars=4000)
 
 
-class TurnRecap(SideCall):
+class TurnRecap(BackgroundCompletion):
 
     def __init__(self, registry: ModelRegistry) -> None:
         super().__init__(registry)

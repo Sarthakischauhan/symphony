@@ -7,11 +7,11 @@ import base64
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS
-from coding_agent.addons.plugins.install import set_enabled
-from coding_agent.addons.plugins.resolve import resolve_plugins
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.config.config import CodingAgentConfig, ToolsConfig
+from coding_agent.extensions.plugins.builtin import BUILTIN_TOOLS
+from coding_agent.extensions.plugins.install import set_enabled
+from coding_agent.extensions.plugins.resolve import resolve_plugins
 from core_harness.loop import _Run
 from core_harness.tool_runner import run_tools
 from core_harness.types import ToolCall

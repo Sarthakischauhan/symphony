@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from coding_agent.tools.event_fields import EventFields
+from coding_agent.runtime.event_fields import EventFields
 from coding_agent.tui.state import HarnessEvent
 from core_harness import EventSink, HumanInteraction
 

@@ -182,7 +182,7 @@ def test_a_leftover_cursor_file_does_not_block_resume(tmp_path, model, static):
         return sid
 
     sid = asyncio.run(make())
-    from coding_agent.addons.persistence.jsonl import sessions_dir
+    from coding_agent.storage.jsonl import sessions_dir
 
     (sessions_dir(client="web") / sid / "cursor.json").write_text("{not json")
     web = Web(tmp_path, static)
@@ -196,7 +196,7 @@ def test_a_leftover_cursor_file_does_not_block_resume(tmp_path, model, static):
 
 
 def test_unsaved_is_the_journal_skip_set():
-    from coding_agent.addons.persistence.jsonl import SKIP_EVENTS
+    from coding_agent.storage.jsonl import SKIP_EVENTS
     from coding_agent.web.stream import UNSAVED
 
     assert UNSAVED is SKIP_EVENTS

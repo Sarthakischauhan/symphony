@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.storage.jsonl import JsonlPersistence, sessions_dir
 from core_ai.types import Message, StreamEvent
 
 from core_harness import (

@@ -14,8 +14,8 @@ from textual.containers import Container
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from coding_agent.addons.persistence.active import active_session_ids
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.active_sessions import active_session_ids
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tui.theme import RESUME_CSS, SYMPHONY_COLORS, SYMPHONY_RICH_THEME, PaletteVariables
 from core_harness import COMPACTED_CONTEXT_MARK
 

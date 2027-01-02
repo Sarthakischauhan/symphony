@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue
 
-from coding_agent.addons.persistence.active import SessionLease, claim_session
-from coding_agent.addons.persistence.files import publish, safe_path
-from coding_agent.addons.persistence.protocol import as_local_store
+from coding_agent.storage.active_sessions import SessionLease, claim_session
+from coding_agent.storage.files import publish, safe_path
+from coding_agent.storage.protocol import as_local_store
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent

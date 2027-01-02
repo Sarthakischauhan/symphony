@@ -1,9 +1,9 @@
 import asyncio
 from pathlib import Path
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.config.paths import spawn_settings_path
+from coding_agent.storage.jsonl import JsonlPersistence
 from core_ai.types import Message, StreamEvent
 from scripted_registry import NoQuestions
 

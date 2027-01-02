@@ -13,7 +13,7 @@ from pydantic import Field
 
 from coding_agent.config.config import SearchConfig
 from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
-from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
+from coding_agent.tools.support.gitignore import DEFAULT_SKIP_DIRS, is_ignored
 from core_harness import current_tool_call_id
 
 

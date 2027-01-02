@@ -10,8 +10,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.active import active_session_ids
-from coding_agent.addons.persistence.jsonl import sessions_dir
+from coding_agent.storage.active_sessions import active_session_ids
+from coding_agent.storage.jsonl import sessions_dir
 from coding_agent.web.assets import resolve_static
 
 
@@ -127,7 +127,7 @@ def test_cli_web_dispatch(monkeypatch):
 
 
 def test_persistence_honors_configured_symphony_home(tmp_path, monkeypatch):
-    from coding_agent.addons.persistence.active import active_dir
+    from coding_agent.storage.active_sessions import active_dir
 
     monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path / "custom"))
     assert sessions_dir(client="tui") == tmp_path / "custom" / "tui" / "sessions" / "v2"

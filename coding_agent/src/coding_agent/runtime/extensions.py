@@ -9,18 +9,18 @@ from typing import Any, Collection, List, Optional
 from core_harness.mcp_client.manager import McpManager
 from core_harness.mcp_client.subscriptions import EventSubscriptions
 
-from coding_agent.addons.manager.discovery import load_user_addons
-from coding_agent.addons.manager.runtime import UserAddonRuntime
-from coding_agent.addons.manager.tool_changes import tool_change_notice
-from coding_agent.addons.plugins.builtin import plugin_of
-from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin, resolve_plugins
-from coding_agent.addons.skills.discovery import SkillSet, discover_skills
-from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.config.agent_profiles import AgentProfile
 from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.plugins.builtin import plugin_of
+from coding_agent.extensions.plugins.resolve import PluginSet, ToolOrigin, resolve_plugins
+from coding_agent.extensions.skills.discovery import SkillSet, discover_skills
+from coding_agent.extensions.skills.registry import SkillRegistry
+from coding_agent.extensions.user_addons.discovery import load_user_addons
+from coding_agent.extensions.user_addons.runtime import UserAddonRuntime
+from coding_agent.extensions.user_addons.tool_changes import tool_change_notice
 from coding_agent.runtime.events import CodingAgentEventType
 from coding_agent.tools.codemode import CodeModeScope
 from coding_agent.tools.mcp_tool import McpTool

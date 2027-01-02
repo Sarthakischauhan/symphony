@@ -39,19 +39,25 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 
 ### Coding agent layout
 
-`coding_agent/src/coding_agent/` is layered. A package imports only from its own row or the rows above it; `tests/test_architecture.py` enforces this. Three modules sit at the root: `__init__.py` (the public API), `agent.py` and `cli.py`.
+`coding_agent/src/coding_agent/` is layered. A package imports only from its own row or the rows above it, so there are no import cycles between packages; `tests/test_architecture.py` enforces this. Three modules sit at the root: `__init__.py` (the public API), `agent.py` and `cli.py`.
 
-| Package | Owns |
+| Package, lowest first | Owns |
 | --- | --- |
 | `system/` | Operating-system helpers: TLS, opening a URL, process usage |
-| `policy/`, `config/`, `extensions/` | Shell and approval rules; settings, prompts and the option catalog; where skills and plugins are found |
-| `tools/`, `addons/` | What the model can call; what is mounted on the harness or stored for it (approvals, learning, persistence, plugins, skills) |
-| `runtime/` | A live agent: `extensions.py` keeps tools and prompt in step with plugins, `session.py` runs turns, spawns children and shuts down, `children.py` is the client view of subagents, `default_addons.py` lists the add-ons every agent gets |
+| `permissions/` | Decides whether a tool call is allowed, asked about or denied. It never prompts |
+| `config/` | Settings, credentials, prompts, agent profiles and the option catalog |
+| `storage/` | What is kept on disk: sessions, artifacts, inbox, memories and usage |
+| `extensions/` | What users install: `skills/`, `plugins/` and `user_addons/`, plus where they are found |
+| `tools/` | What the model can call, one tool per file. Helpers live in `tools/support/` |
+| `addons/` | Built-in harness add-ons: `approvals.py` prompts and blocks using `permissions/`; `learning/` captures memories |
+| `runtime/` | A live agent: `extensions.py` keeps tools and prompt in step with what is installed, `session.py` runs turns, spawns children and shuts down, `background_completion.py` is the small model call behind recaps and titles |
 | `agent.py` | Assembly only: `CodingAgent` and `build_agent` connect the rows above |
-| `commands/`, `protocols/`, `run/`, `bench/`, `web/`, `tui/` | Hosts: shell and slash commands, ACP and stdio, headless runs, benchmarks, browser and terminal interfaces |
+| `commands/`, `protocols/`, `run/`, `bench/`, `web/`, `tui/` | Hosts: shell and slash commands, ACP and stdio, headless runs, benchmarks, the `symphony web` server and the terminal interface |
 | `cli.py` | Routes `symphony <command>` to a host |
 
-Add a harness feature as an add-on, a model capability as a tool, and a user interface as a host. A new root module is a sign that one of these already owns the job.
+`web/` is the Python server; its React frontend is `coding_agent/web-ui/`. Keep `web/bundle.py`: older updaters import it.
+
+To add something, pick the lowest row that can own it: a model capability is a tool, a run hook is an add-on, a file format is storage, and a user interface is a host. A new root module is a sign that one of these already owns the job.
 
 ### Terminal UI layout
 
@@ -336,7 +342,7 @@ For endpoint details, session ownership, add-ons, and request policy, see the [c
 
 ## Browser build verification
 
-Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/tools/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/extensions/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/tools/support/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 
@@ -1538,7 +1544,7 @@ Three things, three weights:
 - An **addon** is code: a folder with `addon.py` and `setup(api)`, loaded by the existing addon runtime (see the [add-on guide](#extend-the-harness)). Addons can register tools; product tools live in `tools/`.
 - A **plugin** is a package that can carry skills and, optionally, one addon folder. Installing a plugin copies files and executes nothing.
 
-The code is split the same way: `coding_agent/addons/skills/` (parse, catalog, install), `coding_agent/addons/plugins/` (manifest, marketplace, state, resolve, install) and `coding_agent/extensions/` (the root order, diagnostics and sources that both share). `symphony skills`, `symphony plugins` and the `/skills`, `/plugins` slash commands are thin layers over those public functions (`coding_agent/commands/`). The plugins package never imports or runs plugin code: it hands the addon roots of enabled plugins to `load_user_addons`.
+The code is split the same way: `coding_agent/extensions/skills/` (parse, catalog, install), `coding_agent/extensions/plugins/` (manifest, marketplace, state, resolve, install) and `coding_agent/extensions/` (the root order, diagnostics and sources that both share). `symphony skills`, `symphony plugins` and the `/skills`, `/plugins` slash commands are thin layers over those public functions (`coding_agent/commands/`). The plugins package never imports or runs plugin code: it hands the addon roots of enabled plugins to `load_user_addons`.
 
 ### Where things are read from
 
@@ -1823,7 +1829,7 @@ the published `@sarchauhan/chat@0.0.2` package with
 `LoadingState`, the model picker, and the read, patch, search, terminal,
 artifact, and subagent widgets. `src/ThreadMentions.tsx` wraps the composer with
 the `#` thread menu, which inserts the `handle` that `GET /api/sessions` returns;
-`addons/persistence/threads.py` builds and resolves handles for both interfaces.
+`storage/threads.py` builds and resolves handles for both interfaces.
 The session sidebar is the shadcn/ui `Sidebar`
 (`src/components/ui`, Tailwind CSS v4 without preflight so the SDK keeps its
 browser defaults). `src/theme/tokens.css` and `src/style.css` map shadcn variables and `--chat-*`

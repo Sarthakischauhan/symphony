@@ -84,13 +84,18 @@ def test_package_dependency_direction() -> None:
 CODING_AGENT_ROOT_MODULES = frozenset({"__init__.py", "agent.py", "cli.py"})
 CODING_AGENT_LAYERS: dict[str, int] = {
     "system": 0,
-    "policy": 1, "config": 1, "extensions": 1,
-    "tools": 2, "addons": 2,
-    "runtime": 3,
-    "agent": 4,
-    "commands": 5, "protocols": 5, "run": 5, "bench": 5, "web": 5, "tui": 5,
-    "cli": 6,
+    "permissions": 1,
+    "config": 2,
+    "storage": 3,
+    "extensions": 4,
+    "tools": 5,
+    "addons": 6,
+    "runtime": 7,
+    "agent": 8,
+    "commands": 9, "protocols": 9, "run": 9, "bench": 9, "web": 9, "tui": 9,
+    "cli": 10,
 }
+TOOLS_SUPPORTING_MODULES = frozenset({"__init__.py", "base.py", "toolset.py"})
 CLI_PARSER_IMPORT = ("tui", "cli")
 
 
@@ -183,10 +188,20 @@ def test_tools_live_only_in_tools_package() -> None:
 
 
 @pytest.mark.e2e
+def test_every_module_in_tools_defines_a_tool() -> None:
+    tools_dir = ROOT / "coding_agent" / "src" / "coding_agent" / "tools"
+    helpers = [
+        path.name for path in sorted(tools_dir.glob("*.py"))
+        if path.name not in TOOLS_SUPPORTING_MODULES and not _tool_subclasses(path)
+    ]
+    assert helpers == [], f"Move to tools/support/: {helpers}"
+
+
+@pytest.mark.e2e
 def test_addons_never_ship_tools() -> None:
     violations: list[str] = []
-    addons_dir = ROOT / "coding_agent" / "src" / "coding_agent" / "addons"
-    for path in sorted(addons_dir.rglob("*.py")):
+    root = ROOT / "coding_agent" / "src" / "coding_agent"
+    for path in sorted([*(root / "addons").rglob("*.py"), *(root / "extensions").rglob("*.py")]):
         if "__pycache__" in path.parts:
             continue
         for lineno, cls_name, base_name in _tool_subclasses(path):

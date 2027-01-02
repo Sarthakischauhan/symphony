@@ -11,9 +11,9 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable, Collection, Mapping
 
-from coding_agent.addons.manager.bridge import AddonSurface, build_surface
-from coding_agent.addons.manager.discovery import load_user_addons
-from coding_agent.addons.manager.tool_changes import tool_change_notice
+from coding_agent.extensions.user_addons.discovery import load_user_addons
+from coding_agent.extensions.user_addons.surface import AddonSurface, build_surface
+from coding_agent.extensions.user_addons.tool_changes import tool_change_notice
 from core_harness import (
     AddonFailure,
     ExtensionAddon,

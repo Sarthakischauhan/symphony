@@ -9,8 +9,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coding_agent.addons.artifacts.kinds import ArtifactKind, kind_of, mime_of
-from coding_agent.addons.persistence.files import safe_path, snapshot
+from coding_agent.storage.artifact_kinds import ArtifactKind, kind_of, mime_of
+from coding_agent.storage.files import safe_path, snapshot
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 ARTIFACT_ID = re.compile(r"^[0-9a-f]{16}$")

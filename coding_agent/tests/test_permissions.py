@@ -18,8 +18,8 @@ from coding_agent.addons.approvals import (
     ApprovalPolicy,
 )
 from coding_agent.config.config import ApprovalConfig, load_coding_agent_config
-from coding_agent.policy.rules import KNOWN_TOOLS, PolicyRule, evaluate_policy, session_rule_for
-from coding_agent.policy.shell import analyze_shell
+from coding_agent.permissions.rules import KNOWN_TOOLS, PolicyRule, evaluate_policy, session_rule_for
+from coding_agent.permissions.shell import analyze_shell
 from pydantic import ValidationError
 from scripted_registry import ScriptedRegistry
 

@@ -30,7 +30,7 @@ from coding_agent.tui.screens.threads import (
 from coding_agent.tui.transcript import Notice, UserMessage
 
 if TYPE_CHECKING:
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
 
 
 def _user_row(turn: QueuedTurn) -> UserMessage:
@@ -89,7 +89,7 @@ class ComposerSurface:
         images = event.input.take_images()
         if text.startswith("/"):
             if self._agent is not None:
-                from coding_agent.addons.skills.invoke import prepare_turn
+                from coding_agent.extensions.skills.invoke import prepare_turn
 
                 invoked = prepare_turn(self._agent, text)
                 if invoked != text:
@@ -333,7 +333,7 @@ class ComposerSurface:
             model_id = self._agent.harness.model_id if self._agent is not None else ""
             extra = ()
             if self._agent is not None:
-                from coding_agent.addons.skills.invoke import skill_slash_commands
+                from coding_agent.extensions.skills.invoke import skill_slash_commands
 
                 extra = (*self._agent.user_addons.surface.slash_commands, *skill_slash_commands(self._agent))
             menu.set_commands(

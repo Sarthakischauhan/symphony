@@ -14,10 +14,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from coding_agent.addons.plugins.manifest import read_manifest
-from coding_agent.addons.plugins.marketplace import PluginOrigin, marketplace_root, plugin_origin, read_marketplace
-from coding_agent.addons.plugins.resolve import ResolvedPlugin, resolve_plugins
-from coding_agent.addons.plugins.state import PluginRecord, PluginState, load_state, plugins_dir, save_state
+from coding_agent.extensions.plugins.manifest import read_manifest
+from coding_agent.extensions.plugins.marketplace import PluginOrigin, marketplace_root, plugin_origin, read_marketplace
+from coding_agent.extensions.plugins.resolve import ResolvedPlugin, resolve_plugins
+from coding_agent.extensions.plugins.state import PluginRecord, PluginState, load_state, plugins_dir, save_state
 from coding_agent.extensions.source import parse_source, stage
 
 DIRECT = "direct"

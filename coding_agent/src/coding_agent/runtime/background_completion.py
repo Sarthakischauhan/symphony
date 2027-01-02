@@ -17,7 +17,7 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Message
 from core_harness.context import is_turn_context
 
-from coding_agent.addons.learning.sanitize import sanitize_text
+from coding_agent.storage.sanitize import sanitize_text
 from core_harness import HarnessResult
 
 _ABANDON_EVENTS = frozenset({"incomplete", "toolcall_start", "toolcall_delta", "toolcall_arguments"})
@@ -38,7 +38,7 @@ def printable(text: str) -> str:
     return "".join(c for c in text if unicodedata.category(c) != "Cc" or c.isspace())
 
 
-class SideCall:
+class BackgroundCompletion:
     """Owns the one background task and the generation that makes a stale result worthless."""
 
     def __init__(self, registry: ModelRegistry) -> None:
@@ -100,4 +100,4 @@ def _lowest_effort(model_id: str) -> str | None:
     return next((levels[level] for level in ("off", "minimal", "low") if levels.get(level)), None)
 
 
-__all__ = ["SideCall", "printable", "turn_evidence"]
+__all__ = ["BackgroundCompletion", "printable", "turn_evidence"]

@@ -15,8 +15,8 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from coding_agent.addons.persistence.jsonl import SKIP_EVENTS
-from coding_agent.tools.event_fields import EventFields
+from coding_agent.runtime.event_fields import EventFields
+from coding_agent.storage.jsonl import SKIP_EVENTS
 from core_harness import ControlPlaneEvent, EventSink, HumanInteraction
 
 UNSAVED = SKIP_EVENTS

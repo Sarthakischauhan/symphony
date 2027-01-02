@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from coding_agent.addons.persistence.collection import is_collected
+from coding_agent.storage.event_collection import is_collected
 from coding_agent.tui.transcript import compact_json, preview_text
 
 

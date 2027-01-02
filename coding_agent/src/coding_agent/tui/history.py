@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from core_ai.content import text_from_content
 from core_harness.context import is_turn_context
 
-from coding_agent.addons.artifacts.store import Manifest
-from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
 from coding_agent.commands.mcp_report import EVENT_ITEM, event_headline
+from coding_agent.storage.artifacts import Manifest
+from coding_agent.storage.event_collection import COLLECTABLE_EVENT_TYPES, is_collected
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content

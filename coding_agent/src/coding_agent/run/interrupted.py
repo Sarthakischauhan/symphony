@@ -9,8 +9,8 @@ from typing import Optional
 
 from core_harness.types import CUT_OFF_REASONS
 
-from coding_agent.addons.persistence.files import safe_path
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
+from coding_agent.storage.files import safe_path
+from coding_agent.storage.jsonl import JsonlPersistence, SessionSummary
 from core_harness import Checkpoint
 
 

@@ -22,8 +22,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from coding_agent.addons.plugins.manifest import PLUGIN_NAME
-from coding_agent.addons.plugins.state import MarketplaceRecord, load_state, plugins_dir, save_state
+from coding_agent.extensions.plugins.manifest import PLUGIN_NAME
+from coding_agent.extensions.plugins.state import MarketplaceRecord, load_state, plugins_dir, save_state
 from coding_agent.extensions.source import GITHUB_BASE, Source, parse_source, stage
 
 MARKETPLACE_PATHS = (

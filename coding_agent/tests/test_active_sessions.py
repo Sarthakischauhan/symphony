@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.active import (
+from coding_agent.storage.active_sessions import (
     active_session_ids,
     claim_session,
     list_active,
@@ -17,7 +17,7 @@ from coding_agent.tui.screens.resume import load_session_options
 
 
 def test_claim_and_release_round_trip(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
+    monkeypatch.setattr("coding_agent.storage.active_sessions.active_dir", lambda: tmp_path)
     lease = claim_session("session-1", workspace="/work", kind="tui", model_id="openai:test")
 
     assert lease.session_id == "session-1" and lease.record.pid == os.getpid()
@@ -31,7 +31,7 @@ def test_claim_and_release_round_trip(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_one_process_holds_many_sessions_but_each_only_once(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
+    monkeypatch.setattr("coding_agent.storage.active_sessions.active_dir", lambda: tmp_path)
     first = claim_session("sess-A", workspace="/work", kind="web")
     second = claim_session("sess-B", workspace="/work", kind="web")
 
@@ -52,11 +52,11 @@ def test_a_session_locked_by_another_process_is_refused(monkeypatch, tmp_path: P
     import subprocess
     import sys
 
-    monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
+    monkeypatch.setattr("coding_agent.storage.active_sessions.active_dir", lambda: tmp_path)
     holder = subprocess.Popen(
         [
             sys.executable, "-c",
-            "import sys; from pathlib import Path; import coding_agent.addons.persistence.active as a; "
+            "import sys; from pathlib import Path; import coding_agent.storage.active_sessions as a; "
             f"a.active_dir = lambda: Path({str(tmp_path)!r}); "
             "a.claim_session('shared', workspace='.', kind='tui'); print('held', flush=True); sys.stdin.read()",
         ],
@@ -72,7 +72,7 @@ def test_a_session_locked_by_another_process_is_refused(monkeypatch, tmp_path: P
 
 
 def test_dead_process_is_pruned(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
+    monkeypatch.setattr("coding_agent.storage.active_sessions.active_dir", lambda: tmp_path)
     record = {"session_id": "gone", "pid": 999_999_999, "kind": "run", "workspace": "/work"}
     (tmp_path / "999999999.json").write_text(json.dumps(record))
     monkeypatch.setattr("coding_agent.system.usage.process_alive", lambda pid: False)

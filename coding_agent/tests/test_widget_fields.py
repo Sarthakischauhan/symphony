@@ -10,17 +10,17 @@ from typing import Any, AsyncGenerator, Mapping
 
 import pytest
 from coding_agent.addons.approvals import approval_metadata
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.protocols import stdio
 from coding_agent.protocols.requests import CAPABILITIES, PROTOCOL_VERSION
 from coding_agent.protocols.stdio import StdioSink
+from coding_agent.runtime.event_fields import SUBAGENT_STEP, EventFields
+from coding_agent.runtime.tool_summary import diff_counts, summarize
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.bash import BashTool, CommandFailed
-from coding_agent.tools.event_fields import SUBAGENT_STEP, EventFields
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
-from coding_agent.tools.summary import diff_counts, summarize
 from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import ToolOutcome
 from coding_agent.tui.widgets.patch import PatchDiffWidget

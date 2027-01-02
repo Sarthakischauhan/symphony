@@ -15,10 +15,10 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.timer import Timer
 
-from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.config.catalog import model_options
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
 from coding_agent.config.paths import DEFAULT_THEME, saved_theme
+from coding_agent.storage.active_sessions import SessionLease, claim_session
 from coding_agent.tui.base import ModalBase
 from coding_agent.tui.chrome import ComposerOverlay, StatusBar, TerminalTitleSurface, TopBar
 from coding_agent.tui.composer import (

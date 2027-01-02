@@ -29,8 +29,8 @@ from coding_agent.tui.theme.parse import (
 if TYPE_CHECKING:
     from rich.markdown import Markdown
 
-    from coding_agent.addons.plugins.themes import PluginTheme
     from coding_agent.config.config import CodingAgentConfig
+    from coding_agent.extensions.plugins.themes import PluginTheme
 
 
 ANSI_BASES = frozenset({"dark-ansi", "light-ansi"})
@@ -193,8 +193,8 @@ def themed_markdown(markup: str, **kwargs: object) -> Markdown:
 def selected_palette(config: CodingAgentConfig, workspace: Path) -> ThemePalette | None:
     if config.theme == DEFAULT_THEME:
         return None
-    from coding_agent.addons.plugins.themes import find_theme
     from coding_agent.commands.themes_cli import available_themes
+    from coding_agent.extensions.plugins.themes import find_theme
 
     return palette_for(find_theme(available_themes(workspace, config), config.theme))
 

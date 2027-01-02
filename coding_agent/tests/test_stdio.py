@@ -298,7 +298,7 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
 
 
 def _web_store(tmp_path):
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
     from core_ai.types import Message
 
     store = JsonlPersistence(tmp_path / "sessions")

@@ -6,11 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from coding_agent.addons.artifacts.kinds import ArtifactKind
-from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
 from coding_agent.protocols.requests import artifact_get, artifact_list
+from coding_agent.storage.artifact_kinds import ArtifactKind
+from coding_agent.storage.artifacts import ArtifactIndex
 from coding_agent.tui import transcript as artifact_row
 from scripted_registry import ScriptedRegistry
 

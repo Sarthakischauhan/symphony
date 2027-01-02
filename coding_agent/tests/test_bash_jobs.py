@@ -7,10 +7,10 @@ import time
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.inbox import SqliteInboxStore, inbox_path
 from coding_agent.config.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
+from coding_agent.storage.inbox import SqliteInboxStore, inbox_path
 from coding_agent.tools.bash import BashTool
-from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.tools.support.bash_jobs import BashJobs
 from core_ai.content import text_from_content
 from scripted_registry import ScriptedRegistry
 

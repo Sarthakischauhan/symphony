@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig, McpConfig, ToolsConfig
+from coding_agent.storage.jsonl import JsonlPersistence
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.registry import ModelRegistry
 from fastapi.testclient import TestClient

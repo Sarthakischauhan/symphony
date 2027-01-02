@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
 
 _ACTIVE_MENTION = re.compile(r"(?<!\S)#([^\s#]*)$")
 
@@ -19,7 +19,7 @@ class ThreadOption:
 
 
 async def load_thread_options(store: JsonlPersistence) -> tuple[ThreadOption, ...]:
-    from coding_agent.addons.persistence.threads import list_threads
+    from coding_agent.storage.threads import list_threads
     from coding_agent.tui.screens.resume import _relative_time
 
     return tuple(

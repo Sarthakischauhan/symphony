@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 from textual.content import Content
 
-from coding_agent.tools.summary import ToolSummary
+from coding_agent.runtime.tool_summary import ToolSummary
 from coding_agent.tui.transcript import clip_text, compact_json
 
 if TYPE_CHECKING:

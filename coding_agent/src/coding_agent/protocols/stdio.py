@@ -17,10 +17,10 @@ from core_ai.content import image_part_from_bytes, sniff_image_media_type
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content
 
-from coding_agent.addons.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.agent import CodingAgent, build_agent
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
+from coding_agent.extensions.skills.invoke import prepare_turn, skill_slash_commands
 from coding_agent.protocols import commands
 from coding_agent.protocols.framing import (
     Frame,
@@ -42,7 +42,7 @@ from coding_agent.protocols.requests import (
     session_history,
     session_list,
 )
-from coding_agent.tools.event_fields import EventFields
+from coding_agent.runtime.event_fields import EventFields
 from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
 CLIENTS = ("zeron",)

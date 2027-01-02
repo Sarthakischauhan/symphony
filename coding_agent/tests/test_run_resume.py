@@ -9,10 +9,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.run.cli import continue_interrupted
+from coding_agent.storage.jsonl import JsonlPersistence, sessions_dir
 from core_ai.content import text_from_content
 from core_ai.types import StreamEvent
 from scripted_registry import ScriptedRegistry
@@ -224,7 +224,7 @@ def test_continue_refuses_while_detached_pid_is_alive(
     import os
     import subprocess
 
-    from coding_agent.addons.persistence.files import publish
+    from coding_agent.storage.files import publish
 
     from core_harness import Checkpoint
 
@@ -257,7 +257,7 @@ def test_continue_allows_a_dead_detached_pid(
 ) -> None:
     import subprocess
 
-    from coding_agent.addons.persistence.files import publish
+    from coding_agent.storage.files import publish
 
     from core_harness import Checkpoint
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from coding_agent.addons.plugins.manifest import ToolInfo, read_manifest
+from coding_agent.extensions.plugins.manifest import ToolInfo, read_manifest
 from coding_agent.extensions.roots import BUNDLED_PLUGINS
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ def __getattr__(name: str) -> object:
         return builtin_tools()
     if name == "PLUGIN_OF":
         return plugin_of()
-    raise AttributeError(f"module 'coding_agent.addons.plugins.builtin' has no attribute {name!r}")
+    raise AttributeError(f"module 'coding_agent.extensions.plugins.builtin' has no attribute {name!r}")
 
 
 __all__ = ["BUILTIN_TOOLS", "PLUGIN_OF", "builtin_tools", "plugin_of"]

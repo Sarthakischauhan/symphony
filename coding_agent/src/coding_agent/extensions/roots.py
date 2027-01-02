@@ -15,8 +15,8 @@ from typing import Literal
 from coding_agent.config.paths import symphony_dir
 
 Scope = Literal["project", "user", "agents", "bundled"]
-BUNDLED_SKILLS = Path(__file__).resolve().parents[1] / "addons" / "skills" / "bundled_skills"
-BUNDLED_PLUGINS = Path(__file__).resolve().parents[1] / "addons" / "plugins" / "bundled_plugins"
+BUNDLED_SKILLS = Path(__file__).resolve().parent / "skills" / "bundled_skills"
+BUNDLED_PLUGINS = Path(__file__).resolve().parent / "plugins" / "bundled_plugins"
 _PROJECT_DIRS = (".symphony", ".agents")
 
 

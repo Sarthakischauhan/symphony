@@ -4,10 +4,10 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-from coding_agent.addons.skills.catalog import effective_mode
-from coding_agent.addons.skills.models import Skill
-from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.config.catalog import SlashCommand
+from coding_agent.extensions.skills.catalog import effective_mode
+from coding_agent.extensions.skills.models import Skill
+from coding_agent.extensions.skills.registry import SkillRegistry
 
 MAX_TRIGGERS = 6
 _TOKEN = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*(?::[A-Za-z0-9][A-Za-z0-9_-]*)?)(?=\s|$)")
@@ -47,7 +47,7 @@ def parse_skill_trigger(
 
 
 def reserved_commands(agent: _SkillHost) -> frozenset[str]:
-    from coding_agent.addons.manager.bridge import BUILTIN_COMMAND_NAMES
+    from coding_agent.extensions.user_addons.surface import BUILTIN_COMMAND_NAMES
 
     addon = {item.name.lower() for item in agent.user_addons.surface.slash_commands}
     return BUILTIN_COMMAND_NAMES | addon

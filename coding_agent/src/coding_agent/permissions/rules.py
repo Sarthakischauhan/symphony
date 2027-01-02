@@ -14,8 +14,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from coding_agent.policy.safe_commands import is_read_only, is_test_runner
-from coding_agent.policy.shell import ShellCommand, analyze_shell, rule_texts
+from coding_agent.permissions.safe_commands import is_read_only, is_test_runner
+from coding_agent.permissions.shell import ShellCommand, analyze_shell, rule_texts
 
 PolicyAction = Literal["allow", "ask", "deny"]
 

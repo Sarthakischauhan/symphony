@@ -21,12 +21,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from coding_agent.runtime.tool_summary import summarize
 from coding_agent.tools.base import BoundedCallMap
 from coding_agent.tools.bash import BashTool
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchHit, SearchTool
-from coding_agent.tools.summary import summarize
 
 if TYPE_CHECKING:
     from coding_agent.agent import CodingAgent

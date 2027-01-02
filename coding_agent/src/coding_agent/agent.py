@@ -11,15 +11,7 @@ from core_harness.mcp_client.manager import McpManager
 from core_harness.mcp_client.subscriptions import ITEM_CHARS, EventSubscriptions
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.artifacts.store import ArtifactIndex
-from coding_agent.addons.inbox import SqliteInboxStore, inbox_path
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.manager.runtime import UserAddonRuntime
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
-from coding_agent.addons.persistence.protocol import as_local_store
-from coding_agent.addons.persistence.stats import default_session_roots
-from coding_agent.addons.plugins.builtin import plugin_of
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.config.config import (
     SettingsSource,
@@ -28,16 +20,24 @@ from coding_agent.config.config import (
 )
 from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
+from coding_agent.extensions.plugins.builtin import plugin_of
+from coding_agent.extensions.user_addons.runtime import UserAddonRuntime
 from coding_agent.runtime.children import ChildThreads
 from coding_agent.runtime.default_addons import default_addons
+from coding_agent.runtime.event_fields import EventFields
 from coding_agent.runtime.modules import AgentModule
 from coding_agent.runtime.recap import TurnRecap
 from coding_agent.runtime.session import SessionRuntime
 from coding_agent.runtime.title import SessionTitle
-from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.storage.artifacts import ArtifactIndex
+from coding_agent.storage.inbox import SqliteInboxStore, inbox_path
+from coding_agent.storage.jsonl import JsonlPersistence, sessions_dir
+from coding_agent.storage.memories import LearningStore
+from coding_agent.storage.protocol import as_local_store
+from coding_agent.storage.stats import default_session_roots
 from coding_agent.tools.create_artifact import CreateArtifactTool
-from coding_agent.tools.event_fields import EventFields
 from coding_agent.tools.mcp_tool import McpTool
+from coding_agent.tools.support.bash_jobs import BashJobs
 from coding_agent.tools.toolset import build_tools
 from core_harness import (
     EMPTY_SNAPSHOT,

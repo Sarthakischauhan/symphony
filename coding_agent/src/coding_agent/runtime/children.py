@@ -13,7 +13,7 @@ from typing import Any, Optional
 from core_ai.types import Content
 from core_harness.children import ChildTask
 
-from coding_agent.addons.persistence.protocol import LocalSessionStore
+from coding_agent.storage.protocol import LocalSessionStore
 from core_harness import CoreHarness
 
 

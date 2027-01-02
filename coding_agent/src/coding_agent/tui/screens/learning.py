@@ -10,7 +10,7 @@ from rich.text import Text
 from textual.containers import Container, Horizontal
 from textual.widgets import Static, TabbedContent, TabPane
 
-from coding_agent.addons.learning.store import LearningStore, Lesson
+from coding_agent.storage.memories import LearningStore, Lesson
 from coding_agent.tui.base import ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import LEARNING_MODAL_CSS, SYMPHONY_COLORS
 

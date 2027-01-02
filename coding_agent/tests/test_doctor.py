@@ -295,7 +295,7 @@ def test_without_a_terminal_it_points_at_fix_instead_of_prompting(tmp_path: Path
 
 
 def test_inbox_newer_schema_reports_fail_without_auto_fix(tmp_path: Path) -> None:
-    from coding_agent.addons.inbox import SCHEMA_VERSION
+    from coding_agent.storage.inbox import SCHEMA_VERSION
 
     inbox_dir = symphony_dir() / "inbox"
     inbox_dir.mkdir(parents=True)
@@ -340,7 +340,7 @@ def test_inbox_corrupted_file_is_reported_and_moved_aside_with_wal(tmp_path: Pat
 
 
 def test_inbox_supported_schema_reports_ok_without_mutating(tmp_path: Path) -> None:
-    from coding_agent.addons.inbox import SCHEMA_VERSION
+    from coding_agent.storage.inbox import SCHEMA_VERSION
 
     inbox_dir = symphony_dir() / "inbox"
     inbox_dir.mkdir(parents=True)

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from coding_agent.addons.skills.catalog import SkillCatalog, build_catalog
-from coding_agent.addons.skills.models import SkillSource
-from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.config.config import SkillsConfig
 from coding_agent.extensions.diagnostics import Diagnostic
 from coding_agent.extensions.roots import extension_roots
+from coding_agent.extensions.skills.catalog import SkillCatalog, build_catalog
+from coding_agent.extensions.skills.models import SkillSource
+from coding_agent.extensions.skills.registry import SkillRegistry
 
 
 @dataclass(frozen=True)

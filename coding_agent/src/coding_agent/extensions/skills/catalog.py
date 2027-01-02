@@ -13,8 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Mapping
 
-from coding_agent.addons.skills.models import CATALOG_DESCRIPTION_CHARS, Skill, SkillMode
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.skills.models import CATALOG_DESCRIPTION_CHARS, Skill, SkillMode
 from core_harness import estimate_text_tokens
 
 CATALOG_HEADER = "Skills (when a skill matches the task, read its SKILL.md at the path shown before acting on that task):"

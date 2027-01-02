@@ -4,9 +4,9 @@ import time
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.skills.models import ExtensionArg, SkillSource, read_front_matter, render_args
-from coding_agent.addons.skills.registry import SkillRegistry
 from coding_agent.extensions.roots import BUNDLED_SKILLS
+from coding_agent.extensions.skills.models import ExtensionArg, SkillSource, read_front_matter, render_args
+from coding_agent.extensions.skills.registry import SkillRegistry
 
 
 def _write_skill(root: Path, name: str, front: str, body: str = "Do the thing.\n") -> None:

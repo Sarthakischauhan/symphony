@@ -12,22 +12,22 @@ from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.inbox import SqliteInboxStore
 from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local_store
-from coding_agent.addons.plugins.resolve import ToolOrigin
 from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
+from coding_agent.extensions.plugins.resolve import ToolOrigin
 from coding_agent.runtime.default_addons import default_addons
 from coding_agent.runtime.extensions import ExtensionRuntime
 from coding_agent.runtime.modules import AgentModule
 from coding_agent.runtime.recap import TurnRecap
 from coding_agent.runtime.title import SessionTitle
-from coding_agent.tools.bash_jobs import BashJobs
+from coding_agent.storage.inbox import SqliteInboxStore
+from coding_agent.storage.memories import LearningStore
+from coding_agent.storage.protocol import LocalSessionStore, as_local_store
 from coding_agent.tools.codemode import CodeModeScope
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
+from coding_agent.tools.support.bash_jobs import BashJobs
 from core_harness import (
     ChildConfig,
     ContextReport,
