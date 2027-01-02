@@ -60,12 +60,14 @@ class LearningReview(BaseModel):
         """Keep the eight most confident: only observations of 0.7 or more are saved anyway."""
         if not isinstance(value, list) or len(value) <= 8:
             return value
+
         def confidence(item: object) -> float:
-            raw = item.get("confidence") if isinstance(item, dict) else getattr(item, "confidence", None)
+            raw = item.get("confidence") if isinstance(item, dict) else (
+                item.confidence if isinstance(item, Observation) else None)
             return raw if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 0.5
-        ranked = sorted(range(len(value)), key=lambda i: (-confidence(value[i]), i))
-        keep = sorted(ranked[:8])
-        return [value[i] for i in keep]
+
+        ranked = sorted(range(len(value)), key=lambda index: (-confidence(value[index]), index))
+        return [value[index] for index in sorted(ranked[:8])]
 
     @field_validator("transcript_summary", mode="before")
     @classmethod
