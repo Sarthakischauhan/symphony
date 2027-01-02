@@ -25,14 +25,14 @@ from coding_agent import cli
 
 def test_terminal_title_sequences_are_the_xterm_ones() -> None:
     assert PUSH_TITLE == "\x1b[22;0t"
-    assert SET_TITLE == "\x1b]0;♪ Symphony\x07"
+    assert SET_TITLE == "\x1b]0;🎼 Symphony\x07"
     assert POP_TITLE == "\x1b[23;0t"
 
 
 def test_terminal_title_names_the_session_and_strips_control_characters() -> None:
-    assert terminal_title("") == "♪ Symphony"
-    assert terminal_title("Fix parser\x1b]0;evil\x07\n") == "♪ Fix parser]0;evil · Symphony"
-    assert len(terminal_title("x" * 200)) <= len("♪  · Symphony") + 80
+    assert terminal_title("") == "🎼 Symphony"
+    assert terminal_title("Fix parser\x1b]0;evil\x07\n") == "🎼 Fix parser]0;evil · Symphony"
+    assert len(terminal_title("x" * 200)) <= len("🎼  · Symphony") + 80
 
 
 def test_sound_sequences() -> None:
@@ -51,7 +51,7 @@ def test_surface_sets_session_title_and_rings() -> None:
     surface.ring("osc9")
 
     assert surface.writes == [
-        "\x1b]0;♪ Fix parser · Symphony\x07",
+        "\x1b]0;🎼 Fix parser · Symphony\x07",
         "\x07",
         "\x1b]9;Symphony needs attention\x07",
     ]
@@ -149,7 +149,7 @@ def test_tui_rings_and_shows_the_generated_session_title(
 
     asyncio.run(_run())
 
-    assert "\x1b]0;♪ Fix parser · Symphony\x07" in written
+    assert "\x1b]0;🎼 Fix parser · Symphony\x07" in written
     assert "\x07" in written
 
 
