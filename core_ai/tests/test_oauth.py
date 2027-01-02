@@ -429,14 +429,21 @@ def test_codex_responses_payload_shape() -> None:
     assert "max_output_tokens" not in payload
     assert "temperature" not in payload
     assert "max_tokens" not in payload
-    assert payload["instructions"] == "Be concise."
+    # The system prompt is a leading developer message, not top-level instructions:
+    # GPT-6.2+ bills instructions uncached on every request.
+    assert "instructions" not in payload
     assert payload["include"] == ["reasoning.encrypted_content"]
     assert payload["input"] == [
         {
             "type": "message",
+            "role": "developer",
+            "content": [{"type": "input_text", "text": "Be concise."}],
+        },
+        {
+            "type": "message",
             "role": "user",
             "content": [{"type": "input_text", "text": "Hello"}],
-        }
+        },
     ]
 
 

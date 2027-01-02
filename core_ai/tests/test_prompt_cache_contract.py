@@ -114,6 +114,30 @@ def test_openai_cache_key_ignores_the_conversation_so_compaction_cannot_change_i
                             tools) != key
 
 
+def test_codex_sends_the_system_prompt_as_the_first_developer_message() -> None:
+    """GPT-6.2 appends top-level instructions after input, where they are billed uncached."""
+    from core_ai.providers.openai_responses import responses_payload
+
+    payload, _ = responses_payload("gpt-5.6-luna", CONVERSATION, codex=True)
+    assert "instructions" not in payload
+    first = payload["input"][0]
+    assert first["role"] == "developer" and first["type"] == "message"
+    assert first["content"] == [{"type": "input_text", "text": "Rules"}]
+    # Everything after the system prompt keeps its place and order.
+    rest = payload["input"][1:]
+    assert rest[0]["role"] == "user"
+    assert [item["type"] for item in rest[1:]] == ["function_call", "function_call_output"]
+
+
+def test_a_non_codex_responses_request_keeps_the_system_message_in_input() -> None:
+    """The public Responses API already carries the system prompt inside the cached input."""
+    from core_ai.providers.openai_responses import responses_payload
+
+    payload, _ = responses_payload("gpt-5.6", CONVERSATION)
+    assert "instructions" not in payload
+    assert payload["input"][0] == {"role": "system", "content": "Rules"}
+
+
 def test_openai_keeps_the_system_prompt_inside_the_cached_input() -> None:
     """On GPT-6.2+ ``instructions`` is billed uncached, so the system text stays in input."""
     from core_ai.providers.openai_responses import responses_input
