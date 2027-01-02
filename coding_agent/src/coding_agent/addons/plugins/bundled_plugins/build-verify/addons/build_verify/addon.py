@@ -6,11 +6,8 @@ from coding_agent.tools.browser import BrowserTool
 from core_harness.events import TERMINAL_RUN_EVENTS
 from core_harness.extensions import ExtensionAPI
 
-_tool: BrowserTool | None = None
-
 
 def setup(api: ExtensionAPI) -> None:
-    global _tool
     counts: dict[str, tuple[int, int]] = {}
 
     async def publish(topic: str, data: dict[str, Any]) -> None:
@@ -38,14 +35,10 @@ def setup(api: ExtensionAPI) -> None:
         counts.pop(str(payload.get("run_id")), None)
         tool.on_run_finished(event, payload)
 
-    tool = _tool = BrowserTool(publish)
-    api.register_tool(_tool)
-    api.on("tool_execution_started", _tool.on_call_started)
-    api.on("tool_execution_completed", _tool.on_call_completed)
+    tool = BrowserTool(publish)
+    api.register_tool(tool)
+    api.on("tool_execution_started", tool.on_call_started)
+    api.on("tool_execution_completed", tool.on_call_completed)
     for event in sorted(TERMINAL_RUN_EVENTS):
         api.on(event, finish)
-
-
-def dispose() -> None:
-    if _tool is not None:
-        _tool.dispose()
+    api.on_close(tool.dispose)

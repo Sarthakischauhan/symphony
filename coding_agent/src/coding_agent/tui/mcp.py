@@ -15,7 +15,7 @@ from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static
 
-from coding_agent.mcp_client.report import STATE_GLYPHS, STATE_LABELS, count_label
+from coding_agent.commands.mcp_report import STATE_GLYPHS, STATE_LABELS, count_label
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import EXTENSIONS_MODAL_CSS

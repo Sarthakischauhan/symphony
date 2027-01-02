@@ -98,6 +98,7 @@ class ToolResult(BaseModel):
     status: ToolResultStatus
     content: Content
     error_type: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
     def for_model(self) -> Content:
         if self.status == "success":

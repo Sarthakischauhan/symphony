@@ -73,6 +73,9 @@ class LearningAddon(Addon):
         if self.should_review() and payload.get("messages"):
             capture_memory(self.loop, self.task, payload["messages"])
 
+    async def aclose(self) -> None:
+        await self.loop.shutdown()
+
 
 class SessionMemoryAddon(Addon):
 
@@ -85,6 +88,7 @@ class SessionMemoryAddon(Addon):
         self.store_factory = store_factory
         self.learning_enabled = learning_enabled
         self.task = ""
+        self.loop: Optional[LearningLoop] = None
 
     def attach(self, harness: Any) -> None:
         from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
@@ -102,5 +106,9 @@ class SessionMemoryAddon(Addon):
             self.loop.begin_run()
 
     async def after_turn(self, **payload: Any) -> None:
-        if self.learning_enabled:
+        if self.learning_enabled and self.loop is not None:
             capture_memory(self.loop, self.task, payload.get("messages") or [])
+
+    async def aclose(self) -> None:
+        if self.loop is not None:
+            await self.loop.shutdown()

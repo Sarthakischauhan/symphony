@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import ConfigDict, Field
 
-from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool
+from coding_agent.tools.base import BoundedCallMap, NonEmptyPath, ToolArgsModel, WorkspaceTool
 from core_harness import current_tool_call_id
 
 CHAR_FOLD = str.maketrans(
@@ -78,8 +78,12 @@ class PatchTool(WorkspaceTool):
     args_model = PatchArgs
 
     def __init__(self, workspace: str | Path) -> None:
-        self.start_lines: dict[str, int] = {}
+        self.start_lines: dict[str, int] = BoundedCallMap()
         super().__init__(workspace)
+
+    def call_metadata(self, call_id: str) -> dict[str, object]:
+        start = self.start_lines.get(call_id)
+        return {"start_line": start} if start is not None else {}
 
     def run(self, path: str, old_str: str, new_str: str, replace_all: bool = False) -> str:
         old = to_lf(old_str)

@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from coding_agent.config.paths import symphony_dir
 
 
@@ -36,6 +34,8 @@ def load_agent_profile(workspace: str | Path, name: str) -> AgentProfile:
     path = next((p for root in roots for p in (root / f"{name}.yaml", root / f"{name}.yml") if p.is_file()), None)
     if path is None:
         raise ValueError(f"agent profile not found: {name}")
+    import yaml
+
     try:
         if path.stat().st_size > 65536:
             raise ValueError("profile exceeds 64 KiB")

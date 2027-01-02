@@ -13,7 +13,7 @@ import os
 import re
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -286,13 +286,14 @@ class LearningStore:
             facts = list(self._facts())
             index = safe_path(self.memory_dir, "index.sqlite3")
             stamp = self._topic_stamp()
-            with sqlite3.connect(index) as db:
+            with closing(sqlite3.connect(index)) as db:
                 try:
-                    db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS facts USING fts5(id UNINDEXED, title, text, scope UNINDEXED)")
-                    if stamp != self._indexed:
-                        db.execute("DELETE FROM facts")
-                        db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
-                        self._indexed = stamp
+                    with db:
+                        db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS facts USING fts5(id UNINDEXED, title, text, scope UNINDEXED)")
+                        if stamp != self._indexed:
+                            db.execute("DELETE FROM facts")
+                            db.executemany("INSERT INTO facts VALUES (?,?,?,?)", [(f["id"], f["title"], f["text"], f["scope"]) for f in facts])
+                            self._indexed = stamp
                     rows = db.execute("SELECT id,title,text,scope,bm25(facts) FROM facts WHERE facts MATCH ? ORDER BY bm25(facts),rowid LIMIT ?", (' OR '.join('"' + w + '"' for w in words), limit)).fetchall()
                     return [dict(id=r[0], title=r[1], text=r[2], scope=r[3], score=-r[4]) for r in rows]
                 except sqlite3.OperationalError as exc:

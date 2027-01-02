@@ -199,52 +199,60 @@ async def serve(workspace: Path, model: str | None, session_id: str | None, *, u
     run: asyncio.Task[Any] | None = None
     running = lambda: run is not None and not run.done()  # noqa: E731
     handlers = _request_handlers(agent, workspace, running)
-    while True:
-        line = await read_stdin_line(sys.stdin)
-        if not line:
-            if running():
-                run.cancel()
-                await asyncio.gather(run, return_exceptions=True)
-            return 0
+    try:
+        while True:
+            line = await read_stdin_line(sys.stdin)
+            if not line:
+                return 0
+            try:
+                command = parse_json_line(line)
+            except InvalidJsonError:
+                write_frame({"type": "error", "message": "invalid JSON command"})
+                continue
+            except NonObjectFrameError:
+                write_frame({"type": "error", "message": "invalid command: not an object"})
+                continue
+            kind = command.get("type")
+            if kind in handlers:
+                await _answer_request(handlers[kind], kind, command)
+            elif kind == "answer":
+                answer_id = str(command.get("request_id") or "")
+                if not agent.harness.submit(Answer(answer_id, str(command.get("value", "")))):
+                    write_frame({"type": "error", "request_id": answer_id,
+                                 "message": "answer rejected: no question is waiting on that id"})
+            elif kind == "interrupt":
+                if running() and not agent.harness.submit(Interrupt()):
+                    run.cancel()
+            elif kind == "steer":
+                prompt = command.get("prompt")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    write_frame({"type": "error", "message": "prompt is required"})
+                elif not agent.harness.running:
+                    write_frame({"type": "error", "message": "steer requires an active run"})
+                else:
+                    await agent.harness.send(prompt)
+            elif kind == "run" and running():
+                write_frame({"type": "error", "message": "run rejected: a run is already active"})
+            elif kind == "run":
+                prompt, paths, effort = command.get("prompt"), command.get("attachments") or [], command.get("reasoning_effort")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    write_frame({"type": "error", "message": "prompt is required"})
+                elif not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+                    write_frame({"type": "error", "message": "attachments must be a list of paths"})
+                else:
+                    run = asyncio.create_task(_run_turn(agent, prompt, paths, effort if isinstance(effort, str) else None))
+            else:
+                write_frame({"type": "error", "message": f"invalid command: {kind}"})
+    finally:
+        if running() and run is not None:
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
         try:
-            command = parse_json_line(line)
-        except InvalidJsonError:
-            write_frame({"type": "error", "message": "invalid JSON command"})
-            continue
-        except NonObjectFrameError:
-            write_frame({"type": "error", "message": "invalid command: not an object"})
-            continue
-        kind = command.get("type")
-        if kind in handlers:
-            await _answer_request(handlers[kind], kind, command)
-        elif kind == "answer":
-            answer_id = str(command.get("request_id") or "")
-            if not agent.harness.submit(Answer(answer_id, str(command.get("value", "")))):
-                write_frame({"type": "error", "request_id": answer_id,
-                             "message": "answer rejected: no question is waiting on that id"})
-        elif kind == "interrupt":
-            if running() and not agent.harness.submit(Interrupt()):
-                run.cancel()
-        elif kind == "steer":
-            prompt = command.get("prompt")
-            if not isinstance(prompt, str) or not prompt.strip():
-                write_frame({"type": "error", "message": "prompt is required"})
-            elif not agent.harness.running:
-                write_frame({"type": "error", "message": "steer requires an active run"})
-            else:
-                await agent.harness.send(prompt)
-        elif kind == "run" and running():
-            write_frame({"type": "error", "message": "run rejected: a run is already active"})
-        elif kind == "run":
-            prompt, paths, effort = command.get("prompt"), command.get("attachments") or [], command.get("reasoning_effort")
-            if not isinstance(prompt, str) or not prompt.strip():
-                write_frame({"type": "error", "message": "prompt is required"})
-            elif not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
-                write_frame({"type": "error", "message": "attachments must be a list of paths"})
-            else:
-                run = asyncio.create_task(_run_turn(agent, prompt, paths, effort if isinstance(effort, str) else None))
-        else:
-            write_frame({"type": "error", "message": f"invalid command: {kind}"})
+            shutdown = agent.shutdown
+        except AttributeError:
+            shutdown = None
+        if callable(shutdown):
+            await shutdown()
 
 
 def main(argv: Sequence[str]) -> int:

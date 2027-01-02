@@ -14,7 +14,7 @@ from pydantic import Field
 
 from coding_agent.config.config import BashConfig
 from coding_agent.config.credentials import scrubbed_subprocess_env
-from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
 from core_harness import EventSink, current_tool_call_id
 
 if TYPE_CHECKING:
@@ -114,11 +114,15 @@ class BashTool(WorkspaceTool):
     ) -> None:
         self.config = config
         self.jobs = jobs
-        self.exit_codes: dict[str, int] = {}
+        self.exit_codes: dict[str, int] = BoundedCallMap()
         super().__init__(workspace)
         timeout_schema = self.parameters["properties"]["timeout"]
         timeout_schema["default"] = config.default_timeout_seconds
         timeout_schema["maximum"] = config.max_timeout_seconds
+
+    def call_metadata(self, call_id: str) -> dict[str, object]:
+        code = self.exit_codes.get(call_id)
+        return {"exit_code": code} if code is not None else {}
 
     def prepare_args(self, args: dict[str, object]) -> dict[str, object]:
         prepared = super().prepare_args(args)

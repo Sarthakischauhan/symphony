@@ -139,3 +139,106 @@ def test_extensions_package_has_no_product_imports() -> None:
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
                           env=dict(os.environ), check=True, timeout=60)
     assert done.stdout.strip() == ""
+
+
+def test_dispose_evicts_addon_modules_from_sys_modules(tmp_path: Path) -> None:
+    _addon(tmp_path, "ephemeral", GOOD)
+    _addon(tmp_path, "boom_dispose", "def setup(api):\n    pass\ndef dispose():\n    raise RuntimeError('x')\n")
+    snapshot = load_addons([tmp_path])
+    module_names = [addon.module_name for addon in snapshot.loaded]
+    assert len(module_names) == 2
+    assert all(name in sys.modules for name in module_names)
+    dispose_addons(snapshot.loaded)
+    assert all(name not in sys.modules for name in module_names)
+
+
+def test_extension_api_lifecycle_hooks_prompts_and_unmount(tmp_path: Path) -> None:
+    import asyncio
+
+    from core_ai.types import Message, StreamEvent
+
+    from core_harness import CoreHarness, HarnessConfig, Tool, adispose_addons, mount_loaded_addon
+
+    _addon(tmp_path, "lifecycle", """
+events = []
+closed = []
+
+def setup(api):
+    api.contribute_prompt("Addon prompt rule.")
+    api.on_child("share")
+
+    async def before_model(turn, messages):
+        events.append(("before_model", turn, messages[0].content))
+
+    def before_tool(tool_name, arguments, **kwargs):
+        if arguments.get("x") == "deny":
+            return "blocked by addon"
+        return None
+
+    async def after_tool(tool_name, result, **kwargs):
+        return result.model_copy(update={"content": str(result.content) + ":wrapped"})
+
+    def failing_hook(**kwargs):
+        raise ValueError("isolated boom")
+
+    api.hook("before_model", before_model)
+    api.hook("before_tool", before_tool, priority=5)
+    api.hook("after_tool", after_tool)
+    api.hook("after_turn", failing_hook)
+
+    async def close():
+        closed.append("async-closed")
+
+    api.on_close(close)
+""")
+
+    snapshot = load_addons([tmp_path])
+    assert snapshot.failed == ()
+    loaded = snapshot.loaded[0]
+    assert loaded.has_lifecycle is True
+    assert loaded.child_policy == "share"
+
+    failures: list[tuple[str, str, str]] = []
+
+    class FakeRegistry:
+        def __init__(self) -> None:
+            self.calls: list[list[Message]] = []
+
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            del model_id, tools, kwargs
+            self.calls.append(list(messages))
+            if len(self.calls) == 1:
+                yield StreamEvent(type="toolcall_start", content_index=0, tool_call_id="c1", tool_name="echo")
+                yield StreamEvent(type="toolcall_delta", content_index=0, delta='{"x": "ok"}')
+                yield StreamEvent(type="toolcall_start", content_index=1, tool_call_id="c2", tool_name="echo")
+                yield StreamEvent(type="toolcall_delta", content_index=1, delta='{"x": "deny"}')
+                yield StreamEvent(type="done")
+            else:
+                yield StreamEvent(type="text_delta", delta="done")
+                yield StreamEvent(type="done")
+
+    reg = FakeRegistry()
+    harness = CoreHarness(
+        registry=reg,  # type: ignore[arg-type]
+        model_id="fake:test",
+        system_prompt="Base prompt.",
+        config=HarnessConfig(),
+        tools=[Tool(lambda x="": f"val:{x}", name="echo")],
+        addons=[mount_loaded_addon(loaded, on_failure=lambda n, h, e: failures.append((n, h, str(e))))],
+    )
+
+    async def scenario() -> None:
+        result = await harness.run("hi")
+        assert result.output_text == "done"
+        assert "Addon prompt rule." in reg.calls[0][0].content
+        tool_msgs = [m.content for m in result.messages if m.role == "tool"]
+        assert "val:ok:wrapped" in tool_msgs
+        assert any("blocked by addon" in str(msg) for msg in tool_msgs)
+        assert failures == [("lifecycle", "after_turn", "isolated boom")] * 2
+        removed = await harness.unmount_addon("lifecycle")
+        assert removed is not None
+        assert "Addon prompt rule." not in harness.effective_system_prompt()
+        await adispose_addons(snapshot.loaded)
+        assert loaded.module_name not in sys.modules
+
+    asyncio.run(scenario())

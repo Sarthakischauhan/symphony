@@ -64,6 +64,10 @@ class Tool:
         fields = self._arguments.model_fields
         return {fields[key].alias: value for key, value in parsed if key in parsed.model_fields_set}
 
+    def call_metadata(self, call_id: str) -> Dict[str, Any]:
+        del call_id
+        return {}
+
     async def execute(self, *, sink: Any, args: Dict[str, Any]) -> Any:
         if self.func is None or self.signature is None:
             raise NotImplementedError(f"{type(self).__name__}.execute")

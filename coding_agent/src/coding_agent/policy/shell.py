@@ -16,9 +16,10 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-import tree_sitter_bash
-from tree_sitter import Language, Node, Parser
+if TYPE_CHECKING:
+    from tree_sitter import Language, Node
 
 PLAIN_STRUCTURE = frozenset({"program", "list", "pipeline", "redirected_statement"})
 PLAIN_OPERATORS = frozenset({"&&", "||", ";", "|", "\n"})
@@ -79,6 +80,8 @@ class ShellAnalysis:
 
 @lru_cache(maxsize=256)
 def analyze_shell(command: str) -> ShellAnalysis:
+    from tree_sitter import Parser
+
     data = command.encode("utf-8", "surrogatepass")
     root = Parser(_language()).parse(data).root_node
     plain = not root.has_error and _TOKENIZED_DIFFERENTLY.search(command) is None
@@ -130,6 +133,9 @@ def rule_texts(command: str) -> set[str]:
 
 @lru_cache(maxsize=1)
 def _language() -> Language:
+    import tree_sitter_bash
+    from tree_sitter import Language
+
     return Language(tree_sitter_bash.language())
 
 

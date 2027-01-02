@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 from coding_agent.addons.persistence.active import SessionLease, claim_session
 from coding_agent.addons.persistence.files import publish, safe_path
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.protocol import as_local_store
 from coding_agent.agent import CodingAgent
 
 
@@ -42,11 +42,12 @@ class _Journal(BaseModel):
 
 class Workflow:
     def __init__(self, agent: CodingAgent, *, retry: str | None = None):
-        if not isinstance(agent.persistence, JsonlPersistence):
+        store = as_local_store(agent.persistence)
+        if store is None:
             raise TypeError("Workflow requires local JSONL persistence")
         self.agent = agent
         self.retry = retry
-        self._path = safe_path(agent.persistence.session_dir(agent.session_id), "workflow.json")
+        self._path = safe_path(store.session_dir(agent.session_id), "workflow.json")
         self._lease: SessionLease | None = None
         self._owner: asyncio.Task[Any] | None = None
         self._session_id = agent.session_id

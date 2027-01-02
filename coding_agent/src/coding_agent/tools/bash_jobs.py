@@ -30,6 +30,7 @@ class BashJobs:
         self.harness: Any = None
         self.procs: dict[str, asyncio.subprocess.Process] = {}
         self.logs: dict[str, Path] = {}
+        self.tasks: dict[str, asyncio.Task[None]] = {}
         self.stopped: set[str] = set()
 
     def bind(self, harness: Any) -> None:
@@ -65,7 +66,9 @@ class BashJobs:
             job_id, self.harness.agent_id, self.harness.current_session_id, f"bash:{command[:80]}", status=JOB_STATUS,
             wake=wake,
         )
-        record.task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
+        task = asyncio.create_task(self._watch(record, proc, log_path, wake=wake), name=f"bash-job:{job_id}")
+        record.task = task
+        self.tasks[job_id] = task
         self.harness.child_tasks[job_id] = record
         await asyncio.sleep(0)
         delivery = (
@@ -89,6 +92,22 @@ class BashJobs:
         if self.procs[job_id].returncode is None:
             await stop_process_group(self.procs[job_id])
         return f"stopped background job {job_id}"
+
+    async def aclose(self) -> None:
+        tasks = [task for task in self.tasks.values() if not task.done()]
+        for job_id, task in self.tasks.items():
+            proc = self.procs.get(job_id)
+            if not task.done() and (proc is None or proc.returncode is None):
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for proc in self.procs.values():
+            if proc.returncode is None:
+                await stop_process_group(proc)
+        self.tasks.clear()
+        self.procs.clear()
+        self.logs.clear()
+        self.stopped.clear()
 
     async def _watch(
         self, record: ChildTask, proc: asyncio.subprocess.Process, log_path: Path, *, wake: bool

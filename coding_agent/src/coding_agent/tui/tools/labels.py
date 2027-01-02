@@ -202,7 +202,7 @@ def tool_detail(
     if tool_name == "patch":
         return patch_path(args, raw_arguments)
     if tool_name == "mcp":
-        from coding_agent.mcp_client.report import call_label
+        from coding_agent.commands.mcp_report import call_label
 
         partial = {key: string_field(raw_arguments or "", key) for key in ("action", "server", "tool")}
         merged = {**{k: v for k, v in partial.items() if v}, **args}

@@ -21,6 +21,8 @@ from coding_agent.addons.approvals import ApprovalPolicy, matching_rule, rule_su
 from coding_agent.agent import CodingAgent
 from coding_agent.commands.cli_support import Context
 from coding_agent.commands.mcp_cli import run as mcp_cli
+from coding_agent.commands.mcp_report import call_label, count_label, servers_report
+from coding_agent.commands.mcp_slash import run_mcp_command
 from coding_agent.config.config import (
     ApprovalConfig,
     CodingAgentConfig,
@@ -30,8 +32,6 @@ from coding_agent.config.config import (
     ToolsConfig,
     load_coding_agent_config,
 )
-from coding_agent.mcp_client.commands import run_mcp_command
-from coding_agent.mcp_client.report import call_label, count_label, servers_report
 from coding_agent.tools.mcp_tool import McpTool, McpToolError
 from coding_agent.tools.toolset import build_tools
 from core_harness.mcp_client.auth import FileTokenStorage

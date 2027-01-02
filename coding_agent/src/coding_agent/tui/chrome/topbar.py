@@ -38,12 +38,12 @@ def display_workspace_path(workspace: Path, home: Optional[Path] = None) -> str:
     return f"~/{relative.as_posix()}"
 
 
-def read_git_branch(workspace: Path) -> str:
-    git_dir = _locate_git_dir(workspace.resolve())
-    if git_dir is None:
+def read_git_branch(workspace: Path, *, git_dir: Optional[Path] = None) -> str:
+    resolved_dir = git_dir if git_dir is not None else _locate_git_dir(workspace.resolve())
+    if resolved_dir is None:
         return ""
     try:
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        head = (resolved_dir / "HEAD").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
     if head.startswith("ref:"):
@@ -99,6 +99,8 @@ class TopBar(Static):
         self._label = ""
         self._auth = ""
         self._workspace: Optional[Path] = None
+        self._git_dir: Optional[Path] = None
+        self._git_dir_workspace: Optional[Path] = None
         self._branch_timer: Optional[Timer] = None
         self._dirty_timer: Optional[Timer] = None
         self._tasks_timer: Optional[Timer] = None
@@ -106,9 +108,9 @@ class TopBar(Static):
         super().__init__(*args, **kwargs)
 
     def on_mount(self) -> None:
-        self._branch_timer = self.set_interval(0.5, self._refresh_branch)
-        self._dirty_timer = self.set_interval(2.0, self._schedule_dirty_probe)
-        self._tasks_timer = self.set_interval(0.5, self._refresh_background_tasks)
+        self._branch_timer = self.set_interval(2.0, self._refresh_branch)
+        self._dirty_timer = self.set_interval(5.0, self._schedule_dirty_probe)
+        self._tasks_timer = self.set_interval(1.0, self._refresh_background_tasks)
 
     def on_unmount(self) -> None:
         if self._branch_timer is not None:
@@ -121,13 +123,19 @@ class TopBar(Static):
             self._tasks_timer.stop()
             self._tasks_timer = None
 
+    def _cached_git_dir(self, workspace: Path) -> Optional[Path]:
+        if self._git_dir_workspace != workspace:
+            self._git_dir_workspace = workspace
+            self._git_dir = _locate_git_dir(workspace.resolve())
+        return self._git_dir
+
     def _refresh_background_tasks(self) -> None:
         self.set_background_tasks(self._background_tasks())
 
     def _refresh_branch(self) -> None:
         if self._workspace is None:
             return
-        branch = read_git_branch(self._workspace)
+        branch = read_git_branch(self._workspace, git_dir=self._cached_git_dir(self._workspace))
         if branch == self._branch:
             return
         self._branch = branch
@@ -136,7 +144,7 @@ class TopBar(Static):
         self.update(self._render_row(max(self.content_size.width, 1)))
 
     def _schedule_dirty_probe(self) -> None:
-        if self._workspace is None or not self._branch or self._dirty_probe:
+        if not self.is_attached or self._workspace is None or not self._branch or self._dirty_probe:
             return
         self._dirty_probe = True
         self.run_worker(
@@ -151,11 +159,17 @@ class TopBar(Static):
     def _probe_dirty(self) -> None:
         workspace = self._workspace
         dirty = read_git_dirty(workspace) if workspace is not None else False
-        self.app.call_from_thread(self._apply_dirty, dirty)
+        if not self.is_attached:
+            self._dirty_probe = False
+            return
+        try:
+            self.app.call_from_thread(self._apply_dirty, dirty)
+        except RuntimeError:
+            self._dirty_probe = False
 
     def _apply_dirty(self, dirty: bool) -> None:
         self._dirty_probe = False
-        if dirty == self._dirty:
+        if not self.is_attached or dirty == self._dirty:
             return
         self._dirty = dirty
         self.update(self._render_row(max(self.content_size.width, 1)))
@@ -170,7 +184,7 @@ class TopBar(Static):
         auth: str = "",
     ) -> None:
         self._workspace = workspace
-        branch = read_git_branch(workspace)
+        branch = read_git_branch(workspace, git_dir=self._cached_git_dir(workspace))
         model = model or ""
         if (
             branch == self._branch

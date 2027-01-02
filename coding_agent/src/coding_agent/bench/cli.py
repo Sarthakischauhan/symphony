@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import sys
 import tempfile
 import tomllib
@@ -104,12 +105,27 @@ def _write_result(workspace: Path, payload: dict[str, Any]) -> None:
     )
 
 
+class _TurnCounterSink(EventSink):
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.turns = 0
+
+    async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
+        del payload
+        if event_type == "turn_started":
+            self.turns += 1
+
+
 def _turns(sink: EventSink) -> int:
-    return sum(1 for event in sink.events if event.event_type == "turn_started")
+    counted = sink.turns if isinstance(sink, _TurnCounterSink) else 0
+    return counted + sum(1 for event in sink.events if event.event_type == "turn_started")
 
 
-def _isolate_home() -> None:
-    os.environ["HOME"] = tempfile.mkdtemp(prefix="symphony-bench-home-")
+def _isolate_home() -> str:
+    isolated = tempfile.mkdtemp(prefix="symphony-bench-home-")
+    os.environ["HOME"] = isolated
+    return isolated
 
 
 def _bench_config(
@@ -136,7 +152,15 @@ def _bench_config(
 
 
 async def _run_agent(agent: CodingAgent, instruction: str) -> None:
-    await agent.run(instruction)
+    try:
+        await agent.run(instruction)
+    finally:
+        try:
+            shutdown = agent.shutdown
+        except AttributeError:
+            shutdown = None
+        if callable(shutdown):
+            await shutdown()
 
 
 def run_bench(args: argparse.Namespace) -> int:
@@ -145,13 +169,15 @@ def run_bench(args: argparse.Namespace) -> int:
     instruction = read_instruction(args.instruction)
     load_provider_env(workspace)
     start_ref = git_head(workspace)
-    sink = EventSink()
+    sink = _TurnCounterSink()
     ok = False
     error: str | None = None
+    isolated_home: str | None = None
+    previous_home = os.environ.get("HOME")
     try:
         if not has_configured_provider():
             raise MissingProviderCredentials()
-        _isolate_home()
+        isolated_home = _isolate_home()
         from core_ai import build_default_registry, default_model_id
 
         registry = build_default_registry()
@@ -174,6 +200,13 @@ def run_bench(args: argparse.Namespace) -> int:
         error = str(exc) or "cancelled"
     except Exception as exc:
         error = str(exc) or exc.__class__.__name__
+    finally:
+        if isolated_home is not None:
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
+            shutil.rmtree(isolated_home, ignore_errors=True)
     turns = _turns(sink)
     write_workspace_patch(workspace, start_ref=start_ref)
     payload: dict[str, Any] = {"ok": ok, "turns": turns}

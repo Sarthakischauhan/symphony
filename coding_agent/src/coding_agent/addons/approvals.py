@@ -36,6 +36,7 @@ DENY = "Deny"
 APPROVAL_CHOICES = (ALLOW_ONCE, ALLOW_SESSION, ALLOW_ALWAYS, DENY)
 AUTO_DECISION = "auto_decision"
 WRITE_TOOLS = frozenset({"generate_image", "patch", "write_file"})
+_MAX_ANSWERED = 512
 
 
 def mcp_target(arguments: Dict[str, Any]) -> str:
@@ -235,6 +236,7 @@ class ApprovalPolicy:
 class ApprovalAddon(Addon):
 
     name = "approval"
+    priority = -100
 
     def __init__(
         self,
@@ -251,7 +253,7 @@ class ApprovalAddon(Addon):
         self.unattended = unattended
         self.deny_only = deny_only
         self.session_rules: list[PolicyRule] = []
-        self._answered: set[str] = set()
+        self._answered: dict[str, None] = {}
 
     def fork_for_child(self, parent_harness: Any) -> Optional["ApprovalAddon"]:
         del parent_harness
@@ -300,8 +302,14 @@ class ApprovalAddon(Addon):
         if not await self._ask(approvals, tool_name, arguments, prompt, tool_call, sink=sink, emit=emit):
             return "tool call denied by user"
         if tool_call is not None:
-            self._answered.add(tool_call.id)
+            self._answered[tool_call.id] = None
+            while len(self._answered) > _MAX_ANSWERED:
+                self._answered.pop(next(iter(self._answered)))
         return None
+
+    async def after_run(self, *, result: Any = None, **_: Any) -> None:
+        if result is None or not result.approvals:
+            self._answered.clear()
 
     async def approve(self, call: ToolCall, *, sink: EventSink, emit: Any) -> bool:
         """Answer for a tool that declares ``requires_approval``; ``before_tool`` has already run."""

@@ -216,6 +216,9 @@ class CoreHarness:
             raise ValueError(f"duplicate tool name: {tool.name!r}")
         self.tools[tool.name] = tool
 
+    def unregister_tool(self, name: str) -> Optional[Tool]:
+        return self.tools.pop(name, None)
+
     def tool_schemas(self) -> List[Dict[str, Any]]:
         """The tools the model is sent. ``unlisted_tools`` are left out, but can still be called by name."""
         return [tool.get_schema() for name, tool in self.tools.items() if name not in self.unlisted_tools]
@@ -242,6 +245,29 @@ class CoreHarness:
             raise ValueError(f"duplicate addon name: {addon.name!r}")
         addon.attach(self)
         self.addons.append(addon)
+        self.addons.sort(key=lambda item: item.priority)
+
+    def unregister_addon(self, name: str) -> Optional[Addon]:
+        for index, existing in enumerate(self.addons):
+            if existing.name == name:
+                removed = self.addons.pop(index)
+                removed.detach(self)
+                return removed
+        return None
+
+    async def unmount_addon(self, name: str) -> Optional[Addon]:
+        removed = self.unregister_addon(name)
+        if removed is not None:
+            await removed.aclose()
+        return removed
+
+    def effective_system_prompt(self) -> str:
+        sections = [text.strip() for addon in self.addons for text in addon.prompt_sections(self) if text.strip()]
+        if not sections:
+            return self.system_prompt
+        base = self.system_prompt.rstrip()
+        joined = "\n\n".join([base, *sections]) if base else "\n\n".join(sections)
+        return joined + ("\n" if self.system_prompt.endswith("\n") else "")
 
     def find_addon(self, kind: Type[AddonT]) -> Optional[AddonT]:
         return next((addon for addon in self.addons if isinstance(addon, kind)), None)
@@ -250,8 +276,15 @@ class CoreHarness:
         if hook not in HOOKS:
             raise ValueError(f"unknown addon hook: {hook!r}")
         replaced = None
-        for addon in self.addons:
-            outcome = await _invoke_addon_hook(addon, hook, payload)
+        for addon in tuple(self.addons):
+            try:
+                outcome = await _invoke_addon_hook(addon, hook, payload)
+            except Exception as exc:
+                if addon.fail_closed:
+                    raise
+                logger.warning("addon %s hook %s failed", addon.name, hook, exc_info=True)
+                addon.on_hook_error(hook, exc)
+                continue
             if hook in ("before_tool", "check_input", "check_output") and outcome:
                 return outcome
             if hook == "after_tool" and outcome is not None:
@@ -406,7 +439,7 @@ class CoreHarness:
             prior = close_open_calls(prior, lambda _: INTERRUPTED if crashed else ABANDONED)
         prior = normalize_tool_protocol(prior)
         history = [message for message in prior if message.role != "system"]
-        messages = [Message(role="system", content=self.system_prompt), *history]
+        messages = [Message(role="system", content=self.effective_system_prompt()), *history]
         if user_input is not None:
             self.state.add_user_message(messages, user_input, message_id=opening.id if opening else None)
         return messages

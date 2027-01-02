@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-from core_harness.addons import Addon, CompactionAddon, compaction_from_config
+from core_harness.addons import (
+                                     HOOKS,
+                                     Addon,
+                                     CloseRegistration,
+                                     CompactionAddon,
+                                     ExtensionAddon,
+                                     HookRegistration,
+                                     PromptRegistration,
+                                     compaction_from_config,
+)
 from core_harness.approval import Decision
 from core_harness.children import ChildConfig, ChildIdentity, ChildTask
 from core_harness.compaction import (
@@ -46,9 +55,11 @@ from core_harness.extensions import (
                                      CommandSpec,
                                      ExtensionAPI,
                                      ExtensionSnapshot,
+                                     adispose_addons,
                                      dispatch_event,
                                      dispose_addons,
                                      load_addons,
+                                     mount_loaded_addon,
 )
 from core_harness.inbox import (
                                      InboxAddon,
@@ -110,18 +121,18 @@ from core_harness.types import (
 
 __all__ = [
     "Addon", "AddonFailure", "Answer", "CLEARED_TOOL_RESULT_MARK", "COMPACTED_CONTEXT_MARK", "COMPACTION_CONTINUATION",
-    "Checkpoint", "CheckpointStatus", "ChildConfig", "ChildIdentity", "ChildTask", "CommandSpec", "CompactionAddon",
+    "Checkpoint", "CheckpointStatus", "ChildConfig", "ChildIdentity", "ChildTask", "CloseRegistration", "CommandSpec", "CompactionAddon",
     "Compactor", "ContextReport", "ControlPlaneEvent", "ControlPlaneEventType", "Decision", "CoreHarness",
     "DEFAULT_SUBAGENT_SYSTEM_PROMPT", "EMPTY_SNAPSHOT", "EVENT_SCHEMA_VERSION", "EventLog", "EventSink", "ExtensionAPI",
-    "ExtensionSnapshot", "GuardrailTripped", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
-    "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "SUMMARY_PROMPT", "InferenceCompactor", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
+    "ExtensionAddon", "ExtensionSnapshot", "GuardrailTripped", "HOOKS", "HarnessCancelled", "HarnessConfig", "HarnessLimitExceeded", "HarnessResult", "HarnessState",
+    "HookRegistration", "HumanInteraction", "DEFAULT_SUMMARY_SYSTEM_PROMPT", "SUMMARY_PROMPT", "InferenceCompactor", "PromptRegistration", "render_dropped_turns", "InboxAddon", "InboxConflict", "InboxError", "InboxItem", "InboxOwnershipError", "InboxStats",
     "InboxStore", "InteractionPort", "Interrupt", "KeepDropPlan", "KeepSystemRecentCompactor", "McpAddon", "McpConfig", "McpServerConfig", "McpServerTool", "McpToolError", "MemoryInboxStore", "MemoryPersistence",
     "NullPersistence", "Op", "OutputNotProduced", "PendingToolCall", "Persistence", "PersistenceAddon", "PutResult", "RunLimits",
     "SessionInbox", "SessionRunHost", "SettingsSource", "SubagentAddon", "TERMINAL_RUN_EVENTS", "TURN_CONTEXT_MARK", "Tool", "ToolCall",
-    "ToolResult", "UsageTotals", "bound_tool_result", "build_context_report", "compaction_from_config",
+    "ToolResult", "UsageTotals", "adispose_addons", "bound_tool_result", "build_context_report", "compaction_from_config",
     "compaction_header", "compaction_target", "current_tool_call_id", "delivered_ids", "dispatch_event",
     "dispose_addons", "dropped_turn_facts", "duration_human", "duration_ms", "estimate_message_tokens",
-    "estimate_prompt_tokens", "estimate_text_tokens", "load_addons", "load_harness_config", "normalize_tool_protocol",
+    "estimate_prompt_tokens", "estimate_text_tokens", "load_addons", "load_harness_config", "mount_loaded_addon", "normalize_tool_protocol",
     "parse_envelope", "plan_keep_drop", "render_envelope", "resolve_harness_config", "summarize_dropped_turns",
     "with_ended", "with_started", "with_turn_context",
 ]

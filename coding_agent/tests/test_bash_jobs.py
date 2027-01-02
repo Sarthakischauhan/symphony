@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
 from coding_agent.config.config import BashConfig, CodingAgentConfig, LearningConfig, ToolsConfig
 from coding_agent.tools.bash import BashTool
 from coding_agent.tools.bash_jobs import BashJobs
@@ -14,7 +15,7 @@ from core_ai.content import text_from_content
 from scripted_registry import ScriptedRegistry
 
 from coding_agent import CodingAgent
-from core_harness import CoreHarness, EventSink, HarnessConfig, parse_envelope
+from core_harness import CoreHarness, EventSink, HarnessConfig, InboxAddon, MemoryInboxStore, parse_envelope
 
 
 def _fake_harness() -> CoreHarness:
@@ -187,3 +188,131 @@ def test_background_without_registry_is_an_error(tmp_path: Path) -> None:
     tool = BashTool(tmp_path)
     result = asyncio.run(tool.execute(sink=None, args={"command": "echo hi", "background": True}))
     assert result.startswith("error: background jobs are not available")
+
+
+class _SlowInboxStore(MemoryInboxStore):
+    def __init__(self, delay: float = 0.05) -> None:
+        super().__init__()
+        self.delay = delay
+        self.put_started = asyncio.Event()
+
+    async def put(self, item):
+        self.put_started.set()
+        await asyncio.sleep(self.delay)
+        return await super().put(item)
+
+
+def test_aclose_cancels_and_settles_watchers_before_returning(tmp_path: Path) -> None:
+    store = _SlowInboxStore(delay=0.05)
+    harness = CoreHarness(
+        registry=None,
+        model_id="fake:model",
+        system_prompt="",
+        config=HarnessConfig(),
+        session_id="s1",
+        agent_id="parent",
+        addons=[InboxAddon(store)],
+    )
+    jobs = BashJobs(tmp_path / "jobs", max_seconds=60)
+    jobs.bind(harness)
+
+    async def _run() -> None:
+        started = await jobs.start("sleep 30", tmp_path, on_close="wake")
+        job_id = started.split()[3]
+        record = harness.child_tasks[job_id]
+        await jobs.aclose()
+        assert record.task.done()
+        assert record.status == "cancelled"
+        assert jobs.running() == {}
+        (report,) = await store.items("s1")
+        assert report.key == f"job:{job_id}:closed"
+        assert report.payload["status"] == "cancelled"
+        assert report.wake is False
+
+    asyncio.run(_run())
+
+
+def test_aclose_preserves_report_for_job_finishing_during_shutdown(tmp_path: Path) -> None:
+    store = _SlowInboxStore(delay=0.08)
+    harness = CoreHarness(
+        registry=None,
+        model_id="fake:model",
+        system_prompt="",
+        config=HarnessConfig(),
+        session_id="s1",
+        agent_id="parent",
+        addons=[InboxAddon(store)],
+    )
+    jobs = BashJobs(tmp_path / "jobs", max_seconds=60)
+    jobs.bind(harness)
+
+    async def _run() -> None:
+        started = await jobs.start("echo finished-in-time", tmp_path, on_close="wake")
+        job_id = started.split()[3]
+        record = harness.child_tasks[job_id]
+        await asyncio.wait_for(store.put_started.wait(), timeout=5.0)
+        await jobs.aclose()
+        assert record.task.done()
+        (report,) = await store.items("s1")
+        assert report.key == f"job:{job_id}:closed"
+        assert report.payload["status"] == "exit"
+        assert report.payload["exit_code"] == 0
+        assert report.wake is True
+        assert "finished-in-time" in report.text
+
+    asyncio.run(_run())
+
+
+def test_agent_shutdown_settles_background_jobs_before_closing_harness_and_inbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = CodingAgentConfig(learning=LearningConfig(enabled=False), unattended=True)
+    agent = CodingAgent(
+        registry=None,
+        model_id="fake:test-model",
+        workspace=tmp_path,
+        config=config,
+    )
+    order: list[str] = []
+    orig_jobs_aclose = agent.bash_jobs.aclose
+    orig_harness_aclose = agent.harness.aclose
+    orig_inbox_close = agent.harness.inbox.close
+
+    async def _jobs_aclose() -> None:
+        order.append("bash_jobs.aclose")
+        await orig_jobs_aclose()
+
+    async def _harness_aclose() -> None:
+        order.append("harness.aclose")
+        await orig_harness_aclose()
+
+    async def _inbox_close() -> None:
+        order.append("inbox.close")
+        await orig_inbox_close()
+
+    monkeypatch.setattr(agent.bash_jobs, "aclose", _jobs_aclose)
+    monkeypatch.setattr(agent.harness, "aclose", _harness_aclose)
+    monkeypatch.setattr(agent.harness.inbox, "close", _inbox_close)
+
+    async def _run() -> str:
+        started = await agent.bash_jobs.start("sleep 30", tmp_path, on_close="wake")
+        job_id = started.split()[3]
+        record = agent.harness.child_tasks[job_id]
+        await agent.shutdown()
+        assert record.task.done()
+        assert agent.bash_jobs.running() == {}
+        return job_id
+
+    job_id = asyncio.run(_run())
+    assert order == ["bash_jobs.aclose", "harness.aclose", "inbox.close"]
+
+    reopened = SqliteInboxStore(inbox_path())
+    try:
+        items = asyncio.run(reopened.items(agent.session_id))
+    finally:
+        reopened.close()
+    assert len(items) == 1
+    assert items[0].key == f"job:{job_id}:closed"
+    assert items[0].payload["status"] == "cancelled"
+    assert items[0].wake is False

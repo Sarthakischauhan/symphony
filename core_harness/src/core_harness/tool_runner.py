@@ -142,17 +142,27 @@ async def _invoke_tool(run: _Run, tool: Tool, call: ToolCall) -> ToolResult:
     try:
         async with asyncio.timeout(min(limits, default=None)) as deadline:
             raw = await tool.execute(sink=run.h.sink, args=call.arguments)
-        return raw if isinstance(raw, ToolResult) else ToolResult(status="success", content=_as_content(raw))
+        meta = tool.call_metadata(call.id)
+        if isinstance(raw, ToolResult):
+            if meta and not raw.metadata:
+                return raw.model_copy(update={"metadata": dict(meta)})
+            return raw
+        return ToolResult(status="success", content=_as_content(raw), metadata=dict(meta))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
+        meta = tool.call_metadata(call.id)
         if isinstance(exc, TimeoutError) and (deadline.expired() or tool.on_error is None):
             own = tool.timeout is not None and min(limits) == tool.timeout
             return ToolResult(status="timeout", error_type="TimeoutError", content=(
                 f"tool exceeded its {tool.timeout:g}s timeout" if own
-                else "tool execution exceeded remaining run time"))
-        message = tool.on_error(exc) if tool.on_error else str(exc) or type(exc).__name__
-        return ToolResult(status="error", content=message, error_type=type(exc).__name__)
+                else "tool execution exceeded remaining run time"), metadata=dict(meta))
+        handled = tool.on_error(exc) if tool.on_error else str(exc) or type(exc).__name__
+        if isinstance(handled, ToolResult):
+            if meta and not handled.metadata:
+                return handled.model_copy(update={"metadata": dict(meta)})
+            return handled
+        return ToolResult(status="error", content=handled, error_type=type(exc).__name__, metadata=dict(meta))
     finally:
         current_tool_call_id.reset(token)
 
@@ -176,8 +186,12 @@ async def _tool_completed(run: _Run, call: ToolCall, result: ToolResult, started
     original_text = original if isinstance(original, str) else text_from_content(original)
     bounded = _bounded(run, original)
     preview = bounded if isinstance(bounded, str) else text_from_content(bounded)
-    payload = {"tool_call_id": call.id, "tool_name": call.name, "status": result.status, "result": preview,
-               "truncated": preview != original_text, "original_chars": len(original_text)}
+    payload: dict[str, Any] = {
+        "tool_call_id": call.id, "tool_name": call.name, "status": result.status, "result": preview,
+        "truncated": preview != original_text, "original_chars": len(original_text),
+    }
+    if result.metadata:
+        payload["metadata"] = dict(result.metadata)
     await run.h.emit("tool_execution_completed", payload if started is None else with_ended(payload, started))
 
 
