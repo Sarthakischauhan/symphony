@@ -1,0 +1,67 @@
+name: Prompt cache contract
+
+# A prompt cache is keyed on the exact start of a request. Any change that edits,
+# reorders or drops an earlier message, the tool list or the system prompt misses
+# the provider's cache and re-bills the whole conversation. This check runs the
+# tests that pin those rules for every provider the workspace routes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - core_ai/src/core_ai/providers/**
+      - core_ai/src/core_ai/models/**
+      - core_harness/src/core_harness/**
+      - core_ai/tests/test_prompt_cache*.py
+      - core_harness/tests/test_cache_stability.py
+      - core_harness/tests/test_builtin_compaction.py
+      - coding_agent/src/coding_agent/tui/events.py
+      - .github/workflows/prompt-cache.yml
+  pull_request:
+    paths:
+      - core_ai/src/core_ai/providers/**
+      - core_ai/src/core_ai/models/**
+      - core_harness/src/core_harness/**
+      - core_ai/tests/test_prompt_cache*.py
+      - core_harness/tests/test_cache_stability.py
+      - core_harness/tests/test_builtin_compaction.py
+      - coding_agent/src/coding_agent/tui/events.py
+      - .github/workflows/prompt-cache.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prompt-cache-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.12.10"
+
+jobs:
+  prompt-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install workspace
+        run: uv sync --locked --all-packages --dev
+
+      - name: Prompt cache contract
+        # Fails when a provider request loses its cacheable prefix, changes its cache
+        # key or session-affinity header, or compaction stops keeping the leading
+        # system prompt and task.
+        run: |
+          uv run --no-sync pytest \
+            core_ai/tests/test_prompt_cache.py \
+            core_ai/tests/test_prompt_cache_contract.py \
+            core_harness/tests/test_cache_stability.py \
+            core_harness/tests/test_builtin_compaction.py \
+            -q --durations=10

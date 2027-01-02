@@ -54,6 +54,21 @@ class LearningReview(BaseModel):
     transcript_summary: str = Field(default="", max_length=400)
     model_config = {"extra": "forbid"}
 
+    @field_validator("observations", mode="before")
+    @classmethod
+    def clip_observations(cls, value: object) -> object:
+        """Keep the eight most confident: only observations of 0.7 or more are saved anyway."""
+        if not isinstance(value, list) or len(value) <= 8:
+            return value
+
+        def confidence(item: object) -> float:
+            raw = item.get("confidence") if isinstance(item, dict) else (
+                item.confidence if isinstance(item, Observation) else None)
+            return raw if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 0.5
+
+        ranked = sorted(range(len(value)), key=lambda index: (-confidence(value[index]), index))
+        return [value[index] for index in sorted(ranked[:8])]
+
     @field_validator("transcript_summary", mode="before")
     @classmethod
     def clip_summary(cls, value: object) -> object:

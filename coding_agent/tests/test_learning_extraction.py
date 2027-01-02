@@ -159,6 +159,44 @@ def test_oversized_transcript_summary_keeps_the_review(tmp_path: Path) -> None:
     assert recaps[0][1]["summary"].endswith("...")
 
 
+def test_more_than_eight_observations_keeps_the_most_confident_eight(tmp_path: Path) -> None:
+    """The prompt asks for eight; when the model returns nine the review must not be thrown away."""
+    observations = [
+        {"text": f"fact {i}", "topic": "deploy", "confidence": 0.9 if i != 4 else 0.2}
+        for i in range(8)
+    ] + [{"text": "ninth fact", "topic": "deploy", "confidence": 0.95}]
+    payload = json.dumps({"observations": observations})
+
+    class NineRegistry:
+        async def stream(self, model_id, messages, tools=None, **kwargs):
+            del model_id, messages, tools, kwargs
+            yield StreamEvent(type="text_delta", delta=payload)
+            yield StreamEvent(type="done")
+
+    notices: list[dict] = []
+
+    async def emit(kind: str, body: dict) -> None:
+        notices.append(body)
+
+    async def scenario() -> tuple[LearningStore, str]:
+        store = LearningStore(tmp_path)
+        loop = LearningLoop(store, registry=NineRegistry(), model_id="test:model")  # type: ignore[arg-type]
+        loop.emit = emit
+        job_id = loop.capture("how do I deploy?", [{"role": "user", "content": "deploy"}])
+        await loop.wait()
+        return store, job_id
+
+    store, job_id = asyncio.run(scenario())
+    assert store.pending_jobs() == []
+    job = json.loads((store.memory_dir / "jobs" / f"{job_id}.json").read_text(encoding="utf-8"))
+    assert job["status"] == "complete"
+    assert not any("most 8 items" in json.dumps(body) for body in notices)
+    # The lowest-confidence item is the one dropped, and the ninth (most confident) is kept.
+    topic = store.get_topic("deploy")
+    assert "fact 4" not in topic
+    assert "ninth fact" in topic
+
+
 def test_non_length_capture_error_still_retries(tmp_path: Path) -> None:
     class InvalidRegistry:
         async def stream(self, model_id, messages, tools=None, **kwargs):

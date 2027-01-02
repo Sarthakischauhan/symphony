@@ -133,6 +133,11 @@ class UiRunState:
                 m.session_cost = sum(costs.values())
 
     def record_cache(self, payload: Mapping[str, object]) -> None:
+        # A summary request re-sends the whole window once to write the summary, so its
+        # prompt is not part of the session's reusable prefix. It would otherwise count as
+        # uncached input and pull the hit rate down after every compaction.
+        if payload.get("purpose") == "summary":
+            return
         model = payload.get("model_id")
         if isinstance(model, str) and model:
             if self.model_id and model != self.model_id:

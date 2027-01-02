@@ -95,11 +95,22 @@ def responses_input(
     prefix = hashlib.sha256()
     hashed_items = 0
 
+    if codex:
+        # GPT-6.2+ bills top-level ``instructions`` at the uncached input rate on every
+        # request. Reusable instructions belong in a developer message at the start of
+        # ``input``, where they are part of the cached prefix. Seed the item first so the
+        # replay digest counts it exactly as it is sent.
+        for message in messages:
+            if message.role == "system":
+                text = text_from_content(message.content)
+                if text:
+                    instructions_parts.append(text)
+        if instructions_parts:
+            items.append(_responses_message(
+                "developer", _responses_content("\n\n".join(instructions_parts), "developer", codex), codex))
+
     for message in messages:
         if codex and message.role == "system":
-            text = text_from_content(message.content)
-            if text:
-                instructions_parts.append(text)
             continue
         if message.role == "tool":
             text, images = split_text_and_images(message.content)
@@ -125,6 +136,8 @@ def responses_input(
                 items.append(_responses_message(message.role, content, codex))
         items.extend(_responses_tool_call_items(message, result_ids))
     _flush_responses_images(items, pending_images, codex)
+    if codex:
+        return items, ""
     return items, "\n\n".join(instructions_parts)
 
 
