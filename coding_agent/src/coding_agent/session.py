@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, List, Optional
@@ -44,6 +45,7 @@ from core_harness import (
 )
 
 _PROJECT_INSTRUCTION_BYTES = 8_000
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=32)
@@ -332,8 +334,8 @@ class SessionRuntime:
             *(module.aclose for module in self._modules),
             self.turn_recap.stop,
             self.subscriptions.stop,
-            self.harness.aclose,
             self.bash_jobs.aclose,
+            self.harness.aclose,
             self.mcp.aclose,
             self.harness.inbox.close,
             self.shutdown_learning,
@@ -348,7 +350,7 @@ class SessionRuntime:
             try:
                 await step()
             except Exception:
-                pass
+                logger.warning("Shutdown step failed", exc_info=True)
         if self.inbox_store is not None:
             self.inbox_store.close()
 
