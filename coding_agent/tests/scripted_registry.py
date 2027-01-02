@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
+from coding_agent.addons.title import TITLE_SYSTEM_PROMPT
 from core_ai.content import text_from_content
 from core_ai.types import Message, StreamEvent
 
@@ -51,6 +52,10 @@ class ScriptedRegistry:
             return
         if messages and messages[0].content == RECAP_SYSTEM_PROMPT:
             yield StreamEvent(type="text_delta", delta="Scripted turn recap.")
+            yield StreamEvent(type="done")
+            return
+        if messages and messages[0].content == TITLE_SYSTEM_PROMPT:
+            yield StreamEvent(type="text_delta", delta="Scripted session title")
             yield StreamEvent(type="done")
             return
         self.calls.append(list(messages))

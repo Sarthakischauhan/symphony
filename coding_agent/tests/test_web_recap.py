@@ -18,6 +18,9 @@ def test_web_recap_after_done_and_superseded_runs(monkeypatch):
             harness=SimpleNamespace(model_id="test"),
             run=AsyncMock(return_value=result),
             schedule_turn_recap=Mock(side_effect=lambda result, idle: order.append(("recap", result, idle))),
+            schedule_session_title=Mock(
+                side_effect=lambda result, idle: order.append(("title", result, idle))
+            ),
         )
         sink = SimpleNamespace(cursor=0, saved=0, stream=SimpleNamespace(trim=Mock()), run=None,
                                end_run=AsyncMock(side_effect=lambda *args: order.append("done")))
@@ -29,16 +32,19 @@ def test_web_recap_after_done_and_superseded_runs(monkeypatch):
         await live.run("one", request, [], object())
         assert order == ["cancel"]
         await backend._announce_end(live, RunRecord("one", RunContext("s"), status="completed"))
-        assert order[1:3] == ["done", ("recap", result, order[2][2])]
-        idle = order[2][2]
+        assert order[1] == "done"
+        scheduled = [event for event in order if isinstance(event, tuple)]
+        assert [event[0] for event in scheduled] == ["recap", "title"]
+        idle = scheduled[0][2]
+        assert scheduled[1] == ("title", result, idle)
         assert idle()
         await live.run("two", request, [], object())
-        assert order[3] == "cancel"
+        assert order[-1] == "cancel"
         assert not idle()
         await live.run("three", request, [], object())
         await backend._announce_end(live, RunRecord("two", RunContext("s"), status="completed"))
-        assert len([event for event in order if isinstance(event, tuple)]) == 1
-        await backend._announce_end(live, RunRecord("three", RunContext("s"), status="completed"))
         assert len([event for event in order if isinstance(event, tuple)]) == 2
+        await backend._announce_end(live, RunRecord("three", RunContext("s"), status="completed"))
+        assert len([event for event in order if isinstance(event, tuple)]) == 4
 
     asyncio.run(exercise())

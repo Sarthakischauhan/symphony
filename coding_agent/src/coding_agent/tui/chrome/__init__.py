@@ -19,7 +19,17 @@ from coding_agent.tui.chrome.footer import (
 )
 from coding_agent.tui.chrome.overlay import ArtifactEntry, ComposerOverlay, SessionChrome, artifact_key
 from coding_agent.tui.chrome.status import DEFAULT_HINT, update_banner
-from coding_agent.tui.chrome.title import POP_TITLE, PUSH_TITLE, SET_TITLE, TerminalTitleSurface
+from coding_agent.tui.chrome.title import (
+    BELL,
+    POP_TITLE,
+    PUSH_TITLE,
+    SET_TITLE,
+    TITLE_ICON,
+    TerminalTitleSurface,
+    sound_sequence,
+    terminal_title,
+    title_sequence,
+)
 from coding_agent.tui.chrome.topbar import (
     BRANCH_ICON,
     CLUSTER_GAP,
@@ -46,9 +56,11 @@ __all__ = [
     "QUESTION_HINT",
     "ResponsiveFooter",
     "SEGMENT_SEPARATOR",
+    "BELL",
     "SET_TITLE",
     "SessionChrome",
     "StatusBar",
+    "TITLE_ICON",
     "TerminalTitleSurface",
     "TopBar",
     "artifact_key",
@@ -65,6 +77,9 @@ __all__ = [
     "running_background_tasks",
     "session_cost_label",
     "short_model_name",
+    "sound_sequence",
+    "terminal_title",
+    "title_sequence",
     "topbar_text",
     "update_banner",
 ]

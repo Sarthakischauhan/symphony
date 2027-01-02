@@ -85,6 +85,7 @@ class TurnSurface:
         self.query_one("#topbar", TopBar).set_artifact_count(len(self._session_artifacts))
         self._refresh_background_tasks()
         self.schedule_inputs_refresh()
+        self._show_session_title()
         self._set_status("")
 
     @work(exclusive=False)
@@ -143,11 +144,18 @@ class TurnSurface:
         if message.event_type in {"agent_completed", "agent_failed"}:
             self._on_agent_finished(message.event_type, payload)
             return
+        if message.event_type == "question_asked":
+            self._notify(approval=True)
         if payload.get("parent_id"):
             self._on_child_event(message.event_type, payload)
             if message.event_type == "question_asked":
                 self._show_child_question(payload)
             return
+        if message.event_type == "session_title":
+            self._apply_session_title(payload)
+            return
+        if message.event_type in {"run_completed", "run_failed", "run_limit_exceeded"}:
+            self._notify(turn_end=True)
         if message.event_type == "run_summary" and payload.get("kind") == "turn_recap":
             if self._busy or self._agent is None or payload.get("session_id") != self._agent.session_id:
                 return
@@ -188,6 +196,29 @@ class TurnSurface:
         if self._agent is None:
             return 0
         return running_background_tasks(self._agent.harness.child_tasks)
+
+    def _show_session_title(self) -> None:
+        from coding_agent.agent import CodingAgent
+
+        agent = self._agent
+        if isinstance(agent, CodingAgent) and agent.session_store is not None:
+            self.set_terminal_title(agent.session_store.session_title(agent.session_id))
+            return
+        self.set_terminal_title()
+
+    def _apply_session_title(self, payload: Mapping[str, Any]) -> None:
+        title = str(payload.get("title") or "").strip()
+        if not title or self._agent is None or payload.get("session_id") != self._agent.session_id:
+            return
+        self.set_terminal_title(title)
+        self._thread_options = None
+
+    def _notify(self, *, turn_end: bool = False, approval: bool = False) -> None:
+        settings = self.config.notifications
+        if settings.sound == "off":
+            return
+        if (turn_end and settings.on_turn_end) or (approval and settings.on_approval):
+            self.ring(settings.sound)
 
     def _refresh_background_tasks(self) -> None:
         self.query_one("#topbar", TopBar).set_background_tasks(self.background_task_count())
@@ -251,13 +282,15 @@ class TurnSurface:
             self._update_composer_hint()
             prompt.focus()
             if agent is not None and result is not None and result.messages and not child_question_pending:
-                agent.schedule_turn_recap(
-                    result, idle=lambda: (
+                def idle() -> bool:
+                    return (
                         self._agent is agent and self._run_generation == generation
                         and not self._busy and not self._pending_inputs
                         and self._pending_question_id is None
-                    ),
-                )
+                    )
+
+                agent.schedule_turn_recap(result, idle=idle)
+                agent.schedule_session_title(result, idle=idle)
             if self._agent is not None and not child_question_pending:
                 self._agent.harness.inbox.poke()
 

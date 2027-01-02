@@ -386,6 +386,7 @@ class CodingAgentApp(
             self._claim_session(self._agent.session_id)
             if store is not None:
                 store.remember_workspace(self._agent.session_id, self.workspace)
+        self._show_session_title()
         self._agent.harness.inbox.serve(self)
         self.schedule_inputs_refresh()
         self._agent.start_mcp()

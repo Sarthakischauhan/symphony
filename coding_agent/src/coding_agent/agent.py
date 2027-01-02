@@ -25,6 +25,7 @@ from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin, resolve_p
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import discover_skills
 from coding_agent.addons.skills.registry import SkillRegistry
+from coding_agent.addons.title import SessionTitle
 from coding_agent.child_threads import ChildThreads
 from coding_agent.config.agent_profiles import AgentProfile, load_agent_profile
 from coding_agent.config.config import (
@@ -239,6 +240,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self._unsubscribe_addons = self.sink.subscribe(self.user_addons.on_event)
         self._active_runs = 0
         self.turn_recap = TurnRecap(registry)
+        self.session_title = SessionTitle(registry)
         self.apply_system_prompt()
 
     async def _approve(self, call: ToolCall) -> bool:
@@ -375,6 +377,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
 
     def dispose_user_addons(self) -> None:
         self.turn_recap.cancel()
+        self.session_title.cancel()
         self._unsubscribe_addons()
         self._unmount_user_addons()
         self.user_addons.dispose()

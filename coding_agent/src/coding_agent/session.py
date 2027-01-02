@@ -22,6 +22,7 @@ from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local
 from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import SkillSet
+from coding_agent.addons.title import SessionTitle
 from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
@@ -101,6 +102,7 @@ class SessionRuntime:
     mcp: McpManager
     subscriptions: EventSubscriptions
     turn_recap: TurnRecap
+    session_title: SessionTitle
     _active_runs: int
     _modules: tuple[AgentModule, ...]
 
@@ -175,6 +177,7 @@ class SessionRuntime:
 
     def bind_session(self, session_id: str) -> None:
         self.turn_recap.cancel()
+        self.session_title.cancel()
         self.session_id = session_id
         self.harness.session_id = session_id
         self.subscriptions.bind(session_id)
@@ -254,6 +257,37 @@ class SessionRuntime:
             emit=emit,
         )
 
+    def schedule_session_title(self, result: HarnessResult, *, idle: Callable[[], bool]) -> None:
+        store = self.session_store
+        session_id = self.session_id
+        if not self.config.title_enabled or store is None or store.title_generated(session_id):
+            return
+        model_id = self.config.title_model or self.harness.model_id
+
+        def can_retitle() -> bool:
+            return (
+                self.session_id == session_id
+                and not self._active_runs
+                and not self.harness.running
+                and idle()
+            )
+
+        async def save(title: str) -> None:
+            await asyncio.to_thread(store.set_title, session_id, title)
+
+        async def emit(event_type: str, payload: dict) -> None:
+            if can_retitle():
+                await self.harness.emit(event_type, payload)
+
+        self.session_title.schedule(
+            result,
+            model_id=model_id,
+            session_id=session_id,
+            current=can_retitle,
+            save=save,
+            emit=emit,
+        )
+
     async def _run_turns(
         self,
         user_input: Optional[Content],
@@ -327,12 +361,14 @@ class SessionRuntime:
 
     async def shutdown(self) -> None:
         self.turn_recap.cancel()
+        self.session_title.cancel()
         self._unsubscribe_addons()
         self._unmount_user_addons()
         steps = [
             self.user_addons.adispose,
             *(module.aclose for module in self._modules),
             self.turn_recap.stop,
+            self.session_title.stop,
             self.subscriptions.stop,
             self.bash_jobs.aclose,
             self.harness.aclose,

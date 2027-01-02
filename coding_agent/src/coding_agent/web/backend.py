@@ -165,9 +165,11 @@ class CodingAgentBackend:
         await live.sink.end_run(record.run_id, record.status, record.error)
         result = live.recap_results.pop(record.run_id, None)
         if result is not None and record.status == "completed" and live.latest_run == record.run_id and not live.running:
-            live.agent.schedule_turn_recap(
-                result, idle=lambda: live.latest_run == record.run_id and not live.running
-            )
+            def idle() -> bool:
+                return live.latest_run == record.run_id and not live.running
+
+            live.agent.schedule_turn_recap(result, idle=idle)
+            live.agent.schedule_session_title(result, idle=idle)
 
     async def get(self, run_id: str) -> RunRecord:
         return await self.manager.get(run_id)
