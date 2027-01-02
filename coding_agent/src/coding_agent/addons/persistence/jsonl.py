@@ -302,6 +302,17 @@ class JsonlPersistence:
     def transcript_message_count(self, session_id: str) -> int:
         return int(self._manifest(session_id).get("message_count") or 0)
 
+    def session_title(self, session_id: str) -> str:
+        title = self._manifest(session_id).get("title")
+        return title if isinstance(title, str) else ""
+
+    def title_generated(self, session_id: str) -> bool:
+        return bool(self._manifest(session_id).get("title_generated"))
+
+    def set_title(self, session_id: str, title: str) -> None:
+        with self._writing(session_id):
+            self._update_manifest(session_id, title=title, title_generated=True)
+
     def session_workspace(self, session_id: str) -> str:
         value = self._manifest(session_id).get("workspace")
         return value if isinstance(value, str) else ""
@@ -317,7 +328,7 @@ class JsonlPersistence:
 
     def _save_conversation(self, session_id: str, messages: List[Message]) -> None:
         with self._writing(session_id) as session:
-            self._manifest(session_id, strict=True)
+            manifest = self._manifest(session_id, strict=True)
             incoming = archive([_payload(message) for message in messages], session.dir)
             stored = session.context()
             seq = session.messages.next_seq
@@ -339,9 +350,10 @@ class JsonlPersistence:
                 return
             session.messages.append(records)
             transcript = session.transcript()
-            title = next((text for item in transcript if item.get("role") == "user"
-                          and (text := text_from_content(item.get("content")).strip())
-                          and not text.startswith(COMPACTED_CONTEXT_MARK)), "")
+            title = (manifest.get("title", "") if manifest.get("title_generated")
+                     else next((text for item in transcript if item.get("role") == "user"
+                                and (text := text_from_content(item.get("content")).strip())
+                                and not text.startswith(COMPACTED_CONTEXT_MARK)), ""))
             self._update_manifest(session_id, message_count=len(transcript), title=title)
 
     @staticmethod

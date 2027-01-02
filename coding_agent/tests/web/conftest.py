@@ -27,9 +27,15 @@ def model(monkeypatch):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             messages = data["messages"]
             prompt = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
-            if "slow" in str(prompt):
+            title_request = bool(
+                messages and messages[0]["role"] == "system"
+                and "Name this coding-agent conversation" in str(messages[0]["content"])
+            )
+            if not title_request and "slow" in str(prompt):
                 time.sleep(1)
-            if "delegate" in str(prompt) and messages[-1]["role"] != "tool":
+            if title_request:
+                delta, reason = {"content": "Write a file"}, "stop"
+            elif "delegate" in str(prompt) and messages[-1]["role"] != "tool":
                 delta = {
                     "tool_calls": [
                         {

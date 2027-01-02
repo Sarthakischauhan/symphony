@@ -316,6 +316,11 @@ See [tool approvals](user-guide.md#tool-approvals) for the rule syntax. A tool f
 | `theme` | `"default"` | [Theme](user-guide.md#themes) name |
 | `personality` | `"direct"` | Prompt personality, set by `/personality`; `null` uses none |
 | `recap_enabled` | `true` | Write a [turn recap](user-guide.md#turn-recap) |
+| `title_enabled` | `true` | Name the session from the first turn; the name shows in the window title and session lists |
+| `title_model` | `null` | Model for that name; `null` uses the session model |
+| `notifications.sound` | `"bell"` | Attention sound: `"bell"`, `"osc9"`, or `"off"` |
+| `notifications.on_turn_end` | `true` | Sound when a run finishes or fails |
+| `notifications.on_approval` | `true` | Sound when a question or approval waits for you |
 | `updates.enabled` | `true` | Check for a new release at startup |
 | `updates.auto` | `false` | Install it without asking |
 | `last_model`, `last_effort` | `null` | Your last choices, saved by Symphony |

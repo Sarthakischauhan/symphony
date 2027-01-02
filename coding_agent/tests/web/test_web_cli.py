@@ -101,7 +101,7 @@ def test_browser_refresh_streaming_and_approval(web):
         search.fill("no matching session")
         expect(page.get_by_text("No matching sessions", exact=True)).to_be_visible()
         page.get_by_role("button", name="Clear search", exact=True).click()
-        page.get_by_role("button", name="Pin write a file", exact=True).click()
+        page.get_by_role("button", name="Pin Write a file", exact=True).click()
         expect(page.get_by_role("region", name="Pinned")).to_be_visible()
         page.set_viewport_size({"width": 390, "height": 844})
         menu = page.get_by_role("button", name="Open session navigation", exact=True)

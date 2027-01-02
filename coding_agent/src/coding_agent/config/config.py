@@ -163,6 +163,14 @@ class UpdatesConfig(BaseModel):
     auto: bool = False
 
 
+class NotificationsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sound: Literal["off", "bell", "osc9"] = "bell"
+    on_turn_end: bool = True
+    on_approval: bool = True
+
+
 class CodingAgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -171,6 +179,9 @@ class CodingAgentConfig(BaseModel):
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     recap_enabled: bool = True
+    title_enabled: bool = True
+    title_model: str | None = None
+    notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
