@@ -1605,7 +1605,7 @@ dev = [
 
 [[package]]
 name = "symphony-code"
-version = "0.0.23"
+version = "0.0.24"
 source = { editable = "coding_agent" }
 dependencies = [
     { name = "certifi" },
@@ -1659,7 +1659,7 @@ dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "symphony-core"
-version = "0.0.16"
+version = "0.0.17"
 source = { editable = "core_ai" }
 dependencies = [
     { name = "dotenv" },
@@ -1692,7 +1692,7 @@ dev = [
 
 [[package]]
 name = "symphony-harness"
-version = "0.0.23"
+version = "0.0.24"
 source = { editable = "core_harness" }
 dependencies = [
     { name = "jsonschema" },
