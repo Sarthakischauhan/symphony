@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import logging
 import re
 import sys
@@ -12,6 +13,18 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import Any, Awaitable, Callable, Collection, Iterable, Mapping, Optional, Protocol, Union
 
+from core_harness.addons import (
+    HOOKS,
+    ChildPolicy,
+    CloseHandler,
+    CloseRegistration,
+    ExtensionAddon,
+    HookErrorCallback,
+    HookHandler,
+    HookRegistration,
+    PromptProvider,
+    PromptRegistration,
+)
 from core_harness.events import ControlPlaneEventType, Emit, event_name
 from core_harness.tools import Tool
 
@@ -46,6 +59,21 @@ class ExtensionAPI(Protocol):
 
     def on(self, event: Union[str, AddonEvent], handler: EventHandler) -> Callable[[], None]: ...
 
+    def hook(
+        self,
+        stage: str,
+        handler: HookHandler,
+        *,
+        priority: int = 0,
+        fail_closed: bool = False,
+    ) -> Callable[[], None]: ...
+
+    def contribute_prompt(self, provider: PromptProvider) -> Callable[[], None]: ...
+
+    def on_close(self, handler: CloseHandler) -> Callable[[], None]: ...
+
+    def on_child(self, policy: ChildPolicy = "share") -> None: ...
+
 
 @dataclass(eq=False)
 class Subscription:
@@ -66,6 +94,15 @@ class LoadedAddon:
     commands: tuple[CommandSpec, ...] = ()
     subscriptions: tuple[Subscription, ...] = ()
     dispose: Optional[Callable[[], object]] = None
+    module_name: str = ""
+    hooks: tuple[HookRegistration, ...] = ()
+    prompts: tuple[PromptRegistration, ...] = ()
+    closers: tuple[CloseRegistration, ...] = ()
+    child_policy: ChildPolicy = "none"
+
+    @property
+    def has_lifecycle(self) -> bool:
+        return bool(self.hooks or self.prompts or self.closers)
 
 
 @dataclass(frozen=True)
@@ -129,6 +166,10 @@ class AddonRecorder:
         self.tools: list[Tool] = []
         self.commands: list[CommandSpec] = []
         self.subscriptions: list[Subscription] = []
+        self.hooks: list[HookRegistration] = []
+        self.prompts: list[PromptRegistration] = []
+        self.closers: list[CloseRegistration] = []
+        self.child_policy: ChildPolicy = "none"
 
     def register_tool(self, tool: Tool) -> None:
         if not isinstance(tool, Tool) or not tool.name:
@@ -153,6 +194,41 @@ class AddonRecorder:
         subscription = Subscription(name, handler)
         self.subscriptions.append(subscription)
         return subscription.cancel
+
+    def hook(
+        self,
+        stage: str,
+        handler: HookHandler,
+        *,
+        priority: int = 0,
+        fail_closed: bool = False,
+    ) -> Callable[[], None]:
+        if stage not in HOOKS:
+            raise ValueError(f"unknown lifecycle hook: {stage!r}")
+        if not callable(handler):
+            raise TypeError("lifecycle hook handler must be callable")
+        registration = HookRegistration(stage, handler, priority=priority, fail_closed=fail_closed)
+        self.hooks.append(registration)
+        return registration.cancel
+
+    def contribute_prompt(self, provider: PromptProvider) -> Callable[[], None]:
+        if not isinstance(provider, str) and not callable(provider):
+            raise TypeError("prompt contributor must be a string or callable")
+        registration = PromptRegistration(provider)
+        self.prompts.append(registration)
+        return registration.cancel
+
+    def on_close(self, handler: CloseHandler) -> Callable[[], None]:
+        if not callable(handler):
+            raise TypeError("close handler must be callable")
+        registration = CloseRegistration(handler)
+        self.closers.append(registration)
+        return registration.cancel
+
+    def on_child(self, policy: ChildPolicy = "share") -> None:
+        if policy not in {"none", "share"}:
+            raise ValueError(f"unknown child policy: {policy!r}")
+        self.child_policy = policy
 
 
 def confined_entry(root: Path, entry: str) -> Path:
@@ -217,18 +293,88 @@ def dispatch_event(snapshot: ExtensionSnapshot, event: str, payload: EventPayloa
     return tuple(failures)
 
 
+def mount_loaded_addon(
+    addon: LoadedAddon,
+    *,
+    on_failure: Optional[HookErrorCallback] = None,
+    priority: int = 10,
+) -> ExtensionAddon:
+    return ExtensionAddon(
+        addon.name,
+        hooks=addon.hooks,
+        prompts=addon.prompts,
+        closers=addon.closers,
+        child_policy=addon.child_policy,
+        priority=priority,
+        on_failure=on_failure,
+    )
+
+
 def dispose_addons(addons: Iterable[LoadedAddon]) -> tuple[AddonFailure, ...]:
     failures = []
     for addon in addons:
         for subscription in addon.subscriptions:
             subscription.cancel()
-        if addon.dispose is None:
-            continue
+        for hook in addon.hooks:
+            hook.cancel()
+        for prompt in addon.prompts:
+            prompt.cancel()
         try:
-            addon.dispose()
+            for closer in addon.closers:
+                if not closer.active:
+                    continue
+                closer.cancel()
+                try:
+                    outcome = closer.handler()
+                    if inspect.iscoroutine(outcome):
+                        outcome.close()
+                except Exception as exc:
+                    logger.warning("addon %s close handler failed", addon.name, exc_info=True)
+                    failures.append(AddonFailure(addon.name, "dispose", _error(exc)))
+            if addon.dispose is not None:
+                outcome = addon.dispose()
+                if inspect.iscoroutine(outcome):
+                    outcome.close()
         except Exception as exc:
             logger.warning("addon %s dispose failed", addon.name, exc_info=True)
             failures.append(AddonFailure(addon.name, "dispose", _error(exc)))
+        finally:
+            if addon.module_name:
+                sys.modules.pop(addon.module_name, None)
+    return tuple(failures)
+
+
+async def adispose_addons(addons: Iterable[LoadedAddon]) -> tuple[AddonFailure, ...]:
+    failures = []
+    for addon in addons:
+        for subscription in addon.subscriptions:
+            subscription.cancel()
+        for hook in addon.hooks:
+            hook.cancel()
+        for prompt in addon.prompts:
+            prompt.cancel()
+        try:
+            for closer in addon.closers:
+                if not closer.active:
+                    continue
+                closer.cancel()
+                try:
+                    outcome = closer.handler()
+                    if inspect.isawaitable(outcome):
+                        await outcome
+                except Exception as exc:
+                    logger.warning("addon %s close handler failed", addon.name, exc_info=True)
+                    failures.append(AddonFailure(addon.name, "dispose", _error(exc)))
+            if addon.dispose is not None:
+                outcome = addon.dispose()
+                if inspect.isawaitable(outcome):
+                    await outcome
+        except Exception as exc:
+            logger.warning("addon %s dispose failed", addon.name, exc_info=True)
+            failures.append(AddonFailure(addon.name, "dispose", _error(exc)))
+        finally:
+            if addon.module_name:
+                sys.modules.pop(addon.module_name, None)
     return tuple(failures)
 
 
@@ -284,4 +430,6 @@ def _load_one(folder: Path, reserved_names: Collection[str], seen: set[str], pub
     dispose = module.__dict__.get("dispose")
     return LoadedAddon(name=manifest.name, version=manifest.version, root=manifest.root,
                        tools=tuple(recorder.tools), commands=tuple(recorder.commands),
-                       subscriptions=tuple(recorder.subscriptions), dispose=dispose if callable(dispose) else None)
+                       subscriptions=tuple(recorder.subscriptions), dispose=dispose if callable(dispose) else None,
+                       module_name=module.__name__, hooks=tuple(recorder.hooks), prompts=tuple(recorder.prompts),
+                       closers=tuple(recorder.closers), child_policy=recorder.child_policy)

@@ -131,9 +131,10 @@ class HumanInteraction(InteractionPort):
 
 
 class EventSink:
-    def __init__(self, interaction: Optional[InteractionPort] = None) -> None:
+    def __init__(self, interaction: Optional[InteractionPort] = None, *, max_events: Optional[int] = None) -> None:
         self.events: List[ControlPlaneEvent] = []
         self.interaction = interaction or InteractionPort()
+        self.max_events = max_events
         self._listeners: List[Listener] = []
 
     async def emit(self, event_type: Union[str, ControlPlaneEventType],
@@ -143,7 +144,11 @@ class EventSink:
         self.notify(name, body)
 
     async def deliver(self, event_type: str, payload: Dict[str, Any]) -> None:
+        if self.max_events == 0:
+            return
         self.events.append(ControlPlaneEvent.typed(event_type, payload))
+        if self.max_events is not None and len(self.events) > self.max_events:
+            del self.events[: len(self.events) - self.max_events]
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
         self._listeners.append(listener)
