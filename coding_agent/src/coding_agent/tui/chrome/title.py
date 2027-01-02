@@ -18,7 +18,6 @@ POP_TITLE = "\x1b[23;0t"
 
 BELL = "\x07"
 
-TITLE_ICON = "🎼"
 
 TITLE_MAX_CHARS = 80
 
@@ -35,7 +34,7 @@ def terminal_title(title: str = "") -> str:
     clean = " ".join("".join(
         c for c in title if unicodedata.category(c) != "Cc"
     ).split())[:TITLE_MAX_CHARS].rstrip()
-    return f"{TITLE_ICON} {clean} · Symphony" if clean else f"{TITLE_ICON} Symphony"
+    return f"{clean} · Symphony" if clean else "Symphony"
 
 
 def title_sequence(title: str = "") -> str:
