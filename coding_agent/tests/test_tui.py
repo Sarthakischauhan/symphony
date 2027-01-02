@@ -14,7 +14,7 @@ import pytest
 from addon_fakes import no_user_addons
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, SessionSummary
 from coding_agent.agent import CodingAgent
-from coding_agent.commands.catalog import (
+from coding_agent.config.catalog import (
     EFFORT_CATALOG,
     SLASH_COMMANDS,
     ModelOption,

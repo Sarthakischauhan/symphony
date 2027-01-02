@@ -27,7 +27,7 @@ from typing import Callable, Mapping
 PACKAGE = "symphony-code"
 PYPI_URL = f"https://pypi.org/pypi/{PACKAGE}/json"
 TIMEOUT_SECONDS = 3.0
-SOURCE_ROOT = Path(__file__).resolve().parents[3]
+SOURCE_ROOT = Path(__file__).resolve().parents[4]
 
 Prompt = Callable[[str, str], bool]
 
@@ -87,7 +87,7 @@ def latest_version(
 ) -> str | None:
     request = urllib.request.Request(PYPI_URL, headers={"Accept": "application/json"})
     if opener is None:
-        from coding_agent.tls import https_context
+        from coding_agent.system.tls import https_context
 
         def opener(request: urllib.request.Request, *, timeout: float) -> object:
             return urllib.request.urlopen(request, timeout=timeout, context=https_context())

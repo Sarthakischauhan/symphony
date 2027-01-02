@@ -7,10 +7,11 @@ import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
-from coding_agent.addons.manager.report import addons_report
+from coding_agent.addons.manager.bridge import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
 from coding_agent.addons.persistence.protocol import as_local_store
-from coding_agent.commands.catalog import (
+from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
+from coding_agent.config.catalog import (
     DEFAULT_EFFORT,
     EFFORT_CATALOG,
     EFFORTS,
@@ -21,7 +22,6 @@ from coding_agent.commands.catalog import (
     parse_compaction,
     supported_effort,
 )
-from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities

@@ -8,6 +8,7 @@ description: Follow Symphony's Python file shape, module boundaries, tool/event 
 ## Architecture and contracts
 
 - One tool per file under `coding_agent/src/coding_agent/tools/`, subclassing `WorkspaceTool`. Relative paths start at the working directory; absolute and `~` paths are allowed. There is no path jail; do not describe this as a sandbox.
+- `coding_agent` is layered (`system` → `policy`/`config`/`extensions` → `tools`/`addons` → `runtime` → `agent.py` → hosts → `cli.py`), and only `agent.py` and `cli.py` sit at its root. See "Coding agent layout" in `docs/developer-guide.md`; `tests/test_architecture.py` enforces it.
 - UIs consume control-plane events; they never scrape stdout. If you add or rename a harness event, update `ControlPlaneEventType` in `core_harness/src/core_harness/events.py` and the event catalog in `docs/developer-guide.md`.
 - Import what you use from the module that defines it. Internal package `__init__.py` files stay empty unless preserving a public package API (`core_harness`, `core_server`, `coding_agent`, `core_ai`).
 - `core_ai/src/core_ai/models/generated.py` and `core_ai/src/core_ai/voice/catalog.py` are generated snapshots. Never edit them by hand or regenerate them on install or build. Refresh `generated.py` deliberately with `cd core_ai && uv run python scripts/generate_models.py` and commit the result.

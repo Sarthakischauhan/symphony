@@ -7,7 +7,7 @@ from typing import Protocol
 from coding_agent.addons.skills.catalog import effective_mode
 from coding_agent.addons.skills.models import Skill
 from coding_agent.addons.skills.registry import SkillRegistry
-from coding_agent.commands.catalog import SlashCommand
+from coding_agent.config.catalog import SlashCommand
 
 MAX_TRIGGERS = 6
 _TOKEN = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*(?::[A-Za-z0-9][A-Za-z0-9_-]*)?)(?=\s|$)")

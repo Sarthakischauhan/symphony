@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from coding_agent.addons.plugins.install import install_plugin, remove_plugin, set_enabled, update_plugins
-from coding_agent.addons.plugins.marketplaces import (
+from coding_agent.addons.plugins.marketplace import (
     add_marketplace,
     list_marketplaces,
     remove_marketplace,

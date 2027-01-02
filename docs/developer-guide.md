@@ -37,6 +37,22 @@ A product can extend the loop through [add-on hooks](#extend-the-harness). Event
 - **Events are the interface for observers:** UIs and servers consume the stream instead of scraping console output.
 - **Products own product behavior:** approvals, files, sessions, and user interaction belong in consumers/add-ons, not the generic loop.
 
+### Coding agent layout
+
+`coding_agent/src/coding_agent/` is layered. A package imports only from its own row or the rows above it; `tests/test_architecture.py` enforces this. Three modules sit at the root: `__init__.py` (the public API), `agent.py` and `cli.py`.
+
+| Package | Owns |
+| --- | --- |
+| `system/` | Operating-system helpers: TLS, opening a URL, process usage |
+| `policy/`, `config/`, `extensions/` | Shell and approval rules; settings, prompts and the option catalog; where skills and plugins are found |
+| `tools/`, `addons/` | What the model can call; what is mounted on the harness or stored for it (approvals, learning, persistence, plugins, skills) |
+| `runtime/` | A live agent: `extensions.py` keeps tools and prompt in step with plugins, `session.py` runs turns, spawns children and shuts down, `children.py` is the client view of subagents, `default_addons.py` lists the add-ons every agent gets |
+| `agent.py` | Assembly only: `CodingAgent` and `build_agent` connect the rows above |
+| `commands/`, `protocols/`, `run/`, `bench/`, `web/`, `tui/` | Hosts: shell and slash commands, ACP and stdio, headless runs, benchmarks, browser and terminal interfaces |
+| `cli.py` | Routes `symphony <command>` to a host |
+
+Add a harness feature as an add-on, a model capability as a tool, and a user interface as a host. A new root module is a sign that one of these already owns the job.
+
 ### Terminal UI layout
 
 `coding_agent/src/coding_agent/tui/` is grouped by role. Lower rows never import higher ones, and the first paint imports neither `core_harness` nor pydantic.
@@ -320,7 +336,7 @@ For endpoint details, session ownership, add-ons, and request policy, see the [c
 
 ## Browser build verification
 
-Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
+Browser verification is a product-level plugin, not a separate agent or harness. `coding_agent/src/coding_agent/addons/plugins/bundled_plugins/build-verify/` packages the `build-verify` skill and an addon that registers `browser` through the existing extension loader. `coding_agent/src/coding_agent/tools/browser.py` owns the typed tool contract; `coding_agent/src/coding_agent/tools/browser_runtime.py` owns Playwright browser sessions. The worker thread keeps synchronous Playwright I/O off the agent event loop and preserves the page across calls. Run-terminal events close contexts and stop the browser when no verification sessions remain. Plugin disposal also releases browser resources. Screenshots return multimodal content and a temporary path that the agent can copy into `.symphony/artifacts/<name>/` and present with `create_artifact` before closing.
 
 The browser only starts on demand and the default Playwright launch keeps Chromium's sandbox enabled. For a missing browser binary, the worker downloads only the headless shell. The existing approval gate asks on `open`; subsequent interactions stay on that approved loopback origin and the browser is excluded from spawned child agents. The origin filter is not a network sandbox. See [the user guide](user-guide.md#build-and-verify-web-apps) and [security](../SECURITY.md).
 

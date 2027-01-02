@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from coding_agent.commands.catalog import SlashCommand
+from coding_agent.config.catalog import SlashCommand
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome.footer import QUESTION_HINT, ResponsiveFooter
 from coding_agent.tui.composer import SlashMenu

@@ -6,9 +6,9 @@ import asyncio
 import json
 
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.title import TITLE_SYSTEM_PROMPT, SessionTitle, clean_title
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.runtime.title import TITLE_SYSTEM_PROMPT, SessionTitle, clean_title
 from core_ai.types import Message, StreamEvent
 
 from core_harness import EventSink, HarnessResult

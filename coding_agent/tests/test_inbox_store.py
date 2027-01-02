@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import pytest
-from coding_agent.addons.inbox.sqlite import SqliteInboxStore, inbox_path
+from coding_agent.addons.inbox import SqliteInboxStore, inbox_path
 
 from core_harness import InboxConflict, InboxError, InboxItem, InboxOwnershipError, MemoryInboxStore
 
@@ -244,11 +244,11 @@ def test_only_pending_messages_can_be_redirected_or_withdrawn(store_name: str, t
 
 
 def test_sqlite_upgrades_a_version_one_database(tmp_path: Path) -> None:
-    from coding_agent.addons.inbox import sqlite
+    from coding_agent.addons import inbox
 
     path = tmp_path / "inbox.sqlite3"
     connection = sqlite3.connect(path)
-    for statement in sqlite._MIGRATIONS[0]:
+    for statement in inbox._MIGRATIONS[0]:
         connection.execute(statement)
     old = item("from before", key="job:1", wake=True)
     connection.execute(

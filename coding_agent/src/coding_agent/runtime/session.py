@@ -1,33 +1,30 @@
+"""Run turns in one session, spawn its children, and shut everything down."""
+
 from __future__ import annotations
 
 import asyncio
 import logging
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, List, Optional
 
 from core_ai.content import text_from_content
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
-from core_harness.mcp_client.manager import McpManager
-from core_harness.mcp_client.subscriptions import EventSubscriptions
 
 from coding_agent.addons.approvals import ApprovalAddon
-from coding_agent.addons.inbox.sqlite import SqliteInboxStore
+from coding_agent.addons.inbox import SqliteInboxStore
 from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local_store
-from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin
-from coding_agent.addons.recap import TurnRecap
-from coding_agent.addons.skills.discovery import SkillSet
-from coding_agent.addons.title import SessionTitle
+from coding_agent.addons.plugins.resolve import ToolOrigin
 from coding_agent.config.agent_profiles import load_agent_profile
-from coding_agent.config.config import CodingAgentConfig
-from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
-from coding_agent.modules import AgentModule
+from coding_agent.runtime.default_addons import default_addons
+from coding_agent.runtime.extensions import ExtensionRuntime
+from coding_agent.runtime.modules import AgentModule
+from coding_agent.runtime.recap import TurnRecap
+from coding_agent.runtime.title import SessionTitle
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.codemode import CodeModeScope
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
@@ -36,90 +33,31 @@ from core_harness import (
     ContextReport,
     ControlPlaneEventType,
     CoreHarness,
-    EventSink,
     ExtensionAddon,
     HarnessResult,
     Persistence,
-    Tool,
     build_context_report,
     estimate_prompt_tokens,
 )
 
-_PROJECT_INSTRUCTION_BYTES = 8_000
 logger = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=32)
-def _read_project_instructions(path_str: str, mtime_ns: int, size: int) -> str:
-    del mtime_ns, size
-    try:
-        text = Path(path_str).read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return ""
-    text = text.replace("\x00", "").strip()
-    if not text:
-        return ""
-    return (
-        "Project instructions (from AGENTS.md; the user's request outranks them):\n"
-        + text
-    )
+class SessionRuntime(ExtensionRuntime):
 
-
-def _project_instructions(workspace: Path) -> str:
-    path = Path(workspace) / "AGENTS.md"
-    if path.is_symlink() or not path.is_file():
-        return ""
-    try:
-        stat = path.stat()
-    except OSError:
-        return ""
-    if stat.st_size > _PROJECT_INSTRUCTION_BYTES:
-        return ""
-    return _read_project_instructions(str(path), stat.st_mtime_ns, stat.st_size)
-
-
-class SessionRuntime:
-
-    workspace: Path
-    config: CodingAgentConfig
-    sink: EventSink
     registry: ModelRegistry
     model_id: str
-    session_id: str
     persistence: Persistence
     goal: str
-    base_system_prompt: str
     learning_store: LearningStore
     learning_loop: Optional[LearningLoop]
-    plugins: PluginSet
-    skills: SkillSet
     bash_jobs: BashJobs
-    tools: List[Tool]
     approval: ApprovalAddon
     inbox_store: Optional[SqliteInboxStore]
-    harness: CoreHarness
-    user_addons: UserAddonRuntime
-    mcp: McpManager
-    subscriptions: EventSubscriptions
     turn_recap: TurnRecap
     session_title: SessionTitle
-    _active_runs: int
     _modules: tuple[AgentModule, ...]
-
-    def _unmount_user_addons(self) -> None:
-        raise NotImplementedError
-
-    def _unsubscribe_addons(self) -> None:
-        raise NotImplementedError
-
-    def tool_origins(self) -> dict[str, ToolOrigin]:
-        raise NotImplementedError
-
-    def start_mcp(self) -> None:
-        raise NotImplementedError
-
-    def reload_user_addons(self) -> str:
-        raise NotImplementedError
+    _unsubscribe_addons: Callable[[], None]
 
     def _spawn_child_config(
         self,
@@ -184,8 +122,6 @@ class SessionRuntime:
         self.learning_store.bind_session(session_id, self._session_dir(session_id))
 
     def _child_addons(self, parent: CoreHarness) -> list:
-        from coding_agent.agent import default_addons
-
         addons = default_addons(
             persistence=self.persistence,
             harness_config=parent.config,
@@ -234,13 +170,7 @@ class SessionRuntime:
             return
         session_id = self.session_id
 
-        def can_recap() -> bool:
-            return (
-                self.session_id == session_id
-                and not self._active_runs
-                and not self.harness.running
-                and idle()
-            )
+        can_recap = self._idle_in(session_id, idle)
 
         async def emit(event_type: str, payload: dict) -> None:
             if self.session_store is not None:
@@ -264,13 +194,7 @@ class SessionRuntime:
             return
         model_id = self.config.title_model or self.harness.model_id
 
-        def can_retitle() -> bool:
-            return (
-                self.session_id == session_id
-                and not self._active_runs
-                and not self.harness.running
-                and idle()
-            )
+        can_retitle = self._idle_in(session_id, idle)
 
         async def save(title: str) -> None:
             await asyncio.to_thread(store.set_title, session_id, title)
@@ -287,6 +211,22 @@ class SessionRuntime:
             save=save,
             emit=emit,
         )
+
+    def _idle_in(self, session_id: str, idle: Callable[[], bool]) -> Callable[[], bool]:
+        def check() -> bool:
+            return (
+                self.session_id == session_id
+                and not self._active_runs
+                and not self.harness.running
+                and idle()
+            )
+
+        return check
+
+    def _bind_learning_store(self) -> None:
+        for tool in self.tools:
+            if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
+                tool.learning_store = self.learning_store
 
     async def _run_turns(
         self,
@@ -310,9 +250,7 @@ class SessionRuntime:
                 )
                 if self.learning_loop is not None:
                     self.learning_loop.store = self.learning_store
-                for tool in self.tools:
-                    if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
-                        tool.learning_store = self.learning_store
+                self._bind_learning_store()
         task_text = "" if user_input is None else text_from_content(user_input)
         self.apply_system_prompt()
 
@@ -339,18 +277,6 @@ class SessionRuntime:
     def _checkpoint_metadata(self) -> dict[str, Any]:
         return {"goal": self.goal, "background_jobs": self.bash_jobs.running()}
 
-    def apply_system_prompt(self) -> None:
-        skills = self.skills.catalog.text if self.config.skills.enabled else ""
-        base = self.base_system_prompt
-        if "codemode" in self.harness.tools:
-            base += "\n\n" + CODEMODE_GUIDANCE
-        self.harness.system_prompt = compose_system_prompt(
-            base,
-            self.config.personality,
-            project=_project_instructions(self.workspace),
-            skills=skills,
-        )
-
     async def wait_for_learning(self) -> None:
         if self.learning_loop is not None:
             await self.learning_loop.wait()
@@ -358,6 +284,13 @@ class SessionRuntime:
     async def shutdown_learning(self) -> None:
         if self.learning_loop is not None:
             await self.learning_loop.shutdown()
+
+    def dispose_user_addons(self) -> None:
+        self.turn_recap.cancel()
+        self.session_title.cancel()
+        self._unsubscribe_addons()
+        self._unmount_user_addons()
+        self.user_addons.dispose()
 
     async def shutdown(self) -> None:
         self.turn_recap.cancel()

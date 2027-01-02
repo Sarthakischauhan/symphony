@@ -14,11 +14,10 @@ import stat
 from pathlib import Path
 
 import pytest
+from coding_agent.commands import doctor
 from coding_agent.config.config import load_coding_agent_config
 from coding_agent.config.paths import symphony_dir
 from rich.console import Console
-
-from coding_agent import doctor
 
 
 def _ctx(tmp_path: Path, **kwargs) -> doctor.DoctorContext:
@@ -176,7 +175,7 @@ def test_records_of_crashed_sessions_are_removed(tmp_path: Path, monkeypatch: py
     active.mkdir(parents=True)
     record = {"session_id": "s1", "pid": 999_999, "kind": "tui", "workspace": str(tmp_path)}
     (active / "999999.json").write_text(json.dumps(record), encoding="utf-8")
-    monkeypatch.setattr("coding_agent.resources.usage.process_alive", lambda pid: False)
+    monkeypatch.setattr("coding_agent.system.usage.process_alive", lambda pid: False)
 
     finding = _only(doctor.check_active_sessions(_ctx(tmp_path)), "Sessions")
     assert finding.status == "warn" and finding.fix is not None
@@ -205,7 +204,7 @@ def test_unused_lock_files_are_tidied_only_once_they_pile_up(tmp_path: Path) -> 
 
 
 def test_update_is_offered_only_for_a_pypi_tool_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from coding_agent import updates
+    from coding_agent.commands import updates
 
     monkeypatch.setattr(updates, "installed_version", lambda: "0.0.1")
     monkeypatch.setattr(updates, "pypi_tool_install", lambda: False)
@@ -224,7 +223,7 @@ def test_update_is_offered_only_for_a_pypi_tool_install(tmp_path: Path, monkeypa
 def test_certificate_failures_are_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import ssl
 
-    from coding_agent import updates
+    from coding_agent.commands import updates
 
     def refuse() -> str:
         raise ssl.SSLCertVerificationError("certificate verify failed")
@@ -296,7 +295,7 @@ def test_without_a_terminal_it_points_at_fix_instead_of_prompting(tmp_path: Path
 
 
 def test_inbox_newer_schema_reports_fail_without_auto_fix(tmp_path: Path) -> None:
-    from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
+    from coding_agent.addons.inbox import SCHEMA_VERSION
 
     inbox_dir = symphony_dir() / "inbox"
     inbox_dir.mkdir(parents=True)
@@ -341,7 +340,7 @@ def test_inbox_corrupted_file_is_reported_and_moved_aside_with_wal(tmp_path: Pat
 
 
 def test_inbox_supported_schema_reports_ok_without_mutating(tmp_path: Path) -> None:
-    from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
+    from coding_agent.addons.inbox import SCHEMA_VERSION
 
     inbox_dir = symphony_dir() / "inbox"
     inbox_dir.mkdir(parents=True)

@@ -3,7 +3,7 @@ from pathlib import Path
 from coding_agent.addons.skills.invoke import parse_skill_trigger, prepare_turn
 from coding_agent.addons.skills.models import Skill, SkillSource
 from coding_agent.addons.skills.registry import SkillRegistry
-from coding_agent.commands.catalog import SlashCommand, command_matches
+from coding_agent.config.catalog import SlashCommand, command_matches
 
 
 def _skill(name: str, path: Path) -> Skill:

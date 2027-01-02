@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from coding_agent.browser import open_url
+from coding_agent.system.open_url import open_url
 from coding_agent.tui.theme import themed_markdown
 from coding_agent.tui.transcript.messages import (
     QUESTION_PREVIEW,

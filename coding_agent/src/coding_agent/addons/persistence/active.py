@@ -124,7 +124,7 @@ def _load(path: Path) -> ActiveSession | None:
 
 
 def list_active(*, include_dead: bool = False) -> list[ActiveSession]:
-    from coding_agent.resources.usage import process_alive
+    from coding_agent.system.usage import process_alive
 
     records: list[ActiveSession] = []
     for path in sorted(active_dir().glob("*.json")):

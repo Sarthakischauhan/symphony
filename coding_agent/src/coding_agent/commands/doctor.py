@@ -88,7 +88,7 @@ def _display(path: Path) -> str:
 
 
 def check_install(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent import updates
+    from coding_agent.commands import updates
 
     current = updates.installed_version()
     if current is None:
@@ -133,8 +133,8 @@ def check_install(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def _fetch_latest() -> str:
-    from coding_agent.tls import https_context
-    from coding_agent.updates import PYPI_URL
+    from coding_agent.commands.updates import PYPI_URL
+    from coding_agent.system.tls import https_context
 
     request = urllib.request.Request(PYPI_URL, headers={"Accept": "application/json"})
     try:
@@ -349,7 +349,7 @@ def _is_plaintext_json_file(path: Path, json_mod: object, is_encrypted_json: obj
 
 def check_active_sessions(ctx: DoctorContext) -> Iterable[Finding]:
     from coding_agent.addons.persistence.active import list_active
-    from coding_agent.resources.usage import process_alive
+    from coding_agent.system.usage import process_alive
 
     directory = ctx.home / "active"
     if not directory.is_dir():
@@ -419,7 +419,7 @@ def check_session_store(ctx: DoctorContext) -> Iterable[Finding]:
 
 
 def check_inbox(ctx: DoctorContext) -> Iterable[Finding]:
-    from coding_agent.addons.inbox.sqlite import SCHEMA_VERSION
+    from coding_agent.addons.inbox import SCHEMA_VERSION
 
     path = ctx.home / "inbox" / "inbox.sqlite3"
     if not path.exists():

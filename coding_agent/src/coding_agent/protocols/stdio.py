@@ -42,7 +42,7 @@ from coding_agent.protocols.requests import (
     session_history,
     session_list,
 )
-from coding_agent.widget_fields import EventFields
+from coding_agent.tools.event_fields import EventFields
 from core_harness import Answer, EventSink, HumanInteraction, Interrupt
 
 CLIENTS = ("zeron",)

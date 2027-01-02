@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from coding_agent.addons.recap import recap_evidence
+from coding_agent.runtime.recap import recap_evidence
 from core_ai.types import Message
 
 from core_harness import TURN_CONTEXT_MARK, HarnessResult

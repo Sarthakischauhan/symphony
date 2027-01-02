@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from coding_agent.commands.catalog import compaction_label, compaction_options, parse_compaction
+from coding_agent.config.catalog import compaction_label, compaction_options, parse_compaction
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.paths import spawn_settings_path
 from coding_agent.protocols import commands

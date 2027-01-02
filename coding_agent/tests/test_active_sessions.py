@@ -75,7 +75,7 @@ def test_dead_process_is_pruned(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("coding_agent.addons.persistence.active.active_dir", lambda: tmp_path)
     record = {"session_id": "gone", "pid": 999_999_999, "kind": "run", "workspace": "/work"}
     (tmp_path / "999999999.json").write_text(json.dumps(record))
-    monkeypatch.setattr("coding_agent.resources.usage.process_alive", lambda pid: False)
+    monkeypatch.setattr("coding_agent.system.usage.process_alive", lambda pid: False)
 
     assert list_active() == []
     assert not (tmp_path / "999999999.json").exists()

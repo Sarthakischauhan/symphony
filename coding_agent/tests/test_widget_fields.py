@@ -16,6 +16,7 @@ from coding_agent.protocols.requests import CAPABILITIES, PROTOCOL_VERSION
 from coding_agent.protocols.stdio import StdioSink
 from coding_agent.tools.ask_user import AskUserTool
 from coding_agent.tools.bash import BashTool, CommandFailed
+from coding_agent.tools.event_fields import SUBAGENT_STEP, EventFields
 from coding_agent.tools.patch import PatchTool
 from coding_agent.tools.read_file import ReadFileTool
 from coding_agent.tools.search import SearchTool
@@ -24,7 +25,6 @@ from coding_agent.tui.widgets.bash import BashToolWidget
 from coding_agent.tui.widgets.call import ToolOutcome
 from coding_agent.tui.widgets.patch import PatchDiffWidget
 from coding_agent.tui.widgets.read import ReadFileWidget
-from coding_agent.widget_fields import SUBAGENT_STEP, EventFields
 from textual.app import App
 
 from core_harness import EventSink, current_tool_call_id

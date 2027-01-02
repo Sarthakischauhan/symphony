@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.commands.catalog import command_matches
-from coding_agent.config.paths import stats_path
-from coding_agent.stats import (
+from coding_agent.addons.persistence.stats import (
     DayStats,
     compute_year_stats,
     ensure_stats,
@@ -18,6 +16,8 @@ from coding_agent.stats import (
     load_stats_days,
     record_usage,
 )
+from coding_agent.config.catalog import command_matches
+from coding_agent.config.paths import stats_path
 from coding_agent.tui.screens.stats import StatsModal, heatmap_level, heatmap_palette, render_stats_view
 from coding_agent.tui.theme.palette import PaletteVariables, base_palette
 from rich.console import Console

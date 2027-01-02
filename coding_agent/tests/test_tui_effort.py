@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from coding_agent.commands.catalog import effort_label, effort_options_for_model, supported_effort
+from coding_agent.config.catalog import effort_label, effort_options_for_model, supported_effort
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.tui import commands as tui_commands
 from coding_agent.tui.app import CodingAgentApp

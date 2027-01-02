@@ -10,9 +10,9 @@ from unittest.mock import Mock
 import pytest
 from coding_agent.addons.approvals import ApprovalPolicy, matching_rule
 from coding_agent.addons.plugins.install import set_enabled
-from coding_agent.browser_runtime import BrowserRuntime, allowed_url, local_origin
 from coding_agent.config.config import ApprovalConfig, CodingAgentConfig
 from coding_agent.tools.browser import BrowserTool
+from coding_agent.tools.browser_runtime import BrowserRuntime, allowed_url, local_origin
 from playwright.sync_api import Error, sync_playwright
 from scripted_registry import ScriptedRegistry
 
@@ -100,7 +100,7 @@ def test_origin_and_approval_policy(tmp_path):
 
 
 def test_launch_installs_only_on_missing_executable(monkeypatch):
-    import coding_agent.browser_runtime as runtime_module
+    import coding_agent.tools.browser_runtime as runtime_module
 
     browser = Mock()
     driver = Mock()
@@ -119,7 +119,7 @@ def test_launch_installs_only_on_missing_executable(monkeypatch):
 
 
 def test_headless_install_command(monkeypatch):
-    import coding_agent.browser_runtime as runtime_module
+    import coding_agent.tools.browser_runtime as runtime_module
 
     process = Mock(returncode=0)
     process.communicate.return_value = ("installed", None)

@@ -1,4 +1,4 @@
-"""Merge a user-addon snapshot with the built-in tools and commands.
+"""Merge a user-addon snapshot with the built-in tools and commands, and report the result.
 
 Built-in names always win. A user tool or command that reuses one, or
 that another user addon already took, is dropped with a notice.
@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Collection
 
-from coding_agent.commands.catalog import SLASH_COMMANDS, SlashCommand
-from core_harness import CommandSpec, ExtensionSnapshot, Tool
+from coding_agent.config.catalog import SLASH_COMMANDS, SlashCommand
+from core_harness import AddonFailure, CommandSpec, ExtensionSnapshot, Tool
 
 
 @dataclass(frozen=True)
@@ -68,4 +68,27 @@ def build_surface(
     return AddonSurface(snapshot, tuple(tools), tuple(commands), tuple(notices))
 
 
-__all__ = ["BUILTIN_COMMAND_NAMES", "AddonSurface", "build_surface"]
+def addons_report(surface: AddonSurface, hook_failures: tuple[AddonFailure, ...] = ()) -> str:
+    exposed_tools = surface.tool_names
+    exposed_commands = {item.name for item in surface.commands}
+    lines = ["Loaded addons:"]
+    for addon in surface.snapshot.loaded:
+        tools = ", ".join(tool.name for tool in addon.tools if tool.name in exposed_tools) or "none"
+        commands = ", ".join(
+            f"/{item.name}" for item in addon.commands if item.name in exposed_commands
+        ) or "none"
+        lines.append(f"  {addon.name} {addon.version} · tools: {tools} · commands: {commands}")
+    if not surface.snapshot.loaded:
+        lines.append("  none")
+    failures = surface.snapshot.failed + hook_failures
+    lines.append("Failed addons:")
+    lines.extend(f"  {item.name} · {item.phase} · {item.error}" for item in failures)
+    if not failures:
+        lines.append("  none")
+    if surface.notices:
+        lines.append("Notices:")
+        lines.extend(f"  {notice}" for notice in surface.notices)
+    return "\n".join(lines)
+
+
+__all__ = ["BUILTIN_COMMAND_NAMES", "AddonSurface", "addons_report", "build_surface"]

@@ -27,8 +27,8 @@ class Subcommand(NamedTuple):
 SUBCOMMANDS = (
     Subcommand("run", "run one task headless, with no human", "coding_agent.run.cli"),
     Subcommand("web", "open Symphony in your browser", "coding_agent.web.server"),
-    Subcommand("doctor", "check the install and repair what can be repaired", "coding_agent.doctor"),
-    Subcommand("update", "update to the latest release", "coding_agent.updates"),
+    Subcommand("doctor", "check the install and repair what can be repaired", "coding_agent.commands.doctor"),
+    Subcommand("update", "update to the latest release", "coding_agent.commands.updates"),
     Subcommand("mcp", "add, list and sign in to MCP servers", "coding_agent.commands.mcp_cli"),
     Subcommand("skills", "add, list and manage skills", "coding_agent.commands.skills_cli"),
     Subcommand("plugins", "add, list and manage plugins", "coding_agent.commands.plugins_cli"),

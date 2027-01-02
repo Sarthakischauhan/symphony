@@ -5,9 +5,9 @@ import asyncio
 import json
 
 import pytest
-from coding_agent.addons.recap import RECAP_IDLE_SECONDS, RECAP_MAX_CHARS, RECAP_SYSTEM_PROMPT, TurnRecap
 from coding_agent.agent import CodingAgent
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
+from coding_agent.runtime.recap import RECAP_IDLE_SECONDS, RECAP_MAX_CHARS, RECAP_SYSTEM_PROMPT, TurnRecap
 from coding_agent.tui.history import _history_widgets
 from coding_agent.tui.transcript import RunSummary
 from core_ai.types import Message, StreamEvent
@@ -17,7 +17,7 @@ from core_harness import HarnessResult
 
 @pytest.fixture(autouse=True)
 def immediate_recap(monkeypatch):
-    monkeypatch.setattr("coding_agent.addons.recap.RECAP_IDLE_SECONDS", 0)
+    monkeypatch.setattr("coding_agent.runtime.recap.RECAP_IDLE_SECONDS", 0)
 
 
 def result(answer="Fixed the parser. Tests passed."):
@@ -74,7 +74,7 @@ def test_recap_idle_interval_is_five_minutes():
 
 def test_recap_delay_restarts_after_background_continuation(monkeypatch, tmp_path):
     async def run():
-        monkeypatch.setattr("coding_agent.addons.recap.RECAP_IDLE_SECONDS", 0.1)
+        monkeypatch.setattr("coding_agent.runtime.recap.RECAP_IDLE_SECONDS", 0.1)
         registry = Registry()
         agent = CodingAgent(registry=registry, model_id="fake:test", workspace=tmp_path,
                             tools=[], config=CodingAgentConfig(learning=LearningConfig(enabled=False)))
@@ -258,7 +258,7 @@ def test_history_places_recap_on_exact_answer_even_when_answer_repeats():
 
 def test_recap_timeout_is_silent_and_closes_stream(monkeypatch):
     async def run():
-        monkeypatch.setattr("coding_agent.addons.recap.RECAP_TIMEOUT_SECONDS", .01)
+        monkeypatch.setattr("coding_agent.runtime.recap.RECAP_TIMEOUT_SECONDS", .01)
         registry = Registry(blocked=True)
         recap = TurnRecap(registry)
         emitted = []

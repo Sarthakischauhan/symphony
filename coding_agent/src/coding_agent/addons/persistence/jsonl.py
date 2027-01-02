@@ -40,11 +40,11 @@ from coding_agent.addons.persistence.collection import (
     is_collected,
 )
 from coding_agent.addons.persistence.files import archive, fsync_dir, hydrate, publish, safe_path, snapshot
-from coding_agent.stats import record_usage
+from coding_agent.addons.persistence.stats import record_usage
 from core_harness import COMPACTED_CONTEXT_MARK, Checkpoint
 
 if TYPE_CHECKING:
-    from coding_agent.widget_fields import EventFields
+    from coding_agent.tools.event_fields import EventFields
 
 FORMAT_VERSION = 2
 SKIP_EVENTS = frozenset({"text_delta", "reasoning_delta", "tool_call_delta"})

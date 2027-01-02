@@ -7,7 +7,7 @@ from textual.widget import Widget
 from textual.widgets import Button, OptionList, TextArea
 from textual.worker import WorkerState, get_current_worker
 
-from coding_agent.commands.catalog import (
+from coding_agent.config.catalog import (
     command_matches,
     effort_matches,
     effort_options_for_model,

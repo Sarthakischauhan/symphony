@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from coding_agent.agent import CodingAgent
-from coding_agent.commands.catalog import (
+from coding_agent.config.catalog import (
     find_personality,
     personality_matches,
     personality_options,

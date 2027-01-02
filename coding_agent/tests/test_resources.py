@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from coding_agent.resources.usage import (
+from coding_agent.system.usage import (
     AgentUsage,
     _cpu_percent,
     _parse_ps_time,
@@ -39,7 +39,7 @@ def test_directory_size_sums_files(tmp_path) -> None:
 
 
 def test_sample_usage_reports_dead_process(monkeypatch) -> None:
-    monkeypatch.setattr("coding_agent.resources.usage.process_alive", lambda pid: False)
+    monkeypatch.setattr("coding_agent.system.usage.process_alive", lambda pid: False)
     usage, cpu, _sampled = sample_usage(42)
     assert usage.alive is False
     assert cpu is None

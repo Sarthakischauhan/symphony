@@ -11,7 +11,7 @@ from textual.binding import Binding
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from coding_agent.commands.catalog import effort_label
+from coding_agent.config.catalog import effort_label
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.tui.base import ModalBase, dismiss_overlay
 from coding_agent.tui.chrome import ComposerOverlay, TopBar, display_workspace_path, render_footer
@@ -25,7 +25,7 @@ from coding_agent.tui.transcript import TranscriptScroll, UserMessage
 from coding_agent.tui.transcript.surface import TranscriptSurface
 
 if TYPE_CHECKING:
-    from coding_agent.child_threads import ChildThread
+    from coding_agent.runtime.children import ChildThread
 
 
 class SubagentScreen(TranscriptSurface, ModalBase[None]):
@@ -104,7 +104,7 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         agent = self.app._agent
         thread = None
         if agent is not None:
-            from coding_agent.child_threads import UnknownChild
+            from coding_agent.runtime.children import UnknownChild
 
             try:
                 thread = await agent.child_thread(self.child_id)
@@ -190,7 +190,7 @@ class SubagentScreen(TranscriptSurface, ModalBase[None]):
         if agent is None:
             self.add_notice(OFFLINE_HINT, "error")
             return
-        from coding_agent.child_threads import ChildFinished, UnknownChild
+        from coding_agent.runtime.children import ChildFinished, UnknownChild
 
         try:
             await agent.message_child(self.child_id, build_user_content(text, prompt.images))

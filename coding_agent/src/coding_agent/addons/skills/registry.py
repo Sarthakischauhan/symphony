@@ -11,8 +11,7 @@ import logging
 from pathlib import Path
 from typing import Iterable
 
-from coding_agent.addons.skills.frontmatter import SKILL_NAME, read_front_matter
-from coding_agent.addons.skills.models import Skill, SkillSource
+from coding_agent.addons.skills.models import SKILL_NAME, Skill, SkillSource, read_front_matter
 from coding_agent.extensions.diagnostics import Diagnostic
 
 logger = logging.getLogger(__name__)

@@ -13,10 +13,10 @@ from core_ai.providers.spec import PROVIDERS
 
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.agent import CodingAgent, build_agent
-from coding_agent.child_threads import ChildRunning, UnknownChild
-from coding_agent.commands.catalog import model_options, supported_effort
+from coding_agent.config.catalog import model_options, supported_effort
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
+from coding_agent.runtime.children import ChildRunning, UnknownChild
 from coding_agent.tui.chrome import SessionChrome
 from coding_agent.tui.pickers import restore_effort
 from coding_agent.tui.transcript import TranscriptSkeleton
