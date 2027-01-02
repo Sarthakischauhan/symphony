@@ -13,7 +13,7 @@ from typing import Any, Optional
 from core_ai.types import Content
 from core_harness.children import ChildTask
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.protocol import LocalSessionStore
 from core_harness import CoreHarness
 
 
@@ -44,7 +44,7 @@ class ChildThreads:
 
     harness: CoreHarness
     session_id: str
-    session_store: Optional[JsonlPersistence]
+    session_store: Optional[LocalSessionStore]
 
     def _live_child(self, child_id: str) -> Optional[ChildTask]:
         record = self.harness.child_tasks.get(child_id)

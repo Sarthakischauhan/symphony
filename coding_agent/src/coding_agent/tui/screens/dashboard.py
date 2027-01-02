@@ -38,6 +38,7 @@ class AgentDashboard(ModalBase[None]):
         self.jobs = jobs
         self._samples: dict[int, _Sample] = {}
         self._refresh_worker = None
+        self._refresh_timer = None
 
     def compose(self):  # type: ignore[no-untyped-def]
         yield OptionList(Option(loading_skeleton("Loading agents and background tasks…"), disabled=True), id="agent-dashboard")
@@ -45,8 +46,13 @@ class AgentDashboard(ModalBase[None]):
     def on_mount(self) -> None:
         self.query_one(OptionList).border_title = "Agents & background tasks · CPU  RAM  disk · Esc back"
         self._schedule_refresh()
-        self.set_interval(1, self._schedule_refresh)
+        self._refresh_timer = self.set_interval(1, self._schedule_refresh)
         self.query_one(OptionList).focus()
+
+    def on_unmount(self) -> None:
+        if self._refresh_timer is not None:
+            self._refresh_timer.stop()
+            self._refresh_timer = None
 
     def _schedule_refresh(self) -> None:
         if not self.is_attached or (self._refresh_worker is not None and not self._refresh_worker.is_finished):
@@ -170,6 +176,7 @@ class JobLogScreen(ModalBase[None]):
         super().__init__()
         self.command = command
         self.path = path
+        self._refresh_timer = None
 
     def compose(self):
         yield TextArea(read_only=True, id="job-log")
@@ -177,8 +184,13 @@ class JobLogScreen(ModalBase[None]):
     def on_mount(self) -> None:
         self.query_one(TextArea).border_title = f"{_clip(self.command, 80)} · Esc back"
         self._schedule_refresh()
-        self.set_interval(1, self._schedule_refresh)
+        self._refresh_timer = self.set_interval(1, self._schedule_refresh)
         self.query_one(TextArea).focus()
+
+    def on_unmount(self) -> None:
+        if self._refresh_timer is not None:
+            self._refresh_timer.stop()
+            self._refresh_timer = None
 
     def _schedule_refresh(self) -> None:
         if not self.is_attached:

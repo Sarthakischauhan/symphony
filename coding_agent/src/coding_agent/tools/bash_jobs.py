@@ -90,6 +90,15 @@ class BashJobs:
             await stop_process_group(self.procs[job_id])
         return f"stopped background job {job_id}"
 
+    async def aclose(self) -> None:
+        running = [proc for proc in self.procs.values() if proc.returncode is None]
+        self.stopped.update(self.procs)
+        for proc in running:
+            await stop_process_group(proc)
+        self.procs.clear()
+        self.logs.clear()
+        self.stopped.clear()
+
     async def _watch(
         self, record: ChildTask, proc: asyncio.subprocess.Process, log_path: Path, *, wake: bool
     ) -> None:

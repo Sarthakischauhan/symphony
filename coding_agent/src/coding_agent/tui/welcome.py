@@ -25,13 +25,14 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.message import Message
+from textual.timer import Timer
 from textual.widgets import Static
 
 from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.addons.persistence.protocol import LocalSessionStore
 
 LOGO = (
     " ███████╗██╗   ██╗███╗   ███╗██████╗ ██╗  ██╗ ██████╗ ███╗   ██╗██╗   ██╗",
@@ -77,7 +78,7 @@ class WelcomeSummary:
     skills: int
     plugins: int
     personality: str
-    persistence: JsonlPersistence | None = None
+    persistence: LocalSessionStore | None = None
 
 
 @dataclass(frozen=True)
@@ -110,11 +111,25 @@ class Welcome(Static):
         self.art = load_art(workspace)
         self.facts = WelcomeFacts(version=_installed_version(), agents_md=(workspace / "AGENTS.md").is_file())
         self._tip_index = date.today().toordinal()
+        self._tip_timer: Timer | None = None
         super().__init__("", classes="welcome")
 
     def on_mount(self) -> None:
         self.refresh_facts()
-        self.set_interval(TIP_SECONDS, self._next_tip)
+        self._tip_timer = self.set_interval(TIP_SECONDS, self._next_tip)
+
+    def on_unmount(self) -> None:
+        if self._tip_timer is not None:
+            self._tip_timer.stop()
+            self._tip_timer = None
+
+    def watch_display(self, display: bool) -> None:
+        if self._tip_timer is None:
+            return
+        if display:
+            self._tip_timer.resume()
+        else:
+            self._tip_timer.pause()
 
     def on_resize(self) -> None:
         self.refresh()
@@ -137,7 +152,7 @@ class Welcome(Static):
                 thread=True, exclusive=True, group="welcome-recent",
             )
 
-    def _load_recent(self, persistence: JsonlPersistence, current: str) -> None:
+    def _load_recent(self, persistence: LocalSessionStore, current: str) -> None:
         from coding_agent.tui.screens.resume import _relative_time, load_session_options
 
         try:
@@ -149,7 +164,12 @@ class Welcome(Static):
             for option in options
             if option.session_id != current
         )[:RECENT_LIMIT]
-        self.app.call_from_thread(self.set_recent, recent)
+        if not self.is_attached:
+            return
+        try:
+            self.app.call_from_thread(self.set_recent, recent)
+        except RuntimeError:
+            return
 
     def set_facts(self, facts: WelcomeFacts) -> None:
         self.facts = facts

@@ -29,13 +29,13 @@ from coding_agent.tui.composer import (
     QueuedPrompt,
     SlashMenu,
 )
-from coding_agent.tui.events import UiRunState
 from coding_agent.tui.images import dropped_image_paths
 from coding_agent.tui.process import ReasoningWidget, RunProcess, ThinkingStatus
 from coding_agent.tui.responsive import BREAKPOINTS, NARROW_CSS
 from coding_agent.tui.runs import TurnSurface
 from coding_agent.tui.screens.files import WorkspaceFileIndex
 from coding_agent.tui.screens.threads import ThreadOption
+from coding_agent.tui.state import UiRunState
 from coding_agent.tui.stderr_guard import run_guarded
 from coding_agent.tui.subagents import SubagentSurface
 from coding_agent.tui.theme import (
@@ -353,7 +353,6 @@ class CodingAgentApp(
         try:
             self._agent = await asyncio.shield(startup)
             self._startup = None
-            from coding_agent.addons.persistence.jsonl import JsonlPersistence
             from coding_agent.tui.commands import restore_effort
 
             restore_effort(self._agent, self.config.last_effort)
@@ -397,11 +396,11 @@ class CodingAgentApp(
             skills=len(agent.skills.registry.skills),
             plugins=sum(1 for plugin in agent.plugins.plugins if plugin.enabled),
             personality=self.config.personality or "",
-            persistence=agent.persistence if isinstance(agent.persistence, JsonlPersistence) else None,
+            persistence=agent.session_store,
         )
         for welcome in self.query(Welcome):
             welcome.refresh_facts()
-        self._theme_timer = self.set_interval(0.5, self._reload_theme_if_changed)
+        self._theme_timer = self.set_interval(2.0, self._reload_theme_if_changed)
         if self.session_id and self._resumed:
             self.load_session_history()
         self.show_active_thread_mention()
@@ -567,6 +566,12 @@ class CodingAgentApp(
             held.release()
 
     async def on_unmount(self) -> None:
+        if self._theme_timer is not None:
+            self._theme_timer.stop()
+            self._theme_timer = None
+        if self._stream_flush_timer is not None:
+            self._stream_flush_timer.stop()
+            self._stream_flush_timer = None
         if self._startup is not None:
             result, = await asyncio.gather(self._startup, return_exceptions=True)
             if not isinstance(result, BaseException):
@@ -576,12 +581,23 @@ class CodingAgentApp(
             self._session_lease.release()
             self._session_lease = None
         if self._agent is not None:
-            await self._agent.harness.inbox.close()
-            await self._agent.harness.shutdown_children()
+            try:
+                await self._agent.harness.inbox.close()
+            except AttributeError:
+                pass
+            try:
+                await self._agent.harness.shutdown_children()
+            except AttributeError:
+                pass
         if self._busy:
             self._cancel_active_run("quit")
         if self._agent is not None:
-            await self._agent.shutdown()
+            try:
+                shutdown = self._agent.shutdown
+            except AttributeError:
+                shutdown = None
+            if callable(shutdown):
+                await shutdown()
 
 
 def run_tui(

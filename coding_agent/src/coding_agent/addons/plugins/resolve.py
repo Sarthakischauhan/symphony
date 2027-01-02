@@ -13,7 +13,7 @@ from typing import Iterable, Literal, Mapping
 
 from core_harness.extensions import LoadedAddon
 
-from coding_agent.addons.plugins.builtin import BUILTIN_TOOLS
+from coding_agent.addons.plugins.builtin import builtin_tools
 from coding_agent.addons.plugins.manifest import LoadedManifest, ToolInfo, read_manifest
 from coding_agent.addons.plugins.state import PluginState, load_state, plugins_dir
 from coding_agent.addons.plugins.themes import PluginTheme, discover_plugin_themes
@@ -88,12 +88,13 @@ class PluginSet:
 
     @property
     def off_tools(self) -> frozenset[str]:
+        builtins = builtin_tools()
         return frozenset(
-            tool for plugin in self.plugins if not plugin.enabled for tool in BUILTIN_TOOLS.get(plugin.name, ()))
+            tool for plugin in self.plugins if not plugin.enabled for tool in builtins.get(plugin.name, ()))
 
     def tool_origins(self, loaded: Iterable[LoadedAddon] = ()) -> dict[str, ToolOrigin]:
         """Where each plugin or addon tool comes from, and what its plugin says about it."""
-        origins = {tool: ToolOrigin(name, info) for name, tools in BUILTIN_TOOLS.items() for tool, info in tools.items()}
+        origins = {tool: ToolOrigin(name, info) for name, tools in builtin_tools().items() for tool, info in tools.items()}
         plugins = {plugin.addon_root: plugin for plugin in self.plugins if plugin.runs_addon}
         for addon in loaded:
             plugin = plugins.get(addon.root.parent)
@@ -103,8 +104,9 @@ class PluginSet:
         return origins
 
     def require(self, names: Iterable[str]) -> None:
+        builtins = builtin_tools()
         known = {plugin.name: plugin.enabled for plugin in self.plugins}
-        missing = [name for name in names if not known.get(name, name in BUILTIN_TOOLS)]
+        missing = [name for name in names if not known.get(name, name in builtins)]
         if missing:
             raise ValueError(f"profile needs plugins that are off or not installed: {', '.join(sorted(missing))}; "
                              "see: symphony plugins list")
@@ -168,7 +170,7 @@ def resolve_plugins(workspace: str | Path, state: PluginState | None = None) -> 
             diagnostics.append(Diagnostic(str(root), str(exc)))
             continue
         name = loaded.manifest.name
-        if name in BUILTIN_TOOLS and scope != "bundled":
+        if name in builtin_tools() and scope != "bundled":
             diagnostics.append(Diagnostic(str(root), f"plugin name {name!r} belongs to Symphony"))
             continue
         if name in plugins:

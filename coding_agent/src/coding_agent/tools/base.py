@@ -124,6 +124,20 @@ class WorkspaceTool(Tool, ABC):
         return self
 
 
+class BoundedCallMap(dict):
+
+    def __init__(self, max_size: int = 256) -> None:
+        super().__init__()
+        self.max_size = max_size
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        if key in self:
+            super().__delitem__(key)
+        super().__setitem__(key, value)
+        while len(self) > self.max_size:
+            super().__delitem__(next(iter(self)))
+
+
 class ToolArgsModel(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

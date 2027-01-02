@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Collection, List, Optional, Union
+from typing import Any, Callable, Collection, List, Optional, Sequence, Union
 
 from core_ai.registry import ModelRegistry
 from core_harness.mcp_client.manager import McpManager
+from core_harness.mcp_client.subscriptions import ITEM_CHARS, EventSubscriptions
 
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.artifacts.store import ArtifactIndex
@@ -18,7 +19,8 @@ from coding_agent.addons.manager.discovery import load_user_addons
 from coding_agent.addons.manager.runtime import UserAddonRuntime
 from coding_agent.addons.manager.tool_changes import tool_change_notice
 from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
-from coding_agent.addons.plugins.builtin import PLUGIN_OF
+from coding_agent.addons.persistence.protocol import as_local_store
+from coding_agent.addons.plugins.builtin import plugin_of
 from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin, resolve_plugins
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import discover_skills
@@ -34,7 +36,7 @@ from coding_agent.config.paths import stats_path
 from coding_agent.config.prompts import SYSTEM_PROMPT
 from coding_agent.events import CodingAgentEventType
 from coding_agent.extensions.diagnostics import Diagnostic
-from coding_agent.mcp_client.subscriptions import ITEM_CHARS, EventSubscriptions
+from coding_agent.modules import AgentModule
 from coding_agent.session import SessionRuntime
 from coding_agent.stats import default_session_roots
 from coding_agent.tools.bash_jobs import BashJobs
@@ -46,6 +48,7 @@ from coding_agent.tools.toolset import build_tools
 from coding_agent.widget_fields import EventFields
 from core_harness import (
     EMPTY_SNAPSHOT,
+    Addon,
     ControlPlaneEventType,
     CoreHarness,
     EventSink,
@@ -69,7 +72,8 @@ def default_addons(
     learning: Optional[LearningLoop] = None,
     should_review: Optional[Callable[[], bool]] = None,
 ) -> list:
-    history = persistence.history_path if isinstance(persistence, JsonlPersistence) else None
+    local = as_local_store(persistence)
+    history = local.history_path if local is not None else None
     addons: list = [
         PersistenceAddon(persistence),
         ai_compaction_from_config(harness_config, history),
@@ -96,6 +100,8 @@ class CodingAgent(SessionRuntime, ChildThreads):
         system_prompt: str = SYSTEM_PROMPT,
         tools: Optional[List[Tool]] = None,
         profile: Optional[AgentProfile] = None,
+        addons: Optional[Sequence[Addon]] = None,
+        modules: Optional[Sequence[AgentModule]] = None,
     ) -> None:
         self._explicit_tools = tools is not None
         self._explicit_mcp = any(isinstance(tool, McpTool) for tool in tools or ())
@@ -113,8 +119,9 @@ class CodingAgent(SessionRuntime, ChildThreads):
             stats_roots=default_session_roots(),
         )
         self.goal = ""
-        if isinstance(self.persistence, JsonlPersistence):
-            self.persistence.checkpoint_metadata = self._checkpoint_metadata
+        local_store = as_local_store(self.persistence)
+        if local_store is not None:
+            local_store.checkpoint_metadata = self._checkpoint_metadata
         self.profile = profile
         self.base_system_prompt = system_prompt.rstrip()
         if profile and profile.instructions:
@@ -161,7 +168,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             if isinstance(tool, (MemoryTool, MemorySearchTool, MemoryGetTool)):
                 tool.learning_store = self.learning_store
         include_subagent = tools is None
-        addons = default_addons(
+        mounted_addons = default_addons(
             persistence=self.persistence,
             harness_config=self.config.harness,
             spawn_configure=self._spawn_child_config if include_subagent else None,
@@ -171,16 +178,18 @@ class CodingAgent(SessionRuntime, ChildThreads):
         self.approval = ApprovalAddon(
             self.workspace, self.sink, approvals=self.config.approvals, unattended=self.unattended
         )
-        addons.append(self.approval)
+        mounted_addons.append(self.approval)
         self.artifacts = (
-            ArtifactIndex(self.persistence.root, self.workspace)
-            if isinstance(self.persistence, JsonlPersistence) else None
+            ArtifactIndex(local_store.root, self.workspace)
+            if local_store is not None else None
         )
         self.inbox_store: Optional[SqliteInboxStore] = (
-            SqliteInboxStore(inbox_path()) if isinstance(self.persistence, JsonlPersistence) else None
+            SqliteInboxStore(inbox_path()) if local_store is not None else None
         )
         if self.inbox_store is not None:
-            addons.append(InboxAddon(self.inbox_store))
+            mounted_addons.append(InboxAddon(self.inbox_store))
+        if addons:
+            mounted_addons.extend(addons)
         self.harness = CoreHarness(
             registry=registry,
             model_id=model_id,
@@ -191,7 +200,7 @@ class CodingAgent(SessionRuntime, ChildThreads):
             sink=self.sink,
             session_id=self.session_id,
             agent_id=self.session_id,
-            addons=addons,
+            addons=mounted_addons,
             approver=None if self.unattended else self._approve,
         )
         for tool in self.tools:
@@ -207,17 +216,23 @@ class CodingAgent(SessionRuntime, ChildThreads):
             session_id=self.session_id,
             item_chars=min(ITEM_CHARS, self.harness.tool_result_max_chars or ITEM_CHARS),
         )
+        self._mounted_user_addons: list[str] = []
+        self._modules: tuple[AgentModule, ...] = tuple(modules or ())
         self.user_addons = UserAddonRuntime(
-            builtin_tool_names={*self.harness.tools, "mcp", *PLUGIN_OF},
+            builtin_tool_names={*self.harness.tools, "mcp", *plugin_of()},
             reserved_names=tuple(addon.name for addon in self.harness.addons),
             loader=self._load_user_addons if include_subagent else lambda _names: EMPTY_SNAPSHOT,
         )
         self._install_addon_tools()
+        self._mount_user_addons()
+        for module in self._modules:
+            module.setup(self)
         if profile:
             listed = set(profile.tools or ())
             if unknown := listed - set(self.harness.tools):
                 raise ValueError(f"unknown profile tools: {', '.join(sorted(unknown))}")
-            self.plugins.require({*(profile.plugins or ()), *(PLUGIN_OF[name] for name in listed & self.plugins.off_tools)})
+            owned_plugins = plugin_of()
+            self.plugins.require({*(profile.plugins or ()), *(owned_plugins[name] for name in listed & self.plugins.off_tools)})
             self.harness.tools = {name: tool for name, tool in self.harness.tools.items() if self._allows(name)}
             self.tools[:] = [tool for tool in self.tools if self._allows(tool.name)]
         self._sync_builtin_tools()
@@ -285,13 +300,13 @@ class CodingAgent(SessionRuntime, ChildThreads):
         current = next((tool for tool in self.tools if isinstance(tool, McpTool)), None)
         if not allowed or not self.mcp.enabled:
             if current is not None:
-                self.harness.tools.pop(current.name, None)
+                self.harness.unregister_tool(current.name)
                 self.tools[:] = [tool for tool in self.tools if tool is not current]
             return
         if current is None:
             existing = self.harness.tools.get("mcp")
             if existing is not None:
-                self.harness.tools.pop("mcp", None)
+                self.harness.unregister_tool("mcp")
                 self.tools[:] = [tool for tool in self.tools if tool is not existing]
             current = McpTool(self.workspace, manager=self.mcp)
             self.harness.register_tool(current)
@@ -309,7 +324,8 @@ class CodingAgent(SessionRuntime, ChildThreads):
 
     def _sync_builtin_tools(self) -> None:
         """Keep the built-in tools whose plugin is on and that the profile allows, in the order they were built."""
-        owned = {tool.name: tool for tool in self._built_tools if tool.name in PLUGIN_OF}
+        owned_plugins = plugin_of()
+        owned = {tool.name: tool for tool in self._built_tools if tool.name in owned_plugins}
         off = self.plugins.off_tools
         wanted = [tool for name, tool in owned.items() if name not in off and self._allows(name)]
         place = {tool.name: index for index, tool in enumerate(self._built_tools)}
@@ -330,8 +346,18 @@ class CodingAgent(SessionRuntime, ChildThreads):
     def _remove_addon_tools(self) -> None:
         addon_tools = self.user_addons.surface.tools
         for tool in addon_tools:
-            self.harness.tools.pop(tool.name, None)
+            self.harness.unregister_tool(tool.name)
         self.tools[:] = [tool for tool in self.tools if all(tool is not item for item in addon_tools)]
+
+    def _mount_user_addons(self) -> None:
+        for addon in self.user_addons.lifecycle_addons():
+            self.harness.register_addon(addon)
+            self._mounted_user_addons.append(addon.name)
+
+    def _unmount_user_addons(self) -> None:
+        for name in self._mounted_user_addons:
+            self.harness.unregister_addon(name)
+        self._mounted_user_addons.clear()
 
     def reload_user_addons(self) -> str:
         if self._active_runs:
@@ -339,15 +365,18 @@ class CodingAgent(SessionRuntime, ChildThreads):
             return "Addon reload queued · it applies when the current run ends."
         surface = self.user_addons.build()
         before = set(self.harness.tools)
+        self._unmount_user_addons()
         self._remove_addon_tools()
         self.user_addons.swap(surface)
         self._install_addon_tools()
+        self._mount_user_addons()
         self._sync_builtin_tools()
         return tool_change_notice(before, self.harness.tools)
 
     def dispose_user_addons(self) -> None:
         self.turn_recap.cancel()
         self._unsubscribe_addons()
+        self._unmount_user_addons()
         self.user_addons.dispose()
 
 

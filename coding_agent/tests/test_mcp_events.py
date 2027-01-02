@@ -10,23 +10,23 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pytest
+from coding_agent.commands.mcp_report import OUTSIDE, event_headline, servers_report
+from coding_agent.commands.mcp_slash import parse_watch, run_mcp_command
 from coding_agent.config.config import CodingAgentConfig, LearningConfig
-from coding_agent.mcp_client import subscriptions as subscriptions_module
-from coding_agent.mcp_client.commands import parse_watch, run_mcp_command
-from coding_agent.mcp_client.report import OUTSIDE, event_headline, servers_report
-from coding_agent.mcp_client.subscriptions import (
+from coding_agent.protocols import commands as host_commands
+from coding_agent.tui.app import CodingAgentApp
+from coding_agent.tui.history import load_session_history
+from coding_agent.tui.transcript import LazyRow, Notice
+from core_ai.content import text_from_content
+from core_harness.mcp_client import subscriptions as subscriptions_module
+from core_harness.mcp_client.events import Batch, EventsUnsupported, SubscriptionEnded
+from core_harness.mcp_client.subscriptions import (
     TERMINAL_ONLY,
     Subscription,
     SubscriptionError,
     event_key,
     event_text,
 )
-from coding_agent.protocols import commands as host_commands
-from coding_agent.tui.app import CodingAgentApp
-from coding_agent.tui.history import load_session_history
-from coding_agent.tui.transcript import LazyRow, Notice
-from core_ai.content import text_from_content
-from core_harness.mcp_client.events import Batch, EventsUnsupported, SubscriptionEnded
 from fake_events import FakeEventManager, FakeEventServer, event_type, occurrence
 from scripted_registry import ScriptedRegistry
 

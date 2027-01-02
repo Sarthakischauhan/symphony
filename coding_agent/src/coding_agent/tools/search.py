@@ -12,7 +12,7 @@ from typing import Optional, TypedDict
 from pydantic import Field
 
 from coding_agent.config.config import SearchConfig
-from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
 from coding_agent.tools.gitignore import DEFAULT_SKIP_DIRS, is_ignored
 from core_harness import current_tool_call_id
 
@@ -111,11 +111,15 @@ class SearchTool(WorkspaceTool):
         config: SearchConfig = DEFAULT_SEARCH_CONFIG,
     ) -> None:
         self.config = config
-        self.hits: dict[str, list[SearchHit]] = {}
+        self.hits: dict[str, list[SearchHit]] = BoundedCallMap()
         super().__init__(workspace, parallel=True, replay_safe=True)
         properties = self.parameters["properties"]
         properties["max_results"]["default"] = config.default_max_results
         properties["max_line_chars"]["default"] = config.default_max_line_chars
+
+    def call_metadata(self, call_id: str) -> dict[str, object]:
+        hits = self.hits.get(call_id)
+        return {"search_results": list(hits)} if hits is not None else {}
 
     def prepare_args(self, args: dict[str, object]) -> dict[str, object]:
         prepared = super().prepare_args(args)

@@ -327,6 +327,14 @@ class Server:
         for run in runs:
             run.cancel()
         await asyncio.gather(*runs, return_exceptions=True)
+        for session in list(self.sessions.values()):
+            try:
+                shutdown = session.agent.shutdown
+            except AttributeError:
+                shutdown = None
+            if callable(shutdown):
+                await shutdown()
+        self.sessions.clear()
 
 
 async def serve(*, model: str | None = None, unattended: bool = False) -> int:

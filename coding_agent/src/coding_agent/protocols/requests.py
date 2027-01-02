@@ -17,7 +17,7 @@ from core_ai.models import ModelInfo
 
 from coding_agent.addons.artifacts.store import ArtifactIndex
 from coding_agent.addons.persistence.active import active_session_ids
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local_store
 from coding_agent.addons.persistence.threads import thread_handle
 from coding_agent.config.config import ensure_spawn_settings
 
@@ -60,14 +60,14 @@ def ready_frame(agent: CodingAgent, workspace: Path, client: str) -> Frame:
     }
 
 
-def _store(agent: CodingAgent) -> JsonlPersistence:
-    store = agent.persistence
-    if not isinstance(store, JsonlPersistence):
+def _store(agent: CodingAgent) -> LocalSessionStore:
+    store = as_local_store(agent.persistence)
+    if store is None:
         raise ValueError("this session store does not support browsing sessions")
     return store
 
 
-async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
+async def session_summaries(store: LocalSessionStore) -> list[dict[str, object]]:
     active = active_session_ids()
     return [
         {
@@ -80,7 +80,7 @@ async def session_summaries(store: JsonlPersistence) -> list[dict[str, object]]:
     ]
 
 
-async def session_records(store: JsonlPersistence, session_id: str) -> dict[str, object]:
+async def session_records(store: LocalSessionStore, session_id: str) -> dict[str, object]:
     store.session_dir(session_id)
     transcript = await store.load_transcript(session_id=session_id)
     return {

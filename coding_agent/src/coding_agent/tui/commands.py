@@ -1,477 +1,56 @@
+"""Slash command dispatcher for the Symphony TUI."""
+
 from __future__ import annotations
 
-import json
-import time
-import uuid
-from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Callable
-
-from core_ai.providers.credentials import configured_provider_ids
-from core_ai.providers.spec import PROVIDERS
+from typing import TYPE_CHECKING
 
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.manager.tool_changes import tool_change_notice
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
-from coding_agent.child_threads import ChildRunning, UnknownChild
-from coding_agent.commands.catalog import (
-    DEFAULT_EFFORT,
-    SLASH_COMMANDS,
-    compaction_label,
-    compaction_options,
-    effort_label,
-    effort_options_for_model,
-    find_model,
-    find_personality,
-    model_options,
-    model_supports_effort,
-    parse_compaction,
-    personality_options,
-    supported_effort,
-)
+from coding_agent.commands.catalog import SLASH_COMMANDS, model_supports_effort
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
-from coding_agent.commands.installed import discover, saved_config
-from coding_agent.commands.themes_cli import available_themes, choose_theme
-from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
-from coding_agent.config.paths import DEFAULT_THEME, user_theme_path
-from coding_agent.protocols.commands import apply_compaction, load_state, save_state
-from coding_agent.tui.chrome import SessionChrome
-from coding_agent.tui.screens.diff import DiffModal
-from coding_agent.tui.screens.levels import CompactionPickerScreen, EffortPickerScreen
-from coding_agent.tui.screens.modals import ContextModal, ExtensionsModal, LearningModal, ThemeEntry, ThemePickerScreen
-from coding_agent.tui.screens.onboard import ProviderOnboardScreen
-from coding_agent.tui.theme import ThemePalette, palette_for, selected_palette
-from coding_agent.tui.transcript import TranscriptSkeleton
-from core_ai import find_provider, get_provider
-from core_harness import estimate_text_tokens
+from coding_agent.tui.pickers import (
+    OVERRIDE_NOTE,
+    compact_context,
+    open_compaction_picker,
+    open_effort_picker,
+    restore_effort,
+    select_compaction,
+    select_effort,
+    select_model,
+    select_personality,
+    select_theme,
+    show_context,
+    show_installed,
+    show_model_picker,
+    show_personality_picker,
+    show_status,
+    show_theme_picker,
+    theme_entries,
+)
+from coding_agent.tui.session_ops import (
+    BUSY_SWITCH_NOTICE,
+    QUEUED_AFTER_FORK_NOTICE,
+    fork_into,
+    fork_session,
+    on_provider_onboard,
+    open_provider_onboard,
+    reload_after_provider,
+    reload_project,
+    resume_session,
+    start_new_session,
+)
 
 if TYPE_CHECKING:
-    from coding_agent.agent import CodingAgent
     from coding_agent.tui.app import CodingAgentApp
-
-
-OVERRIDE_NOTE = "Your theme.toml overrides every theme, so previews will not change the colors."
-
-
-def theme_entries(app: CodingAgentApp) -> tuple[ThemeEntry, ...]:
-    entries = [ThemeEntry(DEFAULT_THEME, "Symphony", None)]
-    for theme in available_themes(app.workspace, app.config):
-        entries.append(ThemeEntry(theme.qualified_name, theme.base, palette_for(theme)))
-    return tuple(entries)
-
-
-def select_theme(app: CodingAgentApp, argument: str) -> None:
-    try:
-        config = choose_theme(app.workspace, argument)
-        palette = selected_palette(config, app.workspace)
-    except ValueError as exc:
-        app.add_notice(f"{exc}. Run /theme to see the themes.", "warning")
-        return
-    app.config = config
-    app.show_theme(palette)
-    app.add_update(f"Theme set to {config.theme}")
-    if user_theme_path().is_file():
-        app.add_notice(OVERRIDE_NOTE, "info")
-
-
-def show_theme_picker(app: CodingAgentApp) -> None:
-    entries = theme_entries(app)
-    previous: ThemePalette | None = app._palette
-    note = OVERRIDE_NOTE if user_theme_path().is_file() else ""
-
-    def chosen(name: str | None) -> None:
-        if name is None:
-            app.show_theme(previous)
-            return
-        select_theme(app, name)
-
-    app.push_screen(ThemePickerScreen(entries, app.config.theme, app.show_theme, note), chosen)
-
-
-BUSY_SWITCH_NOTICE = "Finish or cancel the current run before opening another conversation."
-
-
-def select_model(app: CodingAgentApp, argument: str) -> None:
-    agent = app._agent
-    assert agent is not None
-    selected = find_model(argument, app._model_options)
-    if selected is None:
-        app.add_notice(f"Unknown model: {argument}. Run /model to see available models.", "warning")
-        return
-    agent.harness.model_id = selected.id
-    app.config = ensure_spawn_settings(
-        app.workspace,
-        config=app.config,
-        overrides={"last_model": selected.id},
-    )
-    previous_effort = agent.harness.reasoning_effort
-    agent.harness.reasoning_effort = supported_effort(selected.id, previous_effort)
-    dropped = previous_effort is not None and agent.harness.reasoning_effort is None
-    if dropped:
-        save_state(agent, effort=DEFAULT_EFFORT)
-    if agent.learning_loop is not None:
-        agent.learning_loop.model_id = selected.id
-    app.model_id = selected.id
-    app._ui_state.set_model(selected.id)
-    app._ui_state.set_context_limit(agent.harness.state.context_limit(selected.id))
-    app._set_status("")
-    reset = " · effort reset to default" if dropped and model_supports_effort(selected.id) else ""
-    app.add_update(f"Model switched to {selected.label} · {selected.id}{reset}")
-
-
-def show_model_picker(app: CodingAgentApp) -> None:
-    prompt = app.query_one("#prompt")
-    prompt.value = "/model "
-    prompt.cursor_position = len(prompt.value)
-    app.query_one("#slash-menu").set_models(app._model_options, app._agent.harness.model_id)
-
-
-def select_personality(app: CodingAgentApp, argument: str) -> None:
-    selected = find_personality(argument, personality_options())
-    if selected is None:
-        app.add_notice(
-            f"Unknown personality: {argument}. Run /personality to see the catalog.",
-            "warning",
-        )
-        return
-    resolved = ensure_spawn_settings(app.workspace, overrides={"personality": selected.id})
-    app.config = resolved
-    agent = app._agent
-    if agent is not None:
-        agent.config = resolved
-        agent.apply_system_prompt()
-    app.add_update(f"Personality set to {selected.label}")
-
-
-def show_personality_picker(app: CodingAgentApp) -> None:
-    prompt = app.query_one("#prompt")
-    prompt.value = "/personality "
-    prompt.cursor_position = len(prompt.value)
-    current = app.config.personality or ""
-    app.query_one("#slash-menu").set_personalities(personality_options(), current)
-
-
-def select_effort(app: CodingAgentApp, argument: str) -> None:
-    agent = app._agent
-    assert agent is not None
-    value = argument.strip().lower()
-    efforts = effort_options_for_model(agent.harness.model_id)
-    chosen = next((option for option in efforts if option.id == value), None)
-    if chosen is None:
-        choices = ", ".join(option.id for option in efforts)
-        app.add_notice(f"Unknown effort: {argument}. Choose: {choices}", "warning")
-        return
-    agent.harness.reasoning_effort = None if value == DEFAULT_EFFORT else value
-    save_state(agent, effort=value)
-    app.config = ensure_spawn_settings(
-        app.workspace, config=app.config, overrides={"last_effort": agent.harness.reasoning_effort}
-    )
-    app._set_status("")
-    timing = " · applies from the next model call" if app._busy else ""
-    app.add_update(f"Reasoning effort set to {chosen.label}{timing}")
-
-
-def restore_effort(agent: CodingAgent, fallback: str | None) -> None:
-    agent.harness.reasoning_effort = fallback
-    load_state(agent)
-    agent.harness.reasoning_effort = supported_effort(agent.harness.model_id, agent.harness.reasoning_effort)
-
-
-def open_effort_picker(app: CodingAgentApp) -> None:
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    model_id = agent.harness.model_id
-    efforts = effort_options_for_model(model_id)
-    if not efforts:
-        app.add_notice("The active model does not support effort settings.", "warning")
-        return
-
-    def chosen(value: str | None) -> None:
-        if value is not None:
-            select_effort(app, value)
-
-    current = effort_label(model_id, agent.harness.reasoning_effort)
-    app.push_screen(EffortPickerScreen(efforts, current, model_id.split(":", 1)[-1]), chosen)
-
-
-def select_compaction(app: CodingAgentApp, argument: str) -> None:
-    agent = app._agent
-    assert agent is not None
-    try:
-        ratio = parse_compaction(argument)
-    except ValueError as exc:
-        app.add_notice(str(exc), "warning")
-        return
-    app.config = apply_compaction(agent, ratio, config=app.config)
-    chosen = f"at {compaction_label(ratio)} of the context window" if ratio is not None else "off"
-    timing = " · applies from the next model call" if app._busy else ""
-    app.add_update(f"Auto-compact {chosen}{timing}")
-
-
-def open_compaction_picker(app: CodingAgentApp) -> None:
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-
-    def chosen(value: str | None) -> None:
-        if value is not None:
-            select_compaction(app, value)
-
-    model_id = agent.harness.model_id
-    current = compaction_label(agent.harness.state.context_compact_ratio)
-    limit = agent.harness.state.context_limit(model_id)
-    subject = model_id.split(":", 1)[-1] if limit else "context window unknown, so this model never compacts on its own"
-    app.push_screen(CompactionPickerScreen(compaction_options(current, limit), current, subject), chosen)
-
-
-def show_installed(app: CodingAgentApp) -> None:
-    agent = app._agent
-    if agent is None:
-        skills, plugins = discover(app.workspace)
-        budget = saved_config(app.workspace).skills.max_context_tokens
-    else:
-        skills, plugins, budget = agent.skills, agent.plugins, agent.config.skills.max_context_tokens
-    app.push_screen(ExtensionsModal(
-        skills.catalog, plugins.plugins, plugins.diagnostics + skills.diagnostics, budget=budget,
-    ))
-
-
-async def reload_project(app: CodingAgentApp) -> None:
-    from coding_agent.agent import CodingAgent
-
-    previous_agent = app._agent
-    previous_config = app.config
-    previous_model_options = app._model_options
-    previous_session_id = app.session_id
-    previous_model_id = app._ui_state.model_id
-    previous_context_limit = app._ui_state.metrics.context_limit
-    reloaded_agent = None
-    closed_previous_inbox = False
-    session_id = previous_agent.session_id if previous_agent is not None else app.session_id
-    try:
-        load_provider_env(app.workspace)
-        reloaded_config = ensure_spawn_settings(app.workspace)
-        reloaded_config.unattended = app.config.unattended
-        reloaded_agent = build_agent(
-            workspace=app.workspace,
-            sink=app.sink,
-            model_id=app.model_id,
-            session_id=session_id,
-            enable_learning=app.enable_learning,
-            config=reloaded_config,
-            client="tui",
-            profile_name=app.profile_name,
-        )
-        if previous_agent is None:
-            restore_effort(reloaded_agent, reloaded_config.last_effort)
-        else:
-            reloaded_agent.harness.reasoning_effort = supported_effort(
-                reloaded_agent.harness.model_id, previous_agent.harness.reasoning_effort
-            )
-        if previous_agent is not None:
-            previous_addons = previous_agent.user_addons.surface.tool_names
-            previous_agent.dispose_user_addons()
-        else:
-            previous_addons = frozenset()
-        if previous_agent is not None:
-            closed_previous_inbox = True
-            if isinstance(previous_agent, CodingAgent):
-                await previous_agent.subscriptions.stop()
-            await previous_agent.harness.inbox.close()
-        app._agent = reloaded_agent
-        if isinstance(reloaded_agent, CodingAgent):
-            app.sink.fields.bind(reloaded_agent)
-        app.config = reloaded_config
-        app._model_options = model_options(reloaded_agent.registry.namespaces())
-        app.session_id = reloaded_agent.session_id
-        reloaded_agent.harness.inbox.serve(app)
-        app.schedule_inputs_refresh()
-
-        if previous_agent is not None and previous_agent.learning_loop is not None:
-            previous_agent.learning_loop.cancel()
-
-        model_id = reloaded_agent.harness.model_id
-        app._ui_state.set_model(model_id)
-        context_limit = reloaded_agent.harness.state.context_limit(model_id)
-        app._ui_state.set_context_limit(context_limit)
-        app._set_status("")
-        app.invalidate_workspace_caches()
-        if previous_agent is not None:
-            app.run_worker(previous_agent.mcp.aclose(), exclusive=False, group="mcp-cleanup")
-            if isinstance(previous_agent, CodingAgent) and previous_agent.inbox_store is not None:
-                previous_agent.inbox_store.close()
-        reloaded_agent.start_mcp()
-        if isinstance(reloaded_agent, CodingAgent):
-            reloaded_agent.subscriptions.start()
-        app.add_update("Configuration reloaded.")
-        surface = reloaded_agent.user_addons.surface
-        app.add_notice(f"Addons: {tool_change_notice(previous_addons, surface.tool_names)}")
-        for notice in surface.notices:
-            app.add_notice(notice, "warning")
-        app.query_one("#prompt").focus()
-    except Exception as exc:  # noqa: BLE001
-        if isinstance(reloaded_agent, CodingAgent):
-            await reloaded_agent.subscriptions.stop()
-        app._agent = previous_agent
-        app.config = previous_config
-        app._model_options = previous_model_options
-        app.session_id = previous_session_id
-        app._ui_state.set_model(previous_model_id)
-        app._ui_state.set_context_limit(previous_context_limit)
-        app._set_status("")
-        if previous_agent is not None:
-            if isinstance(previous_agent, CodingAgent):
-                app.sink.fields.bind(previous_agent)
-            if closed_previous_inbox:
-                previous_agent.harness.inbox.serve(app)
-                if isinstance(previous_agent, CodingAgent):
-                    previous_agent.subscriptions.start()
-        if reloaded_agent is not None:
-            await reloaded_agent.harness.inbox.close()
-            if isinstance(reloaded_agent, CodingAgent):
-                if reloaded_agent.inbox_store is not None:
-                    reloaded_agent.inbox_store.close()
-                try:
-                    await reloaded_agent.registry.aclose()
-                except Exception:  # noqa: BLE001
-                    pass
-        app.add_notice(f"Reload failed · {exc}", "error")
-
-
-async def start_new_session(app: CodingAgentApp) -> None:
-    agent = app._agent
-    assert agent is not None
-    await agent.harness.shutdown_children()
-    session_id = str(uuid.uuid4())
-    app.session_id = session_id
-    agent.bind_session(session_id)
-    app._claim_session(session_id)
-    store = agent.session_store
-    if store is not None:
-        store.remember_workspace(session_id, app.workspace)
-    app._ui_state.set_model(agent.harness.model_id)
-    app.reset_session_chrome(
-        SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
-    )
-    app.action_clear_transcript()
-    app.add_notice(f"New conversation · {session_id[:8]}", "success")
-
-
-async def resume_session(app: CodingAgentApp, session_id: str) -> None:
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    if app._busy:
-        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
-        return
-    if session_id == agent.session_id:
-        return
-    store = agent.session_store
-    saved_workspace = store.session_workspace(session_id) if store is not None else ""
-    if saved_workspace and Path(saved_workspace).resolve() != app.workspace:
-        workspace = Path(saved_workspace).resolve()
-        if not workspace.is_dir():
-            app.add_notice(f"Cannot resume: workspace no longer exists · {workspace}", "error")
-            return
-        try:
-            app._claim_session(session_id)
-        except RuntimeError:
-            app.add_notice("That conversation is open in another Symphony window.", "warning")
-            return
-        app.exit((workspace, session_id))
-        return
-    try:
-        app._claim_session(session_id)
-    except RuntimeError:
-        app.add_notice("That conversation is open in another Symphony window.", "warning")
-        return
-    await agent.harness.shutdown_children()
-    app.session_id = session_id
-    agent.bind_session(session_id)
-    restore_effort(agent, agent.harness.reasoning_effort)
-    app._ui_state.set_model(agent.harness.model_id)
-    app.reset_session_chrome(
-        SessionChrome(context_limit=agent.harness.state.context_limit(agent.harness.model_id))
-    )
-    app.clear_transcript(TranscriptSkeleton())
-    app.load_session_history()
-    app.query_one("#prompt").focus()
-
-
-def show_status(app: CodingAgentApp) -> None:
-    if app._agent is None:
-        app.add_notice("Status · offline", "warning")
-        return
-    metrics = app._ui_state.metrics
-    context = "unknown"
-    if metrics.context_limit is not None and metrics.context_left is not None:
-        context = f"{metrics.context_left:,} / {metrics.context_limit:,} tokens left"
-    lines = [
-        "Status",
-        f"model     {app._agent.harness.model_id}",
-    ]
-    if model_supports_effort(app._agent.harness.model_id):
-        lines.append(f"effort    {app._agent.harness.reasoning_effort or 'default'}")
-    lines.extend(
-        [
-            f"personality {app.config.personality or 'stock'}",
-            f"approval  {app._agent.approval.approvals.mode}",
-            f"session   {app._agent.session_id}",
-            f"context   {context}",
-            f"compact   {compaction_label(app._agent.harness.state.context_compact_ratio)}",
-            f"current   {metrics.tokens_used:,} tokens",
-            f"cumulative input   {metrics.cumulative_tokens:,} tokens",
-        ]
-    )
-    namespaces = app._agent.registry.namespaces()
-    if namespaces:
-        labels = ", ".join(get_provider(provider_id).label for provider_id in namespaces)
-        lines.append(f"providers {labels}")
-    app.add_notice("\n".join(lines))
-
-
-async def show_context(app: CodingAgentApp) -> None:
-    if app._agent is None:
-        app.add_notice("Context · offline", "warning")
-        return
-    report = await app._agent.context_report()
-    agent = app._agent
-    catalog = agent.skills.catalog
-    skills_enabled = agent.config.skills.enabled
-    skills = tuple(entry.skill.name for entry in catalog.entries if entry.line) if skills_enabled else ()
-    skill_tokens = catalog.tokens if skills_enabled else 0
-    plugins = tuple(plugin.name for plugin in agent.plugins.plugins if plugin.enabled)
-    schemas = agent.harness.tool_schemas()
-    tool_tokens = estimate_text_tokens(json.dumps(schemas, ensure_ascii=False)) if schemas else 0
-    app.push_screen(ContextModal(report, skills=skills, skill_tokens=skill_tokens, plugins=plugins,
-                                 tool_tokens=tool_tokens, tool_count=len(schemas)))
-
-
-async def compact_context(app: CodingAgentApp) -> None:
-    try:
-        before, after = await app._agent.compact_conversation()
-    except RuntimeError as exc:
-        app.add_notice(f"Compact unavailable · {exc}", "warning")
-        return
-    if before == 0:
-        app.add_notice("There is no saved conversation to compact.")
-    elif before == after:
-        app.add_notice(f"Context is already compact · {after} messages")
-    if app._presenter is not None:
-        app._presenter.refresh_chrome()
 
 
 class CommandManager:
 
     def __init__(self, app: CodingAgentApp) -> None:
         self.app = app
-
 
     async def run(self, value: str) -> None:
         command, _, argument = value[1:].partition(" ")
@@ -514,13 +93,15 @@ class CommandManager:
                     return
             app.push_screen(StatsModal(year=selected_year))
         elif command == "usage":
-            from coding_agent.tui.screens.modals import UsageScreen
+            from coding_agent.tui.screens.usage import UsageScreen
 
             model_id = app._ui_state.model_id or app.model_id or ""
             app.push_screen(UsageScreen(model_id.split(":", 1)[0]))
         elif command == "context":
             await show_context(app)
         elif command == "learning":
+            from coding_agent.tui.screens.learning import LearningModal
+
             agent = app._agent
             app.push_screen(LearningModal(
                 app.workspace,
@@ -535,7 +116,7 @@ class CommandManager:
             if app._agent is None:
                 app.add_notice(OFFLINE_HINT, "error")
             else:
-                from coding_agent.mcp_client.commands import run_mcp_command
+                from coding_agent.commands.mcp_slash import run_mcp_command
 
                 agent = app._agent
 
@@ -591,6 +172,8 @@ class CommandManager:
                 compact_context(app), name="compact", exclusive=True, group="compact"
             )
         elif command == "diff":
+            from coding_agent.tui.screens.diff import DiffModal
+
             app.push_screen(DiffModal(app.workspace))
         elif app._agent.user_addons.surface.command(command) is not None:
             app.add_notice(await app._agent.user_addons.run_command(command, argument) or "")
@@ -598,96 +181,36 @@ class CommandManager:
             app.add_notice(f"Unknown command: /{command}. Type /help to see commands.", "warning")
 
 
-def open_provider_onboard(app: CodingAgentApp, argument: str = "") -> None:
-    initial = None
-    if argument:
-        selected = find_provider(argument)
-        if selected is None:
-            app.add_notice(
-                f"Unknown provider: {argument}. Choose {', '.join(spec.id for spec in PROVIDERS)}.",
-                "warning",
-            )
-            return
-        initial = selected.id
-    app.push_screen(
-        ProviderOnboardScreen(app.workspace, initial_provider=initial),
-        lambda providers: on_provider_onboard(app, providers),
-    )
-
-
-def on_provider_onboard(app: CodingAgentApp, providers: tuple[str, ...] | None) -> None:
-    if providers is None:
-        app.query_one("#prompt").focus()
-        return
-    current = set(configured_provider_ids())
-    if not current:
-        if app._agent is None:
-            app.add_notice(OFFLINE_HINT, "warning")
-        return
-    app.run_worker(reload_after_provider(app), exclusive=False)
-
-
-async def reload_after_provider(app: CodingAgentApp) -> None:
-    from coding_agent.tui.commands import reload_project
-
-    await reload_project(app)
-    current = configured_provider_ids()
-    if not current:
-        return
-    labels = ", ".join(get_provider(provider_id).label for provider_id in current)
-    app.add_update(f"Providers ready · {labels}. Use /model to switch.")
-
-
-QUEUED_AFTER_FORK_NOTICE = "Your message sent during the fork is waiting · Enter sends it, ↑ edits it"
-
-
-async def fork_session(app: CodingAgentApp) -> None:
-    agent = app._agent
-    if agent is None:
-        app.add_notice(OFFLINE_HINT, "error")
-        return
-    store = agent.persistence
-    if not isinstance(store, JsonlPersistence):
-        app.add_notice("This session cannot be forked.", "warning")
-        return
-    await fork_into(app, lambda: store.fork_session(agent.session_id))
-
-
-async def _write_fork(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> str | None:
-    try:
-        new_id, _selected = await fork()
-    except (ChildRunning, UnknownChild) as exc:
-        app.add_notice(str(exc), "warning")
-        return None
-    except (OSError, ValueError) as exc:
-        missing = "not found" in str(exc)
-        app.add_notice("No completed turn to fork from yet." if missing else f"Fork failed · {exc}",
-                       "warning" if missing else "error")
-        return None
-    return new_id
-
-
-async def fork_into(app: CodingAgentApp, fork: Callable[[], Awaitable[tuple[str, int]]]) -> None:
-    if app._busy:
-        app.add_notice(BUSY_SWITCH_NOTICE, "warning")
-        return
-    agent = app._agent
-    assert agent is not None
-    source, inbox = app.session_id, agent.harness.inbox
-    app._busy = app._forking = True
-    started = time.time()
-    try:
-        new_id = await _write_fork(app, fork)
-    finally:
-        app._busy = app._forking = False
-    if new_id is not None:
-        await resume_session(app, new_id)
-        if app.session_id == new_id:
-            app.add_notice(f"Forked · {new_id[:8]}", "success")
-    typed = [item.id for item in await inbox.user_items(source) if item.created_at >= started]
-    if app.session_id != source:
-        for item_id in typed:
-            await inbox.transfer(item_id, app.session_id, session_id=source)
-    if typed:
-        await app.refresh_inputs()
-        app.add_notice(QUEUED_AFTER_FORK_NOTICE, "warning")
+__all__ = [
+    "BUSY_SWITCH_NOTICE",
+    "CommandManager",
+    "OVERRIDE_NOTE",
+    "QUEUED_AFTER_FORK_NOTICE",
+    "build_agent",
+    "compact_context",
+    "fork_into",
+    "fork_session",
+    "load_provider_env",
+    "on_provider_onboard",
+    "open_compaction_picker",
+    "open_effort_picker",
+    "open_provider_onboard",
+    "reload_after_provider",
+    "reload_project",
+    "restore_effort",
+    "resume_session",
+    "select_compaction",
+    "select_effort",
+    "select_model",
+    "select_personality",
+    "select_theme",
+    "show_context",
+    "show_installed",
+    "show_model_picker",
+    "show_personality_picker",
+    "show_status",
+    "show_theme_picker",
+    "start_new_session",
+    "theme_entries",
+    "tool_change_notice",
+]

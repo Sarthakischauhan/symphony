@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from pathlib import Path
@@ -11,8 +12,7 @@ from core_harness.context import is_turn_context
 
 from coding_agent.addons.artifacts.store import Manifest
 from coding_agent.addons.persistence.collection import COLLECTABLE_EVENT_TYPES, is_collected
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.mcp_client.report import EVENT_ITEM, event_headline
+from coding_agent.commands.mcp_report import EVENT_ITEM, event_headline
 from coding_agent.tui.chrome import ArtifactEntry, SessionChrome, artifact_key
 from coding_agent.tui.events import _duration
 from coding_agent.tui.images import display_from_content
@@ -52,10 +52,11 @@ async def load_session_history(agent: CodingAgent, view: HistoryView) -> list[An
     messages, context_messages = await agent.persistence.load_resume(session_id=agent.session_id)
     store = agent.session_store
     events = []
-    if isinstance(store, JsonlPersistence):
-        events = await store.load_events(session_id=agent.session_id, kinds=HISTORY_EVENTS)
-    elif store is not None:
-        events = await store.load_events(session_id=agent.session_id)
+    if store is not None:
+        if "kinds" in inspect.signature(store.load_events).parameters:
+            events = await store.load_events(session_id=agent.session_id, kinds=HISTORY_EVENTS)
+        else:
+            events = await store.load_events(session_id=agent.session_id)
     if not view.is_running:
         return None
     context_limit = agent.harness.state.context_limit(agent.harness.model_id)

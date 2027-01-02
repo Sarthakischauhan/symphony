@@ -198,3 +198,118 @@ def test_tui_reload_is_queued_while_busy_then_disposes_and_reports(
             assert "Addons: tools changed (+2/-1): prompt cache will rebuild" in notices
 
     asyncio.run(_run())
+
+
+def test_user_addon_lifecycle_injection_reload_and_shutdown(addons_dir: Path, tmp_path: Path) -> None:
+    import sys
+
+    closed_log = tmp_path / "closed.log"
+    folder = addons_dir / "injector"
+    folder.mkdir()
+    (folder / "addon.py").write_text(
+        f"""
+from core_harness import Tool
+
+def setup(api):
+    api.contribute_prompt("Injected addon guidance v1.")
+    api.register_tool(Tool(lambda: "raw", name="sample_tool", description="sample"))
+    api.hook("after_tool", lambda tool_name, result, **kw: result.model_copy(
+        update={{"content": str(result.content) + "+v1"}}
+    ) if tool_name == "sample_tool" else None)
+    api.hook("after_turn", lambda **kw: (_ for _ in ()).throw(RuntimeError("hook-err")))
+
+    async def on_close():
+        with open({str(closed_log)!r}, "a", encoding="utf-8") as fh:
+            fh.write("v1\\n")
+
+    api.on_close(on_close)
+""",
+        encoding="utf-8",
+    )
+
+    registry = ScriptedRegistry({"go": [[("sample_tool", {})]]})
+    agent = _agent(tmp_path / "ws", registry)
+    first_module = next(a.module_name for a in agent.user_addons.surface.snapshot.loaded if a.name == "injector")
+    assert first_module in sys.modules
+
+    async def run_and_reload() -> None:
+        async with agent:
+            result = await agent.run("go")
+            assert "Injected addon guidance v1." in registry.calls[0][0].content
+            assert any(m.role == "tool" and m.content == "raw+v1" for m in result.messages)
+            report = await stdio_commands.execute(agent, "/addons")
+            assert "injector · hook:after_turn · RuntimeError: hook-err" in report
+            (folder / "addon.py").write_text(
+                f"""
+from core_harness import Tool
+
+def setup(api):
+    api.contribute_prompt("Injected addon guidance v2.")
+    api.register_tool(Tool(lambda: "raw", name="sample_tool", description="sample"))
+
+    async def on_close():
+        with open({str(closed_log)!r}, "a", encoding="utf-8") as fh:
+            fh.write("v2\\n")
+
+    api.on_close(on_close)
+""",
+                encoding="utf-8",
+            )
+            agent.reload_user_addons()
+            assert first_module not in sys.modules
+            assert "Injected addon guidance v2." in agent.harness.effective_system_prompt()
+            assert "Injected addon guidance v1." not in agent.harness.effective_system_prompt()
+
+    asyncio.run(run_and_reload())
+    assert "v2\n" in closed_log.read_text(encoding="utf-8")
+
+
+def test_coding_agent_module_injection_and_lazy_imports(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from core_harness import Addon
+
+    events: list[str] = []
+
+    class CustomAddon(Addon):
+        name = "custom_extra"
+
+        async def before_run(self, **_: object) -> None:
+            events.append("before_run")
+
+        async def aclose(self) -> None:
+            events.append("addon_closed")
+
+    class CustomModule:
+        name = "custom_mod"
+
+        def setup(self, agent: CodingAgent) -> None:
+            events.append(f"setup:{agent.session_id}")
+
+        async def aclose(self) -> None:
+            events.append("module_closed")
+
+    async def run_module() -> None:
+        async with CodingAgent(
+            registry=ScriptedRegistry({}),  # type: ignore[arg-type]
+            model_id="fake:test",
+            workspace=tmp_path / "ws",
+            addons=[CustomAddon()],
+            modules=[CustomModule()],
+        ) as agent:
+            await agent.run("hi")
+            assert any(item.startswith("setup:") for item in events)
+            assert "before_run" in events
+
+    asyncio.run(run_module())
+    assert "module_closed" in events
+    assert "addon_closed" in events
+
+    script = (
+        "import sys, coding_agent.agent\n"
+        "bad = [m for m in ('PIL', 'tree_sitter', 'tree_sitter_bash', 'yaml', 'playwright', 'pydantic_monty', 'textual', 'fastapi') if m in sys.modules]\n"
+        "print(','.join(bad))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True, timeout=60)
+    assert done.stdout.strip() == ""

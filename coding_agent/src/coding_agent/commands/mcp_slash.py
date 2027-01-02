@@ -8,9 +8,9 @@ from typing import Any, NoReturn
 
 from core_harness.mcp_client.events import EventsUnsupported
 from core_harness.mcp_client.manager import McpManager, describe_error
+from core_harness.mcp_client.subscriptions import TERMINAL_ONLY, EventSubscriptions, SubscriptionError
 
-from coding_agent.mcp_client.report import STATE_LABELS, event_types_report, servers_report, watching_report
-from coding_agent.mcp_client.subscriptions import TERMINAL_ONLY, EventSubscriptions, SubscriptionError
+from coding_agent.commands.mcp_report import STATE_LABELS, event_types_report, servers_report, watching_report
 
 USAGE = (
     "Usage: /mcp [reload | login|logout|reconnect|events <server> | watching | unwatch <id or event>]\n"

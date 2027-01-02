@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, List, Optional
 
@@ -8,6 +9,7 @@ from core_ai.content import text_from_content
 from core_ai.registry import ModelRegistry
 from core_ai.types import Content, Message
 from core_harness.mcp_client.manager import McpManager
+from core_harness.mcp_client.subscriptions import EventSubscriptions
 
 from coding_agent.addons.approvals import ApprovalAddon
 from coding_agent.addons.inbox.sqlite import SqliteInboxStore
@@ -15,7 +17,7 @@ from coding_agent.addons.learning.addon import SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.store import LearningStore
 from coding_agent.addons.manager.runtime import UserAddonRuntime
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.protocol import LocalSessionStore, as_local_store
 from coding_agent.addons.plugins.resolve import PluginSet, ToolOrigin
 from coding_agent.addons.recap import TurnRecap
 from coding_agent.addons.skills.discovery import SkillSet
@@ -23,7 +25,7 @@ from coding_agent.config.agent_profiles import load_agent_profile
 from coding_agent.config.config import CodingAgentConfig
 from coding_agent.config.personalities import compose_system_prompt
 from coding_agent.config.prompts import CODEMODE_GUIDANCE
-from coding_agent.mcp_client.subscriptions import EventSubscriptions
+from coding_agent.modules import AgentModule
 from coding_agent.tools.bash_jobs import BashJobs
 from coding_agent.tools.codemode import CodeModeScope
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool, MemoryTool
@@ -33,6 +35,7 @@ from core_harness import (
     ControlPlaneEventType,
     CoreHarness,
     EventSink,
+    ExtensionAddon,
     HarnessResult,
     Persistence,
     Tool,
@@ -43,14 +46,11 @@ from core_harness import (
 _PROJECT_INSTRUCTION_BYTES = 8_000
 
 
-def _project_instructions(workspace: Path) -> str:
-    path = Path(workspace) / "AGENTS.md"
-    if path.is_symlink() or not path.is_file():
-        return ""
+@lru_cache(maxsize=32)
+def _read_project_instructions(path_str: str, mtime_ns: int, size: int) -> str:
+    del mtime_ns, size
     try:
-        if path.stat().st_size > _PROJECT_INSTRUCTION_BYTES:
-            return ""
-        text = path.read_text(encoding="utf-8")
+        text = Path(path_str).read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return ""
     text = text.replace("\x00", "").strip()
@@ -60,6 +60,19 @@ def _project_instructions(workspace: Path) -> str:
         "Project instructions (from AGENTS.md; the user's request outranks them):\n"
         + text
     )
+
+
+def _project_instructions(workspace: Path) -> str:
+    path = Path(workspace) / "AGENTS.md"
+    if path.is_symlink() or not path.is_file():
+        return ""
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    if stat.st_size > _PROJECT_INSTRUCTION_BYTES:
+        return ""
+    return _read_project_instructions(str(path), stat.st_mtime_ns, stat.st_size)
 
 
 class SessionRuntime:
@@ -87,6 +100,13 @@ class SessionRuntime:
     subscriptions: EventSubscriptions
     turn_recap: TurnRecap
     _active_runs: int
+    _modules: tuple[AgentModule, ...]
+
+    def _unmount_user_addons(self) -> None:
+        raise NotImplementedError
+
+    def _unsubscribe_addons(self) -> None:
+        raise NotImplementedError
 
     def tool_origins(self) -> dict[str, ToolOrigin]:
         raise NotImplementedError
@@ -140,8 +160,8 @@ class SessionRuntime:
         )
 
     @property
-    def session_store(self) -> Optional[JsonlPersistence]:
-        return self.persistence if isinstance(self.persistence, JsonlPersistence) else None
+    def session_store(self) -> Optional[LocalSessionStore]:
+        return as_local_store(self.persistence)
 
     def _session_dir(self, session_id: str) -> Optional[Path]:
         store = self.session_store
@@ -177,6 +197,11 @@ class SessionRuntime:
             )
         )
         addons.append(CodeModeScope(self.tool_origins()))
+        for addon in parent.addons:
+            if isinstance(addon, ExtensionAddon):
+                forked = addon.fork_for_child(parent)
+                if forked is not None:
+                    addons.append(forked)
         gate = self.approval.fork_for_child(parent)
         return addons + ([gate] if gate is not None else [])
 
@@ -234,8 +259,9 @@ class SessionRuntime:
         conversation: Optional[List[Message]] = None,
         session_id: Optional[str] = None,
     ) -> HarnessResult:
-        if isinstance(self.persistence, JsonlPersistence):
-            directory = self.persistence.session_dir(session_id or self.session_id)
+        local_store = self.session_store
+        if local_store is not None:
+            directory = local_store.session_dir(session_id or self.session_id)
             if self.learning_store.session_dir != directory.resolve():
                 if self.learning_loop is not None:
                     self.learning_loop.cancel()
@@ -255,8 +281,8 @@ class SessionRuntime:
         self.apply_system_prompt()
 
         if not self.goal:
-            if isinstance(self.persistence, JsonlPersistence):
-                self.goal = await asyncio.to_thread(self.persistence.checkpoint_goal, session_id or self.session_id)
+            if local_store is not None:
+                self.goal = await asyncio.to_thread(local_store.checkpoint_goal, session_id or self.session_id)
             self.goal = self.goal or task_text
         try:
             result = await self.harness.run(
@@ -298,15 +324,42 @@ class SessionRuntime:
             await self.learning_loop.shutdown()
 
     async def shutdown(self) -> None:
-        self.dispose_user_addons()
-        await self.turn_recap.stop()
-        await self.subscriptions.stop()
-        await self.mcp.aclose()
-        await self.harness.inbox.close()
-        await self.shutdown_learning()
-        await self.registry.aclose()
+        self.turn_recap.cancel()
+        self._unsubscribe_addons()
+        self._unmount_user_addons()
+        steps = [
+            self.user_addons.adispose,
+            *(module.aclose for module in self._modules),
+            self.turn_recap.stop,
+            self.subscriptions.stop,
+            self.harness.aclose,
+            self.bash_jobs.aclose,
+            self.mcp.aclose,
+            self.harness.inbox.close,
+            self.shutdown_learning,
+        ]
+        try:
+            close_registry = self.registry.aclose
+        except AttributeError:
+            close_registry = None
+        if callable(close_registry):
+            steps.append(close_registry)
+        for step in steps:
+            try:
+                await step()
+            except Exception:
+                pass
         if self.inbox_store is not None:
             self.inbox_store.close()
+
+    async def aclose(self) -> None:
+        await self.shutdown()
+
+    async def __aenter__(self) -> "SessionRuntime":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        await self.shutdown()
 
     async def compact_conversation(self) -> tuple[int, int]:
         await self.turn_recap.stop()
@@ -349,7 +402,7 @@ class SessionRuntime:
 
     def _with_system_prompt(self, messages: List[Message]) -> List[Message]:
         return [
-            Message(role="system", content=self.harness.system_prompt),
+            Message(role="system", content=self.harness.effective_system_prompt()),
             *(message for message in messages if message.role != "system"),
         ]
 

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pytest
+from coding_agent.commands.mcp_slash import run_mcp_command
 from coding_agent.config.config import CodingAgentConfig, LearningConfig, McpConfig
-from coding_agent.mcp_client.commands import run_mcp_command
 from core_ai.registry import ModelRegistry
 
 from coding_agent import CodingAgent

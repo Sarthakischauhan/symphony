@@ -7,11 +7,10 @@ from io import BytesIO
 from pathlib import Path
 
 from core_ai.content import image_part_from_bytes, sniff_image_media_type
-from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import Field, ValidationError
 
 from coding_agent.config.config import ReadFileConfig
-from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+from coding_agent.tools.base import BoundedCallMap, ToolArgsModel, WorkspaceTool
 from coding_agent.tools.video import VIDEO_EXTENSIONS, sample_video
 from core_harness import current_tool_call_id
 
@@ -81,8 +80,12 @@ class ReadFileTool(WorkspaceTool):
         config: ReadFileConfig = DEFAULT_READ_FILE_CONFIG,
     ) -> None:
         self.config = config
-        self.start_lines: dict[str, int] = {}
+        self.start_lines: dict[str, int] = BoundedCallMap()
         super().__init__(workspace, parallel=True, replay_safe=True)
+
+    def call_metadata(self, call_id: str) -> dict[str, object]:
+        start = self.start_lines.get(call_id)
+        return {"start_line": start} if start is not None else {}
 
     def run(
         self, path: str, offset: int = 1, limit: int = 0,
@@ -128,6 +131,8 @@ class ReadFileTool(WorkspaceTool):
         media_type: str,
         size: int,
     ) -> str | list[dict[str, object]]:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+
         if size > MAX_IMAGE_INPUT_BYTES:
             return f"error: image input exceeds {MAX_IMAGE_INPUT_BYTES:,} bytes: {path}"
         try:

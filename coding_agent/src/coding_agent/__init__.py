@@ -7,6 +7,7 @@ entry point under it) imports no agent, tool or provider code.
 from importlib import import_module
 
 _EXPORTS = {
+    "AgentModule": "coding_agent.modules",
     "Workflow": "coding_agent.workflow", "WorkflowPaused": "coding_agent.workflow",
     "StepInterrupted": "coding_agent.workflow",
     "CodingAgent": "coding_agent.agent", "build_agent": "coding_agent.agent",
@@ -14,6 +15,7 @@ _EXPORTS = {
     "LearningLoop": "coding_agent.addons.learning.loop", "LearningReview": "coding_agent.addons.learning.loop",
     "LearningStore": "coding_agent.addons.learning.store", "Lesson": "coding_agent.addons.learning.store",
     "JsonlPersistence": "coding_agent.addons.persistence.jsonl",
+    "LocalSessionStore": "coding_agent.addons.persistence.protocol",
     "SessionSummary": "coding_agent.addons.persistence.jsonl",
     "SUBAGENT_SYSTEM_PROMPT": "coding_agent.config.prompts", "SYSTEM_PROMPT": "coding_agent.config.prompts",
     "AskUserArgs": "coding_agent.tools.ask_user", "AskUserTool": "coding_agent.tools.ask_user",

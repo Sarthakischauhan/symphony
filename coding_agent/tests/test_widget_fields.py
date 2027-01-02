@@ -112,6 +112,36 @@ def test_event_fields_enrich_tool_events() -> None:
     assert fields.exit_codes == {"b1": 2}
 
 
+def test_event_fields_prefers_tool_metadata_and_bounds_maps() -> None:
+    from coding_agent.tools.base import BoundedCallMap
+
+    bounded = BoundedCallMap(max_size=2)
+    bounded["a"] = 1
+    bounded["b"] = 2
+    bounded["c"] = 3
+    assert list(bounded) == ["b", "c"]
+
+    fields = EventFields()
+    fields.apply("tool_execution_started", {
+        "tool_call_id": "m1", "tool_name": "bash", "arguments": {"command": "echo ok"},
+    })
+    [(_, done)] = fields.apply("tool_execution_completed", {
+        "tool_call_id": "m1", "tool_name": "bash", "status": "success", "result": "ok",
+        "metadata": {"exit_code": 0},
+    })
+    assert done["exit_code"] == 0
+    assert "m1" not in fields._arguments
+    fields.apply("tool_execution_started", {
+        "tool_call_id": "f1", "tool_name": "bash", "arguments": {"command": "bad"},
+    })
+    fields.apply("tool_execution_failed", {"tool_call_id": "f1", "tool_name": "bash"})
+    assert "f1" not in fields._arguments and "f1" not in fields._call_parents
+    fields.apply("agent_spawned", {"child_id": "kid", "tool_call_id": "sp1", "session_id": "s1"})
+    assert "kid" in fields._spawns
+    fields.apply("agent_completed", {"child_id": "kid"})
+    assert "kid" not in fields._spawns
+
+
 def test_event_fields_map_subagent_events_to_spawn_call() -> None:
     fields = EventFields()
     [(_, spawned)] = fields.apply("agent_spawned", {

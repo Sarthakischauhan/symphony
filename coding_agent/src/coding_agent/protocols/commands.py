@@ -9,7 +9,7 @@ from typing import Any, Sequence
 
 from coding_agent.addons.manager.report import addons_report
 from coding_agent.addons.persistence.files import publish, safe_path
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.addons.persistence.protocol import as_local_store
 from coding_agent.commands.catalog import (
     DEFAULT_EFFORT,
     EFFORT_CATALOG,
@@ -76,10 +76,10 @@ def apply_compaction(agent: Any, ratio: float | None, *, config: CodingAgentConf
 
 def _state_path(agent: Any) -> Path | None:
     try:
-        store = agent.persistence
+        store = as_local_store(agent.persistence)
     except AttributeError:
         return None
-    if not isinstance(store, JsonlPersistence):
+    if store is None:
         return None
     try:
         return safe_path(store.session_dir(agent.session_id), "state.json")
@@ -171,7 +171,7 @@ async def execute(agent: Any, value: str) -> str:
             store = LearningStore(agent.workspace)
         return store.to_markdown()
     if command == "mcp":
-        from coding_agent.mcp_client.commands import run_mcp_command
+        from coding_agent.commands.mcp_slash import run_mcp_command
 
         return await run_mcp_command(agent.mcp, argument, reload=agent.reload_mcp, subscriptions=agent.subscriptions)
     if command in COMMANDS:
