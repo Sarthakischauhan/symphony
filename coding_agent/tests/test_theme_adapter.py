@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from coding_agent.addons.plugins.themes import Base, PluginTheme, discover_plugin_themes
+from coding_agent.extensions.plugins.themes import Base, PluginTheme, discover_plugin_themes
 from coding_agent.tui.screens.diff import _numbered_diff
 from coding_agent.tui.syntax import PaletteSyntaxTheme
 from coding_agent.tui.theme import (

@@ -4,8 +4,8 @@ import asyncio
 
 from pydantic import Field
 
-from coding_agent.addons.artifacts.kinds import ArtifactKind
-from coding_agent.addons.artifacts.store import ArtifactIndex
+from coding_agent.storage.artifact_kinds import ArtifactKind
+from coding_agent.storage.artifacts import ArtifactIndex
 from coding_agent.tools.base import NonEmptyPath, ToolArgsModel, WorkspaceTool
 from core_harness import CoreHarness
 

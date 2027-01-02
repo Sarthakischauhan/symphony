@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.manager.discovery import user_addons_root
+from coding_agent.extensions.user_addons.discovery import user_addons_root
 from coding_agent.protocols import commands as stdio_commands
 from scripted_registry import ScriptedRegistry
 

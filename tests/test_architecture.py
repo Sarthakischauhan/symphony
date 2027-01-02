@@ -81,6 +81,67 @@ def test_package_dependency_direction() -> None:
     assert not violations, "Dependency boundary violation(s):\n" + "\n".join(violations)
 
 
+CODING_AGENT_ROOT_MODULES = frozenset({"__init__.py", "agent.py", "cli.py"})
+CODING_AGENT_LAYERS: dict[str, int] = {
+    "system": 0,
+    "permissions": 1,
+    "config": 2,
+    "storage": 3,
+    "extensions": 4,
+    "tools": 5,
+    "addons": 6,
+    "runtime": 7,
+    "agent": 8,
+    "commands": 9, "protocols": 9, "run": 9, "bench": 9, "web": 9, "tui": 9,
+    "cli": 10,
+}
+TOOLS_SUPPORTING_MODULES = frozenset({"__init__.py", "base.py", "toolset.py"})
+CLI_PARSER_IMPORT = ("tui", "cli")
+
+
+def _runtime_imports(path: Path) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    pending: list[ast.AST] = [ast.parse(path.read_text(encoding="utf-8"), filename=str(path))]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING":
+            pending.extend(node.orelse)
+            continue
+        if isinstance(node, ast.Import):
+            found.extend((node.lineno, alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module == "coding_agent":
+            found.extend((node.lineno, f"coding_agent.{alias.name}") for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.append((node.lineno, node.module))
+        pending.extend(ast.iter_child_nodes(node))
+    return found
+
+
+@pytest.mark.e2e
+def test_coding_agent_root_holds_only_its_entry_points() -> None:
+    root = ROOT / "coding_agent" / "src" / "coding_agent"
+    assert {path.name for path in root.glob("*.py")} == CODING_AGENT_ROOT_MODULES
+    packages = {path.parent.name for path in root.glob("*/__init__.py")}
+    assert packages | {"agent", "cli"} == set(CODING_AGENT_LAYERS)
+
+
+@pytest.mark.e2e
+def test_coding_agent_layers_only_import_downwards() -> None:
+    violations: list[str] = []
+    root = ROOT / "coding_agent" / "src" / "coding_agent"
+    for path in sorted(root.rglob("*.py")):
+        source = path.relative_to(root).with_suffix("").parts[0]
+        if "bundled_plugins" in path.parts or source == "__init__":
+            continue
+        for lineno, module in _runtime_imports(path):
+            target = module.split(".")[1] if module.startswith("coding_agent.") else ""
+            if not target or (source, target) == CLI_PARSER_IMPORT:
+                continue
+            if CODING_AGENT_LAYERS[target] > CODING_AGENT_LAYERS[source]:
+                violations.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {source} imports {module}")
+    assert not violations, "Layer violation(s):\n" + "\n".join(violations)
+
+
 @pytest.mark.e2e
 def test_no_relative_imports_in_workspace_packages() -> None:
     violations: list[str] = []
@@ -127,10 +188,20 @@ def test_tools_live_only_in_tools_package() -> None:
 
 
 @pytest.mark.e2e
+def test_every_module_in_tools_defines_a_tool() -> None:
+    tools_dir = ROOT / "coding_agent" / "src" / "coding_agent" / "tools"
+    helpers = [
+        path.name for path in sorted(tools_dir.glob("*.py"))
+        if path.name not in TOOLS_SUPPORTING_MODULES and not _tool_subclasses(path)
+    ]
+    assert helpers == [], f"Move to tools/support/: {helpers}"
+
+
+@pytest.mark.e2e
 def test_addons_never_ship_tools() -> None:
     violations: list[str] = []
-    addons_dir = ROOT / "coding_agent" / "src" / "coding_agent" / "addons"
-    for path in sorted(addons_dir.rglob("*.py")):
+    root = ROOT / "coding_agent" / "src" / "coding_agent"
+    for path in sorted([*(root / "addons").rglob("*.py"), *(root / "extensions").rglob("*.py")]):
         if "__pycache__" in path.parts:
             continue
         for lineno, cls_name, base_name in _tool_subclasses(path):

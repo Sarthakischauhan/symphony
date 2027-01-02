@@ -3,11 +3,10 @@
 import asyncio
 from pathlib import Path
 
-from coding_agent.addons.plugins.resolve import ResolvedPlugin
-from coding_agent.addons.skills.args import ExtensionArg
-from coding_agent.addons.skills.catalog import build_catalog
-from coding_agent.addons.skills.models import Skill
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.plugins.resolve import ResolvedPlugin
+from coding_agent.extensions.skills.catalog import build_catalog
+from coding_agent.extensions.skills.models import ExtensionArg, Skill
 from coding_agent.tui.base import EmptyState
 from coding_agent.tui.screens.modals import ExtensionsModal
 from coding_agent.tui.theme import PaletteVariables

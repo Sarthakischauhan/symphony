@@ -5,10 +5,10 @@ from __future__ import annotations
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static
 
-from coding_agent.addons.plugins.resolve import ResolvedPlugin
-from coding_agent.addons.skills.args import render_args
-from coding_agent.addons.skills.catalog import CatalogEntry, SkillCatalog
 from coding_agent.extensions.diagnostics import Diagnostic
+from coding_agent.extensions.plugins.resolve import ResolvedPlugin
+from coding_agent.extensions.skills.catalog import CatalogEntry, SkillCatalog
+from coding_agent.extensions.skills.models import render_args
 from coding_agent.tui.base import EmptyState, ModalBase, ModalCloseButton, ModalScroll
 from coding_agent.tui.theme import EXTENSIONS_MODAL_CSS
 

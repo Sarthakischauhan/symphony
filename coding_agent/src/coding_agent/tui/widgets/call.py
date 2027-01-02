@@ -13,7 +13,7 @@ from textual.content import Content
 from textual.message import Message
 from textual.widgets import Collapsible, Static
 
-from coding_agent.tools.summary import ToolSummary
+from coding_agent.runtime.tool_summary import ToolSummary
 from coding_agent.tui.blocks import SelectableStatic
 from coding_agent.tui.tools import (
     ToolCallRecord,

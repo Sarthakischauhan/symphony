@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
-    from coding_agent.updates import run_startup_update_check
+    from coding_agent.commands.updates import run_startup_update_check
 
     if run_startup_update_check(unattended=args.unattended) == "updated":
         return
@@ -85,7 +85,7 @@ def main() -> None:
     if args.resume:
         import asyncio
 
-        from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
+        from coding_agent.storage.jsonl import JsonlPersistence, sessions_dir
         from coding_agent.tui.screens.resume import ResumeApp, load_session_options
         from coding_agent.tui.stderr_guard import run_guarded
 

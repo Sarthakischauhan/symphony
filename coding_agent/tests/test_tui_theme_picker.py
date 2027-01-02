@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Awaitable, Callable, Iterator
 
 import pytest
-from coding_agent.addons.plugins.install import install_plugin, remove_plugin
 from coding_agent.commands.installed import saved_config
 from coding_agent.commands.themes_cli import choose_theme
 from coding_agent.config.paths import user_theme_path
+from coding_agent.extensions.plugins.install import install_plugin, remove_plugin
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.chrome import TopBar
 from coding_agent.tui.screens.modals import ThemePickerScreen

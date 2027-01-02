@@ -98,7 +98,7 @@ def test_model_list_request_includes_provider_and_context(monkeypatch):
 
 
 def test_command_catalog_lists_only_commands_a_host_can_run(monkeypatch):
-    from coding_agent.commands.catalog import SLASH_COMMANDS
+    from coding_agent.config.catalog import SLASH_COMMANDS
 
     frames = []
     monkeypatch.setattr(stdio, "write_frame", frames.append)
@@ -298,7 +298,7 @@ def test_cli_client_flag_reaches_serve(monkeypatch):
 
 
 def _web_store(tmp_path):
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
     from core_ai.types import Message
 
     store = JsonlPersistence(tmp_path / "sessions")

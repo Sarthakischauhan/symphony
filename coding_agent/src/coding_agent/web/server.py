@@ -26,9 +26,9 @@ import uvicorn
 from core_ai.registry import ModelRegistry
 from fastapi import FastAPI, HTTPException, Request
 
-from coding_agent.browser import open_url
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import load_provider_env
+from coding_agent.system.open_url import open_url
 from coding_agent.web.assets import AssetsError, resolve_static
 from coding_agent.web.backend import CodingAgentBackend, run_context
 from coding_agent.web.guard import WebGuard

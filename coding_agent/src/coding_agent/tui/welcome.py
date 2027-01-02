@@ -32,7 +32,7 @@ from coding_agent.tui.responsive import NARROW_WIDTH
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 if TYPE_CHECKING:
-    from coding_agent.addons.persistence.protocol import LocalSessionStore
+    from coding_agent.storage.protocol import LocalSessionStore
 
 LOGO = (
     " ███████╗██╗   ██╗███╗   ███╗██████╗ ██╗  ██╗ ██████╗ ███╗   ██╗██╗   ██╗",

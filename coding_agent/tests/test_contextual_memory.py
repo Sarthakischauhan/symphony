@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 from coding_agent.addons.learning.addon import LearningAddon, SessionMemoryAddon
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore
+from coding_agent.storage.memories import LearningStore
 from core_ai.types import Message
 
 

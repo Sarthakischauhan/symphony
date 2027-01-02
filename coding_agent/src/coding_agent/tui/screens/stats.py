@@ -16,7 +16,7 @@ from textual.containers import Container, Horizontal
 from textual.widgets import Static
 from textual.worker import get_current_worker
 
-from coding_agent.stats import (
+from coding_agent.storage.stats import (
     DayStats,
     ModelUsage,
     YearStats,

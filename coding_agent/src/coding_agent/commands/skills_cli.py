@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from coding_agent.addons.skills.install import (
+from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
+from coding_agent.commands.cli_support import main as run_main
+from coding_agent.commands.installed import diagnostics_report, discover, saved_config, skills_report
+from coding_agent.extensions.skills.install import (
     SkillUpdate,
     add_skills,
     remove_skill,
@@ -13,9 +16,6 @@ from coding_agent.addons.skills.install import (
     set_skill_mode,
     update_skills,
 )
-from coding_agent.commands.cli_support import Context, Outcome, Parser, run_command
-from coding_agent.commands.cli_support import main as run_main
-from coding_agent.commands.installed import diagnostics_report, discover, saved_config, skills_report
 
 
 def build_parser(prog: str = "symphony skills") -> Parser:

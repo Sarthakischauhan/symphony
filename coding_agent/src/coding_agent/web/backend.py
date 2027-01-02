@@ -24,13 +24,13 @@ from pathlib import Path
 
 from core_server.runs import RunRecord
 
-from coding_agent.addons.persistence.active import SessionLease, claim_session
-from coding_agent.addons.persistence.jsonl import JsonlPersistence, sessions_dir
-from coding_agent.addons.skills.invoke import prepare_turn
 from coding_agent.agent import CodingAgent, build_agent
+from coding_agent.extensions.skills.invoke import prepare_turn
 from coding_agent.protocols import commands
 from coding_agent.protocols.requests import session_records, switch_model
 from coding_agent.protocols.stdio import user_content
+from coding_agent.storage.active_sessions import SessionLease, claim_session
+from coding_agent.storage.jsonl import JsonlPersistence, sessions_dir
 from coding_agent.web.stream import SessionSink
 from core_harness import Answer, ControlPlaneEvent, EventSink, HarnessCancelled, HarnessResult, Interrupt
 from core_server import RunContext, RunManager, RunRequest, RunSubmission

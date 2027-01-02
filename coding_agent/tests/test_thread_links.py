@@ -4,10 +4,10 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.threads import find_thread, list_threads, thread_handle
 from coding_agent.agent import CodingAgent
 from coding_agent.protocols.requests import session_summaries
+from coding_agent.storage.jsonl import JsonlPersistence
+from coding_agent.storage.threads import find_thread, list_threads, thread_handle
 from coding_agent.tools.read_thread import PAGE_CHARS, ReadThreadTool
 from coding_agent.tools.toolset import build_tools
 from coding_agent.tui.app import CodingAgentApp

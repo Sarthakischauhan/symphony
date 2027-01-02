@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import sessions_dir
 from coding_agent.run.cli import build_parser, main
+from coding_agent.storage.jsonl import sessions_dir
 
 FAKE_PROVIDER = textwrap.dedent("""
     import core_ai

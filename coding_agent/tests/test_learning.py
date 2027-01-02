@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from coding_agent.addons.learning.addon import LEARNING_IDLE_DELAY_SECONDS, LearningAddon, strip_memory_context
 from coding_agent.addons.learning.loop import LearningLoop, two_line_summary
-from coding_agent.addons.learning.store import MEMORY_CONTEXT_PREFIX, LearningStore
-from coding_agent.agent import default_addons
 from coding_agent.config.config import LEARNING_MIN_OUTPUT_TOKENS, LearningConfig
+from coding_agent.runtime.default_addons import default_addons
+from coding_agent.storage.memories import MEMORY_CONTEXT_PREFIX, LearningStore
 from core_ai.types import Message, StreamEvent
 
 from coding_agent import CodingAgent
@@ -275,7 +275,7 @@ def test_learning_store_renders_markdown(tmp_path: Path) -> None:
     store = LearningStore(tmp_path)
     assert "No lessons stored yet" in store.to_markdown()
 
-    from coding_agent.addons.learning.store import Lesson
+    from coding_agent.storage.memories import Lesson
 
     store.append(
         Lesson(
@@ -371,7 +371,7 @@ def test_learning_does_not_import_loop_internals() -> None:
 
 
 def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> None:
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
 
     from core_harness import HarnessConfig
 
@@ -390,7 +390,7 @@ def test_default_addons_register_learning_when_loop_provided(tmp_path: Path) -> 
 
 
 def test_default_addons_omit_learning_unless_loop_passed(tmp_path: Path) -> None:
-    from coding_agent.addons.persistence.jsonl import JsonlPersistence
+    from coding_agent.storage.jsonl import JsonlPersistence
 
     from core_harness import HarnessConfig
 
@@ -419,12 +419,15 @@ def test_spawn_child_factory_skips_learning(tmp_path: Path) -> None:
 
 
 def test_agent_run_does_not_schedule_learning_outside_addon_hooks() -> None:
+    from coding_agent.runtime import default_addons as addons_mod
+    from coding_agent.runtime import session as session_mod
+
     from coding_agent import agent as agent_mod
 
-    source = Path(agent_mod.__file__).read_text(encoding="utf-8")
-    assert "learning_loop.schedule" not in source
-    assert "LearningAddon(" in source
-    assert "learning=self.learning_loop" in source
+    agent, addons, session = (Path(mod.__file__).read_text(encoding="utf-8") for mod in (agent_mod, addons_mod, session_mod))
+    assert "learning_loop.schedule" not in agent + addons + session
+    assert "LearningAddon(" in addons
+    assert "learning=self.learning_loop" in agent
 
 
 def test_global_memory_uses_configured_home(tmp_path, monkeypatch):

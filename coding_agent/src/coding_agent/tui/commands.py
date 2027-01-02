@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from coding_agent.addons.manager.report import addons_report
-from coding_agent.addons.manager.tool_changes import tool_change_notice
-from coding_agent.addons.skills.invoke import skill_slash_commands
 from coding_agent.agent import build_agent
-from coding_agent.commands.catalog import SLASH_COMMANDS, model_supports_effort
 from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
+from coding_agent.config.catalog import SLASH_COMMANDS, model_supports_effort
 from coding_agent.config.credentials import OFFLINE_HINT, load_provider_env
+from coding_agent.extensions.skills.invoke import skill_slash_commands
+from coding_agent.extensions.user_addons.surface import addons_report
+from coding_agent.extensions.user_addons.tool_changes import tool_change_notice
 from coding_agent.tui.pickers import (
     OVERRIDE_NOTE,
     compact_context,

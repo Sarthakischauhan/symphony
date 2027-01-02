@@ -41,7 +41,7 @@ def test_clicking_subagent_opens_only_child_screen(monkeypatch, tmp_path: Path) 
 
 
 def test_child_screen_routes_message(monkeypatch, tmp_path: Path) -> None:
-    from coding_agent.child_threads import ChildThread
+    from coding_agent.runtime.children import ChildThread
     from coding_agent.tui.composer import PromptInput
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

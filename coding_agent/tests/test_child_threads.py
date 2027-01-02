@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from coding_agent.child_threads import ChildFinished, ChildRunning, UnknownChild
+from coding_agent.runtime.children import ChildFinished, ChildRunning, UnknownChild
 from gated_child import GatedChildRegistry, gated_agent, spawn_child
 
 

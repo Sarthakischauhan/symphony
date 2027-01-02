@@ -1,8 +1,8 @@
 """Session provenance is isolated from shared global knowledge in the memory UI."""
 import asyncio
 
-from coding_agent.addons.learning.store import LearningStore
-from coding_agent.commands.catalog import SLASH_COMMANDS
+from coding_agent.config.catalog import SLASH_COMMANDS
+from coding_agent.storage.memories import LearningStore
 from coding_agent.tui.screens.modals import LearningModal
 from coding_agent.tui.theme import PaletteVariables
 from textual.app import App

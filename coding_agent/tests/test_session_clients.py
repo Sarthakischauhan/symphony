@@ -3,7 +3,7 @@ import asyncio
 import json
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
 from core_ai.types import Message
 
 

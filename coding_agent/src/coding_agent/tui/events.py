@@ -5,8 +5,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
-from coding_agent.addons.persistence.collection import is_collected
 from coding_agent.commands.mcp_report import EVENT_ITEM
+from coding_agent.storage.event_collection import is_collected
 from coding_agent.tools.base import BoundedCallMap
 from coding_agent.tui.state import (
     ChromeSnapshot,

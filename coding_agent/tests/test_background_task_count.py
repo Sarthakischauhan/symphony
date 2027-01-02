@@ -117,7 +117,7 @@ def test_click_background_task_opens_dashboard(tmp_path: Path, monkeypatch) -> N
 
 
 async def _unknown_child(child_id: str):
-    from coding_agent.child_threads import UnknownChild
+    from coding_agent.runtime.children import UnknownChild
 
     raise UnknownChild(child_id)
 

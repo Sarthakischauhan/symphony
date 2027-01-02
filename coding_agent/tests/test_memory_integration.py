@@ -7,10 +7,10 @@ from unittest.mock import Mock
 from addon_fakes import no_user_addons
 from coding_agent.addons.learning.addon import LearningAddon
 from coding_agent.addons.learning.loop import LearningLoop
-from coding_agent.addons.learning.store import LearningStore
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
 from coding_agent.agent import CodingAgent
 from coding_agent.protocols.commands import execute
+from coding_agent.storage.jsonl import JsonlPersistence
+from coding_agent.storage.memories import LearningStore
 from coding_agent.tools.memory import MemoryGetTool, MemorySearchTool
 from coding_agent.tools.toolset import build_tools
 from core_ai.types import Message, StreamEvent

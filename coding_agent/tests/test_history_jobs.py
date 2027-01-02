@@ -139,7 +139,7 @@ def test_history_preserves_real_user_messages_mentioning_jobs():
 
 
 async def _unknown_child(child_id: str):
-    from coding_agent.child_threads import UnknownChild
+    from coding_agent.runtime.children import UnknownChild
 
     raise UnknownChild(child_id)
 

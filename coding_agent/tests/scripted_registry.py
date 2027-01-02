@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 
-from coding_agent.addons.recap import RECAP_SYSTEM_PROMPT
-from coding_agent.addons.title import TITLE_SYSTEM_PROMPT
+from coding_agent.runtime.recap import RECAP_SYSTEM_PROMPT
+from coding_agent.runtime.title import TITLE_SYSTEM_PROMPT
 from core_ai.content import text_from_content
 from core_ai.types import Message, StreamEvent
 

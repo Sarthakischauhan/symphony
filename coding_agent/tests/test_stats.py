@@ -7,10 +7,10 @@ from io import StringIO
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.commands.catalog import command_matches
+from coding_agent.config.catalog import command_matches
 from coding_agent.config.paths import stats_path
-from coding_agent.stats import (
+from coding_agent.storage.jsonl import JsonlPersistence
+from coding_agent.storage.stats import (
     DayStats,
     compute_year_stats,
     ensure_stats,

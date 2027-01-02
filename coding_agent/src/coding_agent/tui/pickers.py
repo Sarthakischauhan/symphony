@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from coding_agent.commands.catalog import (
+from coding_agent.commands.installed import discover, saved_config
+from coding_agent.commands.themes_cli import available_themes, choose_theme
+from coding_agent.config.catalog import (
     DEFAULT_EFFORT,
     compaction_label,
     compaction_options,
@@ -18,8 +20,6 @@ from coding_agent.commands.catalog import (
     personality_options,
     supported_effort,
 )
-from coding_agent.commands.installed import discover, saved_config
-from coding_agent.commands.themes_cli import available_themes, choose_theme
 from coding_agent.config.config import ensure_spawn_settings
 from coding_agent.config.credentials import OFFLINE_HINT
 from coding_agent.config.paths import DEFAULT_THEME, user_theme_path

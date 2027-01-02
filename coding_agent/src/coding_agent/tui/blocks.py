@@ -14,7 +14,7 @@ from textual.selection import Selection
 from textual.strip import Strip
 from textual.widgets import Static
 
-from coding_agent.browser import open_url
+from coding_agent.system.open_url import open_url
 from coding_agent.tui.theme import SYMPHONY_COLORS
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

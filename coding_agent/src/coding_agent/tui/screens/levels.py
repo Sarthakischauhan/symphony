@@ -10,7 +10,7 @@ from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import Static
 
-from coding_agent.commands.catalog import DEFAULT_COMPACTION, DEFAULT_EFFORT, LevelOption
+from coding_agent.config.catalog import DEFAULT_COMPACTION, DEFAULT_EFFORT, LevelOption
 from coding_agent.tui.base import ModalBase
 from coding_agent.tui.theme import SYMPHONY_COLORS
 

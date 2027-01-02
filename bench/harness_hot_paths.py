@@ -5,7 +5,7 @@ import statistics
 import tempfile
 import time
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
 from core_ai.providers.openai import OpenAIProvider
 from core_ai.types import Message, StreamEvent
 

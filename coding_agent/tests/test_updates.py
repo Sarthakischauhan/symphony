@@ -9,8 +9,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
-from coding_agent.updates import (
+from coding_agent.commands import updates
+from coding_agent.commands.updates import (
     UpdateDecision,
     check_for_update,
     installed_version,
@@ -18,8 +18,7 @@ from coding_agent.updates import (
     pypi_tool_install,
     startup_update_check,
 )
-
-from coding_agent import updates
+from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 
 real_apply_update = updates.apply_update
 

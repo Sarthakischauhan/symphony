@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking (SDK):** internal modules of `coding_agent` moved into layers. Names exported by `coding_agent` itself are unchanged; direct imports change:
+  - `session`, `events`, `modules`, `workflow` and `widget_fields` are in `runtime` (`widget_fields` is `runtime.event_fields`), `child_threads` is `runtime.children`, `addons.recap` and `addons.title` are `runtime.recap` and `runtime.title`, and `default_addons` is in `runtime.default_addons`.
+  - `addons.persistence`, `addons.artifacts`, `addons.inbox` and `stats` are in `storage`. `addons.learning.store` is `storage.memories`.
+  - `addons.skills`, `addons.plugins` and `addons.manager` are `extensions.skills`, `extensions.plugins` and `extensions.user_addons`.
+  - `policy` is `permissions`, `commands.catalog` is `config.catalog`, and `doctor` and `updates` are in `commands`.
+  - `browser`, `tls` and `resources.usage` are `system.open_url`, `system.tls` and `system.usage`. `browser_runtime` and tool helpers such as `tools.bash_jobs` are in `tools.support`.
+
 ## 0.0.24
 
 Release: `symphony-code` 0.0.24, `symphony-core` 0.0.17, `symphony-harness` 0.0.24. `symphony-server` stays at 0.0.5.

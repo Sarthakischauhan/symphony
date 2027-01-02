@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 from textual import work
 from textual.worker import WorkerCancelled, WorkerFailed
 
-from coding_agent.commands.catalog import effort_label, model_supports_effort
+from coding_agent.config.catalog import effort_label, model_supports_effort
 from coding_agent.tui.chrome import (
     SessionChrome,
     TopBar,

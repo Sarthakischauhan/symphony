@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from coding_agent.addons.artifacts.store import ArtifactIndex
+from coding_agent.storage.artifacts import ArtifactIndex
 from coding_agent.web.backend import CodingAgentBackend
 from coding_agent.web.guard import ARTIFACT_ROUTE
 

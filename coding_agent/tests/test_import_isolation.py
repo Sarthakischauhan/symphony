@@ -20,7 +20,7 @@ HEADLESS_MODULES = (
     "coding_agent.web.backend",
     "coding_agent.cli",
     "coding_agent.commands.themes_cli",
-    "coding_agent.doctor",
+    "coding_agent.commands.doctor",
 )
 
 

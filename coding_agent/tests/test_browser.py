@@ -3,8 +3,7 @@ from __future__ import annotations
 import subprocess
 
 import pytest
-
-from coding_agent import browser
+from coding_agent.system import open_url as browser
 
 
 class FakePopen:

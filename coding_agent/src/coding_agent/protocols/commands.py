@@ -7,10 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
-from coding_agent.addons.manager.report import addons_report
-from coding_agent.addons.persistence.files import publish, safe_path
-from coding_agent.addons.persistence.protocol import as_local_store
-from coding_agent.commands.catalog import (
+from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
+from coding_agent.config.catalog import (
     DEFAULT_EFFORT,
     EFFORT_CATALOG,
     EFFORTS,
@@ -21,10 +19,12 @@ from coding_agent.commands.catalog import (
     parse_compaction,
     supported_effort,
 )
-from coding_agent.commands.extension_slash import COMMANDS, run_extension_slash
 from coding_agent.config.config import CodingAgentConfig, ensure_spawn_settings
 from coding_agent.config.paths import symphony_dir
 from coding_agent.config.personalities import load_personalities
+from coding_agent.extensions.user_addons.surface import addons_report
+from coding_agent.storage.files import publish, safe_path
+from coding_agent.storage.protocol import as_local_store
 
 HOST_COMMANDS = tuple(item for item in SLASH_COMMANDS if not item.terminal_only)
 TERMINAL_ONLY = frozenset(item.name for item in SLASH_COMMANDS if item.terminal_only)
@@ -166,7 +166,7 @@ async def execute(agent: Any, value: str) -> str:
         except AttributeError:
             store = None
         if store is None:
-            from coding_agent.addons.learning.store import LearningStore
+            from coding_agent.storage.memories import LearningStore
 
             store = LearningStore(agent.workspace)
         return store.to_markdown()

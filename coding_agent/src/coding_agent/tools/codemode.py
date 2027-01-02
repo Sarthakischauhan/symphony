@@ -12,7 +12,7 @@ from core_ai.content import split_text_and_images
 from core_harness.types import ToolCall, ToolResult
 from pydantic import ConfigDict, Field
 
-from coding_agent.addons.plugins.resolve import ToolOrigin
+from coding_agent.extensions.plugins.resolve import ToolOrigin
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 from core_harness import Addon, Tool
 

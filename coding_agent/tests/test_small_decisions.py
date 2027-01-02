@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tools.patch import PatchArgs
 from coding_agent.tools.write_file import WriteFileArgs
 from coding_agent.tui.tools import patch_path, read_file_detail, string_field

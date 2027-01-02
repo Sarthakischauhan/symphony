@@ -9,8 +9,8 @@ from core_ai.content import image_part_from_bytes
 from core_harness.events import Emit
 from pydantic import ConfigDict, Field
 
-from coding_agent.browser_runtime import TIMEOUT_MS, BrowserRuntime, local_origin, safe_url
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
+from coding_agent.tools.support.browser_runtime import TIMEOUT_MS, BrowserRuntime, local_origin, safe_url
 from core_harness import current_tool_call_id
 
 BrowserAction = Literal[

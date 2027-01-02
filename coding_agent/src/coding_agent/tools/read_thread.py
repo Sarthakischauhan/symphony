@@ -7,8 +7,8 @@ from core_ai.content import text_from_content
 from core_ai.types import Message
 from pydantic import Field
 
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
-from coding_agent.addons.persistence.threads import Thread, find_thread
+from coding_agent.storage.jsonl import JsonlPersistence
+from coding_agent.storage.threads import Thread, find_thread
 from coding_agent.tools.base import ToolArgsModel, WorkspaceTool
 
 PAGE_CHARS = 24_000

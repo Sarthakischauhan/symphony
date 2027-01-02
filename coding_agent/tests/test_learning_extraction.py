@@ -12,7 +12,7 @@ from pathlib import Path
 
 from coding_agent.addons.learning.loop import LearningLoop
 from coding_agent.addons.learning.prompts import CAPTURE_SYSTEM_PROMPT
-from coding_agent.addons.learning.store import LearningStore
+from coding_agent.storage.memories import LearningStore
 from core_ai.content import text_from_content
 from core_ai.types import StreamEvent
 

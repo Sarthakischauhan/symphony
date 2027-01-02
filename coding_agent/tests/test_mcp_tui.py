@@ -265,6 +265,6 @@ def test_mcp_modal_without_servers_says_how_to_add_one(monkeypatch: pytest.Monke
 
 
 def test_mcp_is_a_listed_slash_command() -> None:
-    from coding_agent.commands.catalog import command_matches
+    from coding_agent.config.catalog import command_matches
 
     assert [item.name for item in command_matches("/mc")] == ["mcp"]

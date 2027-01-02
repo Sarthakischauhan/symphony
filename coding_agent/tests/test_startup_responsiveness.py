@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from coding_agent.addons.persistence.jsonl import JsonlPersistence
+from coding_agent.storage.jsonl import JsonlPersistence
 from coding_agent.tui.app import CodingAgentApp
 from coding_agent.tui.history import HISTORY_EVENTS
 
@@ -25,7 +25,7 @@ def test_close_during_build_shuts_down_late_agent(tmp_path: Path):
 
 
 def test_history_filters_before_hydration_and_preserves_collected(tmp_path: Path, monkeypatch):
-    from coding_agent.addons.persistence import jsonl
+    from coding_agent.storage import jsonl
 
     store = JsonlPersistence(tmp_path)
     session = store._session("demo")
